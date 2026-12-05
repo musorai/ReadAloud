@@ -13,8 +13,11 @@ interface BookRepository {
     /** Full details including chapters. Caches to Room on success. */
     suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
 
-    /** Browse content for the idle search state: newest releases first, per source. */
-    suspend fun getNewReleases(source: BookSource, limit: Int = 20): List<Book>
+    /**
+     * Browse content for the idle search state: newest releases first, per source.
+     * The LibriVox implementation curates the newest feed to books with cover art.
+     */
+    suspend fun getNewReleases(source: BookSource, limit: Int = 50): List<Book>
 
     fun getBookmarks(): Flow<List<Book>>
 

@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -225,9 +225,8 @@ private fun BookRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = book.coverUrl,
-            contentDescription = null,
+        BookCover(
+            coverUrl = book.coverUrl,
             modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(6.dp)),

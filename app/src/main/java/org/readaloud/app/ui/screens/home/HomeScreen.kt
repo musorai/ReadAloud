@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.ContinueItem
@@ -202,9 +202,8 @@ private fun HeroCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
-                    model = hero.coverUrl,
-                    contentDescription = null,
+                BookCover(
+                    coverUrl = hero.coverUrl,
                     modifier = Modifier
                         .size(72.dp)
                         .clip(RoundedCornerShape(8.dp)),
@@ -333,9 +332,8 @@ private fun ContinueRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = item.book.coverUrl,
-            contentDescription = null,
+        BookCover(
+            coverUrl = item.book.coverUrl,
             modifier = Modifier
                 .size(56.dp)
                 .clip(RoundedCornerShape(6.dp)),
@@ -386,9 +384,8 @@ private fun NewReleaseCard(
             .clickable(onClick = onClick)
             .testTag("${HomeTags.NEW_RELEASE_CARD}.${book.source.name}.${book.id}"),
     ) {
-        AsyncImage(
-            model = book.coverUrl,
-            contentDescription = null,
+        BookCover(
+            coverUrl = book.coverUrl,
             modifier = Modifier
                 .size(120.dp)
                 .clip(RoundedCornerShape(8.dp)),

@@ -127,7 +127,7 @@ class LibriVoxBookRepository @Inject constructor(
 
     override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> {
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot list $source releases" }
-        val cacheKey = "${BookSource.LIBRIVOX.name}:newest:$limit"
+        val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$limit"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             return deserialize(cached.resultsJson)
@@ -135,7 +135,12 @@ class LibriVoxBookRepository @Inject constructor(
         if (!networkMonitor.isCurrentlyOnline()) {
             return cached?.let { deserialize(it.resultsJson) } ?: emptyList()
         }
-        val books = fetch { api.getBooks(limit = limit, sortOrder = "desc") }
+        // Newest-first uploads are dominated by in-progress projects without cover
+        // art; scan a wide window and curate down to books that have covers.
+        val raw = fetch {
+            api.getBooks(limit = NEW_RELEASES_WINDOW, sortOrder = "desc", extended = 0)
+        }
+        val books = curateNewReleases(raw, limit)
         searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
@@ -185,5 +190,19 @@ class LibriVoxBookRepository @Inject constructor(
 
     private companion object {
         const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (plan Task 2.3)
+
+        /** Feed window scanned for new releases; covers are sparse near the top. */
+        const val NEW_RELEASES_WINDOW = 300
     }
 }
+
+/**
+ * New-releases curation: keep only books with cover art, collapse same-title
+ * duplicates (multi-version uploads of in-progress projects), cap at [limit].
+ * Rationale: live probe 2026-12-05 showed only 13 of the newest 100 LibriVox
+ * uploads carry cover art, and the rest include duplicate version entries.
+ */
+internal fun curateNewReleases(books: List<Book>, limit: Int): List<Book> =
+    books.filter { !it.coverUrl.isNullOrBlank() }
+        .distinctBy { it.title.trim().lowercase() }
+        .take(limit)

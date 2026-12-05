@@ -260,7 +260,8 @@ inside Library's "Downloaded" tab (no separate tab).
 - **Home**: hero card for the current/last-played book (cover, title, chapter,
   seek, skip, play/pause - lock-screen-style controls), "Continue listening"
   list (books with a saved position, auto-dropped near the end), "New releases"
-  for the preferred source.
+  for the preferred source (the LibriVox feed is curated to books carrying cover
+  art - newest uploads are mostly in-progress projects without covers).
 - **Tab semantics**: tapping a tab on the back stack pops everything above it
   (tab state survives); tapping a non-stacked tab pops pushed flows above the
   last visited tab and pushes the new tab. Implemented with explicit
