@@ -31,10 +31,14 @@ import javax.inject.Singleton
  * DDoS-Guard; personal-use policy in the plan requires minimal volume).
  */
 @Singleton
-class AknigaHttpClient @Inject constructor(
+class AknigaHttpClient internal constructor(
     private val crypto: AknigaCrypto,
     private val json: Json,
+    internal val baseUrl: String,
 ) {
+
+    @Inject
+    constructor(crypto: AknigaCrypto, json: Json) : this(crypto, json, BASE_URL)
 
     private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
 
@@ -86,22 +90,37 @@ class AknigaHttpClient @Inject constructor(
         }
     }
 
-    /** Ensures we hold a security key, fetching one from [pageUrl] if needed. */
-    suspend fun ensureSecurityKey(pageUrl: String = BASE_URL): String = mutex.withLock {
-        securityKey?.let { return@withLock it }
+    /**
+     * Ensures we hold a security key, fetching one from [pageUrl] if needed.
+     *
+     * Threading: the public methods acquire [mutex] and delegate to private
+     * *Locked internals. NEVER call a public (locking) method from inside a
+     * *Locked method - kotlinx Mutex is not reentrant and that self-deadlocks
+     * (this exact bug hung akniga book detail loading in v0.0.1/v0.0.2).
+     */
+    suspend fun ensureSecurityKey(pageUrl: String = baseUrl): String = mutex.withLock {
+        ensureSecurityKeyLocked(pageUrl)
+    }
+
+    private suspend fun ensureSecurityKeyLocked(pageUrl: String): String {
+        securityKey?.let { return it }
         val html = fetchHtml(pageUrl)
         val key = extractSecurityKey(html)
             ?: throw AknigaException("LIVESTREET_SECURITY_KEY not found on page")
         securityKey = key
-        key
+        return key
     }
 
     /** Player token for a book, cached for [TOKEN_TTL_MS]. */
     suspend fun getToken(bookId: String, referer: String): String = mutex.withLock {
+        getTokenLocked(bookId, referer)
+    }
+
+    private suspend fun getTokenLocked(bookId: String, referer: String): String {
         tokenCache[bookId]?.let { cached ->
-            if (System.currentTimeMillis() - cached.obtainedAt < TOKEN_TTL_MS) return@withLock cached.token
+            if (System.currentTimeMillis() - cached.obtainedAt < TOKEN_TTL_MS) return cached.token
         }
-        val key = ensureSecurityKey(referer)
+        val key = ensureSecurityKeyLocked(referer)
         throttle()
         val form = FormBody.Builder()
             .add("bid", bookId)
@@ -109,7 +128,7 @@ class AknigaHttpClient @Inject constructor(
             .add("security_ls_key", key)
             .build()
         val request = Request.Builder()
-            .url("$BASE_URL/ajax/player/token")
+            .url("$baseUrl/ajax/player/token")
             .header("User-Agent", USER_AGENT)
             .header("Referer", referer)
             .header("Origin", ORIGIN)
@@ -129,7 +148,7 @@ class AknigaHttpClient @Inject constructor(
             throw AknigaException("Token request failed: ${body.take(80)}")
         }
         tokenCache[bookId] = CachedToken(token, System.currentTimeMillis())
-        token
+        return token
     }
 
     /**
@@ -137,16 +156,20 @@ class AknigaHttpClient @Inject constructor(
      * on failure; callers fall back to the browser path.
      */
     suspend fun getBookData(bookId: String, referer: String): AknigaBookData = mutex.withLock {
-        val token = getToken(bookId, referer)
+        getBookDataLocked(bookId, referer)
+    }
+
+    private suspend fun getBookDataLocked(bookId: String, referer: String): AknigaBookData {
+        val token = getTokenLocked(bookId, referer)
         throttle()
         val form = FormBody.Builder()
             .add("bid", bookId)
             .add("token", token)
             .add("hls", "false")
-            .add("security_ls_key", ensureSecurityKey(referer))
+            .add("security_ls_key", ensureSecurityKeyLocked(referer))
             .build()
         val request = Request.Builder()
-            .url("$BASE_URL/ajax/b/$bookId")
+            .url("$baseUrl/ajax/b/$bookId")
             .header("User-Agent", USER_AGENT)
             .header("Referer", referer)
             .header("Origin", ORIGIN)
@@ -162,7 +185,7 @@ class AknigaHttpClient @Inject constructor(
         val dto = json.decodeFromString(AknigaBookDataDto.serializer(), body)
         val items = parseItems(dto.items)
         val resUrl = dto.res?.let { crypto.decryptRes(it) }
-        AknigaBookData(
+        return AknigaBookData(
             title = dto.title,
             titleOnly = dto.titleonly,
             author = dto.author,

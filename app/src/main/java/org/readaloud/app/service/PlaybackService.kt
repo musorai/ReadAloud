@@ -132,18 +132,19 @@ class PlaybackService : MediaSessionService() {
                         .setUri(chapter.audioUrl)
                         .setMediaId(chapter.id)
                         .apply {
-                            // akniga packs chapters as time offsets in one MP3;
-                            // clip playback to the chapter range (Media3 1.11 API)
-                            if (chapter.startOffsetMs > 0) {
-                                val clip = MediaItem.ClippingConfiguration.Builder()
+                            // akniga delivers ONE MP3 per book with chapters as time
+                            // offsets, so every chapter must be clipped to its range:
+                            // without an end boundary, playback runs past the chapter
+                            // into the next one and auto-advance never fires.
+                            // LibriVox chapters are separate files - natural
+                            // end-of-item works there, no clipping needed.
+                            if (chapter.bookSource == BookSource.AKNINGA) {
+                                val clipBuilder = MediaItem.ClippingConfiguration.Builder()
                                     .setStartPositionMs(chapter.startOffsetMs)
-                                    .apply {
-                                        chapter.durationMs?.let {
-                                            setEndPositionMs(chapter.startOffsetMs + it)
-                                        }
-                                    }
-                                    .build()
-                                setClippingConfiguration(clip)
+                                if (chapter.durationMs != null && chapter.durationMs > 0) {
+                                    clipBuilder.setEndPositionMs(chapter.startOffsetMs + chapter.durationMs)
+                                }
+                                setClippingConfiguration(clipBuilder.build())
                             }
                         }
                         .setMediaMetadata(

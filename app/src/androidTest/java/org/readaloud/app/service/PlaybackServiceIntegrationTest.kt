@@ -109,11 +109,11 @@ class PlaybackServiceIntegrationTest {
         return result!!.getOrThrow()
     }
 
-    private fun startService() {
+    private fun startService(bookId: String = "playbook", source: BookSource = BookSource.LIBRIVOX) {
         val intent = Intent(context, PlaybackService::class.java).apply {
             action = PlaybackService.ACTION_PLAY_BOOK
-            putExtra(PlaybackService.EXTRA_BOOK_ID, "playbook")
-            putExtra(PlaybackService.EXTRA_SOURCE, BookSource.LIBRIVOX.name)
+            putExtra(PlaybackService.EXTRA_BOOK_ID, bookId)
+            putExtra(PlaybackService.EXTRA_SOURCE, source.name)
         }
         ContextCompat.startForegroundService(context, intent)
     }
@@ -219,6 +219,51 @@ class PlaybackServiceIntegrationTest {
 
             // Position saving should have fired on chapter transition
             waitUntil(timeoutMs = 3000) { FakeHolder.playbackRepository.saveCalls.isNotEmpty() }
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
+     * akniga delivers one MP3 per book with chapters as time offsets. Chapters must
+     * be clipped to their range: playback ends at the CLIP end (auto-advance fires),
+     * not at the file end. Without clipping, chapter 1 of a 26-chapter book plays
+     * through all 13 hours and never advances.
+     */
+    @Test
+    fun aknigaOffsetChaptersClipAtRangeEndsAndAutoAdvance() {
+        val fileA = File(context.filesDir, "test-audio/test-a.mp3").absolutePath
+        // Both chapters share the 3-second file; ch1 is clipped to 0..2000ms
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = Book(id = "akbook", source = BookSource.AKNINGA, title = "Ak Test", author = "Tester"),
+            chapters = listOf(
+                Chapter("akbook-ch1", "akbook", BookSource.AKNINGA, 1, "Ch1", "file://$fileA", 2000, 0),
+                Chapter("akbook-ch2", "akbook", BookSource.AKNINGA, 2, "Ch2", "file://$fileA", 2000, 1000),
+            ),
+        )
+        startService("akbook", BookSource.AKNINGA)
+        controller = connectController()
+        try {
+            waitUntil { controller.mediaItemCount == 2 }
+            onMain {
+                controller.prepare()
+                controller.play()
+            }
+            waitUntil { controller.isPlaying }
+
+            // ch1's clip ends at 2s of the 3s file: auto-advance must fire there
+            waitUntil(timeoutMs = 10_000) {
+                controller.currentMediaItem?.mediaId == "akbook-ch2"
+            }
+            assertEquals("akbook-ch2", onMain { controller.currentMediaItem?.mediaId })
+
+            // Duration reflects the clipped chapter range (~2000ms), not the whole
+            // file (3000ms). ExoPlayer rounds by ~1ms in the ms/us conversion.
+            val duration = onMain { controller.duration }
+            assertTrue(
+                "expected clipped duration ~2000ms, was $duration",
+                duration in 1990L..2010L,
+            )
         } finally {
             releaseController()
         }
