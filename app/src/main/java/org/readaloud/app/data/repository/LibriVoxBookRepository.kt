@@ -1,0 +1,182 @@
+package org.readaloud.app.data.repository
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import org.readaloud.app.data.local.db.dao.BookDao
+import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.db.dao.SearchCacheDao
+import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.data.remote.librivox.LibriVoxApi
+import org.readaloud.app.data.remote.librivox.toBook
+import org.readaloud.app.data.remote.librivox.toBookDetails
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.repository.BookRepository
+import retrofit2.HttpException
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * LibriVox implementation of [BookRepository] (Task 2.3).
+ *
+ * Search strategy (verified API behavior, see plan v4): merges `title=^{q}` prefix
+ * results with `author=^{q}` results on page 0, deduped by id. Later pages paginate
+ * the title query only; the ViewModel dedupes against already-shown items.
+ *
+ * Caching: successful searches are stored in Room with a 1-hour TTL. When offline,
+ * the stale cache is served instead of failing. Empty results (HTTP 404 with an
+ * error body) are cached as an empty list too, so repeated no-hit queries don't
+ * re-hit the API.
+ */
+@Singleton
+class LibriVoxBookRepository @Inject constructor(
+    private val api: LibriVoxApi,
+    private val bookDao: BookDao,
+    private val chapterDao: ChapterDao,
+    private val searchCacheDao: SearchCacheDao,
+    private val networkMonitor: NetworkMonitor,
+    private val json: Json,
+) : BookRepository {
+
+    override suspend fun search(query: SearchQuery): List<Book> {
+        require(query.source == BookSource.LIBRIVOX) {
+            "LibriVoxBookRepository cannot search ${query.source}"
+        }
+
+        val cacheKey = cacheKey(query)
+        val cached = searchCacheDao.getAny(cacheKey)
+        if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
+            return deserialize(cached.resultsJson)
+        }
+
+        if (!networkMonitor.isCurrentlyOnline()) {
+            // Offline fallback: stale cache beats an error screen
+            return cached?.let { deserialize(it.resultsJson) } ?: emptyList()
+        }
+
+        val books = if (query.genre != null) {
+            // Genre browse: only verified-working genre names must be passed (plan Phase 2)
+            fetch {
+                api.getBooks(
+                    genre = query.genre,
+                    limit = query.pageSize,
+                    offset = query.page * query.pageSize,
+                )
+            }
+        } else {
+            coroutineScope {
+                val titleDeferred = async { fetch { api.getBooks(title = "^${query.query}", limit = query.pageSize, offset = query.page * query.pageSize) } }
+                // Author results only enrich the first page; deeper pagination is title-only
+                val authorDeferred = if (query.page == 0) {
+                    async { fetch { api.getBooks(author = "^${query.query}", limit = query.pageSize) } }
+                } else {
+                    null
+                }
+                val titleBooks = titleDeferred.await()
+                val authorBooks = authorDeferred?.await().orEmpty()
+                (titleBooks + authorBooks).distinctBy { it.id }
+            }
+        }
+
+        searchCacheDao.upsert(
+            SearchCacheEntity(
+                key = cacheKey,
+                source = query.source.name,
+                query = query.query,
+                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                cachedAt = System.currentTimeMillis(),
+            )
+        )
+        return books
+    }
+
+    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot load $source books" }
+
+        if (networkMonitor.isCurrentlyOnline()) {
+            try {
+                val feed = api.getBooks(id = bookId)
+                val dto = feed.books.firstOrNull()
+                    ?: throw BookNotfoundException(bookId)
+                val details = dto.toBookDetails()
+                // Cache for offline detail viewing
+                bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
+                chapterDao.upsertAll(details.chapters.map { it.toEntity() })
+                return details
+            } catch (e: IOException) {
+                // fall through to cache
+            }
+        }
+
+        // Offline fallback: cached book + chapters
+        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
+            ?: throw BookNotfoundException(bookId)
+        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        return BookDetails(book = cachedBook, chapters = cachedChapters)
+    }
+
+    override suspend fun getNewReleases(limit: Int): List<Book> {
+        val cacheKey = "${BookSource.LIBRIVOX.name}:newest:$limit"
+        val cached = searchCacheDao.getAny(cacheKey)
+        if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
+            return deserialize(cached.resultsJson)
+        }
+        if (!networkMonitor.isCurrentlyOnline()) {
+            return cached?.let { deserialize(it.resultsJson) } ?: emptyList()
+        }
+        val books = fetch { api.getBooks(limit = limit, sortOrder = "desc") }
+        searchCacheDao.upsert(
+            SearchCacheEntity(
+                key = cacheKey,
+                source = BookSource.LIBRIVOX.name,
+                query = "",
+                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                cachedAt = System.currentTimeMillis(),
+            )
+        )
+        return books
+    }
+
+    override fun getBookmarks(): Flow<List<Book>> =
+        bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
+        // Ensure the row exists (bookmarks can be set on never-cached search results)
+        bookDao.upsert(book.toEntity())
+        bookDao.setBookmarked(book.id, book.source.name, bookmarked)
+    }
+
+    override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
+        bookDao.getById(bookId, source.name)?.toDomain()
+
+    private suspend fun fetch(call: suspend () -> org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed): List<Book> =
+        try {
+            call().books.map { it.toBook() }
+        } catch (e: HttpException) {
+            // LibriVox returns 404 + {"error": "..."} when nothing matches
+            if (e.code() == 404) emptyList() else throw e
+        }
+
+    private fun deserialize(resultsJson: String): List<Book> =
+        json.decodeFromString(ListSerializer(Book.serializer()), resultsJson)
+
+    private fun cacheKey(query: SearchQuery): String =
+        "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"
+
+    class BookNotfoundException(bookId: String) :
+        IllegalStateException("Book $bookId not found")
+
+    private companion object {
+        const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (plan Task 2.3)
+    }
+}

@@ -3,6 +3,7 @@
 Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases. Each phase ends with a working, testable state of the app. Within a phase, tasks are listed in dependency order.
 
 **Revision history:**
+- v4 (2026-12-05): LibriVox API facts corrected from direct live probes during Phase 2 implementation. The v2 claim that `any=` is the working search parameter was wrong - `any=` does not exist and is silently ignored (returns the default book list). The real search mechanism is `title=^{prefix}` anchored prefix search (works, case-insensitive, requires %5E URL encoding). `genre=` is partially broken (some values 500, some work). Empty results return HTTP 404 with an error JSON body. Full corrected facts in the Phase 2 section.
 - v3 (2026-12-05): Added end-to-end test coverage. New Task 1.5 (E2E test infrastructure) and Phase 7 (control-by-control E2E matrix). The previous "no UI automation for MVP" decision is reversed - every user-facing control now has an automated test.
 - v2 (2026-12-05): Revised after adversarial review. Live API probes against LibriVox and akniga.org changed the search parameter strategy (Task 2.1/2.6), foreground service permissions were missing entirely (Task 3.1), WorkManager's 10-minute cap forced a per-chapter download design (Task 4.1), and a settings screen task was added (Task 4.5). LibriVox API behavior documented from live probes on 2026-12-05.
 
@@ -144,17 +145,20 @@ Foundation for Phase 7. Built once, used by every E2E test:
 
 Goal: search LibriVox, see real results, open a book detail with chapters.
 
-### API behavior verified by live probe (2026-12-05)
+### API behavior verified by live probe (2026-12-05, corrected in v4)
 
-These facts come from live requests to the LibriVox API and override older documentation. Record fixtures from these responses before writing mappers:
+These facts come from live requests to the LibriVox API and its documentation page (`librivox.org/api/info`, last updated 2026-09-26). They override older documentation AND the v2 review findings:
 
 - **Top-level JSON key is `books`**, not `audiobooks` as older docs show
-- **`title=` is exact-match only.** "sherlock", "sherlock holmes", "holmes", and even prefix values return `{"error":"Audiobooks could not be found"}`. Only full exact titles match.
-- **`any=` is the working free-text parameter.** `any=sherlock` returns results. This is the primary search parameter.
-- **`genre=` returns HTTP 500** for every value tested. Genre browse cannot be built on the API.
-- **`since=` and `release_date=` are silently ignored** (identical results to a no-param baseline). `sort_order=desc` does work and serves newest-first.
-- **Combining `title=` with `author=` returns HTTP 500.**
-- Sections carry `listen_url` (already the 64kb archive.org MP3), `playtime` in seconds as a string (no durationMs), and `file_name` can be null.
+- **There is NO `any=` parameter.** Unknown parameters are silently ignored and the default book list is returned - this is what made `any=sherlock` "look like" it worked in the v2 review. Do not use it.
+- **`title=^{prefix}` anchored prefix search is the real search mechanism.** Verified: `title=^Count` returns Count of Monte Cristo, Country of the Pointed Firs, Counterpane Fairy. Case-insensitive (`^count` behaves identically). Must be URL-encoded as `%5E`; a literal `^` in the URL yields an HTML error page.
+- **`title={exact}` exact-match works** (e.g. `title=Count of Monte Cristo`).
+- **`author={name}` works** (`author=Dumas` returns Dumas books; `author=^Dumas` too).
+- **Search strategy:** merge `title=^{q}` and `author=^{q}` results, dedupe by id. Limitation: books with the keyword mid-title ("The Adventures of Sherlock Holmes" for "sherlock") are not found by prefix search. Full contains-search would require scraping the website's AJAX search - out of MVP scope, noted as a possible later enhancement.
+- **`genre=` is partially broken:** HTTP 500 for Mystery, Adventure, Children, Thriller; works for Drama, Romance, Science, Poetry, History, Comedy, Literary Fiction, Biography (verified 2026-12-05). Browse chips must use only the verified-working set.
+- **Empty results return HTTP 404** with body `{"error":"Audiobooks could not be found"}` - not HTTP 200. Retrofit must treat 404-with-this-body as empty result.
+- **`since=` is silently ignored.** `sort_order=desc` works (newest project IDs first) and serves the "new releases" list.
+- **Response shape:** `authors` is an array of objects `{id, first_name, last_name, dob, dod}`; `genres` is an array of `{id, name}`; sections carry `{id, section_number, title, listen_url, language, playtime, file_name, readers}` where `playtime` is a string of seconds, `file_name` is the STRING "None" when absent (not JSON null), `listen_url` can be the string "None" with `playtime` "0" for placeholder sections (filter these out), and `readers` is a stringified Python list with single quotes (unparseable as JSON - ignore the field).
 - **There is no total-count field.** Pagination termination requires a short-page rule: stop when a page returns fewer items than the requested limit.
 
 ### Task 2.1 - API models and Retrofit service (1d)
@@ -209,9 +213,9 @@ These facts come from live requests to the LibriVox API and override older docum
 **Acceptance:** book detail shows real chapters with durations; bookmark and download buttons update state durably.
 
 ### Task 2.6 - Browse categories (0.5d)
-The API's `genre=` parameter is broken (HTTP 500) and `since=` is ignored, so browse is built differently than originally designed:
-- Idle state (before first search) shows: "New releases" (API call with `sort_order=desc`) and curated keyword chips (e.g. Mystery, Classic, Sci-Fi, Romance, Children)
-- Tapping a chip runs an `any=` keyword search
+The API's `genre=` parameter is partially broken (500s for Mystery, Adventure, Children, Thriller) and `since=` is ignored, so browse is built differently than originally designed:
+- Idle state (before first search) shows: "New releases" (API call with `sort_order=desc`) and genre chips using ONLY the verified-working genres: Drama, Romance, Science, Poetry, History, Comedy, Literary Fiction, Biography
+- Tapping a chip runs a `genre=` query with the verified name
 - If genre browse matters later, revisit scraping the LibriVox website's genre pages; do not build it now
 
 **Acceptance:** user can discover books without typing a query; newest-first list renders.
@@ -623,7 +627,7 @@ Per-task acceptance criteria in Phases 0-6 remain manual on-device checklists du
 
 1. **akniga.org token flow breaks or changes.** Isolated in `AknigaTokenManager` with a browser fallback path. Phase 5 is last, so a failure does not block shipping the LibriVox app.
 2. **DDoS-Guard blocking the app's requests.** Challenges are commonly fingerprint-based (TLS/JA3), and OkHttp's default handshake differs from a browser's - realistic headers and cookie persistence alone may not survive a challenge. Mitigations: rate limiting, realistic headers, cookie persistence, challenge detection with friendly error. If blocking becomes chronic, the escape hatch is a WebView-based fetch (documented in Task 5.4, out of MVP scope) or abandoning Phase 5.
-3. **LibriVox API instability - already partially degraded.** Live probes on 2026-12-05 show `genre=` returning 500, `title=` exact-match only, and `since=` ignored. The API is a community-run CodeIgniter app and is not contractual. Fixtures-based tests make further breakage visible immediately; the `any=` parameter is the load-bearing one - if it breaks, search is dead and the app degrades to browse-only.
+3. **LibriVox API instability - partially degraded.** Live probes on 2026-12-05 (v4) show `genre=` 500ing for several values, `since=` ignored, and no full-text search parameter at all (prefix search only). The API is a community-run CodeIgniter app and is not contractual. Fixtures-based tests make further breakage visible immediately; `title=^` prefix search is the load-bearing one - if it breaks, search degrades to exact-title and browse only.
 4. **Archive.org availability for audio.** LibriVox audio lives on Archive.org, which occasionally rate-limits or has slow edges, and individual files can move or disappear. The 64kb MP3 variant is smaller and faster; it is the streaming default. URL re-resolution on repeated failure (Tasks 3.4, 5.5) handles moved files.
 5. **akniga.org robots.txt conflict.** The `/ajax/` endpoints are disallowed for all user-agents. Accepted for personal use with minimal volume and no redistribution (see Phase 5 policy note). Phase 5 is droppable without affecting the rest of the app.
 6. **Scope creep.** Sleep timer, widgets, sharing, and playlists are explicitly out of scope (DESIGN.md "Future Enhancements"). Revisit only after 1.0 ships.

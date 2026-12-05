@@ -17,14 +17,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.ui.screens.PlaceholderScreen
+import org.readaloud.app.ui.screens.detail.BookDetailScreen
+import org.readaloud.app.ui.screens.downloads.DownloadsScreen
+import org.readaloud.app.ui.screens.library.LibraryScreen
+import org.readaloud.app.ui.screens.player.PlayerScreen
+import org.readaloud.app.ui.screens.search.SearchScreen
+import org.readaloud.app.ui.screens.settings.SettingsScreen
 
 /**
  * App shell: bottom navigation (Search / Library / Downloads) with a settings
@@ -90,11 +101,69 @@ fun ReadAloudApp() {
             startDestination = Screen.Search.route,
             modifier = Modifier.padding(innerPadding),
         ) {
-            composable(Screen.Search.route) { PlaceholderScreen("Search") }
-            composable(Screen.Library.route) { PlaceholderScreen("Library") }
-            composable(Screen.Downloads.route) { PlaceholderScreen("Downloads") }
+            composable(Screen.Search.route) {
+                SearchScreen(
+                    onBookClick = { book ->
+                        navController.navigate(
+                            Screen.BookDetail.createRoute(book.id, book.source.name)
+                        )
+                    },
+                )
+            }
+            composable(Screen.Library.route) {
+                LibraryScreen(
+                    onBookClick = { book ->
+                        navController.navigate(
+                            Screen.BookDetail.createRoute(book.id, book.source.name)
+                        )
+                    },
+                )
+            }
+            composable(Screen.Downloads.route) {
+                DownloadsScreen(
+                    onBookClick = { book ->
+                        navController.navigate(
+                            Screen.BookDetail.createRoute(book.id, book.source.name)
+                        )
+                    },
+                )
+            }
             composable(Screen.Settings.route) {
-                PlaceholderScreen("Settings", onBack = { navController.popBackStack() })
+                SettingsScreen()
+            }
+            composable(
+                route = Screen.BookDetail.route,
+                arguments = listOf(
+                    navArgument("bookId") { type = NavType.StringType },
+                    navArgument("source") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val context = LocalContext.current
+                val bookId = entry.arguments?.getString("bookId").orEmpty()
+                val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
+                BookDetailScreen(
+                    onPlayClick = { chapterId, positionMs ->
+                        val source = runCatching { BookSource.valueOf(sourceName) }
+                            .getOrDefault(BookSource.LIBRIVOX)
+                        PlaybackService.startPlayback(
+                            context = context,
+                            bookId = bookId,
+                            source = source,
+                            chapterId = chapterId,
+                            startPositionMs = positionMs ?: -1L,
+                        )
+                        navController.navigate(Screen.Player.createRoute(bookId, sourceName))
+                    },
+                )
+            }
+            composable(
+                route = Screen.Player.route,
+                arguments = listOf(
+                    navArgument("bookId") { type = NavType.StringType },
+                    navArgument("source") { type = NavType.StringType },
+                ),
+            ) {
+                PlayerScreen()
             }
         }
     }

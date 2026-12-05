@@ -1,0 +1,337 @@
+package org.readaloud.app.ui.screens.player
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import java.util.concurrent.TimeUnit
+
+// Test tags follow the Phase 7 convention: screen.control
+object PlayerTags {
+    const val PLAY_PAUSE = "player.playPause"
+    const val SKIP_BACK = "player.skipBack"
+    const val SKIP_FORWARD = "player.skipForward"
+    const val SEEK_BAR = "player.seekBar"
+    const val SPEED_BUTTON = "player.speedButton"
+    const val SPEED_OPTION = "player.speedOption"
+    const val CHAPTERS_BUTTON = "player.chaptersButton"
+    const val CHAPTER_OPTION = "player.chapterOption"
+    const val ERROR = "player.error"
+    const val CHAPTER_LABEL = "player.chapterLabel"
+    const val BOOK_TITLE = "player.bookTitle"
+}
+
+private val SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(
+    viewModel: PlayerViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showSpeedSheet by remember { mutableStateOf(false) }
+    var showChapterSheet by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState()
+
+    // Notification permission (Android 13+), requested once when the player opens (Task 3.1)
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        viewModel.startPositionPolling()
+        onDispose { viewModel.stopPositionPolling() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!state.isConnected) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.testTag("player.connecting"))
+            }
+            return@Column
+        }
+
+        state.errorMessage?.let { error ->
+            Text(
+                text = error,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(PlayerTags.ERROR)
+                    .padding(bottom = 8.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        // Artwork
+        AsyncImage(
+            model = state.artworkUrl,
+            contentDescription = null,
+            modifier = Modifier
+                .size(240.dp)
+                .clip(RoundedCornerShape(12.dp)),
+        )
+
+        Text(
+            text = state.bookTitle.ifBlank { "Not playing" },
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 16.dp)
+                .testTag(PlayerTags.BOOK_TITLE),
+        )
+        if (state.author.isNotBlank()) {
+            Text(
+                text = state.author,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (state.chapterCount > 0) {
+            Text(
+                text = "Chapter ${state.chapterIndex + 1} of ${state.chapterCount}: ${state.chapterTitle}",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag(PlayerTags.CHAPTER_LABEL),
+            )
+        }
+
+        // Seek bar
+        val duration = state.durationMs
+        val position = state.currentPositionMs
+        val durationF = duration.toFloat()
+        Slider(
+            value = if (duration > 0) position.toFloat().coerceIn(0f, durationF) else 0f,
+            onValueChange = { },
+            onValueChangeFinished = { viewModel.onSeek(position) },
+            valueRange = 0f..(if (duration > 0) durationF else 1f),
+            enabled = duration > 0,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp)
+                .testTag(PlayerTags.SEEK_BAR),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(formatMillis(position), style = MaterialTheme.typography.bodySmall)
+            Text(
+                text = if (duration > 0) "-${formatMillis(duration - position)}" else "--:--",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        // Transport controls
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = viewModel::onSkipBackClick,
+                modifier = Modifier.testTag(PlayerTags.SKIP_BACK),
+            ) {
+                Icon(Icons.Filled.Replay10, contentDescription = "Skip back ${state.skipIntervalSeconds} seconds")
+            }
+            Button(
+                onClick = viewModel::onPlayPauseClick,
+                modifier = Modifier
+                    .size(72.dp)
+                    .testTag(PlayerTags.PLAY_PAUSE),
+                shape = RoundedCornerShape(36.dp),
+            ) {
+                if (state.isBuffering) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), color = MaterialTheme.colorScheme.onPrimary)
+                } else {
+                    Icon(
+                        imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = viewModel::onSkipForwardClick,
+                modifier = Modifier.testTag(PlayerTags.SKIP_FORWARD),
+            ) {
+                Icon(Icons.Filled.Forward10, contentDescription = "Skip forward ${state.skipIntervalSeconds} seconds")
+            }
+        }
+
+        // Speed + chapters row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            FilterChip(
+                selected = state.speed != 1.0f,
+                onClick = { showSpeedSheet = true },
+                label = { Text("${state.speed}x") },
+                leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null) },
+                modifier = Modifier.testTag(PlayerTags.SPEED_BUTTON),
+            )
+            FilterChip(
+                selected = false,
+                onClick = { showChapterSheet = true },
+                label = { Text("Chapters") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+                modifier = Modifier.testTag(PlayerTags.CHAPTERS_BUTTON),
+            )
+        }
+    }
+
+    if (showSpeedSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSpeedSheet = false },
+            sheetState = sheetState,
+        ) {
+            Text(
+                text = "Playback speed",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            SPEEDS.forEach { speed ->
+                FilterChip(
+                    selected = state.speed == speed,
+                    onClick = {
+                        viewModel.onSpeedSelected(speed)
+                        showSpeedSheet = false
+                    },
+                    label = { Text("${speed}x") },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("${PlayerTags.SPEED_OPTION}.$speed"),
+                )
+            }
+        }
+    }
+
+    if (showChapterSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showChapterSheet = false },
+            sheetState = sheetState,
+        ) {
+            Text(
+                text = "Chapters",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                items(state.chapters, key = { it.index }) { chapter ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("${PlayerTags.CHAPTER_OPTION}.${chapter.index}")
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${chapter.index + 1}.",
+                            modifier = Modifier.padding(end = 12.dp),
+                        )
+                        Text(
+                            text = chapter.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (chapter.index == state.chapterIndex) {
+                            Text(
+                                text = "Now playing",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatMillis(millis: Long): String {
+    val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(millis)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(minutes, seconds)
+    }
+}
