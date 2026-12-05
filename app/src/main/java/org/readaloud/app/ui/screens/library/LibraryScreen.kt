@@ -32,11 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import java.util.concurrent.TimeUnit
 
@@ -60,11 +62,12 @@ fun LibraryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Undo snackbar
+    val snackbarContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(state.undoItem) {
         val item = state.undoItem ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
-            message = "Removed \"${item.book.title}\"",
-            actionLabel = "Undo",
+            message = snackbarContext.getString(R.string.library_removed_toast, item.book.title),
+            actionLabel = snackbarContext.getString(R.string.library_undo),
         )
         if (result == SnackbarResult.ActionPerformed) {
             viewModel.onUndo()
@@ -79,13 +82,13 @@ fun LibraryScreen(
             Tab(
                 selected = state.filter == LibraryFilter.All,
                 onClick = { viewModel.onFilterSelected(LibraryFilter.All) },
-                text = { Text("All") },
+                text = { Text(stringResource(R.string.library_tab_all)) },
                 modifier = Modifier.testTag(LibraryTags.TAB_ALL),
             )
             Tab(
                 selected = state.filter == LibraryFilter.Downloaded,
                 onClick = { viewModel.onFilterSelected(LibraryFilter.Downloaded) },
-                text = { Text("Downloaded") },
+                text = { Text(stringResource(R.string.library_tab_downloaded)) },
                 modifier = Modifier.testTag(LibraryTags.TAB_DOWNLOADED),
             )
         }
@@ -97,12 +100,12 @@ fun LibraryScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "No bookmarked books yet",
+                        text = stringResource(R.string.library_empty_title),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.testTag(LibraryTags.EMPTY),
                     )
                     Text(
-                        text = "Tap the bookmark icon on any book to save it here",
+                        text = stringResource(R.string.library_empty_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -171,7 +174,7 @@ private fun LibraryRow(
             )
             item.position?.let { position ->
                 Text(
-                    text = "Resume at ${formatMillis(position.positionMs)}",
+                    text = stringResource(R.string.library_resume_at, formatMillis(position.positionMs)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -182,13 +185,13 @@ private fun LibraryRow(
             if (item.isDownloaded) {
                 SuggestionChip(
                     onClick = { },
-                    label = { Text("Downloaded") },
+                    label = { Text(stringResource(R.string.library_downloaded_badge)) },
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
         IconButton(onClick = onRemove, modifier = Modifier.testTag("${LibraryTags.REMOVE}.${item.book.id}")) {
-            Icon(Icons.Filled.Delete, contentDescription = "Remove bookmark")
+            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.library_remove_bookmark))
         }
     }
 }

@@ -32,11 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 
@@ -70,14 +72,13 @@ fun SearchScreen(
             FilterChip(
                 selected = state.source == BookSource.LIBRIVOX,
                 onClick = { viewModel.onSourceSelected(BookSource.LIBRIVOX) },
-                label = { Text("LibriVox") },
+                label = { Text(stringResource(R.string.search_source_librivox)) },
                 modifier = Modifier.testTag("${SearchTags.SOURCE_CHIP}.librivox"),
             )
             FilterChip(
-                selected = false,
-                onClick = { },
-                enabled = false,
-                label = { Text("Akniga (soon)") },
+                selected = state.source == BookSource.AKNINGA,
+                onClick = { viewModel.onSourceSelected(BookSource.AKNINGA) },
+                label = { Text(stringResource(R.string.search_source_akniga)) },
                 modifier = Modifier.testTag(SearchTags.SOURCE_CHIP_AKNINGA),
             )
         }
@@ -90,7 +91,7 @@ fun SearchScreen(
                 .padding(horizontal = 16.dp)
                 .testTag(SearchTags.FIELD),
             singleLine = true,
-            label = { Text("Search audiobooks") },
+            label = { Text(stringResource(R.string.search_hint)) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         )
 
@@ -127,7 +128,12 @@ fun SearchScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = state.errorMessage ?: "Something went wrong",
+                            text = stringResource(
+                                when (state.errorKind) {
+                                    SearchErrorKind.NETWORK -> R.string.search_error_network
+                                    else -> R.string.search_error_generic
+                                }
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.testTag(SearchTags.ERROR_TEXT),
                         )
@@ -137,7 +143,7 @@ fun SearchScreen(
                                 .padding(top = 12.dp)
                                 .testTag(SearchTags.RETRY),
                         ) {
-                            Text("Retry")
+                            Text(stringResource(R.string.search_retry))
                         }
                     }
                 }
@@ -145,7 +151,7 @@ fun SearchScreen(
                 else -> {
                     if (state.books.isEmpty() && state.status == SearchStatus.Success) {
                         Text(
-                            text = "No results",
+                            text = stringResource(R.string.search_no_results),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -243,7 +249,9 @@ private fun BookRow(
         ) {
             Icon(
                 imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                contentDescription = if (isBookmarked) "Remove bookmark" else "Add bookmark",
+                contentDescription = stringResource(
+                    if (isBookmarked) R.string.search_remove_bookmark else R.string.search_add_bookmark
+                ),
                 tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

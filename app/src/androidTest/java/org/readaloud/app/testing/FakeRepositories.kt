@@ -1,0 +1,186 @@
+package org.readaloud.app.testing
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CacheStats
+import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.DownloadedBook
+import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePreference
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+
+/**
+ * In-memory fakes for E2E tests (Task 1.5). Deterministic, no network.
+ * Fixtures mirror the shapes the real repositories produce.
+ */
+
+val fakeBooks = listOf(
+    Book(
+        id = "book1",
+        source = BookSource.LIBRIVOX,
+        title = "Test Book One",
+        author = "Author A",
+        genre = "Drama",
+        description = "First test book",
+        coverUrl = null,
+        durationMs = 600_000,
+    ),
+    Book(
+        id = "book2",
+        source = BookSource.AKNINGA,
+        title = "Тестовая книга Два",
+        author = "Автор Б",
+        genre = "Детектив",
+        coverUrl = null,
+    ),
+)
+
+fun fakeChapters(bookId: String, source: BookSource, count: Int = 3): List<Chapter> =
+    (1..count).map { i ->
+        Chapter(
+            id = "$bookId-ch$i",
+            bookId = bookId,
+            bookSource = source,
+            position = i,
+            title = "Chapter $i",
+            audioUrl = "file:///fake/$bookId/ch$i.mp3",
+            durationMs = 180_000,
+        )
+    }
+
+class FakeBookRepository : BookRepository {
+    val books: MutableList<Book> = fakeBooks.toMutableList()
+    val bookmarked: MutableSet<String> = mutableSetOf()
+    val bookmarkedBooks = MutableStateFlow<List<Book>>(emptyList())
+    var searchResults: List<Book> = books
+    var detailsToReturn: BookDetails? = null
+    var throwOnSearch: Exception? = null
+    var throwOnDetails: Exception? = null
+    var lastSearchQuery: SearchQuery? = null
+
+    override suspend fun search(query: SearchQuery): List<Book> {
+        lastSearchQuery = query
+        throwOnSearch?.let { throw it }
+        return if (query.query.isBlank()) books else books.filter {
+            it.title.contains(query.query, ignoreCase = true) || it.author.contains(query.query, ignoreCase = true)
+        }.ifEmpty { books }
+    }
+
+    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        throwOnDetails?.let { throw it }
+        return detailsToReturn ?: BookDetails(
+            book = books.first { it.id == bookId && it.source == source },
+            chapters = fakeChapters(bookId, source),
+        )
+    }
+
+    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> = books.take(limit)
+
+    override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
+
+    override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
+        val key = "${book.source.name}:${book.id}"
+        if (bookmarked) bookmarked.add(key) else bookmarked.remove(key)
+        bookmarkedBooks.update { current ->
+            if (bookmarked) (current + book).distinctBy { "${it.source.name}:${it.id}" }
+            else current.filterNot { "${it.source.name}:${it.id}" == key }
+        }
+    }
+
+    override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
+        books.firstOrNull { it.id == bookId && it.source == source }
+}
+
+class FakePlaybackRepository : PlaybackRepository {
+    val positions = mutableMapOf<String, PlaybackPosition>()
+    val saveCalls = mutableListOf<PlaybackPosition>()
+
+    private fun key(p: PlaybackPosition) = "${p.bookSource.name}:${p.bookId}"
+
+    override fun observePosition(bookId: String, source: BookSource): Flow<PlaybackPosition?> =
+        MutableStateFlow(positions[key(PlaybackPosition(bookId, source, "", 0, 0))])
+
+    override suspend fun getPosition(bookId: String, source: BookSource): PlaybackPosition? =
+        positions[key(PlaybackPosition(bookId, source, "", 0, 0))]
+
+    override suspend fun savePosition(position: PlaybackPosition) {
+        saveCalls.add(position)
+        positions[key(position)] = position
+    }
+
+    override suspend fun clearPosition(bookId: String, source: BookSource) {
+        positions.remove(key(PlaybackPosition(bookId, source, "", 0, 0)))
+    }
+
+    override suspend fun getMostRecentPosition(): PlaybackPosition? =
+        positions.values.maxByOrNull { it.updatedAt }
+
+    override fun observeAllPositions(): Flow<List<PlaybackPosition>> =
+        MutableStateFlow(positions.values.toList())
+}
+
+class FakeDownloadRepository : DownloadRepository {
+    val downloads = MutableStateFlow<List<DownloadedBook>>(emptyList())
+    val stats = MutableStateFlow(CacheStats(usedBytes = 0, limitBytes = AppSettings.DEFAULT_CACHE_LIMIT_BYTES, bookCount = 0))
+    val cancelledBooks = mutableListOf<String>()
+    val deletedBooks = mutableListOf<String>()
+    val pinnedBooks = mutableSetOf<String>()
+
+    override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) { /* no-op in tests */ }
+
+    override suspend fun downloadChapter(chapter: Chapter) { /* no-op in tests */ }
+
+    override fun getDownloadedBooks(): Flow<List<DownloadedBook>> = downloads
+
+    override suspend fun cancelBook(bookId: String) {
+        cancelledBooks.add(bookId)
+    }
+
+    override suspend fun deleteDownload(bookId: String, source: BookSource) {
+        deletedBooks.add("$source:$bookId")
+    }
+
+    override suspend fun setPinned(bookId: String, source: BookSource, pinned: Boolean) {
+        if (pinned) pinnedBooks.add("$source:$bookId") else pinnedBooks.remove("$source:$bookId")
+    }
+
+    override suspend fun enforceCacheLimit() { /* no-op in tests */ }
+
+    override fun getCacheStats(): Flow<CacheStats> = stats
+}
+
+class FakeSettingsRepository : SettingsRepository {
+    private val state = MutableStateFlow(AppSettings())
+
+    override val settings: Flow<AppSettings> = state
+
+    override suspend fun setPreferredSource(preference: SourcePreference) {
+        state.update { it.copy(preferredSource = preference) }
+    }
+
+    override suspend fun setPlaybackSpeed(speed: Float) {
+        state.update { it.copy(playbackSpeed = speed) }
+    }
+
+    override suspend fun setSkipIntervalSeconds(seconds: Int) {
+        state.update { it.copy(skipIntervalSeconds = seconds) }
+    }
+
+    override suspend fun setCacheLimitBytes(bytes: Long) {
+        state.update { it.copy(cacheLimitBytes = bytes) }
+    }
+
+    override suspend fun setAutoCleanup(enabled: Boolean) {
+        state.update { it.copy(autoCleanup = enabled) }
+    }
+}

@@ -29,8 +29,15 @@ data class Book(
     val description: String? = null,
     val coverUrl: String? = null,
     val durationMs: Long? = null,
+    /** Source page URL (akniga slug page); used to re-fetch metadata and as Referer. */
+    val url: String? = null,
 )
 
+/**
+ * [startOffsetMs] is non-zero for sources that pack multiple chapters into one audio
+ * file (akniga delivers one MP3 per book with time-offset chapters). Players must seek
+ * or clip to this offset when starting the chapter.
+ */
 data class Chapter(
     val id: String,
     val bookId: String,
@@ -39,6 +46,7 @@ data class Chapter(
     val title: String,
     val audioUrl: String,
     val durationMs: Long? = null,
+    val startOffsetMs: Long = 0,
 )
 
 data class BookDetails(

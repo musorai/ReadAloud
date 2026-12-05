@@ -7,4 +7,86 @@
     <string name="nav_library">Library</string>
     <string name="nav_downloads">Downloads</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- Search screen -->
+    <string name="search_hint">Search audiobooks</string>
+    <string name="search_source_librivox">LibriVox</string>
+    <string name="search_source_akniga">Akniga</string>
+    <string name="search_no_results">No results</string>
+    <string name="search_retry">Retry</string>
+    <string name="search_error_network">Network error. Check your connection and try again.</string>
+    <string name="search_error_generic">Something went wrong. Try again.</string>
+    <string name="search_loading">Searching…</string>
+    <string name="search_add_bookmark">Add bookmark</string>
+    <string name="search_remove_bookmark">Remove bookmark</string>
+
+    <!-- Book detail -->
+    <string name="detail_play">Play</string>
+    <string name="detail_resume">Resume</string>
+    <string name="detail_download">Download</string>
+    <string name="detail_chapters_count">%1$d chapters</string>
+    <string name="detail_download_all">Download</string>
+    <string name="detail_download_progress">%1$d/%2$d</string>
+    <string name="detail_download_chapter">Download chapter</string>
+    <string name="detail_downloaded">Downloaded</string>
+    <string name="detail_resume_here">Resume here</string>
+    <string name="detail_add_bookmark">Add bookmark</string>
+    <string name="detail_remove_bookmark">Remove bookmark</string>
+    <string name="detail_retry">Retry</string>
+    <string name="detail_error_network">Network error. Check your connection and try again.</string>
+    <string name="detail_error_generic">Could not load this book.</string>
+    <string name="detail_error_akniga">akniga.org is unavailable right now.</string>
+    <string name="detail_open_in_browser">Open on akniga.org</string>
+    <string name="detail_chapter_fallback">Chapter %1$d</string>
+
+    <!-- Player -->
+    <string name="player_not_playing">Not playing</string>
+    <string name="player_chapter_label">Chapter %1$d of %2$d: %3$s</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_skip_back">Skip back %1$d seconds</string>
+    <string name="player_skip_forward">Skip forward %1$d seconds</string>
+    <string name="player_speed">Playback speed</string>
+    <string name="player_chapters">Chapters</string>
+    <string name="player_now_playing">Now playing</string>
+    <string name="player_chapter_fallback">Chapter %1$d</string>
+
+    <!-- Library -->
+    <string name="library_tab_all">All</string>
+    <string name="library_tab_downloaded">Downloaded</string>
+    <string name="library_empty_title">No bookmarked books yet</string>
+    <string name="library_empty_subtitle">Tap the bookmark icon on any book to save it here</string>
+    <string name="library_resume_at">Resume at %1$s</string>
+    <string name="library_remove_bookmark">Remove bookmark</string>
+    <string name="library_removed_toast">Removed \"%1$s\"</string>
+    <string name="library_undo">Undo</string>
+    <string name="library_downloaded_badge">Downloaded</string>
+
+    <!-- Downloads -->
+    <string name="downloads_storage_used">%1$s of %2$s used</string>
+    <string name="downloads_empty">No downloads yet</string>
+    <string name="downloads_chapters_progress">%1$d/%2$d chapters</string>
+    <string name="downloads_delete">Delete download</string>
+    <string name="downloads_pin">Pin to device</string>
+    <string name="downloads_unpin">Unpin</string>
+    <string name="downloads_pinned">Pinned</string>
+
+    <!-- Settings -->
+    <string name="settings_default_source">Default source</string>
+    <string name="settings_source_auto">Auto</string>
+    <string name="settings_default_speed">Default playback speed</string>
+    <string name="settings_skip_interval">Skip interval</string>
+    <string name="settings_cache_limit">Download cache limit</string>
+    <string name="settings_auto_cleanup">Automatic cleanup</string>
+    <string name="settings_auto_cleanup_summary">Evict oldest downloads when the cache limit is reached</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">ReadAloud %1$s</string>
+    <string name="settings_sources">English audiobooks: librivox.org\nRussian audiobooks: akniga.org</string>
+    <string name="settings_seconds">%1$ds</string>
+    <string name="settings_gb">%1$d GB</string>
+    <string name="settings_speed_x">%1$sx</string>
+
+    <!-- Common -->
+    <string name="common_retry">Retry</string>
+    <string name="common_cancel">Cancel</string>
 </resources>

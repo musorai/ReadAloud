@@ -125,7 +125,8 @@ class LibriVoxBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(limit: Int): List<Book> {
+    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> {
+        require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest:$limit"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {

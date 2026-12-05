@@ -131,6 +131,21 @@ class PlaybackService : MediaSessionService() {
                     MediaItem.Builder()
                         .setUri(chapter.audioUrl)
                         .setMediaId(chapter.id)
+                        .apply {
+                            // akniga packs chapters as time offsets in one MP3;
+                            // clip playback to the chapter range (Media3 1.11 API)
+                            if (chapter.startOffsetMs > 0) {
+                                val clip = MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(chapter.startOffsetMs)
+                                    .apply {
+                                        chapter.durationMs?.let {
+                                            setEndPositionMs(chapter.startOffsetMs + it)
+                                        }
+                                    }
+                                    .build()
+                                setClippingConfiguration(clip)
+                            }
+                        }
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(chapter.title)

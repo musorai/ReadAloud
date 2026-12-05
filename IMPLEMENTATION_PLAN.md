@@ -3,6 +3,7 @@
 Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases. Each phase ends with a working, testable state of the app. Within a phase, tasks are listed in dependency order.
 
 **Revision history:**
+- v5 (2026-12-05): Phase 5 implemented. akniga.org flow fully reverse-engineered and verified live; full documentation in docs/akniga-token-flow.md. Key corrections vs the original research: (1) ajax endpoints require a `security_ls_key` form parameter (from the page's LIVESTREET_SECURITY_KEY) plus Origin/Sec-Fetch headers - without them: "Hacking attemp!" or nginx 403; (2) `/ajax/b/{id}` with `hls=false` returns the MP3 transport in a `res` field; (3) audio is ONE MP3 per book with chapters as time offsets (`time_from_start`/`time_finish` in items), not per-file URLs; (4) the `res` blob is AES-256-CBC encrypted (CryptoJS EvpKDF/MD5 chain over a passphrase from the obfuscated player JS) - decrypted URLs verified streaming via HTTP 206; (5) search result cards DO contain plain book hrefs (the earlier "JS-driven only" claim was wrong).
 - v4 (2026-12-05): LibriVox API facts corrected from direct live probes during Phase 2 implementation. The v2 claim that `any=` is the working search parameter was wrong - `any=` does not exist and is silently ignored (returns the default book list). The real search mechanism is `title=^{prefix}` anchored prefix search (works, case-insensitive, requires %5E URL encoding). `genre=` is partially broken (some values 500, some work). Empty results return HTTP 404 with an error JSON body. Full corrected facts in the Phase 2 section.
 - v3 (2026-12-05): Added end-to-end test coverage. New Task 1.5 (E2E test infrastructure) and Phase 7 (control-by-control E2E matrix). The previous "no UI automation for MVP" decision is reversed - every user-facing control now has an automated test.
 - v2 (2026-12-05): Revised after adversarial review. Live API probes against LibriVox and akniga.org changed the search parameter strategy (Task 2.1/2.6), foreground service permissions were missing entirely (Task 3.1), WorkManager's 10-minute cap forced a per-chapter download design (Task 4.1), and a settings screen task was added (Task 4.5). LibriVox API behavior documented from live probes on 2026-12-05.
@@ -355,9 +356,18 @@ All settings built in Task 1.4 get a UI (this closes the gap between DESIGN.md's
 
 ---
 
-## Phase 5: akniga.org Integration
+## Phase 5: akniga.org Integration (IMPLEMENTED - see docs/akniga-token-flow.md)
 
 Goal: Russian catalog search, book details, and playback through the token-gated player flow.
+
+Implementation notes (v5): Tasks 5.1-5.6 are implemented. `AknigaScraper` (Jsoup listing
+parser), `AknigaHttpClient` (session, security key, token, book data), `AknigaCrypto`
+(res decryption), `AknigaBookRepository`, `BookRepositoryRouter` (source routing),
+browser fallback wired into the detail screen error state. Chapters carry `startOffsetMs`;
+`PlaybackService` clips MediaItems to chapter ranges. Unit tests run against recorded
+fixtures (`app/src/test/fixtures/akniga/`). The live token-flow integration script from
+Task 5.4's acceptance criteria is represented by the capture documentation in
+docs/akniga-token-flow.md plus the Node verification harness used during capture.
 
 Order inside this phase is deliberate: metadata first (public, stable), audio last (gated, fragile).
 

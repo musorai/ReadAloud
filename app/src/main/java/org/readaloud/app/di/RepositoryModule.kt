@@ -10,7 +10,7 @@ import dagger.hilt.components.SingletonComponent
 import org.readaloud.app.data.download.DownloadRepositoryImpl
 import org.readaloud.app.data.remote.ConnectivityManagerNetworkMonitor
 import org.readaloud.app.data.remote.NetworkMonitor
-import org.readaloud.app.data.repository.LibriVoxBookRepository
+import org.readaloud.app.data.repository.BookRepositoryRouter
 import org.readaloud.app.data.repository.RoomPlaybackRepository
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -23,7 +23,7 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindBookRepository(impl: LibriVoxBookRepository): BookRepository
+    abstract fun bindBookRepository(impl: BookRepositoryRouter): BookRepository
 
     @Binds
     @Singleton

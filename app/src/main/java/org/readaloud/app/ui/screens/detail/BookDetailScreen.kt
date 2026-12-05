@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,22 +27,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Chapter
 
 // Test tags follow the Phase 7 convention: screen.control
 object BookDetailTags {
     const val PLAY = "detail.play"
     const val BOOKMARK = "detail.bookmark"
+    const val DOWNLOAD_ALL = "detail.downloadAll"
+    const val DOWNLOAD_CHAPTER = "detail.downloadChapter"
     const val CHAPTER_ROW = "detail.chapterRow"
     const val TITLE = "detail.title"
     const val RETRY = "detail.retry"
     const val ERROR = "detail.error"
+    const val FALLBACK = "detail.fallback"
 }
 
 @Composable
@@ -59,13 +67,20 @@ fun BookDetailScreen(
         }
 
         DetailStatus.Error -> {
+            val context = LocalContext.current
             Column(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = state.errorMessage ?: "Could not load this book",
+                    text = stringResource(
+                        when (state.errorKind) {
+                            DetailErrorKind.NETWORK -> R.string.detail_error_network
+                            DetailErrorKind.AKNINGA_UNAVAILABLE -> R.string.detail_error_akniga
+                            else -> R.string.detail_error_generic
+                        }
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag(BookDetailTags.ERROR),
                 )
@@ -73,7 +88,25 @@ fun BookDetailScreen(
                     onClick = viewModel::load,
                     modifier = Modifier.padding(top = 12.dp).testTag(BookDetailTags.RETRY),
                 ) {
-                    Text("Retry")
+                    Text(stringResource(R.string.detail_retry))
+                }
+                // akniga failure ladder: browser fallback (plan Task 5.4)
+                state.fallbackUrl?.let { url ->
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url),
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.padding(top = 8.dp).testTag(BookDetailTags.FALLBACK),
+                    ) {
+                        Text(stringResource(R.string.detail_open_in_browser))
+                    }
                 }
             }
         }
@@ -121,7 +154,9 @@ fun BookDetailScreen(
                             ) {
                                 Icon(
                                     imageVector = if (state.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                                    contentDescription = if (state.isBookmarked) "Remove bookmark" else "Add bookmark",
+                                    contentDescription = stringResource(
+                                        if (state.isBookmarked) R.string.detail_remove_bookmark else R.string.detail_add_bookmark
+                                    ),
                                     tint = if (state.isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -144,11 +179,30 @@ fun BookDetailScreen(
                             ) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                 Text(
-                                    text = if (state.resumePosition != null) "Resume" else "Play",
+                                    text = stringResource(
+                                        if (state.resumePosition != null) R.string.detail_resume else R.string.detail_play
+                                    ),
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
-                            // Download arrives with Phase 4 (Task 4.2)
+                            OutlinedButton(
+                                onClick = viewModel::onDownloadAll,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag(BookDetailTags.DOWNLOAD_ALL),
+                            ) {
+                                Text(
+                                    text = if (state.downloadedChapterIds.isEmpty()) {
+                                        stringResource(R.string.detail_download)
+                                    } else {
+                                        stringResource(
+                                            R.string.detail_download_progress,
+                                            state.downloadedChapterIds.size,
+                                            details.chapters.size,
+                                        )
+                                    }
+                                )
+                            }
                         }
 
                         book.description?.let { html ->
@@ -160,7 +214,7 @@ fun BookDetailScreen(
                         }
 
                         Text(
-                            text = "${details.chapters.size} chapters",
+                            text = stringResource(R.string.detail_chapters_count, details.chapters.size),
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
                         )
@@ -172,7 +226,9 @@ fun BookDetailScreen(
                     ChapterRow(
                         chapter = chapter,
                         isResumeChapter = state.resumePosition?.chapterId == chapter.id,
+                        isDownloaded = chapter.id in state.downloadedChapterIds,
                         onClick = { onPlayClick(chapter.id, -1L) },
+                        onDownload = { viewModel.onDownloadChapter(chapter) },
                     )
                 }
             }
@@ -184,7 +240,9 @@ fun BookDetailScreen(
 private fun ChapterRow(
     chapter: Chapter,
     isResumeChapter: Boolean,
+    isDownloaded: Boolean,
     onClick: () -> Unit,
+    onDownload: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -203,23 +261,43 @@ private fun ChapterRow(
                 text = chapter.title,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            chapter.durationMs?.let { duration ->
-                Text(
-                    text = duration.toChapterDurationLabel(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                chapter.durationMs?.let { duration ->
+                    Text(
+                        text = duration.toChapterDurationLabel(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (isDownloaded) {
+                    Text(
+                        text = stringResource(R.string.detail_downloaded),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (isResumeChapter) {
+                    Text(
+                        text = stringResource(R.string.detail_resume_here),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
-        if (isResumeChapter) {
-            Text(
-                text = "Resume here",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        if (!isDownloaded) {
+            IconButton(
+                onClick = onDownload,
+                modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}"),
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.detail_download_chapter))
+            }
         }
         OutlinedButton(onClick = onClick) {
-            Text("Play")
+            Text(stringResource(R.string.detail_play))
         }
     }
 }

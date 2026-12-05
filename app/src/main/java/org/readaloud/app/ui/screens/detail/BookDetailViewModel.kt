@@ -9,27 +9,38 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import javax.inject.Inject
 
 enum class DetailStatus { Loading, Success, Error }
+
+/** Error kinds mapped to localized strings in the UI. */
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
     val details: BookDetails? = null,
     val isBookmarked: Boolean = false,
     val resumePosition: PlaybackPosition? = null,
-    val errorMessage: String? = null,
+    val downloadedChapterIds: Set<String> = emptySet(),
+    val errorKind: DetailErrorKind? = null,
+    /** akniga fallback: open the book page in a browser when the token flow fails. */
+    val fallbackUrl: String? = null,
 )
 
 @HiltViewModel
 class BookDetailViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val playbackRepository: PlaybackRepository,
+    private val downloadRepository: DownloadRepository,
+    private val chapterDao: ChapterDao,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -49,11 +60,32 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
+        // Download state per chapter, live from Room
+        viewModelScope.launch {
+            chapterDao.observeChapters(bookId, source.name).collect { entities ->
+                _uiState.update {
+                    it.copy(downloadedChapterIds = entities.filter { e -> e.isDownloaded }.map { e -> e.id }.toSet())
+                }
+            }
+        }
+    }
+
+    fun onDownloadAll() {
+        val details = _uiState.value.details ?: return
+        viewModelScope.launch {
+            downloadRepository.downloadBook(bookId, source, details.chapters)
+        }
+    }
+
+    fun onDownloadChapter(chapter: Chapter) {
+        viewModelScope.launch {
+            downloadRepository.downloadChapter(chapter)
+        }
     }
 
     fun load() {
         viewModelScope.launch {
-            _uiState.update { it.copy(status = DetailStatus.Loading, errorMessage = null) }
+            _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null) }
             runCatching { bookRepository.getBookDetails(bookId, source) }
                 .onSuccess { details ->
                     val position = playbackRepository.getPosition(bookId, source)
@@ -66,14 +98,23 @@ class BookDetailViewModel @Inject constructor(
                     }
                 }
                 .onFailure { e ->
+                    // akniga failure ladder: offer the browser fallback when the
+                    // token flow or decryption failed (plan Task 5.4)
+                    val fallback = if (source == BookSource.AKNINGA) {
+                        runCatching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
+                    } else {
+                        null
+                    }
                     _uiState.update {
                         it.copy(
                             status = DetailStatus.Error,
-                            errorMessage = if (e is java.io.IOException) {
-                                "Network error. Check your connection and try again."
-                            } else {
-                                "Could not load this book."
+                            errorKind = when {
+                                e is org.readaloud.app.data.repository.AknigaBookRepository.AknigaUnavailableException ->
+                                    DetailErrorKind.AKNINGA_UNAVAILABLE
+                                e is java.io.IOException -> DetailErrorKind.NETWORK
+                                else -> DetailErrorKind.GENERIC
                             },
+                            fallbackUrl = fallback,
                         )
                     }
                 }

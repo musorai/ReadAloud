@@ -18,13 +18,16 @@ import javax.inject.Inject
 
 enum class SearchStatus { Idle, Loading, Success, Error }
 
+/** Error kinds mapped to localized strings in the UI (ViewModels stay context-free). */
+enum class SearchErrorKind { NETWORK, GENERIC }
+
 data class SearchUiState(
     val source: BookSource = BookSource.LIBRIVOX,
     val query: String = "",
     val activeGenre: String? = null,
     val status: SearchStatus = SearchStatus.Idle,
     val books: List<Book> = emptyList(),
-    val errorMessage: String? = null,
+    val errorKind: SearchErrorKind? = null,
     val canLoadMore: Boolean = false,
     val isLoadingMore: Boolean = false,
     val bookmarkedKeys: Set<String> = emptySet(),
@@ -48,6 +51,7 @@ val VERIFIED_GENRES = listOf(
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val bookRepository: BookRepository,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -56,6 +60,8 @@ class SearchViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var currentPage = 0
 
+    private var sourceInitialized = false
+
     init {
         viewModelScope.launch {
             bookRepository.getBookmarks()
@@ -63,11 +69,26 @@ class SearchViewModel @Inject constructor(
                     _uiState.update { it.copy(bookmarkedKeys = books.map { b -> SearchUiState.bookmarkKey(b) }.toSet()) }
                 }
         }
-        viewModelScope.launch { loadNewReleases() }
+        // Default source from settings: AUTO resolves by device language (ru -> akniga)
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                if (!sourceInitialized) {
+                    sourceInitialized = true
+                    val resolved = when (settings.preferredSource) {
+                        org.readaloud.app.domain.model.SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
+                        org.readaloud.app.domain.model.SourcePreference.AKNINGA -> BookSource.AKNINGA
+                        org.readaloud.app.domain.model.SourcePreference.AUTO ->
+                            if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
+                    }
+                    _uiState.update { it.copy(source = resolved) }
+                    loadNewReleases()
+                }
+            }
+        }
     }
 
     fun onQueryChanged(text: String) {
-        _uiState.update { it.copy(query = text, activeGenre = null) }
+        _uiState.update { it.copy(query = text, activeGenre = null, errorKind = null) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
@@ -95,7 +116,7 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         _uiState.update { it.copy(query = "", activeGenre = genre) }
         viewModelScope.launch {
-            _uiState.update { it.copy(status = SearchStatus.Loading, errorMessage = null, books = emptyList()) }
+            _uiState.update { it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList()) }
             runCatching {
                 bookRepository.search(SearchQuery(query = "", source = _uiState.value.source, genre = genre))
             }.onSuccess { books ->
@@ -108,15 +129,14 @@ class SearchViewModel @Inject constructor(
                 }
                 currentPage = 0
             }.onFailure { e ->
-                _uiState.update { it.copy(status = SearchStatus.Error, errorMessage = friendlyMessage(e)) }
+                _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
             }
         }
     }
 
     fun onSourceSelected(source: BookSource) {
-        // AKNINGA is disabled in the UI until Phase 5; guard anyway
-        if (source == BookSource.AKNINGA) return
         if (_uiState.value.source == source) return
+        sourceInitialized = true // manual choice wins over settings resolution
         _uiState.update { it.copy(source = source) }
         retry()
     }
@@ -172,7 +192,7 @@ class SearchViewModel @Inject constructor(
 
     private suspend fun search(query: String) {
         _uiState.update {
-            it.copy(status = SearchStatus.Loading, errorMessage = null, books = emptyList(), activeGenre = null)
+            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenre = null)
         }
         runCatching {
             bookRepository.search(SearchQuery(query = query, source = _uiState.value.source))
@@ -186,14 +206,14 @@ class SearchViewModel @Inject constructor(
             }
             currentPage = 0
         }.onFailure { e ->
-            _uiState.update { it.copy(status = SearchStatus.Error, errorMessage = friendlyMessage(e)) }
+            _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
         }
     }
 
     private suspend fun loadNewReleases() {
-        _uiState.update { it.copy(status = SearchStatus.Loading, errorMessage = null, books = emptyList(), activeGenre = null) }
+        _uiState.update { it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenre = null) }
         runCatching {
-            bookRepository.getNewReleases()
+            bookRepository.getNewReleases(_uiState.value.source)
         }.onSuccess { books ->
             _uiState.update {
                 it.copy(
@@ -205,13 +225,13 @@ class SearchViewModel @Inject constructor(
             }
             currentPage = 0
         }.onFailure { e ->
-            _uiState.update { it.copy(status = SearchStatus.Error, errorMessage = friendlyMessage(e)) }
+            _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
         }
     }
 
-    private fun friendlyMessage(e: Throwable): String = when {
-        e is java.io.IOException -> "Network error. Check your connection and try again."
-        else -> "Something went wrong. Try again."
+    private fun errorKindOf(e: Throwable): SearchErrorKind = when {
+        e is java.io.IOException -> SearchErrorKind.NETWORK
+        else -> SearchErrorKind.GENERIC
     }
 
     private companion object {

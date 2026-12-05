@@ -25,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import java.util.Locale
 
@@ -53,7 +55,11 @@ fun DownloadsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         // Storage usage header
         Text(
-            text = "${formatBytes(state.usedBytes)} of ${formatBytes(state.limitBytes)} used",
+            text = stringResource(
+                R.string.downloads_storage_used,
+                formatBytes(state.usedBytes),
+                formatBytes(state.limitBytes),
+            ),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -71,7 +77,7 @@ fun DownloadsScreen(
         if (state.items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No downloads yet",
+                    text = stringResource(R.string.downloads_empty),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.testTag(DownloadsTags.EMPTY),
                 )
@@ -134,7 +140,11 @@ private fun DownloadRowItem(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "${row.downloadedChapters}/${row.totalChapters} chapters",
+                    text = stringResource(
+                        R.string.downloads_chapters_progress,
+                        row.downloadedChapters,
+                        row.totalChapters,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag(DownloadsTags.PROGRESS),
                 )
@@ -146,7 +156,7 @@ private fun DownloadRowItem(
                 if (row.isPinned) {
                     Icon(
                         imageVector = Icons.Filled.Lock,
-                        contentDescription = "Pinned",
+                        contentDescription = stringResource(R.string.downloads_pinned),
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary,
                     )
@@ -156,12 +166,14 @@ private fun DownloadRowItem(
         IconButton(onClick = onTogglePin, modifier = Modifier.testTag("${DownloadsTags.PIN}.${row.book.id}")) {
             Icon(
                 imageVector = Icons.Filled.Lock,
-                contentDescription = if (row.isPinned) "Unpin" else "Pin to device",
+                contentDescription = stringResource(
+                    if (row.isPinned) R.string.downloads_unpin else R.string.downloads_pin
+                ),
                 tint = if (row.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         IconButton(onClick = onDelete, modifier = Modifier.testTag("${DownloadsTags.DELETE}.${row.book.id}")) {
-            Icon(Icons.Filled.Delete, contentDescription = "Delete download")
+            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.downloads_delete))
         }
     }
 }

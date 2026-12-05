@@ -15,6 +15,7 @@ fun Book.toEntity(): BookEntity = BookEntity(
     description = description,
     coverUrl = coverUrl,
     durationMs = durationMs,
+    sourceUrl = url,
 )
 
 fun BookEntity.toDomain(): Book = Book(
@@ -26,6 +27,7 @@ fun BookEntity.toDomain(): Book = Book(
     description = description,
     coverUrl = coverUrl,
     durationMs = durationMs,
+    url = sourceUrl,
 )
 
 fun Chapter.toEntity(): ChapterEntity = ChapterEntity(
@@ -36,6 +38,7 @@ fun Chapter.toEntity(): ChapterEntity = ChapterEntity(
     title = title,
     audioUrl = audioUrl,
     durationMs = durationMs,
+    startOffsetMs = startOffsetMs,
 )
 
 fun ChapterEntity.toDomain(): Chapter = Chapter(
@@ -46,4 +49,5 @@ fun ChapterEntity.toDomain(): Chapter = Chapter(
     title = title,
     audioUrl = audioUrl,
     durationMs = durationMs,
+    startOffsetMs = startOffsetMs,
 )

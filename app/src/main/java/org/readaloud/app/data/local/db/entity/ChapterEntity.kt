@@ -27,6 +27,7 @@ data class ChapterEntity(
     val title: String,
     @ColumnInfo(name = "audio_url") val audioUrl: String,
     @ColumnInfo(name = "duration_ms") val durationMs: Long?,
+    @ColumnInfo(name = "start_offset_ms") val startOffsetMs: Long = 0,
     @ColumnInfo(name = "is_downloaded") val isDownloaded: Boolean = false,
     @ColumnInfo(name = "local_path") val localPath: String? = null,
     @ColumnInfo(name = "downloaded_at") val downloadedAt: Long? = null,

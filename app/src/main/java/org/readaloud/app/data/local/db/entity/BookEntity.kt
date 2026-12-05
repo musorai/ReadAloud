@@ -19,6 +19,7 @@ data class BookEntity(
     val description: String?,
     @ColumnInfo(name = "cover_url") val coverUrl: String?,
     @ColumnInfo(name = "duration_ms") val durationMs: Long?,
+    @ColumnInfo(name = "source_url") val sourceUrl: String? = null,
     @ColumnInfo(name = "is_bookmarked") val isBookmarked: Boolean = false,
     @ColumnInfo(name = "is_pinned") val isPinned: Boolean = false,
     @ColumnInfo(name = "last_played_at") val lastPlayedAt: Long? = null,

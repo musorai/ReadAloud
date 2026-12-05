@@ -18,9 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.SourcePreference
 
 // Test tags follow the Phase 7 convention: screen.control
@@ -50,28 +52,31 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel("Default source")
+        SectionLabel(stringResource(R.string.settings_default_source))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SourcePreferenceOption("Auto", settings.preferredSource == SourcePreference.AUTO) {
-                viewModel.onPreferredSource(SourcePreference.AUTO)
-            }
-            SourcePreferenceOption("LibriVox", settings.preferredSource == SourcePreference.LIBRIVOX) {
-                viewModel.onPreferredSource(SourcePreference.LIBRIVOX)
-            }
-            SourcePreferenceOption("Akniga", settings.preferredSource == SourcePreference.AKNINGA) {
-                viewModel.onPreferredSource(SourcePreference.AKNINGA)
-            }
+            SourcePreferenceOption(
+                stringResource(R.string.settings_source_auto),
+                settings.preferredSource == SourcePreference.AUTO,
+            ) { viewModel.onPreferredSource(SourcePreference.AUTO) }
+            SourcePreferenceOption(
+                stringResource(R.string.search_source_librivox),
+                settings.preferredSource == SourcePreference.LIBRIVOX,
+            ) { viewModel.onPreferredSource(SourcePreference.LIBRIVOX) }
+            SourcePreferenceOption(
+                stringResource(R.string.search_source_akniga),
+                settings.preferredSource == SourcePreference.AKNINGA,
+            ) { viewModel.onPreferredSource(SourcePreference.AKNINGA) }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        SectionLabel("Default playback speed")
+        SectionLabel(stringResource(R.string.settings_default_speed))
         ChipRow {
             SPEED_OPTIONS.forEach { speed ->
                 FilterChip(
                     selected = settings.playbackSpeed == speed,
                     onClick = { viewModel.onPlaybackSpeed(speed) },
-                    label = { Text("${speed}x") },
+                    label = { Text(stringResource(R.string.settings_speed_x, speed.toString())) },
                     modifier = Modifier.testTag("${SettingsTags.SPEED_OPTION}.$speed"),
                 )
             }
@@ -79,13 +84,13 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        SectionLabel("Skip interval")
+        SectionLabel(stringResource(R.string.settings_skip_interval))
         ChipRow {
             SKIP_OPTIONS.forEach { seconds ->
                 FilterChip(
                     selected = settings.skipIntervalSeconds == seconds,
                     onClick = { viewModel.onSkipInterval(seconds) },
-                    label = { Text("${seconds}s") },
+                    label = { Text(stringResource(R.string.settings_seconds, seconds)) },
                     modifier = Modifier.testTag("${SettingsTags.SKIP_OPTION}.$seconds"),
                 )
             }
@@ -93,13 +98,13 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        SectionLabel("Download cache limit")
+        SectionLabel(stringResource(R.string.settings_cache_limit))
         ChipRow {
             CACHE_OPTIONS_GB.forEach { gb ->
                 FilterChip(
                     selected = settings.cacheLimitBytes == gb * 1_000_000_000L,
                     onClick = { viewModel.onCacheLimit(gb) },
-                    label = { Text("${gb} GB") },
+                    label = { Text(stringResource(R.string.settings_gb, gb)) },
                     modifier = Modifier.testTag("${SettingsTags.CACHE_OPTION}.$gb"),
                 )
             }
@@ -109,12 +114,12 @@ fun SettingsScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Automatic cleanup", style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_auto_cleanup), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    text = "Evict oldest downloads when the cache limit is reached",
+                    text = stringResource(R.string.settings_auto_cleanup_summary),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -128,14 +133,14 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        SectionLabel("About")
+        SectionLabel(stringResource(R.string.settings_about))
         Text(
-            text = "ReadAloud 0.1.0",
+            text = stringResource(R.string.settings_version, "0.1.0"),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag(SettingsTags.VERSION),
         )
         Text(
-            text = "English audiobooks: librivox.org\nRussian audiobooks: akniga.org",
+            text = stringResource(R.string.settings_sources),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

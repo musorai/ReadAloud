@@ -26,9 +26,12 @@ import javax.inject.Inject
 
 data class PlayerChapter(
     val index: Int,
-    val title: String,
+    val title: String?,
     val durationMs: Long?,
 )
+
+/** Error kinds mapped to localized strings in the UI. */
+enum class PlayerErrorKind { SERVER, NETWORK, GENERIC }
 
 data class PlayerUiState(
     val isConnected: Boolean = false,
@@ -44,7 +47,7 @@ data class PlayerUiState(
     val artworkUrl: String? = null,
     val speed: Float = 1.0f,
     val skipIntervalSeconds: Int = 30,
-    val errorMessage: String? = null,
+    val errorKind: PlayerErrorKind? = null,
     val chapters: List<PlayerChapter> = emptyList(),
 )
 
@@ -75,7 +78,14 @@ class PlayerViewModel @Inject constructor(
 
         override fun onPlayerError(error: PlaybackException) {
             _uiState.update {
-                it.copy(errorMessage = "Playback error: ${error.errorCodeName}")
+                it.copy(
+                    errorKind = when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlayerErrorKind.SERVER
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlayerErrorKind.NETWORK
+                        else -> PlayerErrorKind.GENERIC
+                    }
+                )
             }
         }
     }
@@ -129,7 +139,7 @@ class PlayerViewModel @Inject constructor(
             val item = c.getMediaItemAt(index)
             PlayerChapter(
                 index = index,
-                title = item.mediaMetadata.title?.toString() ?: "Chapter ${index + 1}",
+                title = item.mediaMetadata.title?.toString(),
                 durationMs = null, // per-item duration is not carried on MediaItems
             )
         }
@@ -155,7 +165,7 @@ class PlayerViewModel @Inject constructor(
 
     fun onPlayPauseClick() {
         val c = controller ?: return
-        _uiState.update { it.copy(errorMessage = null) }
+        _uiState.update { it.copy(errorKind = null) }
         if (c.isPlaying) c.pause() else c.play()
     }
 
@@ -211,11 +221,4 @@ class PlayerViewModel @Inject constructor(
         positionPollJob = null
     }
 
-    private val PlaybackException.errorCodeName: String
-        get() = when (errorCode) {
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Server returned an error"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Network connection problem"
-            else -> "Playback failed"
-        }
 }

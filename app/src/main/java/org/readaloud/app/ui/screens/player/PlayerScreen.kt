@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import org.readaloud.app.R
 import java.util.concurrent.TimeUnit
 
 // Test tags follow the Phase 7 convention: screen.control
@@ -114,9 +116,15 @@ fun PlayerScreen(
             return@Column
         }
 
-        state.errorMessage?.let { error ->
+        state.errorKind?.let { kind ->
             Text(
-                text = error,
+                text = stringResource(
+                    when (kind) {
+                        PlayerErrorKind.SERVER -> R.string.detail_error_generic
+                        PlayerErrorKind.NETWORK -> R.string.search_error_network
+                        PlayerErrorKind.GENERIC -> R.string.search_error_generic
+                    }
+                ),
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier
@@ -137,7 +145,7 @@ fun PlayerScreen(
         )
 
         Text(
-            text = state.bookTitle.ifBlank { "Not playing" },
+            text = state.bookTitle.ifBlank { stringResource(R.string.player_not_playing) },
             style = MaterialTheme.typography.titleLarge,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -155,7 +163,12 @@ fun PlayerScreen(
         }
         if (state.chapterCount > 0) {
             Text(
-                text = "Chapter ${state.chapterIndex + 1} of ${state.chapterCount}: ${state.chapterTitle}",
+                text = stringResource(
+                    R.string.player_chapter_label,
+                    state.chapterIndex + 1,
+                    state.chapterCount,
+                    state.chapterTitle,
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -203,7 +216,10 @@ fun PlayerScreen(
                 onClick = viewModel::onSkipBackClick,
                 modifier = Modifier.testTag(PlayerTags.SKIP_BACK),
             ) {
-                Icon(Icons.Filled.Replay10, contentDescription = "Skip back ${state.skipIntervalSeconds} seconds")
+                Icon(
+                    Icons.Filled.Replay10,
+                    contentDescription = stringResource(R.string.player_skip_back, state.skipIntervalSeconds),
+                )
             }
             Button(
                 onClick = viewModel::onPlayPauseClick,
@@ -217,7 +233,9 @@ fun PlayerScreen(
                 } else {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        contentDescription = stringResource(
+                            if (state.isPlaying) R.string.player_pause else R.string.player_play
+                        ),
                         modifier = Modifier.size(36.dp),
                     )
                 }
@@ -226,7 +244,10 @@ fun PlayerScreen(
                 onClick = viewModel::onSkipForwardClick,
                 modifier = Modifier.testTag(PlayerTags.SKIP_FORWARD),
             ) {
-                Icon(Icons.Filled.Forward10, contentDescription = "Skip forward ${state.skipIntervalSeconds} seconds")
+                Icon(
+                    Icons.Filled.Forward10,
+                    contentDescription = stringResource(R.string.player_skip_forward, state.skipIntervalSeconds),
+                )
             }
         }
 
@@ -240,14 +261,14 @@ fun PlayerScreen(
             FilterChip(
                 selected = state.speed != 1.0f,
                 onClick = { showSpeedSheet = true },
-                label = { Text("${state.speed}x") },
+                label = { Text(stringResource(R.string.settings_speed_x, state.speed.toString())) },
                 leadingIcon = { Icon(Icons.Filled.Speed, contentDescription = null) },
                 modifier = Modifier.testTag(PlayerTags.SPEED_BUTTON),
             )
             FilterChip(
                 selected = false,
                 onClick = { showChapterSheet = true },
-                label = { Text("Chapters") },
+                label = { Text(stringResource(R.string.player_chapters)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
                 modifier = Modifier.testTag(PlayerTags.CHAPTERS_BUTTON),
             )
@@ -260,7 +281,7 @@ fun PlayerScreen(
             sheetState = sheetState,
         ) {
             Text(
-                text = "Playback speed",
+                text = stringResource(R.string.player_speed),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -271,7 +292,7 @@ fun PlayerScreen(
                         viewModel.onSpeedSelected(speed)
                         showSpeedSheet = false
                     },
-                    label = { Text("${speed}x") },
+                    label = { Text(stringResource(R.string.settings_speed_x, speed.toString())) },
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("${PlayerTags.SPEED_OPTION}.$speed"),
@@ -286,7 +307,7 @@ fun PlayerScreen(
             sheetState = sheetState,
         ) {
             Text(
-                text = "Chapters",
+                text = stringResource(R.string.player_chapters),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -304,14 +325,14 @@ fun PlayerScreen(
                             modifier = Modifier.padding(end = 12.dp),
                         )
                         Text(
-                            text = chapter.title,
+                            text = chapter.title ?: stringResource(R.string.player_chapter_fallback, chapter.index + 1),
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (chapter.index == state.chapterIndex) {
                             Text(
-                                text = "Now playing",
+                                text = stringResource(R.string.player_now_playing),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(start = 8.dp),

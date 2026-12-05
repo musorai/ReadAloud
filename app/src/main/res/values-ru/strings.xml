@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ReadAloud</string>
+
+    <!-- Navigation -->
+    <string name="nav_search">Поиск</string>
+    <string name="nav_library">Библиотека</string>
+    <string name="nav_downloads">Загрузки</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Search screen -->
+    <string name="search_hint">Поиск аудиокниг</string>
+    <string name="search_source_librivox">LibriVox</string>
+    <string name="search_source_akniga">Akniga</string>
+    <string name="search_no_results">Ничего не найдено</string>
+    <string name="search_retry">Повторить</string>
+    <string name="search_error_network">Ошибка сети. Проверьте подключение и повторите попытку.</string>
+    <string name="search_error_generic">Что-то пошло не так. Попробуйте ещё раз.</string>
+    <string name="search_loading">Поиск…</string>
+    <string name="search_add_bookmark">Добавить в закладки</string>
+    <string name="search_remove_bookmark">Убрать из закладок</string>
+
+    <!-- Book detail -->
+    <string name="detail_play">Слушать</string>
+    <string name="detail_resume">Продолжить</string>
+    <string name="detail_download">Скачать</string>
+    <string name="detail_chapters_count">%1$d глав</string>
+    <string name="detail_download_all">Скачать</string>
+    <string name="detail_download_progress">%1$d/%2$d</string>
+    <string name="detail_download_chapter">Скачать главу</string>
+    <string name="detail_downloaded">Скачано</string>
+    <string name="detail_resume_here">Продолжить здесь</string>
+    <string name="detail_add_bookmark">Добавить в закладки</string>
+    <string name="detail_remove_bookmark">Убрать из закладок</string>
+    <string name="detail_retry">Повторить</string>
+    <string name="detail_error_network">Ошибка сети. Проверьте подключение и повторите попытку.</string>
+    <string name="detail_error_generic">Не удалось загрузить книгу.</string>
+    <string name="detail_error_akniga">akniga.org временно недоступен.</string>
+    <string name="detail_open_in_browser">Открыть на akniga.org</string>
+    <string name="detail_chapter_fallback">Глава %1$d</string>
+
+    <!-- Player -->
+    <string name="player_not_playing">Ничего не воспроизводится</string>
+    <string name="player_chapter_label">Глава %1$d из %2$d: %3$s</string>
+    <string name="player_play">Воспроизвести</string>
+    <string name="player_pause">Пауза</string>
+    <string name="player_skip_back">Отмотать на %1$d секунд</string>
+    <string name="player_skip_forward">Перемотать на %1$d секунд</string>
+    <string name="player_speed">Скорость воспроизведения</string>
+    <string name="player_chapters">Главы</string>
+    <string name="player_now_playing">Сейчас играет</string>
+    <string name="player_chapter_fallback">Глава %1$d</string>
+
+    <!-- Library -->
+    <string name="library_tab_all">Все</string>
+    <string name="library_tab_downloaded">Загруженные</string>
+    <string name="library_empty_title">Пока нет закладок</string>
+    <string name="library_empty_subtitle">Нажмите на значок закладки у любой книге, чтобы сохранить её здесь</string>
+    <string name="library_resume_at">Продолжить с %1$s</string>
+    <string name="library_remove_bookmark">Убрать из закладок</string>
+    <string name="library_removed_toast">«%1$s» удалена из закладок</string>
+    <string name="library_undo">Отменить</string>
+    <string name="library_downloaded_badge">Скачано</string>
+
+    <!-- Downloads -->
+    <string name="downloads_storage_used">Занято %1$s из %2$s</string>
+    <string name="downloads_empty">Загрузок пока нет</string>
+    <string name="downloads_chapters_progress">%1$d/%2$d глав</string>
+    <string name="downloads_delete">Удалить загрузку</string>
+    <string name="downloads_pin">Сохранить на устройстве</string>
+    <string name="downloads_unpin">Убрать закрепление</string>
+    <string name="downloads_pinned">Закреплено</string>
+
+    <!-- Settings -->
+    <string name="settings_default_source">Источник по умолчанию</string>
+    <string name="settings_source_auto">Авто</string>
+    <string name="settings_default_speed">Скорость по умолчанию</string>
+    <string name="settings_skip_interval">Интервал перемотки</string>
+    <string name="settings_cache_limit">Лимит кэша загрузок</string>
+    <string name="settings_auto_cleanup">Автоматическая очистка</string>
+    <string name="settings_auto_cleanup_summary">Удалять самые старые загрузки при достижении лимита</string>
+    <string name="settings_about">О приложении</string>
+    <string name="settings_version">ReadAloud %1$s</string>
+    <string name="settings_sources">Английские аудиокниги: librivox.org\nРусские аудиокниги: akniga.org</string>
+    <string name="settings_seconds">%1$d с</string>
+    <string name="settings_gb">%1$d ГБ</string>
+    <string name="settings_speed_x">%1$sx</string>
+
+    <!-- Common -->
+    <string name="common_retry">Повторить</string>
+    <string name="common_cancel">Отмена</string>
+</resources>

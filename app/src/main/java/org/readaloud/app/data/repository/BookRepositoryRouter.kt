@@ -1,0 +1,43 @@
+package org.readaloud.app.data.repository
+
+import kotlinx.coroutines.flow.Flow
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.repository.BookRepository
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Routes [BookRepository] calls to the per-source implementation. Bookmarks and
+ * cached books live in shared Room tables, so those are source-agnostic and served
+ * by either delegate.
+ */
+@Singleton
+class BookRepositoryRouter @Inject constructor(
+    private val librivox: LibriVoxBookRepository,
+    private val akniga: AknigaBookRepository,
+) : BookRepository {
+
+    private fun repo(source: BookSource): BookRepository = when (source) {
+        BookSource.LIBRIVOX -> librivox
+        BookSource.AKNINGA -> akniga
+    }
+
+    override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)
+
+    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+        repo(source).getBookDetails(bookId, source)
+
+    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> =
+        repo(source).getNewReleases(source, limit)
+
+    override fun getBookmarks(): Flow<List<Book>> = librivox.getBookmarks()
+
+    override suspend fun setBookmarked(book: Book, bookmarked: Boolean) =
+        librivox.setBookmarked(book, bookmarked)
+
+    override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
+        librivox.getCachedBook(bookId, source)
+}
