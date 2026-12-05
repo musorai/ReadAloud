@@ -1,0 +1,60 @@
+# ReadAloud
+
+An Android audiobook app for public-domain sources: **LibriVox** (English) and
+**akniga.org** (Russian). Search, stream, download, and listen with full
+background playback.
+
+## Features
+
+- **Search & browse** - pick a source, search by title/author, browse new releases and genres
+- **Player** - background playback, notification & lock-screen controls, seek bar,
+  skip intervals (10/30/60s), playback speed (0.5x-3x), chapter list with auto-advance
+- **Resume** - playback position remembered per book, across sessions and app restarts
+- **Library** - bookmarks with resume info
+- **Offline** - download books with automatic cache management (size limit + pinning)
+- **English & Russian UI**
+
+## Install
+
+- **Obtainium:** add `https://github.com/musorai/ReadAloud` and track releases
+- **Manual:** download the APK from [Releases](https://github.com/musorai/ReadAloud/releases)
+  and sideload it (APKs are signed with the debug key until a release keystore is set up)
+
+Requires Android 10+ (minSdk 29).
+
+## Build from source
+
+Requirements: JDK 17, Android SDK with platform 37.2 (Android Studio installs these).
+
+```bash
+./gradlew assembleDebug            # debug APK
+./gradlew assembleRelease          # R8-minified release APK (unsigned)
+./gradlew testDebugUnitTest        # unit tests
+./gradlew connectedDebugAndroidTest # instrumented tests (needs a device/emulator)
+```
+
+## Tech stack
+
+Kotlin, Jetpack Compose (Material 3, dynamic color), Hilt, Room, Media3/ExoPlayer,
+WorkManager, Retrofit/OkHttp, Coil, Jsoup. Architecture: MVVM + Repository with
+per-source data implementations behind a router.
+
+## Data sources
+
+- **LibriVox** - official REST API (`librivox.org/api/feed/audiobooks`), audio hosted
+  on archive.org. Search uses anchored title/author prefix queries; see the Phase 2
+  notes in `IMPLEMENTATION_PLAN.md` for verified API quirks.
+- **akniga.org** - no public API. The app uses the site's own player token flow
+  (session cookies + security key + encrypted URL blob), implemented from reverse
+  engineering - see `docs/akniga-token-flow.md`. Personal use only, minimal request
+  volume, no content redistribution. The site can rotate its keys; when that happens
+  the app falls back to opening the book in a browser.
+
+## Project docs
+
+| File | Contents |
+|---|---|
+| `DESIGN.md` | Architecture, data models, screen designs |
+| `IMPLEMENTATION_PLAN.md` | Phase-by-phase plan, status, risks |
+| `docs/akniga-token-flow.md` | Reverse-engineered akniga audio access flow |
+| `docs/e2e-testing.md` | Test guide, control matrix, release verification procedure |
