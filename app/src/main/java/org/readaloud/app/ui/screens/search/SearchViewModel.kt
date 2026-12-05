@@ -24,7 +24,8 @@ enum class SearchErrorKind { NETWORK, GENERIC }
 data class SearchUiState(
     val source: BookSource = BookSource.LIBRIVOX,
     val query: String = "",
-    val activeGenre: String? = null,
+    /** Selected genres (multi-select). Empty = text search / browse mode. */
+    val activeGenres: Set<String> = emptySet(),
     val status: SearchStatus = SearchStatus.Idle,
     val books: List<Book> = emptyList(),
     val errorKind: SearchErrorKind? = null,
@@ -41,11 +42,15 @@ data class SearchUiState(
 }
 
 /**
- * Verified-working genre names only - the API 500s on Mystery, Adventure, Children,
- * Thriller (plan Phase 2, live probe 2026-12-05).
+ * Verified-working genre names only - the LibriVox API 500s on unknown genres
+ * (Mystery, Adventure, Children, Thriller, Fantasy, Horror, Classic, Travel,
+ * Crime, Essay, Short Story, Play, Novel all confirmed 500 on 2026-12-05).
+ * This list is the verified set from live probes; re-probe before extending.
  */
 val VERIFIED_GENRES = listOf(
-    "Drama", "Romance", "Science", "Poetry", "History", "Comedy", "Literary Fiction", "Biography",
+    "Drama", "Romance", "Science", "Poetry", "History", "Comedy",
+    "Literary Fiction", "Biography", "Science Fiction", "Philosophy",
+    "Religion", "Satire",
 )
 
 @HiltViewModel
@@ -88,7 +93,8 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChanged(text: String) {
-        _uiState.update { it.copy(query = text, activeGenre = null, errorKind = null) }
+        // Text search wins over genre selection
+        _uiState.update { it.copy(query = text, activeGenres = emptySet(), errorKind = null) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
@@ -112,24 +118,17 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun onGenreSelected(genre: String) {
+    /** Toggles a genre in the multi-select set; empty set returns to browse mode. */
+    fun onGenreToggled(genre: String) {
         searchJob?.cancel()
-        _uiState.update { it.copy(query = "", activeGenre = genre) }
-        viewModelScope.launch {
-            _uiState.update { it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList()) }
-            runCatching {
-                bookRepository.search(SearchQuery(query = "", source = _uiState.value.source, genre = genre))
-            }.onSuccess { books ->
-                _uiState.update {
-                    it.copy(
-                        status = SearchStatus.Success,
-                        books = books,
-                        canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
-                    )
-                }
-                currentPage = 0
-            }.onFailure { e ->
-                _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
+        val current = _uiState.value.activeGenres
+        val updated = if (genre in current) current - genre else current + genre
+        _uiState.update { it.copy(activeGenres = updated, query = "", errorKind = null) }
+        searchJob = viewModelScope.launch {
+            if (updated.isEmpty()) {
+                loadNewReleases()
+            } else {
+                searchGenres(updated.toList(), page = 0, append = false)
             }
         }
     }
@@ -137,35 +136,39 @@ class SearchViewModel @Inject constructor(
     fun onSourceSelected(source: BookSource) {
         if (_uiState.value.source == source) return
         sourceInitialized = true // manual choice wins over settings resolution
-        _uiState.update { it.copy(source = source) }
+        // Genre chips are LibriVox-specific; clear any genre selection on switch
+        _uiState.update { it.copy(source = source, activeGenres = emptySet()) }
         retry()
     }
 
     fun loadMore() {
         val state = _uiState.value
         if (state.isLoadingMore || !state.canLoadMore) return
-        val genre = state.activeGenre
-        if (genre != null) return // genre browse does not paginate in MVP
         searchJob?.cancel()
+        val genres = state.activeGenres
         searchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMore = true) }
             val page = currentPage + 1
-            runCatching {
-                bookRepository.search(
-                    SearchQuery(query = state.query, source = state.source, page = page)
-                )
-            }.onSuccess { books ->
-                _uiState.update { s ->
-                    val merged = (s.books + books).distinctBy { SearchUiState.bookmarkKey(it) }
-                    s.copy(
-                        books = merged,
-                        isLoadingMore = false,
-                        canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
+            if (genres.isNotEmpty()) {
+                searchGenres(genres.toList(), page = page, append = true)
+            } else {
+                _uiState.update { it.copy(isLoadingMore = true) }
+                runCatching {
+                    bookRepository.search(
+                        SearchQuery(query = state.query, source = state.source, page = page)
                     )
+                }.onSuccess { books ->
+                    _uiState.update { s ->
+                        val merged = (s.books + books).distinctBy { SearchUiState.bookmarkKey(it) }
+                        s.copy(
+                            books = merged,
+                            isLoadingMore = false,
+                            canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
+                        )
+                    }
+                    currentPage = page
+                }.onFailure {
+                    _uiState.update { it.copy(isLoadingMore = false) }
                 }
-                currentPage = page
-            }.onFailure {
-                _uiState.update { it.copy(isLoadingMore = false) }
             }
         }
     }
@@ -175,7 +178,8 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             when {
-                state.activeGenre != null -> onGenreSelected(state.activeGenre!!)
+                state.activeGenres.isNotEmpty() ->
+                    searchGenres(state.activeGenres.toList(), page = 0, append = false)
                 state.query.isBlank() -> loadNewReleases()
                 else -> search(state.query)
             }
@@ -190,9 +194,61 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Searches each selected genre sequentially (polite to the API), merges and
+     * dedupes. Per-genre results are cached individually in the repository.
+     * [append] adds to the existing list (pagination); false replaces it.
+     */
+    private suspend fun searchGenres(genres: List<String>, page: Int, append: Boolean) {
+        if (append) {
+            _uiState.update { it.copy(isLoadingMore = true) }
+        } else {
+            _uiState.update {
+                it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList())
+            }
+        }
+        val source = _uiState.value.source
+        val merged = mutableListOf<Book>()
+        var anyPageFull = false
+        var firstError: Throwable? = null
+        for (genre in genres) {
+            runCatching {
+                bookRepository.search(
+                    SearchQuery(query = "", source = source, genre = genre, page = page)
+                )
+            }.onSuccess { books ->
+                if (books.size >= SearchUiState.PAGE_SIZE) anyPageFull = true
+                merged.addAll(books)
+            }.onFailure { e ->
+                if (firstError == null) firstError = e
+            }
+        }
+        val unique = merged.distinctBy { SearchUiState.bookmarkKey(it) }
+        if (firstError != null && unique.isEmpty()) {
+            _uiState.update {
+                it.copy(status = SearchStatus.Error, errorKind = errorKindOf(firstError!!), isLoadingMore = false)
+            }
+            return
+        }
+        _uiState.update { s ->
+            val books = if (append) {
+                (s.books + unique).distinctBy { SearchUiState.bookmarkKey(it) }
+            } else {
+                unique
+            }
+            s.copy(
+                status = SearchStatus.Success,
+                books = books,
+                isLoadingMore = false,
+                canLoadMore = anyPageFull,
+            )
+        }
+        currentPage = page
+    }
+
     private suspend fun search(query: String) {
         _uiState.update {
-            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenre = null)
+            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenres = emptySet())
         }
         runCatching {
             bookRepository.search(SearchQuery(query = query, source = _uiState.value.source))
@@ -211,7 +267,9 @@ class SearchViewModel @Inject constructor(
     }
 
     private suspend fun loadNewReleases() {
-        _uiState.update { it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenre = null) }
+        _uiState.update {
+            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenres = emptySet())
+        }
         runCatching {
             bookRepository.getNewReleases(_uiState.value.source)
         }.onSuccess { books ->

@@ -68,7 +68,11 @@ class FakeBookRepository : BookRepository {
     var throwOnDetails: Exception? = null
     var lastSearchQuery: SearchQuery? = null
 
+    /** Every search() call, in order - lets tests assert multi-genre query fan-out. */
+    val searchQueries = mutableListOf<SearchQuery>()
+
     override suspend fun search(query: SearchQuery): List<Book> {
+        searchQueries.add(query)
         lastSearchQuery = query
         throwOnSearch?.let { throw it }
         return if (query.query.isBlank()) books else books.filter {

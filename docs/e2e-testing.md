@@ -51,6 +51,9 @@ The instrumented suite runs under `HiltTestRunner`, which swaps in
 | Global | Bottom nav tabs | NavigationE2ETest | L1 |
 | Global | Settings icon | NavigationE2ETest | L1 |
 | Search | Source chips | SearchE2ETest.sourceChipsSwitchSource | L1 |
+| Search | Genre chip bar (scrollable LazyRow) | SearchE2ETest.genreBarScrollsToRevealAllGenres | L1 |
+| Search | Genre multi-select toggle | SearchE2ETest.genreMultiSelectQueriesEachGenreAndToggles | L1 |
+| Search | Genre bar hidden for akniga | SearchE2ETest.genreBarHiddenForAknigaSource | L1 |
 | Search | Search field + typing | SearchE2ETest.typingFiltersResults | L1 |
 | Search | Result row tap | BookDetailE2ETest.tappingResultOpensDetail | L1 |
 | Search | Bookmark toggle | SearchE2ETest.bookmarkTogglePersists | L1 |

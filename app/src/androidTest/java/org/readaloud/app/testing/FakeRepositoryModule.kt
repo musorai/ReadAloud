@@ -71,6 +71,7 @@ object FakeHolder {
             throwOnSearch = null
             throwOnDetails = null
             lastSearchQuery = null
+            searchQueries.clear()
         }
         playbackRepository.run {
             positions.clear()

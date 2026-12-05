@@ -1,9 +1,12 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -77,6 +80,48 @@ class SearchE2ETest {
             "LIBRIVOX:book1" in FakeHolder.bookRepository.bookmarked
         }
         assertTrue("LIBRIVOX:book1" in FakeHolder.bookRepository.bookmarked)
+    }
+
+    @Test
+    fun genreBarScrollsToRevealAllGenres() {
+        // First chips visible immediately
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertExists()
+        // Last verified genre requires scrolling the LazyRow
+        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR)
+            .performScrollToIndex(org.readaloud.app.ui.screens.search.VERIFIED_GENRES.lastIndex)
+        composeRule.onNodeWithTag(
+            "${SearchTags.GENRE_CHIP}.${org.readaloud.app.ui.screens.search.VERIFIED_GENRES.last()}"
+        ).assertExists()
+    }
+
+    @Test
+    fun genreMultiSelectQueriesEachGenreAndToggles() {
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.searchQueries.any { it.genre == "Drama" }
+        }
+        // Comedy (index 5) is outside the LazyRow's composed window; scroll to it
+        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(5)
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.searchQueries.any { it.genre == "Comedy" }
+        }
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").assertIsSelected()
+        // Scroll back to toggle Drama off
+        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(0)
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertIsSelected()
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.searchQueries.count { it.genre == "Comedy" } >= 2
+        }
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertIsNotSelected()
+    }
+
+    @Test
+    fun genreBarHiddenForAknigaSource() {
+        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).assertExists()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_CHIP_AKNINGA).performClick()
+        composeRule.awaitTagGone(SearchTags.GENRE_CHIP_BAR, timeoutMs = 3000)
     }
 
     @Test

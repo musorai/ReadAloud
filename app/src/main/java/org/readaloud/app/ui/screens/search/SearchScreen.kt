@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,7 @@ object SearchTags {
     const val SOURCE_CHIP = "search.sourceChip"
     const val SOURCE_CHIP_AKNINGA = "search.sourceChipAkniga"
     const val FIELD = "search.field"
+    const val GENRE_CHIP_BAR = "search.genreChipBar"
     const val GENRE_CHIP = "search.genreChip"
     const val RESULT_ROW = "search.resultRow"
     const val BOOKMARK_TOGGLE = "search.bookmarkToggle"
@@ -96,20 +98,24 @@ fun SearchScreen(
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         )
 
-        // Genre chips (verified-working genres only)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            VERIFIED_GENRES.take(4).forEach { genre ->
-                FilterChip(
-                    selected = state.activeGenre == genre,
-                    onClick = { viewModel.onGenreSelected(genre) },
-                    label = { Text(genre) },
-                    modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$genre"),
-                )
+        // Genre chips: horizontally scrollable, multi-select, LibriVox only
+        // (the verified genre set is LibriVox-specific; akniga has its own taxonomy)
+        if (state.source == BookSource.LIBRIVOX) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SearchTags.GENRE_CHIP_BAR),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(VERIFIED_GENRES) { genre ->
+                    FilterChip(
+                        selected = genre in state.activeGenres,
+                        onClick = { viewModel.onGenreToggled(genre) },
+                        label = { Text(genre, maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$genre"),
+                    )
+                }
             }
         }
 
