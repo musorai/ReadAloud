@@ -8,4 +8,5 @@
 .externalNativeBuild
 .cxx
 local.properties
-app/build.claude/
+app/build
+.claude/
