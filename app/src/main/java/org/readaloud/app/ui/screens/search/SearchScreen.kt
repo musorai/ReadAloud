@@ -98,24 +98,27 @@ fun SearchScreen(
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         )
 
-        // Genre chips: horizontally scrollable, multi-select, LibriVox only
-        // (the verified genre set is LibriVox-specific; akniga has its own taxonomy)
-        if (state.source == BookSource.LIBRIVOX) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(SearchTags.GENRE_CHIP_BAR),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(VERIFIED_GENRES) { genre ->
-                    FilterChip(
-                        selected = genre in state.activeGenres,
-                        onClick = { viewModel.onGenreToggled(genre) },
-                        label = { Text(genre, maxLines = 1) },
-                        modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$genre"),
-                    )
-                }
+        // Genre/section chips: horizontally scrollable, multi-select.
+        // Options are source-specific: LibriVox verified genres (English) or
+        // akniga sections (original Russian labels).
+        val genreOptions: List<Pair<String, String>> = when (state.source) {
+            BookSource.LIBRIVOX -> VERIFIED_GENRES.map { it to it }
+            BookSource.AKNINGA -> AKNINGA_SECTIONS
+        }
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(SearchTags.GENRE_CHIP_BAR),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(genreOptions) { (value, label) ->
+                FilterChip(
+                    selected = value in state.activeGenres,
+                    onClick = { viewModel.onGenreToggled(value) },
+                    label = { Text(label, maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                )
             }
         }
 

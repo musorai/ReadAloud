@@ -53,6 +53,39 @@ val VERIFIED_GENRES = listOf(
     "Religion", "Satire",
 )
 
+/**
+ * akniga.org sections (slug -> display label). Labels are the site's own Russian
+ * names - shown in the original language, not translated. Scraped from
+ * https://akniga.org/sections/ on 2026-12-05; section pages use the same card
+ * structure as search with pagination at /section/{slug}/pageN/.
+ */
+val AKNINGA_SECTIONS = listOf(
+    "fantasy" to "Фантастика, фэнтези",
+    "detective" to "Детективы, триллеры",
+    "roman" to "Роман, проза",
+    "uzhasy_mistika" to "Ужасы, мистика",
+    "classic" to "Классика",
+    "psihologiya" to "Психология, философия",
+    "audiospektakli" to "Аудиоспектакли",
+    "priklucheniya" to "Приключения",
+    "istoriya" to "История",
+    "ranobe" to "Ранобэ, новеллы",
+    "nauchno_populyarnye" to "Научно-популярное",
+    "humor" to "Юмор, сатира",
+    "spirituality" to "Эзотерика",
+    "business" to "Бизнес",
+    "obuchenie" to "Обучение",
+    "detskie" to "Аудиосказки и рассказы для детей",
+    "biography" to "Биографии, мемуары",
+    "raznoe" to "Разное",
+    "health" to "Медицина, здоровье",
+    "inostrannie" to "На иностранных языках",
+    "religion" to "Религия",
+    "travel" to "Путешествия",
+    "poeziya" to "Поэзия",
+    "skazki" to "Сказки",
+)
+
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val bookRepository: BookRepository,

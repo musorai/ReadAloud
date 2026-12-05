@@ -63,8 +63,8 @@ class AknigaBookRepository @Inject constructor(
         }
 
         val results = if (query.genre != null) {
-            // Genre browse on akniga is not implemented in MVP; fall back to text search
-            scraper.search(query.genre, query.page)
+            // For akniga, genre carries the section slug (e.g. "fantasy")
+            scraper.getSection(query.genre, query.page)
         } else if (query.query.isBlank()) {
             scraper.getUpdated()
         } else {

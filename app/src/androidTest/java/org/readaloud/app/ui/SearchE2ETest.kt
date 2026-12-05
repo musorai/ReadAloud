@@ -118,10 +118,20 @@ class SearchE2ETest {
     }
 
     @Test
-    fun genreBarHiddenForAknigaSource() {
-        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).assertExists()
+    fun genreBarShowsAknigaSectionsWithOriginalLabels() {
+        // Switch to akniga: section chips with the site's original Russian labels
         composeRule.onNodeWithTag(SearchTags.SOURCE_CHIP_AKNINGA).performClick()
-        composeRule.awaitTagGone(SearchTags.GENRE_CHIP_BAR, timeoutMs = 3000)
+        composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
+        composeRule.onNodeWithText("Фантастика, фэнтези").assertExists()
+        // LibriVox genre chips are gone
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertDoesNotExist()
+        // Tapping a section queries the repository with the slug
+        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.fantasy").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.searchQueries.any {
+                it.genre == "fantasy" && it.source == org.readaloud.app.domain.model.BookSource.AKNINGA
+            }
+        }
     }
 
     @Test

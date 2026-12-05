@@ -53,9 +53,24 @@ class AknigaScraper @Inject constructor(
 
     suspend fun search(query: String, page: Int): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
         val url = if (page == 0) {
-            "${AknigaHttpClient.BASE_URL}/search/books/?q=${encode(query)}"
+            "${httpClient.baseUrl}/search/books/?q=${encode(query)}"
         } else {
-            "${AknigaHttpClient.BASE_URL}/search/books/page$page/?q=${encode(query)}"
+            "${httpClient.baseUrl}/search/books/page$page/?q=${encode(query)}"
+        }
+        val html = httpClient.fetchHtml(url)
+        parseListing(html)
+    }
+
+    /**
+     * Browse a section (genre) by slug, e.g. "fantasy", "detskie".
+     * Section pages use the same pageBooks card structure as search,
+     * with pagination at /section/{slug}/pageN/ (verified 2026-12-05).
+     */
+    suspend fun getSection(slug: String, page: Int): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
+        val url = if (page == 0) {
+            "${httpClient.baseUrl}/section/$slug/"
+        } else {
+            "${httpClient.baseUrl}/section/$slug/page$page/"
         }
         val html = httpClient.fetchHtml(url)
         parseListing(html)
