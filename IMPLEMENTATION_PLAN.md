@@ -18,7 +18,22 @@ Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases.
 
 ---
 
-## Phase 8: Navigation Redesign (settled 2026-12-05, pending implementation)
+## Phase 8: Navigation Redesign (settled 2026-12-05, implemented - release verification in progress)
+
+**Implementation status (2026-12-05):** Tasks 8.1-8.6 implemented. Debug-variant
+suite green (the first run's single failure was a test-side text-duplication
+issue, fixed with a mini-player title test tag). Both navigation regression tests
+pass - the dead-tap and stale-screen bugs are gone.
+
+Release-variant automated testing was investigated and abandoned: AGP minifies
+the test APK when testBuildType=release, its R8 reads only dependency consumer
+rules (no project hook for keep rules), and R8 full mode strips Hilt's
+reflectively-loaded test infrastructure (HiltTestApplication loses its
+GeneratedComponentManager interface; AutoValue references another instance).
+The test APK is a harness - minifying it is risk without benefit. Release
+safety is verified instead by: auto-signed release APK (guarded debug-keystore
+signing config) + mandatory manual smoke test of the exact minified artifact
+(procedure in docs/e2e-testing.md) + app keep rules + the debug suite for logic.
 
 ### Motivation - reproduced bugs in the current nav
 

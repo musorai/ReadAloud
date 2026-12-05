@@ -22,4 +22,11 @@ interface BookRepository {
 
     /** Locally cached book row, if any. Used for offline library browsing. */
     suspend fun getCachedBook(bookId: String, source: BookSource): Book?
+
+    /**
+     * Book + chapters from the Room cache only (no network). Used by the Home
+     * hero card and continue list, which must work offline. Null when the book
+     * was never cached.
+     */
+    suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails?
 }

@@ -3,10 +3,21 @@
     <string name="app_name">ReadAloud</string>
 
     <!-- Navigation -->
+    <string name="nav_home">Главная</string>
     <string name="nav_search">Поиск</string>
     <string name="nav_library">Библиотека</string>
     <string name="nav_downloads">Загрузки</string>
     <string name="nav_settings">Настройки</string>
+    <string name="nav_back">Назад</string>
+
+    <!-- Home -->
+    <string name="home_nothing_playing">Сейчас ничего не играет</string>
+    <string name="home_pick_book">Выберите книгу, чтобы начать слушать</string>
+    <string name="home_browse_books">Выбрать книгу</string>
+    <string name="home_continue_listening">Продолжить прослушивание</string>
+    <string name="home_new_releases">Новинки</string>
+    <string name="home_resume">Продолжить</string>
+    <string name="home_chapter_of">Глава %1$d из %2$d</string>
 
     <!-- Search screen -->
     <string name="search_hint">Поиск аудиокниг</string>
@@ -85,6 +96,11 @@
     <string name="settings_seconds">%1$d с</string>
     <string name="settings_gb">%1$d ГБ</string>
     <string name="settings_speed_x">%1$sx</string>
+
+    <!-- Mini player -->
+    <string name="mini_player_play">Воспроизвести</string>
+    <string name="mini_player_pause">Пауза</string>
+    <string name="mini_player_open">Открыть плеер</string>
 
     <!-- Common -->
     <string name="common_retry">Повторить</string>

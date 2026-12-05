@@ -8,20 +8,26 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.DownloadedBook
+import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
-import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.testing.fakeBooks
+import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.downloads.DownloadsTags
 import org.readaloud.app.ui.screens.library.LibraryTags
 
 /**
- * E2E: library screen (plan Phase 7, library rows).
+ * E2E: library tab (Phase 8 redesign).
+ * "All" = everything touched (bookmarks + in-progress + downloaded), deduped
+ * with badges. "Downloaded" = on-device management (former Downloads screen).
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -34,6 +40,14 @@ class LibraryE2ETest {
     @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    @get:Rule
+    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
+        android.Manifest.permission.POST_NOTIFICATIONS
+    )
+
+    private val book1: Book = fakeBooks[0] // LIBRIVOX
+    private val book2: Book = fakeBooks[1] // AKNINGA
+
     @Before
     fun setup() {
         FakeHolder.reset()
@@ -41,30 +55,77 @@ class LibraryE2ETest {
 
     private fun goToLibrary() {
         composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.awaitTag(LibraryTags.TAB_ALL)
     }
 
-    private fun seedBookmarks(vararg books: Book) {
-        FakeHolder.bookRepository.bookmarkedBooks.value = books.toList()
-        books.forEach { FakeHolder.bookRepository.bookmarked.add("${it.source.name}:${it.id}") }
+    private fun seedBookmark(book: Book) {
+        FakeHolder.bookRepository.bookmarkedBooks.value = listOf(book)
+        FakeHolder.bookRepository.bookmarked.add("${book.source.name}:${book.id}")
     }
+
+    private fun seedPosition(book: Book, chapterIndex: Int = 1, progress: Float = 0.4f) {
+        val position = PlaybackPosition(
+            bookId = book.id,
+            bookSource = book.source,
+            chapterId = "${book.id}-ch${chapterIndex + 1}",
+            positionMs = 60_000,
+            updatedAt = System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book,
+                position = position,
+                chapterIndex = chapterIndex,
+                chapterCount = 3,
+                progressFraction = progress,
+                isFinished = false,
+            )
+        )
+        FakeHolder.playbackRepository.seedPosition(position)
+    }
+
+    private fun seedDownload(book: Book, downloaded: Int = 2, total: Int = 3, sizeBytes: Long = 50_000_000) {
+        FakeHolder.downloadRepository.downloads.value = listOf(
+            DownloadedBook(book, downloaded, total, sizeBytes, isPinned = false)
+        )
+        FakeHolder.downloadRepository.stats.value =
+            org.readaloud.app.domain.model.CacheStats(sizeBytes, 2_000_000_000, 1)
+    }
+
+    // --- All tab ---
 
     @Test
-    fun emptyStateShownWithoutBookmarks() {
+    fun emptyStateWithoutBooks() {
         goToLibrary()
         composeRule.onNodeWithTag(LibraryTags.EMPTY).assertExists()
     }
 
     @Test
-    fun bookmarkedBooksListed() {
-        seedBookmarks(fakeBooks[0])
+    fun mergedRowsWithBadges() {
+        seedBookmark(book1)
+        seedPosition(book2)
+        seedDownload(book1)
         goToLibrary()
-        composeRule.awaitTag("${LibraryTags.ROW}.LIBRIVOX.book1")
-        composeRule.onNodeWithText("Test Book One").assertExists()
+        // book1: bookmark + downloaded badge; book2: progress
+        composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag(LibraryTags.DOWNLOAD_BADGE).assertExists()
+        composeRule.onNodeWithTag("${LibraryTags.ROW}.AKNINGA.book2").assertExists()
+        composeRule.onNodeWithTag(LibraryTags.PROGRESS).assertExists()
+        // Chapter label is inside a clickable Row (merged tree absorbs inner tags)
+        composeRule.onNodeWithTag(LibraryTags.CHAPTER_LABEL, useUnmergedTree = true).assertExists()
     }
 
     @Test
-    fun removeBookmarkWithUndo() {
-        seedBookmarks(fakeBooks[0])
+    fun rowTapNavigatesToDetail() {
+        seedBookmark(book1)
+        goToLibrary()
+        composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
+    }
+
+    @Test
+    fun removeBookmarkFromRow() {
+        seedBookmark(book1)
         goToLibrary()
         composeRule.onNodeWithTag("${LibraryTags.REMOVE}.book1").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -72,22 +133,44 @@ class LibraryE2ETest {
         }
     }
 
+    // --- Downloaded tab (former Downloads screen) ---
+
     @Test
-    fun downloadedFilterTab() {
-        seedBookmarks(fakeBooks[0])
+    fun downloadedTabShowsManagement() {
+        seedDownload(book1)
         goToLibrary()
         composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
-        // book1 is not downloaded in the fake -> empty list under Downloaded filter
-        composeRule.onNodeWithTag(LibraryTags.EMPTY).assertExists()
-        composeRule.onNodeWithTag(LibraryTags.TAB_ALL).performClick()
+        composeRule.onNodeWithTag(DownloadsTags.STORAGE_LABEL).assertExists()
         composeRule.onNodeWithText("Test Book One").assertExists()
+        composeRule.onNodeWithText("2/3 chapters").assertExists()
     }
 
     @Test
-    fun rowTapNavigatesToDetail() {
-        seedBookmarks(fakeBooks[0])
+    fun downloadedTabDeleteCallsRepository() {
+        seedDownload(book1)
         goToLibrary()
-        composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").performClick()
-        composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag("${DownloadsTags.DELETE}.book1").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "LIBRIVOX:book1" in FakeHolder.downloadRepository.deletedBooks
+        }
+    }
+
+    @Test
+    fun downloadedTabPinToggle() {
+        seedDownload(book1)
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag("${DownloadsTags.PIN}.book1").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "LIBRIVOX:book1" in FakeHolder.downloadRepository.pinnedBooks
+        }
+    }
+
+    @Test
+    fun downloadedTabEmptyState() {
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag(DownloadsTags.EMPTY).assertExists()
     }
 }

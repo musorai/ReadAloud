@@ -2,7 +2,9 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -13,14 +15,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.downloads.DownloadsTags
 import org.readaloud.app.ui.screens.library.LibraryTags
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.settings.SettingsTags
 
 /**
- * E2E: bottom navigation and settings route (plan Phase 7, navigation rows).
- * Runs against in-memory fakes - no network.
+ * E2E: bottom navigation and settings route (Phase 8).
+ *
+ * Includes regression tests for the two reproduced navigation bugs:
+ * 1. Search tab (start destination) was a dead tap from book detail
+ * 2. Search tab from Settings resurrected a stale screen
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -33,38 +39,112 @@ class NavigationE2ETest {
     @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    @get:Rule
+    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
+        android.Manifest.permission.POST_NOTIFICATIONS
+    )
+
     @Before
     fun setup() {
         FakeHolder.reset()
     }
 
     @Test
-    fun startsOnSearchScreen() {
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+    fun startsOnHomeScreen() {
+        composeRule.awaitTag("nav.home")
+        // Home shows the empty hero and the new releases section
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.EMPTY).assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.NEW_RELEASES_SECTION).assertExists()
     }
 
     @Test
-    fun bottomNavSwitchesToLibrary() {
+    fun bottomNavSwitchesToSearchAndLibrary() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+
         composeRule.onNodeWithTag("nav.library").performClick()
         composeRule.onNodeWithTag(LibraryTags.TAB_ALL).assertExists()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertDoesNotExist()
     }
 
     @Test
-    fun bottomNavSwitchesToDownloads() {
-        composeRule.onNodeWithTag("nav.downloads").performClick()
-        composeRule.onNodeWithTag(DownloadsTags.EMPTY).assertExists()
-    }
-
-    @Test
-    fun settingsOpensFromSearchAndShowsVersion() {
+    fun settingsOpensAndBackReturns() {
         composeRule.onNodeWithTag("nav.settings").performClick()
         composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
+        // Bottom bar is hidden on settings
+        composeRule.onNodeWithTag("nav.search").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.EMPTY).assertExists()
     }
 
+    /**
+     * REGRESSION (bug 1): tapping the Search tab while a book detail is open
+     * used to be a dead tap - the detail stayed. Now it must land on search.
+     */
     @Test
-    fun settingsHiddenOnSettingsScreen() {
+    fun regressionSearchTabFromBookDetailLandsOnSearch() {
+        openBookFromSearch()
+        // Sanity: we are on detail
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertExists()
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertDoesNotExist()
+    }
+
+    /**
+     * REGRESSION (bug 2): search -> book -> library tab -> settings -> search
+     * used to resurrect the stale book detail. Now it must land on search.
+     */
+    @Test
+    fun regressionSearchTabFromSettingsAfterDetailLandsOnSearch() {
+        openBookFromSearch()
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_ALL).assertExists()
         composeRule.onNodeWithTag("nav.settings").performClick()
-        composeRule.onNodeWithTag("nav.settings").assertDoesNotExist()
+        composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
+        composeRule.onNodeWithTag("nav.back").performClick() // back to library
+        // Reopen the exact stale scenario: from library, open search, book, then settings, then search
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        openBookFromSearch()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertExists()
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag("nav.settings").performClick()
+        composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
+        // The critical tap: search tab from settings while a book is buried in the stack
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertDoesNotExist()
+    }
+
+    /** Tapping the current tab's neighbor and returning keeps the search query. */
+    @Test
+    fun searchQuerySurvivesTabSwitch() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.lastSearchQuery?.query == "Test"
+        }
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_ALL).assertExists()
+        composeRule.onNodeWithTag("nav.search").performClick()
+        // Activity-scoped ViewModel: the query text is still in the field
+        composeRule.onNodeWithText("Test").assertExists()
+    }
+
+    /** Downloads tab is gone from the bottom bar; management lives in Library. */
+    @Test
+    fun downloadsManagementLivesInLibraryTab() {
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag(DownloadsTags.STORAGE_LABEL).assertExists()
+    }
+
+    private fun openBookFromSearch() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
+        composeRule.waitForIdle()
     }
 }

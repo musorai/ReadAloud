@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.application)
     // NOTE: no org.jetbrains.kotlin.android plugin - AGP 9 provides built-in Kotlin support
@@ -8,18 +10,35 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Release builds are signed with the standard debug keystore when present, so
+// `assembleRelease` produces an installable APK for sideloading. Replace with a
+// real release keystore before any production distribution; the guard keeps
+// builds working on machines without ~/.android/debug.keystore.
+val debugKeystore = File(System.getProperty("user.home"), ".android/debug.keystore")
+
 android {
     namespace = "org.readaloud.app"
     compileSdk = 37
     // Compose 1.13.1 requires compileSdk 37.1+; AGP 9 resolves the minor version here.
     compileSdkMinor = 2
 
+    signingConfigs {
+        if (debugKeystore.exists()) {
+            create("debugSigned") {
+                storeFile = debugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.0.5"
+        versionCode = 6
+        versionName = "0.0.6"
 
         testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
         vectorDrawables {
@@ -35,6 +54,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (debugKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("debugSigned")
+            }
         }
         debug {
             isMinifyEnabled = false

@@ -3,12 +3,10 @@ package org.readaloud.app.ui.screens.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.PlaybackPosition
@@ -17,19 +15,25 @@ import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import javax.inject.Inject
 
-enum class LibraryFilter { All, Downloaded }
-
-data class LibraryItem(
+/**
+ * Library "All" tab: everything the user has touched - bookmarked, partially
+ * played, or downloaded - deduped into one list. Books with a position sort
+ * first (most recent first), then the rest alphabetically.
+ */
+data class LibraryRow(
     val book: Book,
+    val isBookmarked: Boolean,
     val position: PlaybackPosition?,
-    val isDownloaded: Boolean,
-)
-
-data class LibraryUiState(
-    val filter: LibraryFilter = LibraryFilter.All,
-    val items: List<LibraryItem> = emptyList(),
-    val undoItem: LibraryItem? = null,
-)
+    val chapterIndex: Int?,
+    val chapterCount: Int,
+    val progressFraction: Float?,
+    val downloadedChapters: Int,
+    val totalChapters: Int,
+    val isPinned: Boolean,
+    val sortKey: Long,
+) {
+    val key: String get() = "${book.source.name}:${book.id}"
+}
 
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
@@ -38,59 +42,84 @@ class LibraryViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
 ) : ViewModel() {
 
-    private val filter = MutableStateFlow(LibraryFilter.All)
-    private val undoItem = MutableStateFlow<LibraryItem?>(null)
-
-    val uiState: StateFlow<LibraryUiState> =
+    val rows: StateFlow<List<LibraryRow>> =
         combine(
             bookRepository.getBookmarks(),
-            playbackRepository.observeAllPositions(),
+            playbackRepository.observeContinueListening(includeFinished = true),
             downloadRepository.getDownloadedBooks(),
-            filter,
-            undoItem,
-        ) { bookmarks, positions, downloadedBooks, currentFilter, undo ->
-            val downloadedKeys = downloadedBooks
-                .filter { it.downloadedChapters > 0 }
-                .map { "${it.book.source.name}:${it.book.id}" }
-                .toSet()
+        ) { bookmarks, continueItems, downloads ->
+            val byKey = HashMap<String, LibraryRow>()
 
-            var items = bookmarks.map { book ->
-                LibraryItem(
-                    book = book,
-                    position = positions.firstOrNull { it.bookId == book.id && it.bookSource == book.source },
-                    isDownloaded = "${book.source.name}:${book.id}" in downloadedKeys,
+            downloads.forEach { d ->
+                byKey[d.book.source.name + ":" + d.book.id] = LibraryRow(
+                    book = d.book,
+                    isBookmarked = false,
+                    position = null,
+                    chapterIndex = null,
+                    chapterCount = d.totalChapters,
+                    progressFraction = null,
+                    downloadedChapters = d.downloadedChapters,
+                    totalChapters = d.totalChapters,
+                    isPinned = d.isPinned,
+                    sortKey = 0,
                 )
             }
-            if (currentFilter == LibraryFilter.Downloaded) {
-                items = items.filter { it.isDownloaded }
+            continueItems.forEach { c ->
+                val key = c.book.source.name + ":" + c.book.id
+                val existing = byKey[key]
+                byKey[key] = if (existing != null) {
+                    existing.copy(
+                        position = c.position,
+                        chapterIndex = c.chapterIndex,
+                        chapterCount = c.chapterCount,
+                        progressFraction = c.progressFraction,
+                        sortKey = c.position.updatedAt,
+                    )
+                } else {
+                    LibraryRow(
+                        book = c.book,
+                        isBookmarked = false,
+                        position = c.position,
+                        chapterIndex = c.chapterIndex,
+                        chapterCount = c.chapterCount,
+                        progressFraction = c.progressFraction,
+                        downloadedChapters = 0,
+                        totalChapters = c.chapterCount,
+                        isPinned = false,
+                        sortKey = c.position.updatedAt,
+                    )
+                }
             }
-            LibraryUiState(filter = currentFilter, items = items, undoItem = undo)
-        }.stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5_000),
-            LibraryUiState(),
-        )
+            bookmarks.forEach { b ->
+                val key = b.source.name + ":" + b.id
+                val existing = byKey[key]
+                byKey[key] = if (existing != null) {
+                    existing.copy(isBookmarked = true)
+                } else {
+                    LibraryRow(
+                        book = b,
+                        isBookmarked = true,
+                        position = null,
+                        chapterIndex = null,
+                        chapterCount = 0,
+                        progressFraction = null,
+                        downloadedChapters = 0,
+                        totalChapters = 0,
+                        isPinned = false,
+                        sortKey = 0,
+                    )
+                }
+            }
 
-    fun onFilterSelected(filter: LibraryFilter) {
-        this.filter.value = filter
-    }
+            byKey.values.sortedWith(
+                compareByDescending<LibraryRow> { it.sortKey }
+                    .thenBy { it.book.title }
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun onRemoveBookmark(item: LibraryItem) {
+    fun removeBookmark(book: Book) {
         viewModelScope.launch {
-            bookRepository.setBookmarked(item.book, false)
-            undoItem.value = item
+            bookRepository.setBookmarked(book, false)
         }
-    }
-
-    fun onUndo() {
-        val item = undoItem.value ?: return
-        viewModelScope.launch {
-            bookRepository.setBookmarked(item.book, true)
-            undoItem.value = null
-        }
-    }
-
-    fun onUndoDismissed() {
-        undoItem.value = null
     }
 }

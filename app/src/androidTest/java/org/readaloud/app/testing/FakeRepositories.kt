@@ -4,12 +4,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+
+// (map/update imported above for the live positions flow)
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SearchQuery
@@ -103,34 +106,63 @@ class FakeBookRepository : BookRepository {
 
     override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
         books.firstOrNull { it.id == bookId && it.source == source }
+
+    override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? =
+        books.firstOrNull { it.id == bookId && it.source == source }?.let {
+            BookDetails(book = it, chapters = fakeChapters(bookId, source))
+        }
 }
 
 class FakePlaybackRepository : PlaybackRepository {
-    val positions = mutableMapOf<String, PlaybackPosition>()
+    /**
+     * Live flow backing the positions map. Tests seed via [seedPosition];
+     * collectors (HomeViewModel, MiniPlayerViewModel) re-emit on every change.
+     * A snapshot-per-call flow would miss seeds applied after the VM collected
+     * (the activity launches before FakeHolder.reset runs).
+     */
+    private val positionsState = MutableStateFlow<Map<String, PlaybackPosition>>(emptyMap())
+
     val saveCalls = mutableListOf<PlaybackPosition>()
 
+    /** Seeded by tests that exercise the Home continue-listening list. */
+    val continueItems = MutableStateFlow<List<ContinueItem>>(emptyList())
+
+    fun seedPosition(position: PlaybackPosition) {
+        positionsState.update { it + (key(position) to position) }
+    }
+
+    fun resetAll() {
+        positionsState.value = emptyMap()
+        saveCalls.clear()
+        continueItems.value = emptyList()
+    }
+
     private fun key(p: PlaybackPosition) = "${p.bookSource.name}:${p.bookId}"
+    private fun key(bookId: String, source: BookSource) = "${source.name}:$bookId"
 
     override fun observePosition(bookId: String, source: BookSource): Flow<PlaybackPosition?> =
-        MutableStateFlow(positions[key(PlaybackPosition(bookId, source, "", 0, 0))])
+        positionsState.map { it[key(bookId, source)] }
 
     override suspend fun getPosition(bookId: String, source: BookSource): PlaybackPosition? =
-        positions[key(PlaybackPosition(bookId, source, "", 0, 0))]
+        positionsState.value[key(bookId, source)]
 
     override suspend fun savePosition(position: PlaybackPosition) {
         saveCalls.add(position)
-        positions[key(position)] = position
+        seedPosition(position)
     }
 
     override suspend fun clearPosition(bookId: String, source: BookSource) {
-        positions.remove(key(PlaybackPosition(bookId, source, "", 0, 0)))
+        positionsState.update { it - key(bookId, source) }
     }
 
     override suspend fun getMostRecentPosition(): PlaybackPosition? =
-        positions.values.maxByOrNull { it.updatedAt }
+        positionsState.value.values.maxByOrNull { it.updatedAt }
 
     override fun observeAllPositions(): Flow<List<PlaybackPosition>> =
-        MutableStateFlow(positions.values.toList())
+        positionsState.map { it.values.toList() }
+
+    override fun observeContinueListening(includeFinished: Boolean): Flow<List<ContinueItem>> =
+        continueItems
 }
 
 class FakeDownloadRepository : DownloadRepository {

@@ -73,10 +73,7 @@ object FakeHolder {
             lastSearchQuery = null
             searchQueries.clear()
         }
-        playbackRepository.run {
-            positions.clear()
-            saveCalls.clear()
-        }
+        playbackRepository.resetAll()
         downloadRepository.run {
             downloads.value = emptyList()
             stats.value = org.readaloud.app.domain.model.CacheStats(

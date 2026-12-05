@@ -1,13 +1,18 @@
 package org.readaloud.app.ui.navigation
 
 /**
- * Routes for the app. Player route is added in Phase 3 per IMPLEMENTATION_PLAN.md.
+ * Navigation routes (Phase 8 redesign).
+ *
+ * Tabs: Home (start), Search, Library. Download management lives inside
+ * Library's Downloaded tab - there is no separate Downloads route.
+ *
+ * Pushed flows (no bottom bar interaction): BookDetail, Player, Settings.
+ * The player and settings screens hide the bottom bar entirely.
  */
 sealed class Screen(val route: String) {
+    data object Home : Screen("home")
     data object Search : Screen("search")
     data object Library : Screen("library")
-    data object Downloads : Screen("downloads")
-    data object Settings : Screen("settings")
 
     data object BookDetail : Screen("book/{bookId}/{source}") {
         fun createRoute(bookId: String, source: String): String = "book/$bookId/$source"
@@ -15,5 +20,13 @@ sealed class Screen(val route: String) {
 
     data object Player : Screen("player/{bookId}/{source}") {
         fun createRoute(bookId: String, source: String): String = "player/$bookId/$source"
+    }
+
+    data object Settings : Screen("settings")
+
+    companion object {
+        /** Bottom-bar tab routes, in display order. */
+        val TABS = listOf(Home, Search, Library)
+        val TAB_ROUTES = TABS.map { it.route }.toSet()
     }
 }

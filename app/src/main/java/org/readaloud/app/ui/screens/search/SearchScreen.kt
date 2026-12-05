@@ -58,10 +58,15 @@ object SearchTags {
     const val EMPTY_TEXT = "search.emptyText"
 }
 
+/**
+ * Search tab. The ViewModel is injected activity-scoped by the app shell so
+ * the query, active genres, and results survive tab switches (its nav entry
+ * gets popped when visiting other tabs).
+ */
 @Composable
 fun SearchScreen(
+    viewModel: SearchViewModel,
     onBookClick: (Book) -> Unit,
-    viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()

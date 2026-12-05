@@ -1,0 +1,169 @@
+#!/bin/bash
+# Manual end-to-end smoke test of the release APK on the connected emulator.
+# Walks the flows from docs/e2e-testing.md against the minified artifact.
+# Assertions use visible text / content-desc (uiautomator does not expose
+# Compose testTags). Emulator locale is en-US -> English strings.
+# Usage: scripts/smoke-test-release.sh
+set -u
+ADB=~/Library/Android/sdk/platform-tools/adb
+APK=app/build/outputs/apk/release/app-release.apk
+PASS=0
+FAIL=0
+
+check() { # check <name> <fixed-string> <xml-file>
+  if grep -qF "$2" "$3"; then
+    echo "PASS: $1"; PASS=$((PASS+1))
+  else
+    echo "FAIL: $1 ('$2' not found)"; FAIL=$((FAIL+1))
+  fi
+}
+
+check_absent() {
+  if ! grep -qF "$2" "$3"; then
+    echo "PASS: $1"; PASS=$((PASS+1))
+  else
+    echo "FAIL: $1 ('$2' unexpectedly found)"; FAIL=$((FAIL+1))
+  fi
+}
+
+dump() {
+  $ADB shell uiautomator dump /sdcard/smoke.xml >/dev/null 2>&1
+  $ADB shell cat /sdcard/smoke.xml > "$1" 2>/dev/null
+}
+
+coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> "x y" or NOTFOUND
+  python3 -I -c "
+import sys, re
+xml = open('$1').read()
+m = re.search(r'$2[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+if m:
+    print((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2)
+else:
+    print('NOTFOUND')"
+}
+
+tap_coords() {
+  [ "$1" = "NOTFOUND" ] && { echo "  (tap skipped: NOTFOUND)"; return 1; }
+  set -- $1
+  $ADB shell input tap "$1" "$2"
+}
+
+echo "=== Installing release APK ==="
+$ADB install -r "$APK" 2>&1 | tail -1
+# Fresh app state: clears saved positions so the detail button deterministically
+# says "Play" (not "Resume") and playback state starts clean.
+$ADB shell pm clear org.readaloud.app >/dev/null 2>&1
+$ADB logcat -c -b crash 2>/dev/null
+$ADB logcat -c 2>/dev/null
+$ADB shell am start -n org.readaloud.app/.MainActivity >/dev/null 2>&1
+sleep 10
+
+echo "=== Flow 1: Home launches ==="
+dump /tmp/s1.xml
+check "home: new releases header" "New releases" /tmp/s1.xml
+check "home: bottom tab Home" 'text="Home"' /tmp/s1.xml
+check "home: bottom tab Library" 'text="Library"' /tmp/s1.xml
+check_absent "home: no Downloads tab" 'text="Downloads"' /tmp/s1.xml
+
+echo "=== Flow 2: Search tab ==="
+C=$(coords_of /tmp/s1.xml 'text="Search"')
+tap_coords "$C"; sleep 3
+dump /tmp/s2.xml
+check "search: field label" "Search audiobooks" /tmp/s2.xml
+check "search: genre chip Drama" 'text="Drama"' /tmp/s2.xml
+
+echo "=== Flow 3: book detail ==="
+C=$(coords_of /tmp/s2.xml 'text="Search audiobooks"')
+tap_coords "$C"; sleep 1
+$ADB shell input text "count"; sleep 5
+dump /tmp/s3.xml
+check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" /tmp/s3.xml
+C=$(coords_of /tmp/s3.xml 'text="Count of Monte Cristo"')
+tap_coords "$C"; sleep 5
+dump /tmp/s4.xml
+check "detail: title" "Count of Monte Cristo" /tmp/s4.xml
+check "detail: chapters count" "chapters" /tmp/s4.xml
+# Button reads "Play" fresh, "Resume" when a saved position exists - accept both
+C=$(coords_of /tmp/s4.xml 'text="Play"')
+[ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s4.xml 'text="Resume"')
+if [ "$C" != "NOTFOUND" ]; then echo "PASS: detail: play/resume button"; PASS=$((PASS+1)); else echo "FAIL: detail: play/resume button"; FAIL=$((FAIL+1)); fi
+check "detail: back arrow" 'content-desc="Back"' /tmp/s4.xml
+
+echo "=== Flow 4: play -> player ==="
+tap_coords "$C"; sleep 3
+# notification permission dialog may appear AFTER the tap - check the post-tap dump
+dump /tmp/s5.xml
+C=$(coords_of /tmp/s5.xml 'text="Allow"')
+if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; dump /tmp/s5.xml; fi
+check "player: book title" "Count of Monte Cristo" /tmp/s5.xml
+check "player: chapters button" 'text="Chapters"' /tmp/s5.xml
+check "player: back arrow" 'content-desc="Back"' /tmp/s5.xml
+check_absent "player: bottom bar hidden (no Library tab)" 'text="Library"' /tmp/s5.xml
+
+echo "=== Flow 5: player back -> detail ==="
+C=$(coords_of /tmp/s5.xml 'content-desc="Back"')
+tap_coords "$C"; sleep 3
+dump /tmp/s6.xml
+check "back on detail: chapters" "chapters" /tmp/s6.xml
+check "detail: bottom bar visible" 'text="Library"' /tmp/s6.xml
+
+echo "=== Flow 6: mini-player on search ==="
+$ADB shell input keyevent KEYCODE_BACK; sleep 3
+dump /tmp/s7.xml
+check "mini-player: title shown" "Count of Monte Cristo" /tmp/s7.xml
+check "mini-player: play/pause control" 'content-desc="Pause"' /tmp/s7.xml
+C=$(python3 -I -c "
+import re
+xml = open('/tmp/s7.xml').read()
+# mini-player sits above the bottom bar: find the Pause control's y, tap left of it
+m = re.search(r'content-desc=\"Pause\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
+if m:
+    y = (int(m.group(2))+int(m.group(4)))//2
+    print(300, y)
+else:
+    print('NOTFOUND')")
+tap_coords "$C"; sleep 3
+dump /tmp/s8.xml
+check "mini-player tap opens player" 'text="Chapters"' /tmp/s8.xml
+C=$(coords_of /tmp/s8.xml 'content-desc="Back"')
+tap_coords "$C"; sleep 2
+
+echo "=== Flow 7: settings flow ==="
+# Flow 6 ends on a tab screen (gear visible); back once only if the gear is absent.
+dump /tmp/s9.xml
+C=$(coords_of /tmp/s9.xml 'content-desc="Settings"')
+if [ "$C" = "NOTFOUND" ]; then
+  $ADB shell input keyevent KEYCODE_BACK; sleep 2
+  dump /tmp/s9.xml
+  C=$(coords_of /tmp/s9.xml 'content-desc="Settings"')
+fi
+tap_coords "$C"; sleep 3
+dump /tmp/s10.xml
+check "settings: rendered" "Default source" /tmp/s10.xml
+check_absent "settings: no bottom bar" 'text="Library"' /tmp/s10.xml
+check "settings: back arrow" 'content-desc="Back"' /tmp/s10.xml
+C=$(coords_of /tmp/s10.xml 'content-desc="Back"')
+tap_coords "$C"; sleep 2
+
+echo "=== Flow 8: library tabs ==="
+C=$(coords_of /tmp/s9.xml 'text="Library"')
+[ "$C" = "NOTFOUND" ] && { dump /tmp/s11.xml; C=$(coords_of /tmp/s11.xml 'text="Library"'); }
+tap_coords "$C"; sleep 3
+dump /tmp/s12.xml
+check "library: All tab" 'text="All"' /tmp/s12.xml
+check "library: Downloaded tab" 'text="Downloaded"' /tmp/s12.xml
+
+echo "=== Flow 9: crash buffer ==="
+# Count only crashes in the app's process - uiautomator's own UiAutomation
+# conflicts ("already registered") are harness artifacts, not app crashes.
+CRASHES=$($ADB logcat -b crash -d 2>/dev/null | grep -A1 "FATAL EXCEPTION" | grep -c "Process: org.readaloud.app")
+if [ "$CRASHES" = "0" ]; then
+  echo "PASS: zero app crashes"; PASS=$((PASS+1))
+else
+  echo "FAIL: $CRASHES app crashes"; FAIL=$((FAIL+1))
+  $ADB logcat -b crash -d 2>/dev/null | grep -A8 "FATAL EXCEPTION" | grep -B1 -A7 "org.readaloud.app" | head -15
+fi
+
+echo ""
+echo "=== SMOKE RESULT: $PASS passed, $FAIL failed ==="
+[ "$FAIL" = "0" ] && echo "RELEASE SMOKE TEST GREEN" || echo "RELEASE SMOKE TEST FAILED"

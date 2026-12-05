@@ -6,11 +6,16 @@ background playback.
 
 ## Features
 
-- **Search & browse** - pick a source, search by title/author, browse new releases and genres
+- **Home** - current book at a glance with lock-screen-style controls, a
+  "Continue listening" list of unfinished books, and new releases
+- **Search & browse** - pick a source, search by title/author, browse new releases
+  and genres (LibriVox) or sections (akniga)
 - **Player** - background playback, notification & lock-screen controls, seek bar,
   skip intervals (10/30/60s), playback speed (0.5x-3x), chapter list with auto-advance
+- **Mini-player** - persistent slim player above the navigation while you browse
 - **Resume** - playback position remembered per book, across sessions and app restarts
-- **Library** - bookmarks with resume info
+- **Library** - everything you've touched: bookmarks, in-progress books with progress,
+  and downloaded books with storage management
 - **Offline** - download books with automatic cache management (size limit + pinning)
 - **English & Russian UI**
 

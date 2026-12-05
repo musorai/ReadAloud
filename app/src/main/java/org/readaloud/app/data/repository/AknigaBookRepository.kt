@@ -151,6 +151,12 @@ class AknigaBookRepository @Inject constructor(
     override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
         bookDao.getById(bookId, source.name)?.toDomain()
 
+    override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
+        val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
+        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        return BookDetails(book = book, chapters = chapters)
+    }
+
     override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> {
         require(source == BookSource.AKNINGA) { "AknigaBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.AKNINGA.name}:updated:$limit"

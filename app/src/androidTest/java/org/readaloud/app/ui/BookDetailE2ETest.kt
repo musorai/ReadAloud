@@ -48,9 +48,13 @@ class BookDetailE2ETest {
     }
 
     private fun openFirstBook() {
+        composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
+        // Let the navigation transition finish; mid-transition both the search
+        // row and the detail title are composed, breaking text assertions.
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -84,6 +88,21 @@ class BookDetailE2ETest {
         // The "connecting" spinner is transient (the controller can connect within
         // one frame), so wait directly for the steady-state transport controls.
         composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE, timeoutMs = 15_000)
+        // Player is immersive: back arrow present, bottom bar hidden (Phase 8)
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.BACK).assertExists()
+        composeRule.onNodeWithTag("nav.search").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav.library").assertDoesNotExist()
+    }
+
+    @Test
+    fun playerBackReturnsToDetail() {
+        openFirstBook()
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE, timeoutMs = 15_000)
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.BACK).performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        // Bottom bar returns with the detail screen
+        composeRule.onNodeWithTag("nav.search").assertExists()
     }
 
     @Test

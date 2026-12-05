@@ -40,4 +40,7 @@ class BookRepositoryRouter @Inject constructor(
 
     override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
         librivox.getCachedBook(bookId, source)
+
+    override suspend fun getCachedDetails(bookId: String, source: BookSource) =
+        librivox.getCachedDetails(bookId, source)
 }

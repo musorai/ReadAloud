@@ -25,6 +25,7 @@ import org.readaloud.app.ui.screens.search.SearchTags
 
 /**
  * E2E: search screen controls against fakes (plan Phase 7, search rows).
+ * Search is no longer the start destination - tests switch to it via the tab.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -37,20 +38,31 @@ class SearchE2ETest {
     @get:Rule(order = 1)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    @get:Rule
+    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
+        android.Manifest.permission.POST_NOTIFICATIONS
+    )
+
     @Before
     fun setup() {
         FakeHolder.reset()
     }
 
-    @Test
-    fun showsNewReleasesOnLaunch() {
+    private fun goToSearch() {
+        composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.awaitTag(SearchTags.FIELD)
+    }
+
+    @Test
+    fun showsNewReleasesAfterTabSwitch() {
+        goToSearch()
         composeRule.onNodeWithText("Test Book One").assertExists()
         composeRule.onNodeWithText("Тестовая книга Два").assertExists()
     }
 
     @Test
     fun typingFiltersResults() {
+        goToSearch()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.onNodeWithText("Test Book One").assertExists()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -60,7 +72,7 @@ class SearchE2ETest {
 
     @Test
     fun sourceChipsSwitchSource() {
-        // Type a query first so switching sources triggers a search (not a browse reload)
+        goToSearch()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.lastSearchQuery?.source ==
@@ -75,6 +87,7 @@ class SearchE2ETest {
 
     @Test
     fun bookmarkTogglePersists() {
+        goToSearch()
         composeRule.onNodeWithTag("${SearchTags.BOOKMARK_TOGGLE}.LIBRIVOX.book1").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             "LIBRIVOX:book1" in FakeHolder.bookRepository.bookmarked
@@ -84,9 +97,8 @@ class SearchE2ETest {
 
     @Test
     fun genreBarScrollsToRevealAllGenres() {
-        // First chips visible immediately
+        goToSearch()
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertExists()
-        // Last verified genre requires scrolling the LazyRow
         composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR)
             .performScrollToIndex(org.readaloud.app.ui.screens.search.VERIFIED_GENRES.lastIndex)
         composeRule.onNodeWithTag(
@@ -96,18 +108,17 @@ class SearchE2ETest {
 
     @Test
     fun genreMultiSelectQueriesEachGenreAndToggles() {
+        goToSearch()
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.searchQueries.any { it.genre == "Drama" }
         }
-        // Comedy (index 5) is outside the LazyRow's composed window; scroll to it
         composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(5)
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.searchQueries.any { it.genre == "Comedy" }
         }
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").assertIsSelected()
-        // Scroll back to toggle Drama off
         composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(0)
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertIsSelected()
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
@@ -119,13 +130,11 @@ class SearchE2ETest {
 
     @Test
     fun genreBarShowsAknigaSectionsWithOriginalLabels() {
-        // Switch to akniga: section chips with the site's original Russian labels
+        goToSearch()
         composeRule.onNodeWithTag(SearchTags.SOURCE_CHIP_AKNINGA).performClick()
         composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
         composeRule.onNodeWithText("Фантастика, фэнтези").assertExists()
-        // LibriVox genre chips are gone
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertDoesNotExist()
-        // Tapping a section queries the repository with the slug
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.fantasy").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.searchQueries.any {
@@ -137,7 +146,7 @@ class SearchE2ETest {
     @Test
     fun errorStateShowsRetry() {
         FakeHolder.bookRepository.throwOnSearch = java.io.IOException("test")
-        // trigger a search to hit the error path; debounce is 300ms so wait for the node
+        goToSearch()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("anything")
         composeRule.awaitTag(SearchTags.RETRY)
         composeRule.onNodeWithTag(SearchTags.ERROR_TEXT).assertExists()
@@ -146,9 +155,9 @@ class SearchE2ETest {
     @Test
     fun retryRecoversAfterError() {
         FakeHolder.bookRepository.throwOnSearch = java.io.IOException("test")
+        goToSearch()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("anything")
         composeRule.awaitTag(SearchTags.RETRY)
-        // clear the failure and retry
         FakeHolder.bookRepository.throwOnSearch = null
         composeRule.onNodeWithTag(SearchTags.RETRY).performClick()
         composeRule.awaitTagGone(SearchTags.RETRY, timeoutMs = 3000)

@@ -239,22 +239,42 @@ enum class BookSource { LIBRIVOX, AKNINGA }
 - Delete option per book
 - Auto-cleanup settings
 
-## Navigation
+## Navigation (Phase 8 redesign)
 
 ```kotlin
 sealed class Screen {
+    // Bottom-bar tabs
+    object Home : Screen()       // start destination
     object Search : Screen()
+    object Library : Screen()    // "All" + "Downloaded" tabs inside
+    // Pushed flows (no bottom bar interaction)
     data class BookDetail(val bookId: String, val source: BookSource) : Screen()
-    data class Player(val bookId: String) : Screen()
-    object Library : Screen()
-    object Downloads : Screen()
+    data class Player(val bookId: String, val source: BookSource) : Screen()
+    object Settings : Screen()
 }
 ```
 
-Bottom navigation bar with:
-- Search (home)
-- Library (bookmarks)
-- Downloads
+Bottom navigation bar: **Home / Search / Library**. Downloads management lives
+inside Library's "Downloaded" tab (no separate tab).
+
+- **Home**: hero card for the current/last-played book (cover, title, chapter,
+  seek, skip, play/pause - lock-screen-style controls), "Continue listening"
+  list (books with a saved position, auto-dropped near the end), "New releases"
+  for the preferred source.
+- **Tab semantics**: tapping a tab on the back stack pops everything above it
+  (tab state survives); tapping a non-stacked tab pops pushed flows above the
+  last visited tab and pushes the new tab. Implemented with explicit
+  popBackStack/navigate - deliberately NOT the
+  `popUpTo{saveState} + launchSingleTop + restoreState` pattern, which caused
+  dead taps and stale-screen resurrection in Navigation Compose 2.10.
+- **Bottom bar visibility**: hidden on Player (immersive, own back arrow) and
+  Settings (full-screen flow, back arrow). Visible on tabs and BookDetail.
+- **Mini-player**: slim bar above the bottom tabs whenever a book is loaded and
+  the screen is neither Home nor the Player. Tap opens the full player.
+- **Settings**: gear icon in every tab's top bar; full-screen flow with back
+  arrow; not a peer of the tabs.
+- **Search state**: SearchViewModel is activity-scoped (not nav-entry-scoped)
+  so the query, active genres, and results survive tab switches.
 
 ## Data Persistence
 

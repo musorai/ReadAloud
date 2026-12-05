@@ -48,8 +48,23 @@ The instrumented suite runs under `HiltTestRunner`, which swaps in
 
 | Screen | Control | Test | Level |
 |---|---|---|---|
-| Global | Bottom nav tabs | NavigationE2ETest | L1 |
-| Global | Settings icon | NavigationE2ETest | L1 |
+| Global | Bottom nav tabs (Home/Search/Library) | NavigationE2ETest.bottomNavSwitchesToSearchAndLibrary | L1 |
+| Global | **REGRESSION: Search tab from book detail** (dead-tap bug) | NavigationE2ETest.regressionSearchTabFromBookDetailLandsOnSearch | L1 |
+| Global | **REGRESSION: Search tab from Settings after detail** (stale-screen bug) | NavigationE2ETest.regressionSearchTabFromSettingsAfterDetailLandsOnSearch | L1 |
+| Global | Search query survives tab switch | NavigationE2ETest.searchQuerySurvivesTabSwitch | L1 |
+| Global | Settings icon + back returns | NavigationE2ETest.settingsOpensAndBackReturns | L1 |
+| Global | Downloads management lives in Library | NavigationE2ETest.downloadsManagementLivesInLibraryTab | L1 |
+| Home | Empty hero + browse button | HomeE2ETest.emptyHeroShownWithoutPosition | L1 |
+| Home | Browse button switches to Search | HomeE2ETest.browseButtonSwitchesToSearch | L1 |
+| Home | New releases section + card tap | HomeE2ETest.newReleasesShownFromPreferredSource / newReleaseTapOpensDetail | L1 |
+| Home | Hero card with controls (seek/skip/play) | HomeE2ETest.heroShownWithSeededPosition | L1 |
+| Home | Hero chapter label | HomeE2ETest.heroChapterLabelShown | L1 |
+| Home | Continue row tap resumes + opens player | HomeE2ETest.continueListShownAndTapOpensPlayer | L1 |
+| Mini-player | Hidden without book / hidden on Home | MiniPlayerE2ETest.hiddenWithoutLoadedBook, HomeE2ETest.miniPlayerHiddenOnHome | L1 |
+| Mini-player | Visible on Search with book + title | MiniPlayerE2ETest.visibleOnSearchWithLoadedBook | L1 |
+| Mini-player | Tap opens player | MiniPlayerE2ETest.tapOpensPlayer | L1 |
+| Mini-player | Hidden on player screen | MiniPlayerE2ETest.hiddenOnPlayerScreen | L1 |
+| Mini-player | Play/pause button | MiniPlayerE2ETest.playPauseButtonOnMiniPlayer | L1 |
 | Search | Source chips | SearchE2ETest.sourceChipsSwitchSource | L1 |
 | Search | Genre chip bar (scrollable LazyRow) | SearchE2ETest.genreBarScrollsToRevealAllGenres | L1 |
 | Search | Genre multi-select toggle | SearchE2ETest.genreMultiSelectQueriesEachGenreAndToggles | L1 |
@@ -58,7 +73,8 @@ The instrumented suite runs under `HiltTestRunner`, which swaps in
 | Search | Result row tap | BookDetailE2ETest.tappingResultOpensDetail | L1 |
 | Search | Bookmark toggle | SearchE2ETest.bookmarkTogglePersists | L1 |
 | Search | Error state + retry | SearchE2ETest.errorStateShowsRetry / retryRecoversAfterError | L1 |
-| Detail | Play (fresh/resume) | BookDetailE2ETest.playNavigatesToPlayer | L1 |
+| Detail | Play (fresh/resume) + player immersive | BookDetailE2ETest.playNavigatesToPlayer | L1 |
+| Detail | Player back returns to detail | BookDetailE2ETest.playerBackReturnsToDetail | L1 |
 | Detail | Bookmark toggle | BookDetailE2ETest.detailBookmarkToggles | L1 |
 | Detail | Chapter rows | BookDetailE2ETest.detailShowsChapters | L1 |
 | Detail | Download all | BookDetailE2ETest.downloadAllEnqueues | L1 |
@@ -67,10 +83,11 @@ The instrumented suite runs under `HiltTestRunner`, which swaps in
 | Player | Seek | PlaybackServiceIntegrationTest.seekWithinChapter | L2 |
 | Player | Auto-advance + position save | PlaybackServiceIntegrationTest.autoAdvanceToNextChapter | L2 |
 | Player | Queue from repository | PlaybackServiceIntegrationTest.queueLoadedFromRepository | L2 |
-| Library | Empty state / listing | LibraryE2ETest | L1 |
-| Library | Remove + filter tabs + row tap | LibraryE2ETest | L1 |
-| Downloads | Empty / progress rows | DownloadsE2ETest | L1 |
-| Downloads | Delete / pin | DownloadsE2ETest | L1 |
+| Player | akniga offset clipping | PlaybackServiceIntegrationTest.aknigaOffsetChaptersClipAtRangeEndsAndAutoAdvance | L2 |
+| Library | Empty state | LibraryE2ETest.emptyStateWithoutBooks | L1 |
+| Library | Merged rows with badges (All tab) | LibraryE2ETest.mergedRowsWithBadges | L1 |
+| Library | Row tap / remove bookmark | LibraryE2ETest | L1 |
+| Library | Downloaded tab: management, delete, pin, empty | LibraryE2ETest.downloadedTab* | L1 |
 | Settings | All controls persist | SettingsE2ETest | L1 |
 | DAO layer | Books/positions/search cache | BookDaoTest, PlaybackPositionDaoTest, SearchCacheDaoTest | instrumented |
 
@@ -87,24 +104,53 @@ These controls cannot be honestly automated; verify them by hand before each rel
 | Offline download resume (Range) | Needs a real flaky network | Kill wifi mid-download, reconnect, verify resume |
 | DDoS-Guard challenge behavior | Live-site dependent, non-deterministic | Manual probe of the akniga token flow when reports arrive |
 
+## Release-variant automated tests: investigated, not viable (2026-12-05)
+
+Running the instrumented suite against the minified release variant
+(`testBuildType = "release"`) was attempted and abandoned. The **app** APK
+minifies fine, but AGP also minifies the **test APK**, and its R8 config only
+reads dependency consumer rules - there is no project-level hook to add keep
+rules. R8 full mode then strips Hilt's reflectively-loaded test infrastructure
+(`HiltTestApplication` loses its `GeneratedComponentManager` interface; the
+AutoValue reference from Hilt's testing artifact is another instance). Each
+stripped class crashes the instrumentation process before any test runs, and
+fixing them one-by-one is unbounded whack-a-mole with no rule-injection point.
+
+The test APK is a harness - minifying it adds risk with no benefit. Release
+safety is instead verified by the mandatory manual smoke test below on the
+exact minified artifact, plus the app's keep rules (serialization, Room,
+Media3) and the debug suite covering all app logic.
+
 ## Release build verification (mandatory before publishing)
 
 The instrumented suite runs against the DEBUG build. Debug builds automatically get
 the INTERNET permission from AGP; release builds do not. A manifest that omits a
 permission therefore passes all tests and crashes only in the release artifact.
 
+Release builds are auto-signed with the debug keystore via a guarded signing
+config, so `assembleRelease` produces an installable APK directly.
+
 **Rule: never publish a release APK without a runtime smoke test of that exact
-artifact** (install the signed release APK on an emulator, launch, browse, play):
+artifact** (install the release APK on an emulator, then walk the flows):
 
 ```bash
 ./gradlew assembleRelease
-# sign with the release/debug key, then:
-adb install -r ReadAloud-x.y.z.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
 adb shell am start -n org.readaloud.app/.MainActivity
 adb logcat -b crash -d          # must be empty
-# verify: search loads real data, a book opens with chapters, playback plays
-# offline check: adb shell svc wifi disable && svc data disable, force-stop, relaunch
 ```
+
+Smoke flows (via adb input taps + `uiautomator dump` assertions):
+1. App launches on Home; hero/empty state renders; new releases load
+2. Tab switch Search -> type query -> results render
+3. Book detail opens; chapters listed
+4. Play -> player renders; media session PLAYING (real audio)
+5. Player back arrow returns; bottom bar hidden on player, visible elsewhere
+6. Mini-player appears on Search when a book is loaded; tap opens player
+7. Settings: gear opens it full-screen (no bottom bar); back arrow returns
+8. Library: All tab lists touched books; Downloaded tab shows management
+9. Offline check: `adb shell svc wifi disable && svc data disable`, force-stop,
+   relaunch - cached content renders, no crash
 
 History: v0.0.1 shipped without INTERNET in the manifest and crashed on every
 launch (SecurityException from DNS on a background dispatcher). Caught only when

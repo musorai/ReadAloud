@@ -1,8 +1,10 @@
 package org.readaloud.app.ui.navigation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -16,11 +18,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalContext
-import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -30,107 +31,193 @@ import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackService
-import org.readaloud.app.ui.screens.PlaceholderScreen
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
-import org.readaloud.app.ui.screens.downloads.DownloadsScreen
+import org.readaloud.app.ui.screens.home.HomeScreen
 import org.readaloud.app.ui.screens.library.LibraryScreen
+import org.readaloud.app.ui.screens.miniplayer.MiniPlayer
+import org.readaloud.app.ui.screens.miniplayer.MiniPlayerViewModel
 import org.readaloud.app.ui.screens.player.PlayerScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
+import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.settings.SettingsScreen
 
 /**
- * App shell: bottom navigation (Search / Library / Downloads) with a settings
- * action in the top bar. Screens are placeholders until their implementation phases.
+ * App shell (Phase 8 redesign).
+ *
+ * Bottom bar: Home / Search / Library. Download management lives inside
+ * Library's Downloaded tab. The bar (and the mini-player above it) hide on
+ * the player and settings routes.
+ *
+ * Tab semantics (replaces the broken saveState/restoreState pattern):
+ * - tapping a tab that is on the back stack pops everything above it
+ *   (its state survives);
+ * - tapping a tab that is not on the stack pops back to the last visited tab
+ *   (dropping pushed detail/player/settings) and pushes the new tab.
+ * No launchSingleTop, no saveState/restoreState - those flags caused dead
+ * taps and stale-screen resurrection in Navigation Compose 2.10.
  */
 @Composable
-fun ReadAloudApp() {
+fun ReadAloudApp(
+    searchViewModel: SearchViewModel,
+    miniPlayerViewModel: MiniPlayerViewModel,
+) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentDestination = backStackEntry?.destination
+    val currentRoute = backStackEntry?.destination?.route
 
-    val topBars = mapOf(
-        Screen.Search.route to stringResource(R.string.nav_search),
-        Screen.Library.route to stringResource(R.string.nav_library),
-        Screen.Downloads.route to stringResource(R.string.nav_downloads),
-        Screen.Settings.route to stringResource(R.string.nav_settings),
-    )
+    val isPlayer = currentRoute == Screen.Player.route
+    val isSettings = currentRoute == Screen.Settings.route
+    val isDetail = currentRoute == Screen.BookDetail.route
+    val showBottomBar = !isPlayer && !isSettings
+
+    val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
+    val showMiniPlayer = showBottomBar &&
+        currentRoute != Screen.Home.route &&
+        miniPlayerState.hasBook
+
+    fun openBook(bookId: String, source: String) {
+        navController.navigate(Screen.BookDetail.createRoute(bookId, source))
+    }
+
+    fun onTabSelected(tabRoute: String) {
+        val routes = navController.currentBackStack.value.map { it.destination.route.orEmpty() }
+        if (routes.contains(tabRoute)) {
+            // Tab is on the stack: pop everything above it (state survives)
+            navController.popBackStack(tabRoute, inclusive = false)
+        } else {
+            // Pop pushed flows above the last visited tab, then push the new tab
+            val lastTab = routes.indexOfLast { it in Screen.TAB_ROUTES }
+            val popTarget = if (lastTab != -1) routes[lastTab] else Screen.Home.route
+            navController.navigate(tabRoute) {
+                popUpTo(popTarget) { inclusive = false }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(topBars[currentDestination?.route] ?: stringResource(R.string.app_name))
-                },
-                actions = {
-                    if (currentDestination?.route != Screen.Settings.route) {
-                        IconButton(
-                            onClick = { navController.navigateToSettings() },
-                            modifier = Modifier.testTag("nav.settings"),
-                        ) {
-                            Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings))
+            if (!isPlayer) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            when (currentRoute) {
+                                Screen.Search.route -> stringResource(R.string.nav_search)
+                                Screen.Library.route -> stringResource(R.string.nav_library)
+                                Screen.Settings.route -> stringResource(R.string.nav_settings)
+                                else -> stringResource(R.string.app_name)
+                            }
+                        )
+                    },
+                    navigationIcon = {
+                        if (isDetail || isSettings) {
+                            IconButton(
+                                onClick = { navController.popBackStack() },
+                                modifier = Modifier.testTag("nav.back"),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.nav_back),
+                                )
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (currentRoute in Screen.TAB_ROUTES) {
+                            IconButton(
+                                onClick = {
+                                    navController.navigate(Screen.Settings.route) {
+                                        popUpTo(Screen.Settings.route) { inclusive = false }
+                                    }
+                                },
+                                modifier = Modifier.testTag("nav.settings"),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    contentDescription = stringResource(R.string.nav_settings),
+                                )
+                            }
+                        }
+                    },
+                )
+            }
         },
         bottomBar = {
-            NavigationBar {
-                val items = listOf(
-                    Triple(Screen.Search, Icons.Filled.Search, stringResource(R.string.nav_search)),
-                    Triple(Screen.Library, Icons.Filled.Star, stringResource(R.string.nav_library)),
-                    Triple(Screen.Downloads, Icons.Filled.Download, stringResource(R.string.nav_downloads)),
-                )
-                items.forEach { (screen, icon, label) ->
-                    val selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(screen.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (showBottomBar) {
+                Column {
+                    if (showMiniPlayer) {
+                        MiniPlayer(
+                            state = miniPlayerState,
+                            onPlayPause = miniPlayerViewModel::onPlayPause,
+                            onClick = {
+                                val bookId = miniPlayerState.bookId
+                                val source = miniPlayerState.source
+                                if (bookId != null && source != null) {
+                                    navController.navigate(
+                                        Screen.Player.createRoute(bookId, source.name)
+                                    )
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) },
-                        modifier = Modifier.testTag("nav.${screen.route.lowercase()}"),
-                    )
+                            },
+                        )
+                    }
+                    NavigationBar {
+                        val tabMeta = mapOf(
+                            Screen.Home to (Icons.Filled.Home to R.string.nav_home),
+                            Screen.Search to (Icons.Filled.Search to R.string.nav_search),
+                            Screen.Library to (Icons.Filled.Star to R.string.nav_library),
+                        )
+                        Screen.TABS.forEach { screen ->
+                            val (icon, labelRes) = tabMeta[screen]
+                                ?: (Icons.Filled.Home to R.string.nav_home)
+                            val label = stringResource(labelRes)
+                            NavigationBarItem(
+                                selected = currentRoute == screen.route,
+                                onClick = { onTabSelected(screen.route) },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("nav.${screen.route}"),
+                            )
+                        }
+                    }
                 }
             }
         },
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = Screen.Search.route,
+            startDestination = Screen.Home.route,
             modifier = Modifier.padding(innerPadding),
         ) {
-            composable(Screen.Search.route) {
-                SearchScreen(
-                    onBookClick = { book ->
+            composable(Screen.Home.route) {
+                HomeScreen(
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onResumeBook = { item ->
+                        PlaybackService.startPlayback(
+                            context = context,
+                            bookId = item.book.id,
+                            source = item.book.source,
+                            chapterId = item.position.chapterId,
+                            startPositionMs = item.position.positionMs,
+                        )
                         navController.navigate(
-                            Screen.BookDetail.createRoute(book.id, book.source.name)
+                            Screen.Player.createRoute(item.book.id, item.book.source.name)
                         )
                     },
+                    onOpenPlayer = { bookId, source ->
+                        navController.navigate(Screen.Player.createRoute(bookId, source))
+                    },
+                    onBrowseClick = { onTabSelected(Screen.Search.route) },
+                )
+            }
+            composable(Screen.Search.route) {
+                SearchScreen(
+                    viewModel = searchViewModel,
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
                 )
             }
             composable(Screen.Library.route) {
                 LibraryScreen(
-                    onBookClick = { book ->
-                        navController.navigate(
-                            Screen.BookDetail.createRoute(book.id, book.source.name)
-                        )
-                    },
-                )
-            }
-            composable(Screen.Downloads.route) {
-                DownloadsScreen(
-                    onBookClick = { book ->
-                        navController.navigate(
-                            Screen.BookDetail.createRoute(book.id, book.source.name)
-                        )
-                    },
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
                 )
             }
             composable(Screen.Settings.route) {
@@ -143,7 +230,6 @@ fun ReadAloudApp() {
                     navArgument("source") { type = NavType.StringType },
                 ),
             ) { entry ->
-                val context = LocalContext.current
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
                 BookDetailScreen(
@@ -168,12 +254,8 @@ fun ReadAloudApp() {
                     navArgument("source") { type = NavType.StringType },
                 ),
             ) {
-                PlayerScreen()
+                PlayerScreen(onBack = { navController.popBackStack() })
             }
         }
     }
-}
-
-private fun androidx.navigation.NavController.navigateToSettings() {
-    navigate(Screen.Settings.route) { launchSingleTop = true }
 }
