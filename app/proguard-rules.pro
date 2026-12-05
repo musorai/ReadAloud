@@ -1,7 +1,26 @@
-# Add project specific ProGuard rules here.
-# You can control the set of rules used by the Gradle build
-# via the proguardFiles in the module build.gradle.kts.
+# ReadAloud R8/ProGuard rules (plan Task 6.5)
 
-# Keep Room entities and DAOs (R8 rules added as needed during Phase 1)
-# Keep kotlinx.serialization generated serializers (added as needed during Phase 2)
-# Keep Media3 (added as needed during Phase 3)
+# kotlinx.serialization: keep generated serializers
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @kotlinx.serialization.SerialName <fields>;
+}
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.librivox.dto.** { *; }
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.akniga.AknigaBookDataDto { *; }
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.akniga.AknigaResBlob { *; }
+-dontwarn kotlinx.serialization.**
+
+# Room: keep entities and generated implementations
+-keep class org.readaloud.app.data.local.db.entity.** { *; }
+-dontwarn androidx.room.paging.**
+
+# Media3: shipped with consumer rules; keep service entry point
+-keep class org.readaloud.app.service.PlaybackService { *; }
+
+# Hilt generated code is kept by the plugin's own rules
+
+# OkHttp/Okio ship consumer rules; silence common warnings
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

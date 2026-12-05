@@ -88,11 +88,11 @@ class FakeBookRepository : BookRepository {
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
 
-    override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
+    override suspend fun setBookmarked(book: Book, isBookmarked: Boolean) {
         val key = "${book.source.name}:${book.id}"
-        if (bookmarked) bookmarked.add(key) else bookmarked.remove(key)
+        if (isBookmarked) bookmarked.add(key) else bookmarked.remove(key)
         bookmarkedBooks.update { current ->
-            if (bookmarked) (current + book).distinctBy { "${it.source.name}:${it.id}" }
+            if (isBookmarked) (current + book).distinctBy { "${it.source.name}:${it.id}" }
             else current.filterNot { "${it.source.name}:${it.id}" == key }
         }
     }
@@ -160,7 +160,7 @@ class FakeDownloadRepository : DownloadRepository {
 }
 
 class FakeSettingsRepository : SettingsRepository {
-    private val state = MutableStateFlow(AppSettings())
+    val state = MutableStateFlow(AppSettings())
 
     override val settings: Flow<AppSettings> = state
 

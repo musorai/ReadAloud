@@ -1,0 +1,91 @@
+package org.readaloud.app.testing
+
+import dagger.Module
+import dagger.hilt.components.SingletonComponent
+import dagger.hilt.testing.TestInstallIn
+import dagger.Provides
+import javax.inject.Singleton
+import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.di.RepositoryModule
+import org.readaloud.app.di.SettingsModule
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+
+/**
+ * Replaces the real repository and settings modules with in-memory fakes for
+ * E2E tests. Installed via @TestInstallIn; real modules stay untouched.
+ */
+@TestInstallIn(
+    components = [SingletonComponent::class],
+    replaces = [RepositoryModule::class, SettingsModule::class],
+)
+@Module
+object FakeRepositoryModule {
+
+    @Provides
+    @Singleton
+    fun provideBookRepository(): BookRepository = FakeHolder.bookRepository
+
+    @Provides
+    @Singleton
+    fun providePlaybackRepository(): PlaybackRepository = FakeHolder.playbackRepository
+
+    @Provides
+    @Singleton
+    fun provideDownloadRepository(): DownloadRepository = FakeHolder.downloadRepository
+
+    @Provides
+    @Singleton
+    fun provideSettingsRepository(): SettingsRepository = FakeHolder.settingsRepository
+
+    @Provides
+    @Singleton
+    fun provideNetworkMonitor(): NetworkMonitor = object : NetworkMonitor {
+        override val isOnline: Flow<Boolean> = flowOf(true)
+        override fun isCurrentlyOnline(): Boolean = true
+    }
+}
+
+/**
+ * Shared fake instances across a test class run. Tests reset them in @Before
+ * via [FakeHolder.reset].
+ */
+object FakeHolder {
+    val bookRepository = FakeBookRepository()
+    val playbackRepository = FakePlaybackRepository()
+    val downloadRepository = FakeDownloadRepository()
+    val settingsRepository = FakeSettingsRepository()
+
+    fun reset() {
+        bookRepository.run {
+            books.clear()
+            books.addAll(org.readaloud.app.testing.fakeBooks)
+            bookmarked.clear()
+            bookmarkedBooks.value = emptyList()
+            searchResults = books
+            detailsToReturn = null
+            throwOnSearch = null
+            throwOnDetails = null
+            lastSearchQuery = null
+        }
+        playbackRepository.run {
+            positions.clear()
+            saveCalls.clear()
+        }
+        downloadRepository.run {
+            downloads.value = emptyList()
+            stats.value = org.readaloud.app.domain.model.CacheStats(
+                usedBytes = 0,
+                limitBytes = org.readaloud.app.domain.model.AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
+                bookCount = 0,
+            )
+            cancelledBooks.clear()
+            deletedBooks.clear()
+            pinnedBooks.clear()
+        }
+    }
+}

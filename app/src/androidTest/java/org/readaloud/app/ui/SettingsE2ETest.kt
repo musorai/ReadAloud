@@ -1,0 +1,100 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.MediumTest
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.domain.model.SourcePreference
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.ui.screens.settings.SettingsTags
+
+/**
+ * E2E: settings screen (plan Phase 7, settings rows).
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+@MediumTest
+class SettingsE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun setup() {
+        FakeHolder.reset()
+    }
+
+    private fun goToSettings() {
+        composeRule.onNodeWithTag("nav.settings").performClick()
+        composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
+    }
+
+    @Test
+    fun allControlsRender() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Auto").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
+        composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).assertExists()
+    }
+
+    @Test
+    fun sourceSelectionPersists() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Akniga").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.AKNINGA
+        }
+        assertEquals(SourcePreference.AKNINGA, FakeHolder.settingsRepository.state.value.preferredSource)
+    }
+
+    @Test
+    fun speedSelectionPersists() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.2.0").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.playbackSpeed == 2.0f
+        }
+    }
+
+    @Test
+    fun skipIntervalPersists() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.10").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.skipIntervalSeconds == 10
+        }
+    }
+
+    @Test
+    fun cacheLimitPersists() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.5").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.cacheLimitBytes == 5_000_000_000L
+        }
+    }
+
+    @Test
+    fun autoCleanupTogglePersists() {
+        goToSettings()
+        composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            !FakeHolder.settingsRepository.state.value.autoCleanup
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.search
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -206,6 +207,7 @@ private fun BookRow(
             .fillMaxWidth()
             .testTag("${SearchTags.RESULT_ROW}.${book.source.name}.${book.id}")
             .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

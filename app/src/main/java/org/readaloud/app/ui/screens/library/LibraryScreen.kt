@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -145,6 +146,7 @@ private fun LibraryRow(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("${LibraryTags.ROW}.${item.book.source.name}.${item.book.id}")
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

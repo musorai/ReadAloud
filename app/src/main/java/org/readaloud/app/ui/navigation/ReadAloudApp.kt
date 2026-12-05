@@ -16,6 +16,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -62,7 +63,10 @@ fun ReadAloudApp() {
                 },
                 actions = {
                     if (currentDestination?.route != Screen.Settings.route) {
-                        IconButton(onClick = { navController.navigateToSettings() }) {
+                        IconButton(
+                            onClick = { navController.navigateToSettings() },
+                            modifier = Modifier.testTag("nav.settings"),
+                        ) {
                             Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.nav_settings))
                         }
                     }
@@ -91,6 +95,7 @@ fun ReadAloudApp() {
                         },
                         icon = { Icon(icon, contentDescription = label) },
                         label = { Text(label) },
+                        modifier = Modifier.testTag("nav.${screen.route.lowercase()}"),
                     )
                 }
             }
