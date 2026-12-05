@@ -31,6 +31,22 @@ dump() {
   $ADB shell cat /sdcard/smoke.xml > "$1" 2>/dev/null
 }
 
+topmost_coords_of() { # like coords_of but picks the topmost match (top bar vs bottom bar)
+  python3 -I -c "
+import re
+xml = open('$1').read()
+best = None
+for m in re.finditer(r'$2[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml):
+    y = (int(m.group(2))+int(m.group(4)))//2
+    x = (int(m.group(1))+int(m.group(3)))//2
+    if best is None or y < best[1]:
+        best = (x, y)
+if best:
+    print(best[0], best[1])
+else:
+    print('NOTFOUND')"
+}
+
 coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> "x y" or NOTFOUND
   python3 -I -c "
 import sys, re
@@ -69,8 +85,13 @@ echo "=== Flow 2: Search tab ==="
 C=$(coords_of /tmp/s1.xml 'text="Search"')
 tap_coords "$C"; sleep 3
 dump /tmp/s2.xml
-check "search: field label" "Search audiobooks" /tmp/s2.xml
+# Compact top bar: source dropdown visible, field hidden behind the search icon
+check "search: source dropdown" 'text="LibriVox"' /tmp/s2.xml
 check "search: genre chip Drama" 'text="Drama"' /tmp/s2.xml
+C=$(topmost_coords_of /tmp/s2.xml 'content-desc="Search"')
+tap_coords "$C"; sleep 2
+dump /tmp/s2.xml
+check "search: field label after open" "Search audiobooks" /tmp/s2.xml
 
 echo "=== Flow 3: book detail ==="
 C=$(coords_of /tmp/s2.xml 'text="Search audiobooks"')

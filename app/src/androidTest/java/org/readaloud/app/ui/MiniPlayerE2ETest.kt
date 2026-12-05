@@ -58,7 +58,7 @@ class MiniPlayerE2ETest {
 
     private fun goToSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.awaitTag(SearchTags.OPEN)
     }
 
     @Test

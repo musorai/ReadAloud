@@ -70,7 +70,7 @@ class HomeE2ETest {
     @Test
     fun browseButtonSwitchesToSearch() {
         composeRule.onNodeWithTag(HomeTags.BROWSE_BUTTON).performClick()
-        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.awaitTag(SearchTags.OPEN)
     }
 
     @Test

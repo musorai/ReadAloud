@@ -50,6 +50,11 @@ class SearchE2ETest {
 
     private fun goToSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.OPEN)
+    }
+
+    private fun openSearchField() {
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
         composeRule.awaitTag(SearchTags.FIELD)
     }
 
@@ -63,6 +68,7 @@ class SearchE2ETest {
     @Test
     fun typingFiltersResults() {
         goToSearch()
+        openSearchField()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.onNodeWithText("Test Book One").assertExists()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -71,18 +77,20 @@ class SearchE2ETest {
     }
 
     @Test
-    fun sourceChipsSwitchSource() {
+    fun sourceMenuSwitchesSource() {
         goToSearch()
+        openSearchField()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.lastSearchQuery?.source ==
                 org.readaloud.app.domain.model.BookSource.LIBRIVOX
         }
-        composeRule.onNodeWithTag(SearchTags.SOURCE_CHIP_AKNINGA).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.lastSearchQuery?.source ==
-                org.readaloud.app.domain.model.BookSource.AKNINGA
-        }
+        // The source dropdown lives in the closed-state title slot; closing the
+        // field returns to browse mode, then the menu switches source.
+        composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.AKNINGA").performClick()
+        composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
     }
 
     @Test
@@ -131,7 +139,8 @@ class SearchE2ETest {
     @Test
     fun genreBarShowsAknigaSectionsWithOriginalLabels() {
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_CHIP_AKNINGA).performClick()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.AKNINGA").performClick()
         composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
         composeRule.onNodeWithText("Фантастика, фэнтези").assertExists()
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertDoesNotExist()
@@ -144,9 +153,35 @@ class SearchE2ETest {
     }
 
     @Test
+    fun sortMenuSelectsAndPersists() {
+        goToSearch()
+        composeRule.onNodeWithTag(SearchTags.SORT).performClick()
+        composeRule.onNodeWithTag("${SearchTags.SORT_ITEM}.TITLE").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.browseSort ==
+                org.readaloud.app.domain.model.BrowseSort.TITLE
+        }
+        // Reopening the menu shows the check mark on the selected key
+        composeRule.onNodeWithTag(SearchTags.SORT).performClick()
+        composeRule.onNodeWithTag("${SearchTags.SORT_ITEM}.TITLE").assertExists()
+    }
+
+    @Test
+    fun sortIconHiddenWhileQueryActive() {
+        goToSearch()
+        openSearchField()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.lastSearchQuery?.query == "Test"
+        }
+        composeRule.onNodeWithTag(SearchTags.SORT).assertDoesNotExist()
+    }
+
+    @Test
     fun errorStateShowsRetry() {
         FakeHolder.bookRepository.throwOnSearch = java.io.IOException("test")
         goToSearch()
+        openSearchField()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("anything")
         composeRule.awaitTag(SearchTags.RETRY)
         composeRule.onNodeWithTag(SearchTags.ERROR_TEXT).assertExists()
@@ -156,6 +191,7 @@ class SearchE2ETest {
     fun retryRecoversAfterError() {
         FakeHolder.bookRepository.throwOnSearch = java.io.IOException("test")
         goToSearch()
+        openSearchField()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("anything")
         composeRule.awaitTag(SearchTags.RETRY)
         FakeHolder.bookRepository.throwOnSearch = null

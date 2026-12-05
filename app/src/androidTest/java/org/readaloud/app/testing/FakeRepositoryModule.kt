@@ -73,6 +73,7 @@ object FakeHolder {
             lastSearchQuery = null
             searchQueries.clear()
         }
+        settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         playbackRepository.resetAll()
         downloadRepository.run {
             downloads.value = emptyList()

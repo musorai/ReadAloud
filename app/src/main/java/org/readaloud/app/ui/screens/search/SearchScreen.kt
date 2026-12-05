@@ -25,7 +25,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,9 +45,13 @@ import org.readaloud.app.domain.model.BookSource
 
 // Test tags follow the Phase 7 convention: screen.control
 object SearchTags {
-    const val SOURCE_CHIP = "search.sourceChip"
-    const val SOURCE_CHIP_AKNINGA = "search.sourceChipAkniga"
     const val FIELD = "search.field"
+    const val OPEN = "search.openButton"
+    const val CLOSE = "search.closeButton"
+    const val SOURCE_MENU = "search.sourceMenu"
+    const val SOURCE_MENU_ITEM = "search.sourceMenuItem"
+    const val SORT = "search.sortButton"
+    const val SORT_ITEM = "search.sortItem"
     const val GENRE_CHIP_BAR = "search.genreChipBar"
     const val GENRE_CHIP = "search.genreChip"
     const val RESULT_ROW = "search.resultRow"
@@ -72,36 +75,8 @@ fun SearchScreen(
     val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Source selector - akniga chip disabled until Phase 5
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = state.source == BookSource.LIBRIVOX,
-                onClick = { viewModel.onSourceSelected(BookSource.LIBRIVOX) },
-                label = { Text(stringResource(R.string.search_source_librivox)) },
-                modifier = Modifier.testTag("${SearchTags.SOURCE_CHIP}.librivox"),
-            )
-            FilterChip(
-                selected = state.source == BookSource.AKNINGA,
-                onClick = { viewModel.onSourceSelected(BookSource.AKNINGA) },
-                label = { Text(stringResource(R.string.search_source_akniga)) },
-                modifier = Modifier.testTag(SearchTags.SOURCE_CHIP_AKNINGA),
-            )
-        }
-
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = viewModel::onQueryChanged,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .testTag(SearchTags.FIELD),
-            singleLine = true,
-            label = { Text(stringResource(R.string.search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        )
+        // Source switcher and query field live in the top bar (SearchTopBar);
+        // the genre chip bar is the only row above the list.
 
         // Genre/section chips: horizontally scrollable, multi-select.
         // Options are source-specific: LibriVox verified genres (English) or
@@ -179,7 +154,7 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(
-                            items = state.books,
+                            items = state.displayBooks(),
                             key = { SearchUiState.bookmarkKey(it) },
                         ) { book ->
                             BookRow(

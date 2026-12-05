@@ -190,8 +190,12 @@ enum class BookSource { LIBRIVOX, AKNINGA }
 ## UI Screens
 
 ### 1. Search Screen
-- Source selector (LibriVox / akniga.org)
-- Search bar with query input
+- Compact top bar (no standalone rows above the list): source dropdown
+  (LibriVox / akniga.org), sort menu (Newest / Title / Author, browse lists
+  only - text queries keep relevance order; choice persisted), and a search
+  icon that morphs the top bar into the query field (X closes and returns to
+  the unfiltered browse list)
+- Genre/section chip bar (multi-select, source-specific)
 - Search results list with:
   - Cover art thumbnail
   - Title, author

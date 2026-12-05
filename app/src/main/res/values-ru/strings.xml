@@ -21,6 +21,12 @@
 
     <!-- Search screen -->
     <string name="search_hint">Поиск аудиокниг</string>
+    <string name="search_open">Поиск</string>
+    <string name="search_close">Закрыть поиск</string>
+    <string name="search_sort">Сортировка</string>
+    <string name="search_sort_newest">Сначала новые</string>
+    <string name="search_sort_title">Название А-Я</string>
+    <string name="search_sort_author">Автор А-Я</string>
     <string name="search_source_librivox">LibriVox</string>
     <string name="search_source_akniga">Akniga</string>
     <string name="search_no_results">Ничего не найдено</string>

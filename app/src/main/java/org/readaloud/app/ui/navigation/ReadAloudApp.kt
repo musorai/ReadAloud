@@ -38,6 +38,7 @@ import org.readaloud.app.ui.screens.miniplayer.MiniPlayer
 import org.readaloud.app.ui.screens.miniplayer.MiniPlayerViewModel
 import org.readaloud.app.ui.screens.player.PlayerScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
+import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.settings.SettingsScreen
 
@@ -97,8 +98,26 @@ fun ReadAloudApp(
 
     Scaffold(
         topBar = {
-            if (!isPlayer) {
-                TopAppBar(
+            when {
+                isPlayer -> Unit
+                currentRoute == Screen.Search.route -> {
+                    val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
+                    SearchTopBar(
+                        state = searchState,
+                        onQueryChanged = searchViewModel::onQueryChanged,
+                        onSearchOpened = searchViewModel::onSearchOpened,
+                        onSearchClosed = searchViewModel::closeSearch,
+                        onSourceSelected = searchViewModel::onSourceSelected,
+                        onBrowseSortSelected = searchViewModel::onBrowseSortSelected,
+                        onConsumeSearchFocus = searchViewModel::consumeSearchFocus,
+                        onOpenSettings = {
+                            navController.navigate(Screen.Settings.route) {
+                                popUpTo(Screen.Settings.route) { inclusive = false }
+                            }
+                        },
+                    )
+                }
+                else -> TopAppBar(
                     title = {
                         Text(
                             when (currentRoute) {

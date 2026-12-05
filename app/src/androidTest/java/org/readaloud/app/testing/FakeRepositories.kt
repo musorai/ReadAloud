@@ -206,6 +206,10 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(preferredSource = preference) }
     }
 
+    override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {
+        state.update { it.copy(browseSort = sort) }
+    }
+
     override suspend fun setPlaybackSpeed(speed: Float) {
         state.update { it.copy(playbackSpeed = speed) }
     }

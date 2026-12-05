@@ -60,7 +60,7 @@ class NavigationE2ETest {
     @Test
     fun bottomNavSwitchesToSearchAndLibrary() {
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
 
         composeRule.onNodeWithTag("nav.library").performClick()
         composeRule.onNodeWithTag(LibraryTags.TAB_ALL).assertExists()
@@ -86,7 +86,7 @@ class NavigationE2ETest {
         // Sanity: we are on detail
         composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertExists()
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
         composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertDoesNotExist()
     }
 
@@ -104,7 +104,7 @@ class NavigationE2ETest {
         composeRule.onNodeWithTag("nav.back").performClick() // back to library
         // Reopen the exact stale scenario: from library, open search, book, then settings, then search
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
         openBookFromSearch()
         composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertExists()
         composeRule.onNodeWithTag("nav.library").performClick()
@@ -113,7 +113,7 @@ class NavigationE2ETest {
         // The critical tap: search tab from settings while a book is buried in the stack
         composeRule.onNodeWithTag("nav.back").performClick()
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
         composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertDoesNotExist()
     }
 
@@ -121,6 +121,7 @@ class NavigationE2ETest {
     @Test
     fun searchQuerySurvivesTabSwitch() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.lastSearchQuery?.query == "Test"

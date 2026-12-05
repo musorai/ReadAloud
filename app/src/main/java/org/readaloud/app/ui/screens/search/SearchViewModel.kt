@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.repository.BookRepository
 import javax.inject.Inject
@@ -20,6 +21,22 @@ enum class SearchStatus { Idle, Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI (ViewModels stay context-free). */
 enum class SearchErrorKind { NETWORK, GENERIC }
+
+/**
+ * Browse-mode ordering. [queryBlank] false means a text query is active and the
+ * server's relevance order must stay untouched. Pure so unit tests can exercise it.
+ */
+internal fun sortedBrowse(
+    books: List<Book>,
+    sort: BrowseSort,
+    queryBlank: Boolean,
+): List<Book> = when (sort) {
+    BrowseSort.NEWEST -> books
+    BrowseSort.TITLE ->
+        if (queryBlank) books.sortedBy { it.title.lowercase() } else books
+    BrowseSort.AUTHOR ->
+        if (queryBlank) books.sortedBy { it.author.lowercase() } else books
+}
 
 data class SearchUiState(
     val source: BookSource = BookSource.LIBRIVOX,
@@ -32,8 +49,18 @@ data class SearchUiState(
     val canLoadMore: Boolean = false,
     val isLoadingMore: Boolean = false,
     val bookmarkedKeys: Set<String> = emptySet(),
+    /** Search field lives in the top bar (morph pattern); false = hidden. */
+    val searchVisible: Boolean = false,
+    val browseSort: BrowseSort = BrowseSort.NEWEST,
 ) {
     fun isBookmarked(book: Book) = bookmarkKey(book) in bookmarkedKeys
+
+    /**
+     * Display order for the list. Browse mode (blank query) applies [browseSort]
+     * over the books loaded so far; new pages merge in and re-sort. Text queries
+     * keep relevance order untouched.
+     */
+    fun displayBooks(): List<Book> = sortedBrowse(books, browseSort, query.isBlank())
 
     companion object {
         const val PAGE_SIZE = 20
@@ -123,6 +150,42 @@ class SearchViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _uiState.update { it.copy(browseSort = settings.browseSort) }
+            }
+        }
+    }
+
+    fun onSearchOpened() {
+        pendingSearchFocus = true
+        _uiState.update { it.copy(searchVisible = true) }
+    }
+
+    /**
+     * One-shot focus request. The top bar consumes it when the field enters
+     * composition right after the icon tap; re-entering the screen (returning
+     * from detail/player) must NOT re-focus, or the soft keyboard would pop up
+     * and cover the mini-player / bottom bar.
+     */
+    private var pendingSearchFocus = false
+
+    fun consumeSearchFocus(): Boolean {
+        val v = pendingSearchFocus
+        pendingSearchFocus = false
+        return v
+    }
+
+    /** Closes the field and returns to the unfiltered browse list. */
+    fun closeSearch() {
+        searchJob?.cancel()
+        _uiState.update { it.copy(searchVisible = false, query = "", activeGenres = emptySet()) }
+        searchJob = viewModelScope.launch { loadNewReleases() }
+    }
+
+    fun onBrowseSortSelected(sort: BrowseSort) {
+        if (_uiState.value.browseSort == sort) return
+        viewModelScope.launch { settingsRepository.setBrowseSort(sort) }
     }
 
     fun onQueryChanged(text: String) {

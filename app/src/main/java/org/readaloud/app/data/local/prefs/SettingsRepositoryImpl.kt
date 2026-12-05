@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 
@@ -25,6 +26,9 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             preferredSource = prefs[KEY_PREFERRED_SOURCE]
                 ?.let { runCatching { SourcePreference.valueOf(it) }.getOrNull() }
                 ?: SourcePreference.AUTO,
+            browseSort = prefs[KEY_BROWSE_SORT]
+                ?.let { runCatching { BrowseSort.valueOf(it) }.getOrNull() }
+                ?: BrowseSort.NEWEST,
             playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
             skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
             cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
@@ -34,6 +38,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setPreferredSource(preference: SourcePreference) {
         dataStore.edit { it[KEY_PREFERRED_SOURCE] = preference.name }
+    }
+
+    override suspend fun setBrowseSort(sort: BrowseSort) {
+        dataStore.edit { it[KEY_BROWSE_SORT] = sort.name }
     }
 
     override suspend fun setPlaybackSpeed(speed: Float) {
@@ -54,6 +62,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
+        val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val KEY_SKIP_INTERVAL = intPreferencesKey("skip_interval_seconds")
         val KEY_CACHE_LIMIT = longPreferencesKey("cache_limit_bytes")
