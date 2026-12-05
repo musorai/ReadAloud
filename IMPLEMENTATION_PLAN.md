@@ -16,6 +16,116 @@ Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases.
 - Manual-only register in docs/e2e-testing.md: real headset buttons, lock screen controls, notification tap-through, phone-call audio focus, download resume over flaky network
 - Live akniga token-flow re-verification before each release (fixtures are historical; the site can rotate keys)
 
+---
+
+## Phase 8: Navigation Redesign (settled 2026-12-05, pending implementation)
+
+### Motivation - reproduced bugs in the current nav
+
+1. **Search tab from book detail: dead tap.** The detail stays. Navigation Compose's
+   `launchSingleTop` makes navigating to a route already on the stack a complete no-op;
+   the `popUpTo` never executes. Library (not the start destination) works, Search
+   (start destination) does not.
+2. **Search tab from Settings: resurrects a stale screen.** Tapping Search from settings
+   displayed a book detail opened steps earlier - the `saveState`/`restoreState`
+   interactions resurrect wrong destinations.
+3. **Root cause:** the bottom-bar pattern `popUpTo(start){saveState=true}` +
+   `launchSingleTop` + `restoreState` is unreliable in Navigation Compose 2.10. Tab
+   navigation must be rebuilt on reliable semantics, not patched.
+
+### Settled design decisions (user-confirmed)
+
+| Decision | Choice |
+|---|---|
+| Bottom bar | **Home / Search / Library** (3 tabs). Downloads management folds into Library |
+| Home content | **Hero card + Continue listening list + New releases** |
+| Mini-player | **Yes** - persistent slim bar above the bottom tabs |
+| Bottom bar visibility | **Hidden on the full player only** (immersive, own back arrow); visible on Home/Search/Library/detail |
+| Tab behavior | Tapping a tab **always lands on that tab's root**; tapping the current tab pops to its root |
+| Settings | **Full-screen flow**: gear icon in every tab's top bar, back arrow, no bottom bar; not a peer of the tabs |
+| Library "All" tab | **Everything touched**: bookmarks + partially played + downloaded, deduped, with badges |
+| Library "Downloaded" tab | On-device books + storage bar + progress/cancel/delete/pin (old Downloads screen) |
+| Continue-listening membership | Books with a saved position, **excluding near-the-end** (position within 30s of duration; unknown duration counts as unfinished); most recent first; auto-drop when finished |
+
+### Screens
+
+**Home (new tab, start destination):**
+- Hero card for the current/last-played book (most recent PlaybackPosition): cover,
+  title/author, chapter label, seek slider with times, skip back/forward (settings
+  interval), large play/pause, speed chip, chapters button. Tapping the card body or
+  chapters opens the full player. Empty state: "Nothing playing" prompt + browse shortcut.
+- **Continue listening** list: rows with cover, title, chapter, progress bar, resume
+  button. Membership per the table above.
+- **New releases** section: preferred source's `getNewReleases` (settings AUTO resolves
+  by locale); tap opens detail.
+
+**Mini-player:**
+- Slim bar above the bottom tabs. Visible when a book is loaded (active PlaybackState or
+  recent position) AND the current screen is neither the player nor Home (Home's hero
+  shows the same book; the player IS the expanded mini-player).
+- Content: cover thumb, title + chapter, play/pause button, thin progress line along the
+  bar's bottom edge. Tap anywhere but play/pause opens the full player.
+- State source: the same PlaybackState flow the player screen uses (single source of truth).
+
+**Player (changed):**
+- Bottom bar and mini-player hidden. Explicit back arrow added to the player's top bar
+  (currently only the system back gesture exists).
+
+**Search / detail:** unchanged flows, but pushed on top of reliable tab roots.
+
+**Settings (changed):** full-screen flow, back arrow, no bottom bar, gear icon remains
+in every tab's top bar.
+
+### Tasks
+
+#### Task 8.1 - Navigation core rebuild (2-3d)
+- Rebuild bottom-level navigation: three tab destinations + pushed detail/player/settings
+  flows. Tab switch semantics: pop to the target tab's root (nested per-tab graphs or an
+  equivalent that preserves per-tab state - search query, scroll - without the
+  saveState/restoreState flag games).
+- **Regression tests first:** reproduce both reported bugs as failing E2E tests
+  (Search-from-detail dead tap; Search-from-settings stale resurrection), then make them
+  pass. Add a tab-state-preservation test (type a query, switch tabs, come back).
+- Remove the Downloads route from the bottom bar; redirect old routes.
+
+#### Task 8.2 - Home tab (2d)
+- Hero card wired to PlaybackService (play/pause, seek, skip, speed via the same
+  MediaController path the player uses).
+- Continue-listening query: new DAO method joining books + positions + chapters,
+  excluding near-end positions (duration - 30s threshold; unknown duration = include).
+- New-releases section reusing BookRepository.getNewReleases.
+- Empty states for all three sections.
+
+#### Task 8.3 - Mini-player (1d)
+- Slim bar composable above the bottom tabs in the app shell; visibility rules per
+  settled design; progress line driven by the PlaybackState flow.
+
+#### Task 8.4 - Player + settings flow changes (0.5d)
+- Player: hide bar/mini-player, add back arrow. Settings: hide bar, add back arrow.
+
+#### Task 8.5 - Library redesign (1d)
+- All tab: merged everything-touched list (bookmarks + positions + downloads) with
+  badges and progress. Downloaded tab: old Downloads screen content.
+
+#### Task 8.6 - Tests, docs, release (1d)
+- E2E for: nav regressions, Home hero/continue/new-releases, mini-player
+  visibility + tap-to-expand, Library merge, Settings flow. Control matrix update.
+- DESIGN.md navigation section rewrite. Release as 0.0.6.
+
+**Phase 8 total: ~8 days.** Order: 8.1 first (everything builds on reliable nav),
+then 8.2-8.5, then 8.6.
+
+### Risks
+
+1. **Nested-graph state preservation quirks** - Navigation Compose's state handling is
+   what broke this time. Mitigation: regression tests written before the rebuild; prefer
+   the simplest mechanism that passes them (nested graphs vs explicit pop semantics).
+2. **Mini-player/player state drift** - both read the PlaybackState flow; single source
+   of truth, no separate state copies.
+3. **Hero card vs full player duplication** - hero is a compact summary (seek/skip/
+   play/speed); the full player keeps chapters, download, and error states. No control
+   exists in exactly one place that users would miss.
+
 **Revision history:**
 - v5 (2026-12-05): Phase 5 implemented. akniga.org flow fully reverse-engineered and verified live; full documentation in docs/akniga-token-flow.md. Key corrections vs the original research: (1) ajax endpoints require a `security_ls_key` form parameter (from the page's LIVESTREET_SECURITY_KEY) plus Origin/Sec-Fetch headers - without them: "Hacking attemp!" or nginx 403; (2) `/ajax/b/{id}` with `hls=false` returns the MP3 transport in a `res` field; (3) audio is ONE MP3 per book with chapters as time offsets (`time_from_start`/`time_finish` in items), not per-file URLs; (4) the `res` blob is AES-256-CBC encrypted (CryptoJS EvpKDF/MD5 chain over a passphrase from the obfuscated player JS) - decrypted URLs verified streaming via HTTP 206; (5) search result cards DO contain plain book hrefs (the earlier "JS-driven only" claim was wrong).
 - v4 (2026-12-05): LibriVox API facts corrected from direct live probes during Phase 2 implementation. The v2 claim that `any=` is the working search parameter was wrong - `any=` does not exist and is silently ignored (returns the default book list). The real search mechanism is `title=^{prefix}` anchored prefix search (works, case-insensitive, requires %5E URL encoding). `genre=` is partially broken (some values 500, some work). Empty results return HTTP 404 with an error JSON body. Full corrected facts in the Phase 2 section.
