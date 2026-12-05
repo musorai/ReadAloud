@@ -1,0 +1,466 @@
+# ReadAloud - Android Audiobook App Design
+
+## Overview
+ReadAloud is an Android app for searching and playing audiobooks from LibriVox (English) and akniga.org (Russian). Built with Kotlin and Jetpack Compose following Material 3 design principles.
+
+## Technical Stack
+
+### Core Technologies
+- **Language:** Kotlin
+- **UI Framework:** Jetpack Compose with Material 3
+- **Minimum SDK:** API 29 (Android 10)
+- **Compile/Target SDK:** 36 (latest Media3 requires compileSdk 36; targetSdk 34 is below current Google Play requirements)
+- **Architecture:** MVVM + Repository pattern
+- **Dependency Injection:** Hilt
+- **Build System:** Gradle with Kotlin DSL
+
+### Key Libraries
+- **Networking:** Retrofit + OkHttp (with interceptors for retry logic)
+- **Image Loading:** Coil
+- **Local Database:** Room (for bookmarks, playback history, cache metadata)
+- **Audio Playback:** Media3 (ExoPlayer)
+- **Background Tasks:** WorkManager (for downloads)
+- **JSON Parsing:** kotlinx.serialization or Moshi
+
+## Data Sources
+
+### LibriVox (English)
+**API:** Official REST API at `librivox.org/api/`
+
+**Endpoints:**
+- Search: `https://librivox.org/api/feed/audiobooks/?title={query}&format=json&extended=1&coverart=1`
+- By Author: `https://librivox.org/api/feed/audiobooks/?author={name}&format=json`
+- By ID: `https://librivox.org/api/feed/audiobooks/?id={id}&format=json&extended=1`
+
+**Key Features:**
+- Returns JSON with `sections` array containing `listen_url` for each chapter
+- Cover art available via `coverart=1` parameter
+- Audio files hosted on Archive.org (direct MP3/OGG URLs)
+- Rate limit: max 500 records per request, respect server spacing
+
+**Data Model Mapping:**
+```kotlin
+data class LibriVoxBook(
+    val id: Int,
+    val title: String,
+    val authors: List<Author>,
+    val url_librivox: String,
+    val url_iarchive: String,
+    val sections: List<Section>, // contains listen_url
+    val coverart_thumbnail: String?,
+    val totaltime: String
+)
+```
+
+### akniga.org (Russian)
+**No Public API** - Custom PHP app behind DDoS-Guard
+
+**Search:** HTML scraping at `https://akniga.org/search/books/?q={query}`
+- Parse HTML results for book links and metadata
+- Pagination: `https://akniga.org/search/books/page2/?q={query}`
+
+**Audio Access:** Token-gated player flow
+1. Extract `data-bid="{bookId}"` from book page HTML
+2. Get player token: `GET /ajax/player/token?bid={bookId}&ts={timestamp}`
+3. Fetch book data: `GET /ajax/b/{bookId}` (requires token + Referer header)
+4. Construct audio URLs: `https://r1.akniga.club/m/b/{bookId}/{fileIdConv}. {title}.mp3`
+
+**Metadata:** JSON-LD on book pages
+```json
+{
+  "@type": "Book",
+  "name": "...",
+  "author": {"@type": "Person", "name": "..."},
+  "genre": "...",
+  "image": "..."
+}
+```
+
+**Data Model Mapping:**
+```kotlin
+data class AknigaBook(
+    val bookId: String,
+    val title: String,
+    val author: String,
+    val genre: String,
+    val coverUrl: String?,
+    val items: List<AudioItem> // from ajax/b response
+)
+```
+
+## App Architecture
+
+### Module Structure
+```
+app/
+├── data/
+│   ├── local/
+│   │   ├── db/ (Room database, DAOs, entities)
+│   │   └── prefs/ (DataStore for settings)
+│   ├── remote/
+│   │   ├── librivox/ (API client, models)
+│   │   └── akniga/ (scraper, token manager)
+│   └── repository/ (implementations)
+├── domain/
+│   ├── model/ (unified book models)
+│   ├── repository/ (interfaces)
+│   └── usecase/ (business logic)
+├── ui/
+│   ├── theme/ (Material 3 theme, colors, typography)
+│   ├── navigation/ (NavHost setup)
+│   ├── screens/
+│   │   ├── search/
+│   │   ├── bookdetail/
+│   │   ├── player/
+│   │   ├── library/ (bookmarks)
+│   │   └── downloads/
+│   └── components/ (reusable composables)
+├── service/
+│   └── playback/ (Media3 service, notification)
+└── di/ (Hilt modules)
+```
+
+### Key Components
+
+#### 1. Repository Pattern
+```kotlin
+interface BookRepository {
+    suspend fun searchBooks(query: String, source: BookSource): List<Book>
+    suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
+    suspend fun getBookmarks(): List<Book>
+    suspend fun toggleBookmark(book: Book)
+}
+
+interface PlaybackRepository {
+    fun getPlaybackPosition(bookId: String): Long
+    fun savePlaybackPosition(bookId: String, position: Long)
+    fun getPlaybackState(): Flow<PlaybackState>
+}
+
+interface DownloadRepository {
+    suspend fun downloadBook(book: Book)
+    suspend fun getDownloadedBooks(): List<Book>
+    suspend fun deleteDownload(bookId: String)
+}
+```
+
+#### 2. Unified Book Model
+```kotlin
+sealed class Book {
+    abstract val id: String
+    abstract val title: String
+    abstract val author: String
+    abstract val source: BookSource
+    abstract val coverUrl: String?
+    abstract val chapters: List<Chapter>
+}
+
+data class Chapter(
+    val id: String,
+    val title: String,
+    val audioUrl: String,
+    val durationMs: Long?
+)
+
+enum class BookSource { LIBRIVOX, AKNINGA }
+```
+
+#### 3. Playback Service (Media3)
+- `MediaSessionService` for background playback
+- ExoPlayer instance for audio decoding
+- Media notification with controls
+- Lock screen integration
+- Headset button handling
+- **Required manifest config (targetSdk 34+):** `android:foregroundServiceType="mediaPlayback"` on the service declaration, plus `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permissions. Without these, starting the service throws `MissingForegroundServiceTypeException`. `POST_NOTIFICATIONS` runtime permission required on Android 13+ for the notification.
+
+**Playback Features:**
+- Seek bar with position indicator
+- Playback speed control (0.5x - 3x)
+- Skip intervals (10s, 30s, 60s)
+- Auto-advance to next chapter
+- Resume playback from saved position
+
+#### 4. Download Manager
+- WorkManager for background downloads
+- Download progress tracking
+- Auto-managed cache with size limit (default 2GB)
+- Manual pin/unpin for books to keep
+- Resume interrupted downloads
+
+## UI Screens
+
+### 1. Search Screen
+- Source selector (LibriVox / akniga.org)
+- Search bar with query input
+- Search results list with:
+  - Cover art thumbnail
+  - Title, author
+  - Genre/tag
+  - Bookmark icon
+- Pull-to-refresh
+- Pagination (infinite scroll or load more)
+
+### 2. Book Detail Screen
+- Large cover art
+- Title, author, genre
+- Description/synopsis
+- Chapter list with:
+  - Chapter number/title
+  - Duration
+  - Download status (if downloaded)
+- Action buttons:
+  - Play (starts from beginning or resume)
+  - Bookmark toggle
+  - Download all
+
+### 3. Player Screen
+- Album art / cover display
+- Book title and chapter name
+- Seek bar with time indicators
+- Playback controls:
+  - Skip backward (10s/30s/60s)
+  - Play/Pause
+  - Skip forward (10s/30s/60s)
+- Playback speed selector
+- Chapter list (bottom sheet or drawer)
+- Download status indicator
+- Time remaining display
+
+### 4. Library Screen (Bookmarks)
+- List of bookmarked books
+- Tab or filter: All / Downloaded
+- Swipe to delete bookmark
+- Empty state with call-to-action
+
+### 5. Downloads Screen
+- List of downloaded books
+- Download progress indicators
+- Storage usage summary
+- Delete option per book
+- Auto-cleanup settings
+
+## Navigation
+
+```kotlin
+sealed class Screen {
+    object Search : Screen()
+    data class BookDetail(val bookId: String, val source: BookSource) : Screen()
+    data class Player(val bookId: String) : Screen()
+    object Library : Screen()
+    object Downloads : Screen()
+}
+```
+
+Bottom navigation bar with:
+- Search (home)
+- Library (bookmarks)
+- Downloads
+
+## Data Persistence
+
+### Room Database
+```kotlin
+@Entity
+data class BookEntity(
+    @PrimaryKey val id: String,
+    val source: String,
+    val title: String,
+    val author: String,
+    val genre: String?,
+    val coverUrl: String?,
+    val isBookmarked: Boolean,
+    val lastPlayedAt: Long?
+)
+
+@Entity
+data class ChapterEntity(
+    @PrimaryKey val id: String,
+    val bookId: String,
+    val title: String,
+    val audioUrl: String,
+    val durationMs: Long?,
+    val isDownloaded: Boolean
+)
+
+@Entity
+data class PlaybackPositionEntity(
+    @PrimaryKey val bookId: String,
+    val positionMs: Long,
+    val chapterId: String
+)
+```
+
+### DataStore (Settings)
+- Preferred source (default: system language)
+- Download size limit
+- Auto-cleanup enabled/disabled
+- Playback speed preference
+
+## Error Handling
+
+### Network Resilience
+- OkHttp interceptor with exponential backoff (max 3 retries)
+- Timeout handling (30s for API calls, 60s for downloads)
+- Offline detection with `ConnectivityManager`
+- Graceful degradation (show cached data when offline)
+
+### akniga.org Token Flow
+- Token cache with TTL (15 minutes)
+- Automatic token refresh on 403/401
+- Request throttling to avoid DDoS-Guard blocks
+- Fallback ladder: token flow fails → open the book in a browser (site's own player works there); WebView-based fetch is an optional last resort if DDoS-Guard fingerprint blocking (JA3) becomes chronic
+
+### Audio Playback Errors
+- Retry logic for stream failures
+- Skip to next chapter on unrecoverable error
+- User notification for persistent failures
+
+## Localization
+
+### Supported Languages
+- English (en)
+- Russian (ru)
+
+### String Resources
+```xml
+<!-- res/values/strings.xml (English) -->
+<string name="app_name">ReadAloud</string>
+<string name="search_hint">Search audiobooks...</string>
+
+<!-- res/values-ru/strings.xml (Russian) -->
+<string name="app_name">ReadAloud</string>
+<string name="search_hint">Поиск аудиокниг...</string>
+```
+
+## Performance Optimizations
+
+### Caching Strategy
+- **Search Results:** Cache for 1 hour (Room)
+- **Book Details:** Cache for 24 hours
+- **Cover Art:** Coil disk cache (100MB)
+- **Audio Files:** Persistent download (user-managed)
+
+### Image Loading
+- Coil with memory + disk cache
+- Placeholder for loading states
+- Error fallback icon
+
+### List Performance
+- LazyColumn with `items()` for efficient recycling
+- Pagination for large result sets
+- DiffUtil for list updates
+
+## Security Considerations
+
+### akniga.org Token Management
+- Store tokens in memory only (not persisted)
+- Clear tokens on app background
+- Validate token before each request
+- robots.txt conflict: the `/ajax/` endpoints the token flow uses are disallowed for all user-agents. Accepted for personal use with minimal request volume and no redistribution. Phase 5 is droppable without affecting the rest of the app.
+
+### Network Security
+- HTTPS only (network security config)
+- Certificate pinning for API endpoints (optional)
+- No sensitive data in logs
+
+## Testing Strategy
+
+Four layers (details in IMPLEMENTATION_PLAN.md):
+
+### Unit Tests
+- Repository implementations, DAOs, cache eviction, position math
+- Token manager logic, search result parsing (against recorded fixtures)
+
+### E2E Tests (every user-facing control)
+- Compose UI tests on emulator against fake repositories and MockWebServer fixtures
+- Three automation levels: Compose UI (L1), MediaController (L2), adb keyevent/UiAutomator (L3)
+- Full control matrix in IMPLEMENTATION_PLAN.md Phase 7; deterministic and CI-safe
+
+### Integration Tests (tagged, manual, pre-release)
+- Live LibriVox API, live akniga token flow
+
+### Manual Register
+- Explicit list of controls automation cannot cover (real headset hardware, phone-call audio focus) - documented, never silently skipped
+
+## Build Configuration
+
+### Gradle Dependencies (key libraries)
+```kotlin
+dependencies {
+    // Core
+    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    
+    // Compose
+    implementation(platform("androidx.compose:compose-bom:2024.01.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose")
+    implementation("androidx.navigation:navigation-compose")
+    
+    // DI (KSP preferred over kapt for build speed)
+    implementation("com.google.dagger:hilt-android:2.48")
+    ksp("com.google.dagger:hilt-compiler:2.48")
+    
+    // Networking
+    implementation("com.squareup.retrofit2:retrofit:2.9.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter:1.0.0")
+    
+    // Database
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
+    
+    // Media3 (1.11.x requires compileSdk 36)
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-session:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    
+    // Image Loading
+    implementation("io.coil-kt:coil-compose:2.5.0")
+    
+    // WorkManager
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    
+    // DataStore
+    implementation("androidx.datastore:datastore-preferences:1.0.0")
+}
+```
+
+## Future Enhancements (Out of Scope for MVP)
+
+- Sleep timer
+- Book sharing via Android share sheet
+- Home screen widgets
+- Cross-device sync
+- Additional audiobook sources
+- Offline search (cached catalog)
+- Playlist creation
+- Audiobook recommendations
+
+## Project Setup Steps
+
+1. Create new Android project in Android Studio
+2. Configure Gradle with Kotlin DSL
+3. Set up Hilt dependency injection
+4. Create package structure (data, domain, ui)
+5. Implement Room database and entities
+6. Build LibriVox API client
+7. Build akniga.org scraper and token manager
+8. Create repository implementations
+9. Build UI screens with Compose
+10. Implement Media3 playback service
+11. Add download manager with WorkManager
+12. Implement localization (en/ru)
+13. Add error handling and retry logic
+14. Test on devices/emulators
+15. Optimize performance and polish UI
+
+## Design Principles
+
+- **Simplicity:** Clean, intuitive UI without clutter
+- **Performance:** Fast search results, smooth playback
+- **Reliability:** Graceful error handling, offline support
+- **Accessibility:** Material 3 theming, proper contrast, talkback support
+- **Localization:** Full English and Russian support
