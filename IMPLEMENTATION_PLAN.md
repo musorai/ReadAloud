@@ -2,6 +2,20 @@
 
 Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases. Each phase ends with a working, testable state of the app. Within a phase, tasks are listed in dependency order.
 
+## Completion status (2026-12-05)
+
+**Phases 0-5, 6.1, 6.2, 6.5, 7.1, 7.2: COMPLETE.** All committed; verified by:
+- Unit tests (JVM): green, including LibriVox mapper + akniga crypto/scraper tests against recorded live fixtures
+- Instrumented suite: **49/49 green** on emulator (13 DAO, 27 E2E UI, 4 playback integration against the real Media3 service)
+- Release build: green incl. R8 + lintVital (APK unsigned; needs your keystore)
+
+**Remaining (require a human or a device you control):**
+- Task 6.3 performance pass: no profiling run yet (cold-start timing, scroll jank) - do on a real mid-range device
+- Task 6.4 accessibility: content descriptions are in; TalkBack walkthrough not yet performed
+- Task 6.5 signing: release keystore setup (keys must stay out of the repo)
+- Manual-only register in docs/e2e-testing.md: real headset buttons, lock screen controls, notification tap-through, phone-call audio focus, download resume over flaky network
+- Live akniga token-flow re-verification before each release (fixtures are historical; the site can rotate keys)
+
 **Revision history:**
 - v5 (2026-12-05): Phase 5 implemented. akniga.org flow fully reverse-engineered and verified live; full documentation in docs/akniga-token-flow.md. Key corrections vs the original research: (1) ajax endpoints require a `security_ls_key` form parameter (from the page's LIVESTREET_SECURITY_KEY) plus Origin/Sec-Fetch headers - without them: "Hacking attemp!" or nginx 403; (2) `/ajax/b/{id}` with `hls=false` returns the MP3 transport in a `res` field; (3) audio is ONE MP3 per book with chapters as time offsets (`time_from_start`/`time_finish` in items), not per-file URLs; (4) the `res` blob is AES-256-CBC encrypted (CryptoJS EvpKDF/MD5 chain over a passphrase from the obfuscated player JS) - decrypted URLs verified streaming via HTTP 206; (5) search result cards DO contain plain book hrefs (the earlier "JS-driven only" claim was wrong).
 - v4 (2026-12-05): LibriVox API facts corrected from direct live probes during Phase 2 implementation. The v2 claim that `any=` is the working search parameter was wrong - `any=` does not exist and is silently ignored (returns the default book list). The real search mechanism is `title=^{prefix}` anchored prefix search (works, case-insensitive, requires %5E URL encoding). `genre=` is partially broken (some values 500, some work). Empty results return HTTP 404 with an error JSON body. Full corrected facts in the Phase 2 section.
