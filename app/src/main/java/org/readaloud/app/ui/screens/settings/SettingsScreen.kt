@@ -135,7 +135,7 @@ fun SettingsScreen(
 
         SectionLabel(stringResource(R.string.settings_about))
         Text(
-            text = stringResource(R.string.settings_version, "0.1.0"),
+            text = stringResource(R.string.settings_version, "0.0.1"),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag(SettingsTags.VERSION),
         )
