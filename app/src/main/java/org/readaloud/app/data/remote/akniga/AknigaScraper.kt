@@ -76,8 +76,15 @@ class AknigaScraper @Inject constructor(
         parseListing(html)
     }
 
-    suspend fun getUpdated(): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
-        val html = httpClient.fetchHtml("${AknigaHttpClient.BASE_URL}/updated/")
+    /** Newest-updated books, one page per call. The site paginates at /updated/pageN/
+     * with N starting at 2 for the second page (links verified 2026-12-05). */
+    suspend fun getUpdated(page: Int = 0): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
+        val url = if (page == 0) {
+            "${AknigaHttpClient.BASE_URL}/updated/"
+        } else {
+            "${AknigaHttpClient.BASE_URL}/updated/page${page + 1}/"
+        }
+        val html = httpClient.fetchHtml(url)
         parseListing(html)
     }
 

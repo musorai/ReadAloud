@@ -91,7 +91,9 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> = books.take(limit)
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+        // Simulate feed exhaustion: page 0 has content, later pages are empty
+        if (page == 0) books else emptyList()
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
 

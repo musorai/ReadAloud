@@ -125,9 +125,9 @@ class LibriVoxBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> {
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot list $source releases" }
-        val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$limit"
+        val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             return deserialize(cached.resultsJson)
@@ -137,10 +137,16 @@ class LibriVoxBookRepository @Inject constructor(
         }
         // Newest-first uploads are dominated by in-progress projects without cover
         // art; scan a wide window and curate down to books that have covers.
+        // The API caps limit at 500 (1000 returns nothing).
         val raw = fetch {
-            api.getBooks(limit = NEW_RELEASES_WINDOW, sortOrder = "desc", extended = 0)
+            api.getBooks(
+                limit = NEW_RELEASES_WINDOW,
+                offset = page * NEW_RELEASES_WINDOW,
+                sortOrder = "desc",
+                extended = 0,
+            )
         }
-        val books = curateNewReleases(raw, limit)
+        val books = curateNewReleases(raw)
         searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
@@ -191,8 +197,8 @@ class LibriVoxBookRepository @Inject constructor(
     private companion object {
         const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (plan Task 2.3)
 
-        /** Feed window scanned for new releases; covers are sparse near the top. */
-        const val NEW_RELEASES_WINDOW = 300
+        /** Feed window scanned per browse page; the API rejects limits above 500. */
+        const val NEW_RELEASES_WINDOW = 500
     }
 }
 
@@ -202,7 +208,10 @@ class LibriVoxBookRepository @Inject constructor(
  * Rationale: live probe 2026-12-05 showed only 13 of the newest 100 LibriVox
  * uploads carry cover art, and the rest include duplicate version entries.
  */
-internal fun curateNewReleases(books: List<Book>, limit: Int): List<Book> =
+internal fun curateNewReleases(
+    books: List<Book>,
+    limit: Int = Int.MAX_VALUE,
+): List<Book> =
     books.filter { !it.coverUrl.isNullOrBlank() }
         .distinctBy { it.title.trim().lowercase() }
         .take(limit)

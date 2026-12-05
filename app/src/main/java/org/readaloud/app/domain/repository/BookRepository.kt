@@ -15,9 +15,11 @@ interface BookRepository {
 
     /**
      * Browse content for the idle search state: newest releases first, per source.
-     * The LibriVox implementation curates the newest feed to books with cover art.
+     * [page] paginates the browse feed (LibriVox: newest-first window of 500,
+     * curated to books with cover art; akniga: pages of /updated/). Callers append
+     * pages while the result is non-empty.
      */
-    suspend fun getNewReleases(source: BookSource, limit: Int = 50): List<Book>
+    suspend fun getNewReleases(source: BookSource, page: Int = 0): List<Book>
 
     fun getBookmarks(): Flow<List<Book>>
 

@@ -184,18 +184,17 @@ class SearchViewModel @Inject constructor(
             if (genres.isNotEmpty()) {
                 searchGenres(genres.toList(), page = page, append = true)
             } else {
+                // Idle browse: append the next feed page
                 _uiState.update { it.copy(isLoadingMore = true) }
                 runCatching {
-                    bookRepository.search(
-                        SearchQuery(query = state.query, source = state.source, page = page)
-                    )
+                    bookRepository.getNewReleases(state.source, page = page)
                 }.onSuccess { books ->
                     _uiState.update { s ->
                         val merged = (s.books + books).distinctBy { SearchUiState.bookmarkKey(it) }
                         s.copy(
                             books = merged,
                             isLoadingMore = false,
-                            canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
+                            canLoadMore = books.isNotEmpty(),
                         )
                     }
                     currentPage = page
@@ -310,8 +309,8 @@ class SearchViewModel @Inject constructor(
                 it.copy(
                     status = SearchStatus.Success,
                     books = books,
-                    // New releases list does not paginate in MVP
-                    canLoadMore = false,
+                    // Browse feeds paginate; an empty page means the feed is exhausted
+                    canLoadMore = books.isNotEmpty(),
                 )
             }
             currentPage = 0

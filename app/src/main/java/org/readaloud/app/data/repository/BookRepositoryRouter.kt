@@ -30,8 +30,8 @@ class BookRepositoryRouter @Inject constructor(
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
         repo(source).getBookDetails(bookId, source)
 
-    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> =
-        repo(source).getNewReleases(source, limit)
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+        repo(source).getNewReleases(source, page)
 
     override fun getBookmarks(): Flow<List<Book>> = librivox.getBookmarks()
 

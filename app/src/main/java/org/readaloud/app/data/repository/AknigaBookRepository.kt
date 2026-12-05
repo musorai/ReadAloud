@@ -157,15 +157,15 @@ class AknigaBookRepository @Inject constructor(
         return BookDetails(book = book, chapters = chapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, limit: Int): List<Book> {
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
         require(source == BookSource.AKNINGA) { "AknigaBookRepository cannot list $source releases" }
-        val cacheKey = "${BookSource.AKNINGA.name}:updated:$limit"
+        val cacheKey = "${BookSource.AKNINGA.name}:updated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             return deserialize(cached.resultsJson)
         }
-        val results = runCatching { scraper.getUpdated() }.getOrDefault(emptyList())
-        val books = results.take(limit).map { it.toBook() }
+        val results = runCatching { scraper.getUpdated(page) }.getOrDefault(emptyList())
+        val books = results.map { it.toBook() }
         searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,

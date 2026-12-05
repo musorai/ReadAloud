@@ -356,6 +356,7 @@ These facts come from live requests to the LibriVox API and its documentation pa
 The API's `genre=` parameter is partially broken (500s for Mystery, Adventure, Children, Thriller) and `since=` is ignored, so browse is built differently than originally designed:
 - Idle state (before first search) shows: "New releases" (API call with `sort_order=desc`) and genre chips using ONLY the verified-working genres: Drama, Romance, Science, Poetry, History, Comedy, Literary Fiction, Biography
 - New releases are curated (0.0.8 fix): the newest-first feed is dominated by in-progress uploads without cover art (live probe 2026-12-05: 13 of the newest 100 have covers). Scan the newest 300 with `extended=0` (light payload), keep books with cover art, dedupe by title, cap at 50. Missing covers render a designed placeholder (BookCover) everywhere.
+- Idle browse paginates (0.0.9): LibriVox browse pages are newest-first windows of 500 (the API caps `limit` at 500 - 1000 returns nothing), each window curated; akniga browse pages are `/updated/pageN/` (41 pages of 12 verified 2026-12-05). The idle list appends pages while the result is non-empty.
 - Tapping a chip runs a `genre=` query with the verified name
 - If genre browse matters later, revisit scraping the LibriVox website's genre pages; do not build it now
 
