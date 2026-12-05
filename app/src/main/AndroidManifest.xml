@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- INTERNET is NOT auto-added to release builds (AGP adds it to debug only).
+         Missing this crashed the release APK on first network call: SecurityException
+         from DNS lookup, uncaught on a background dispatcher thread. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Background playback (Task 3.1): required for a mediaPlayback foreground service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

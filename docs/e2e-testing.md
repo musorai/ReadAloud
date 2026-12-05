@@ -84,6 +84,29 @@ These controls cannot be honestly automated; verify them by hand before each rel
 | Offline download resume (Range) | Needs a real flaky network | Kill wifi mid-download, reconnect, verify resume |
 | DDoS-Guard challenge behavior | Live-site dependent, non-deterministic | Manual probe of the akniga token flow when reports arrive |
 
+## Release build verification (mandatory before publishing)
+
+The instrumented suite runs against the DEBUG build. Debug builds automatically get
+the INTERNET permission from AGP; release builds do not. A manifest that omits a
+permission therefore passes all tests and crashes only in the release artifact.
+
+**Rule: never publish a release APK without a runtime smoke test of that exact
+artifact** (install the signed release APK on an emulator, launch, browse, play):
+
+```bash
+./gradlew assembleRelease
+# sign with the release/debug key, then:
+adb install -r ReadAloud-x.y.z.apk
+adb shell am start -n org.readaloud.app/.MainActivity
+adb logcat -b crash -d          # must be empty
+# verify: search loads real data, a book opens with chapters, playback plays
+# offline check: adb shell svc wifi disable && svc data disable, force-stop, relaunch
+```
+
+History: v0.0.1 shipped without INTERNET in the manifest and crashed on every
+launch (SecurityException from DNS on a background dispatcher). Caught only when
+a user reported it; reproduced by installing the release APK on the emulator.
+
 ## CI
 
 The unit suite runs on every push (JVM only). The instrumented suite needs an
