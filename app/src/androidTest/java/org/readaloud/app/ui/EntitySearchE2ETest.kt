@@ -3,6 +3,7 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -137,6 +138,16 @@ class EntitySearchE2ETest {
                             """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One"}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
+                    path.contains("filter=series.s1") -> MockResponse()
+                        .setBody(
+                            """
+                            {"results":[
+                              {"id":"li5","media":{"metadata":{"title":"Part One","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1"}]}}},
+                              {"id":"li6","media":{"metadata":{"title":"Part Two","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1.5"}]}}}
+                            ],"total":2,"limit":50,"page":0}
+                            """.trimIndent(),
+                        )
+                        .setHeader("Content-Type", "application/json")
                     path.contains("filter=genres.Fantasy") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}""",
@@ -218,6 +229,24 @@ class EntitySearchE2ETest {
             org.readaloud.app.domain.model.FollowEntityType.GENRE,
             follow.type,
         )
+    }
+
+    @Test
+    fun seriesPageShowsVerbatimSequenceLabels() {
+        goToAbsSearch("test series")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.SERIES.ABS_SERVER.s1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.SERIES.ABS_SERVER.s1").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${EntityTags.BOOK_ROW}.ABS_SERVER.li5")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The fractional label renders verbatim; nothing is coerced to an int.
+        composeRule.onNodeWithText("1 · Part One").assertExists()
+        composeRule.onNodeWithText("1.5 · Part Two").assertExists()
     }
 
     @Test

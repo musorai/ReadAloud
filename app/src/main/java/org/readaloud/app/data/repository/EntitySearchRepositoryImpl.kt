@@ -57,17 +57,26 @@ class EntitySearchRepositoryImpl @Inject constructor(
             EntityPageKind.GENRE -> "genres.${target.name}"
         }
         val libraryId = effectiveLibraryId() ?: return emptyList()
+        // Series membership orders by the server's CAST(sequence) ordering;
+        // everything else lists by recency.
+        val sort = if (target.kind == EntityPageKind.SERIES) "sequence" else "addedAt"
         return runCatching {
-            client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true, filter = filter)
+            client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
                 .results
                 .map { item ->
                     val meta = item.media?.metadata ?: item.mediaMetadata
+                    // For series pages the membership label matters: carry the
+                    // book's own series link verbatim (fractional/unknown stay
+                    // as the provider gives them; nothing is coerced).
+                    val seriesLink = meta?.series?.firstOrNull()
                     Book(
                         id = item.id,
                         source = target.source,
                         title = meta?.title ?: item.id,
                         author = meta?.authorName.orEmpty(),
                         coverUrl = client.coverUrl(item.id),
+                        seriesName = if (target.kind == EntityPageKind.SERIES) seriesLink?.name ?: target.name else null,
+                        seriesPosition = seriesLink?.sequence,
                     )
                 }
         }.getOrDefault(emptyList())

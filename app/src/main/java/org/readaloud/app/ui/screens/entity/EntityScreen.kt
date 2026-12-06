@@ -126,7 +126,10 @@ fun EntityScreen(
                                 .clickable { onBookClick(book) },
                         ) {
                             Text(
-                                text = book.title,
+                                // Series pages show the provider's own sequence
+                                // label verbatim ("1.5" stays "1.5"); no row ever
+                                // invents a position.
+                                text = book.seriesPosition?.let { "$it · ${book.title}" } ?: book.title,
                                 style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
