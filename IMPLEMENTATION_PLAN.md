@@ -10,12 +10,12 @@ discovery phases). Status:
 
 - **v0.0.13 RELEASED** - the two confirmed ABS defect fixes (search envelope,
   sort direction), smoke-tested on the release APK and published.
-- **Phase 10: DONE** except 10.7 (ABS reuse surface: `AbsApi` personalized /
-  series / filterdata / items-in-progress + `AbsMetadata` series/language/
-  narrators + the shared MockWebServer ABS harness). 10.7 is deferred to just
-  before Phase 12, where those endpoints are first consumed. Delivered: 10.1
-  defect fixes, 10.2 model fields, 10.3 migration 2->3, 10.4 capabilities,
-  10.5 language setting + filtering, 10.6 LibriVox multilingual surfacing.
+- **Phase 10: DONE** incl. 10.7 (ABS reuse surface: personalized shelves,
+  series list, filterdata, items-in-progress, entity-grouped search parsed
+  against recorded live fixtures; `AbsMetadata` carries series links, raw
+  language code, narrators). Delivered: 10.1 defect fixes, 10.2 model fields,
+  10.3 migration 2->3, 10.4 capabilities, 10.5 language setting + filtering,
+  10.6 LibriVox multilingual surfacing.
 - **Phase 14 Internet Archive track: DONE** (14.1 eligibility manifest, 14.2
   provider, 14.3 registration). 14.4 Wikimedia is the optional supplement,
   deferred.
@@ -24,9 +24,28 @@ discovery phases). Status:
   Recently Available lanes. Deferred within the phase (they populate with later
   phases): Explore Genres lane, shelf show/hide/reorder preferences, See-all
   destinations.
-- **Phases 12, 13, 15, 16: NOT STARTED.** Following/entity-search/saved-searches,
-  series, recommendations/updates, and enrichment remain. Each lands with its
-  migration, repositories, screens, and E2E tests.
+- **Phase 12: DONE** - follows (detail toggles + management screen), saved
+  searches (save from the search field, Library management: run/pin/rename/
+  delete), entity search (grouped chips over the ABS envelope, per-source
+  failure isolation, cancellable debounce job), entity pages (author/series/
+  narrator/genre via the server's own filter vocabulary, provider-scoped
+  follow). Migration 3->4 shipped with it. Remaining: pinned saved searches
+  rendering as Home shelves (lands with the Phase 11 shelf-preferences
+  increment).
+- **Phase 13: TASKS 13.1-13.2 DONE** - migration 4->5 (series, series_books,
+  work_states), RoomSeriesRepository, ABS series mapping, and series entity
+  pages with verbatim sequence labels (CAST(sequence) ordering, fractional
+  labels preserved). Remaining: 13.3 Find Book / mark-read-elsewhere UI and
+  completion status, 13.4 Continue Your Series shelf.
+- **Phases 15, 16: NOT STARTED.** Recommendations/updates and enrichment
+  remain, each with its migration, repositories, screens, and E2E tests.
+
+Checkpoint 2026-12-06 (late): unit suite 104 green; full instrumented suite
+112 tests with the single known load flake (playPauseAndSpeed, green in
+isolation). Branch pushed to origin (`phase-10-multilingual`). ABS filter
+syntax verified live: `filter=authors.<id>` / `series.<id>` /
+`narrators.<name>` / `genres.<genre>` (bracket syntax crashes the server,
+never send it).
 
 Verification at this checkpoint: 89 unit tests green; instrumented suite green
 across the affected classes (a full-suite run shows one load-related flake in
