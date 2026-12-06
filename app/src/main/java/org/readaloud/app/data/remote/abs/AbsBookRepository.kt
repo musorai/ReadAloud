@@ -88,7 +88,14 @@ class AbsBookRepository @Inject constructor(
 
     private suspend fun effectiveLibraryId(): String {
         val state = connectionManager.state.value
-        return state.libraries.firstOrNull { it.id.isNotBlank() }?.id
+        val fromState = state.libraries.firstOrNull { it.id.isNotBlank() }?.id
+        if (fromState != null) return fromState
+        val stored = settingsRepository.settings.first().absLibraryId
+        if (stored.isNotBlank()) return stored
+        // First call after a cold start can race the connection manager's
+        // library refresh; load once more before giving up on an empty id.
+        connectionManager.refreshLibraries()
+        return connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }?.id
             ?: settingsRepository.settings.first().absLibraryId
     }
 

@@ -32,7 +32,7 @@ object AbsModule {
 
     @Provides
     @Singleton
-    fun provideAbsRetrofit(client: OkHttpClient, json: Json): AbsApi {
+    fun provideAbsRetrofit(@AbsQualified client: OkHttpClient, json: Json): AbsApi {
         // baseUrl is a placeholder; every call passes an absolute @Url because the
         // real base URL is user-entered at runtime.
         return Retrofit.Builder()

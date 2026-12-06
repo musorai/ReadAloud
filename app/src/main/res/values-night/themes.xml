@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark variant of the window theme; Compose colors follow isSystemInDarkTheme
+         in ReadAloudTheme, this only fixes the window/system-bar side. -->
+    <style name="Theme.ReadAloud" parent="android:Theme.Material.NoActionBar" />
+</resources>

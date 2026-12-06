@@ -5,8 +5,9 @@
 # ReadAloud
 
 An Android audiobook app for public-domain sources: **LibriVox** (English) and
-**akniga.org** (Russian). Search, stream, download, and listen with full
-background playback.
+**akniga.org** (Russian), plus your own **Audiobookshelf** server. Search,
+stream, download, and listen with full background playback. Light and dark
+themes follow the system setting.
 
 ## Screenshots
 
@@ -26,6 +27,14 @@ background playback.
   <tr>
     <td align="center"><img src="docs/screenshots/08-library.png" width="300" alt="Library screen" /><br /><sub>Library: bookmarks, in-progress, downloads</sub></td>
     <td align="center"><img src="docs/screenshots/09-settings.png" width="300" alt="Settings screen" /><br /><sub>Settings</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/10-settings-abs.png" width="300" alt="Audiobookshelf settings section" /><br /><sub>Audiobookshelf: connection, upload folder, Wi-Fi gating</sub></td>
+    <td align="center"><img src="docs/screenshots/11-destination-sheet.png" width="300" alt="Destination sheet with device, server, both" /><br /><sub>Per-download destination: device, server, or both</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/12-copy-queue.png" width="300" alt="Copy jobs queue" /><br /><sub>Copy jobs queue with cancel</sub></td>
+    <td></td>
   </tr>
 </table>
 
