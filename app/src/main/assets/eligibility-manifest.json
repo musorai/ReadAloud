@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "generatedAt": "2026-12-06",
+  "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. Unknown rights never imply permission. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
+  "collections": [
+    {
+      "id": "librivoxaudio",
+      "source": "INTERNET_ARCHIVE",
+      "name": "LibriVox Free Audiobook Collection",
+      "evidenceUrl": "https://archive.org/details/librivoxaudio",
+      "evidenceQuote": "All LibriVox recordings are in the public domain in the USA and available as free downloads on the internet. If you are not in the USA, please check your country's copyright law before downloading.",
+      "license": "public-domain",
+      "territory": "US",
+      "attribution": "LibriVox",
+      "actions": { "play": true, "download": true, "copyToServer": true },
+      "verifiedAt": "2026-12-06",
+      "notes": "US public domain per the collection description. Per-item rights may vary outside the US."
+    }
+  ]
+}

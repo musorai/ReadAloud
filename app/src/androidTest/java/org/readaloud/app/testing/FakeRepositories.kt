@@ -80,9 +80,19 @@ class FakeBookRepository : BookRepository {
      */
     var absDelegate: BookRepository? = null
 
+    /**
+     * Optional real implementation for the Internet Archive source (Phase 14
+     * tests): delegates INTERNET_ARCHIVE to a repository built against
+     * MockWebServer, mirroring [absDelegate].
+     */
+    var iaDelegate: BookRepository? = null
+
     override suspend fun search(query: SearchQuery): List<Book> {
         if (query.source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.search(query) }
+        }
+        if (query.source == BookSource.INTERNET_ARCHIVE) {
+            iaDelegate?.let { return it.search(query) }
         }
         searchQueries.add(query)
         lastSearchQuery = query
@@ -96,6 +106,9 @@ class FakeBookRepository : BookRepository {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getBookDetails(bookId, source) }
         }
+        if (source == BookSource.INTERNET_ARCHIVE) {
+            iaDelegate?.let { return it.getBookDetails(bookId, source) }
+        }
         throwOnDetails?.let { throw it }
         return detailsToReturn ?: BookDetails(
             book = books.first { it.id == bookId && it.source == source },
@@ -106,6 +119,9 @@ class FakeBookRepository : BookRepository {
     override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getNewReleases(source, page) }
+        }
+        if (source == BookSource.INTERNET_ARCHIVE) {
+            iaDelegate?.let { return it.getNewReleases(source, page) }
         }
         // Simulate feed exhaustion: page 0 has content, later pages are empty
         return if (page == 0) books else emptyList()

@@ -187,6 +187,7 @@ private fun MenuMark(selected: Boolean) {
 private fun sourceLabelRes(source: BookSource): Int = when (source) {
     BookSource.AKNINGA -> R.string.search_source_akniga
     BookSource.ABS_SERVER -> R.string.search_source_abs
+    BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
     else -> R.string.search_source_librivox
 }
 

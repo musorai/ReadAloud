@@ -16,6 +16,10 @@ enum class BookSource {
     // literal member name on this @Serializable enum; the short name compiles.
     // User-facing name stays "Audiobookshelf".
     ABS_SERVER,
+    // Internet Archive curated collections (the multilingual backbone; the
+    // LibriVox API has no server-side language filter). Eligibility-gated by the
+    // manifest, not an unrestricted Archive browser.
+    INTERNET_ARCHIVE,
     ;
 
     companion object {

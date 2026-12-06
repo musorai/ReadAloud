@@ -118,6 +118,7 @@
     <string name="common_cancel">Отмена</string>
     <!-- Phase 9: Audiobookshelf -->
     <string name="search_source_abs">Audiobookshelf</string>
+    <string name="search_source_internet_archive">Internet Archive</string>
     <string name="settings_abs_title">Сервер Audiobookshelf</string>
     <string name="settings_abs_url">URL сервера</string>
     <string name="settings_abs_user">Имя пользователя</string>

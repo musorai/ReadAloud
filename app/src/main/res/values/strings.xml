@@ -118,6 +118,7 @@
     <string name="common_cancel">Cancel</string>
     <!-- Phase 9: Audiobookshelf -->
     <string name="search_source_abs">Audiobookshelf</string>
+    <string name="search_source_internet_archive">Internet Archive</string>
     <string name="settings_abs_title">Audiobookshelf server</string>
     <string name="settings_abs_url">Server URL</string>
     <string name="settings_abs_user">Username</string>

@@ -98,6 +98,8 @@ object FakeHolder {
             throwOnDetails = null
             lastSearchQuery = null
             searchQueries.clear()
+            absDelegate = null
+            iaDelegate = null
         }
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         serverCopyRepository.resetAll()

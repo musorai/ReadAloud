@@ -87,6 +87,8 @@ fun SearchScreen(
             // The server source is list + search only (DESIGN.md non-goal);
             // an empty option list hides the chip bar below.
             BookSource.ABS_SERVER -> emptyList()
+            // Internet Archive browse is collection + language scoped; no genre chips.
+            BookSource.INTERNET_ARCHIVE -> emptyList()
         }
         if (genreOptions.isNotEmpty()) {
             LazyRow(

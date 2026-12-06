@@ -80,5 +80,21 @@ object SourceCapabilityRegistry {
             supportsCopyToServer = false, // already on the server
             licenseNote = "Your Audiobookshelf server; private library.",
         )
+        BookSource.INTERNET_ARCHIVE -> SourceCapabilities(
+            source = source,
+            // Server-side language filter (IA indexes ISO 639-2).
+            supportsLanguageFilter = true,
+            supportsSeries = false,
+            supportsAuthorBrowse = false,
+            supportsNarratorBrowse = false,
+            supportsGenreBrowse = false,
+            supportsEntitySearch = false,
+            supportsDownload = true,
+            // The only manifest-approved collection (librivoxaudio) grants copy;
+            // per-collection eligibility is enforced by the manifest at search time.
+            supportsCopyToServer = true,
+            licenseNote = "Internet Archive curated collections; see the eligibility " +
+                "manifest for evidence, licence, and attribution.",
+        )
     }
 }
