@@ -196,4 +196,5 @@
     <string name="home_skip_series">Пропустить</string>
     <string name="home_skipped_series">Серия пропущена</string>
     <string name="home_skip_undo">Отменить</string>
+    <string name="home_explore_genres">Жанры</string>
 </resources>

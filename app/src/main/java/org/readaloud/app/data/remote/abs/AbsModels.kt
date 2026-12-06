@@ -182,6 +182,8 @@ data class AbsSeriesListResponse(
 @Serializable
 data class AbsFilterData(
     val languages: List<String> = emptyList(),
+    /** Genre strings the library actually carries (a Set on the server). */
+    val genres: List<String> = emptyList(),
     val bookCount: Int = 0,
     val authorCount: Int = 0,
     val seriesCount: Int = 0,

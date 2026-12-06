@@ -392,6 +392,14 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
         target: org.readaloud.app.domain.model.EntityRefTarget,
     ): List<Book> = delegate?.booksFor(target) ?: emptyList()
 
+    override suspend fun genreSuggestions(source: BookSource): List<String> =
+        delegate?.genreSuggestions(source)
+            ?: if (source == BookSource.LIBRIVOX) {
+                org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+            } else {
+                emptyList()
+            }
+
     fun resetAll() {
         delegate = null
         supportedSources = setOf(BookSource.ABS_SERVER)

@@ -83,6 +83,16 @@ class EntitySearchRepositoryImpl @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
+    override suspend fun genreSuggestions(source: BookSource): List<String> = when (source) {
+        BookSource.LIBRIVOX -> org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+        BookSource.ABS_SERVER -> {
+            val libraryId = effectiveLibraryId() ?: return emptyList()
+            runCatching { client.filterData(libraryId).genres }.getOrDefault(emptyList())
+        }
+        // No genre vocabulary: the lane hides rather than inventing one.
+        else -> emptyList()
+    }
+
     private suspend fun effectiveLibraryId(): String? {
         val state = connectionManager.state.value
         state.libraries.firstOrNull { it.id.isNotBlank() }?.let { return it.id }

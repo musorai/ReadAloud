@@ -79,6 +79,10 @@ class HomeViewModel @Inject constructor(
         val continueSeries: List<ContinueSeriesPlanner.Planned> = emptyList(),
         val continueSeriesLoading: Boolean = false,
         val continueSeriesError: Boolean = false,
+        /** Explore Genres lane (Phase 11): the resolved source's genre vocabulary. */
+        val exploreGenres: List<String> = emptyList(),
+        val exploreSource: BookSource? = null,
+        val exploreLoading: Boolean = false,
     )
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -246,6 +250,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private var lastNewReleasesSource: SourcePreference? = null
+    private var lastExploreSource: BookSource? = null
 
     private suspend fun loadNewReleases(preference: SourcePreference) {
         if (preference == lastNewReleasesSource &&
@@ -268,6 +273,7 @@ class HomeViewModel @Inject constructor(
                 if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
             SourcePreference.AUTO -> autoResolved
         }
+        loadExploreGenres(source)
         runCatching { bookRepository.getNewReleases(source) }
             .onSuccess { books ->
                 _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
@@ -276,6 +282,24 @@ class HomeViewModel @Inject constructor(
                 _uiState.update { it.copy(newReleasesLoading = false, newReleasesError = true) }
             }
         recomputeShelves()
+    }
+
+    /**
+     * Explore Genres lane: the genre vocabulary the resolved source can actually
+     * filter on. Fetched once per source; a source without a vocabulary hides the
+     * lane rather than inventing genres.
+     */
+    private suspend fun loadExploreGenres(source: BookSource) {
+        if (lastExploreSource == source &&
+            (_uiState.value.exploreGenres.isNotEmpty() || !_uiState.value.exploreLoading)
+        ) {
+            return
+        }
+        lastExploreSource = source
+        _uiState.update { it.copy(exploreSource = source, exploreLoading = true) }
+        val genres = runCatching { entitySearchRepository.genreSuggestions(source) }
+            .getOrDefault(emptyList())
+        _uiState.update { it.copy(exploreGenres = genres, exploreLoading = false) }
     }
 
     /**

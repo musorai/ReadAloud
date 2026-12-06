@@ -196,4 +196,5 @@
     <string name="home_skip_series">Skip</string>
     <string name="home_skipped_series">Series skipped</string>
     <string name="home_skip_undo">Undo</string>
+    <string name="home_explore_genres">Explore genres</string>
 </resources>

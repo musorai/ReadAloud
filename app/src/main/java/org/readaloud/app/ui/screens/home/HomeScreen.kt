@@ -13,6 +13,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +50,8 @@ object HomeTags {
     const val SHELF_RETRY = "home.shelfRetry"
     const val CARD = "home.card"
     const val SNACKBAR = "home.snackbar"
+    const val GENRE_LANE = "home.genreLane"
+    const val GENRE_CHIP = "home.genreChip"
 }
 
 /**
@@ -64,6 +68,7 @@ fun HomeScreen(
     onResumeBook: (ContinueItem) -> Unit,
     onOpenPlayer: (bookId: String, source: String) -> Unit,
     onBrowseClick: () -> Unit,
+    onGenreClick: (source: org.readaloud.app.domain.model.BookSource, genre: String) -> Unit = { _, _ -> },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -118,6 +123,19 @@ fun HomeScreen(
                                 null
                             },
                         )
+                    }
+                    // Explore Genres: a chip lane, not book cards - the genres
+                    // the resolved source can actually filter on. Hidden when the
+                    // source has no vocabulary.
+                    if (state.exploreGenres.isNotEmpty() || state.exploreLoading) {
+                        item(key = "explore_genres") {
+                            ExploreGenresLane(
+                                genres = state.exploreGenres,
+                                loading = state.exploreLoading,
+                                source = state.exploreSource,
+                                onGenreClick = onGenreClick,
+                            )
+                        }
                     }
                 }
             }
@@ -202,6 +220,47 @@ private fun ShelfLane(
                         testTag = cardTag,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreGenresLane(
+    genres: List<String>,
+    loading: Boolean,
+    source: org.readaloud.app.domain.model.BookSource?,
+    onGenreClick: (org.readaloud.app.domain.model.BookSource, String) -> Unit,
+) {
+    Column(modifier = Modifier.padding(bottom = 8.dp)) {
+        Text(
+            text = stringResource(R.string.home_explore_genres),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .testTag(HomeTags.GENRE_LANE),
+        )
+        if (loading && genres.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            }
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(genres) { genre ->
+                AssistChip(
+                    onClick = { source?.let { onGenreClick(it, genre) } },
+                    label = { Text(genre, maxLines = 1) },
+                    modifier = Modifier.testTag("${HomeTags.GENRE_CHIP}.$genre"),
+                )
             }
         }
     }

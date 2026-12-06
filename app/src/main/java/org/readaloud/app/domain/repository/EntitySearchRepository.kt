@@ -14,4 +14,11 @@ interface EntitySearchRepository {
     fun supports(source: BookSource): Boolean
     suspend fun search(query: String, source: BookSource): EntitySearchResults
     suspend fun booksFor(target: EntityRefTarget): List<Book>
+
+    /**
+     * Genres the source can actually filter on (Explore Genres lane and the
+     * search chip bar). An empty list means the source offers no genre
+     * vocabulary; the lane hides rather than inventing one.
+     */
+    suspend fun genreSuggestions(source: BookSource): List<String>
 }

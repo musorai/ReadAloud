@@ -253,6 +253,25 @@ fun ReadAloudApp(
                         navController.navigate(Screen.Player.createRoute(bookId, source))
                     },
                     onBrowseClick = { onTabSelected(Screen.Search.route) },
+                    onGenreClick = { source, genre ->
+                        if (org.readaloud.app.domain.model.SourceCapabilityRegistry
+                                .of(source).supportsEntitySearch
+                        ) {
+                            // The server source filters genres itself: open the
+                            // genre entity page (its own filter vocabulary).
+                            navController.navigate(
+                                Screen.Entity.createRoute(
+                                    org.readaloud.app.domain.model.EntityPageKind.GENRE.name,
+                                    source.name,
+                                    genre,
+                                    genre,
+                                ),
+                            )
+                        } else {
+                            searchViewModel.prefillGenre(source, genre)
+                            onTabSelected(Screen.Search.route)
+                        }
+                    },
                 )
             }
             composable(Screen.Search.route) {

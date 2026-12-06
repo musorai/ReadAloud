@@ -88,11 +88,9 @@ data class SearchUiState(
  * Crime, Essay, Short Story, Play, Novel all confirmed 500 on 2026-12-05).
  * This list is the verified set from live probes; re-probe before extending.
  */
-val VERIFIED_GENRES = listOf(
-    "Drama", "Romance", "Science", "Poetry", "History", "Comedy",
-    "Literary Fiction", "Biography", "Science Fiction", "Philosophy",
-    "Religion", "Satire",
-)
+/** Alias kept for callers; the canonical list lives in the domain. */
+val VERIFIED_GENRES: List<String>
+    get() = org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
 
 /**
  * akniga.org sections (slug -> display label). Labels are the site's own Russian
@@ -239,6 +237,18 @@ class SearchViewModel @Inject constructor(
     }
 
     /** Toggles a genre in the multi-select set; empty set returns to browse mode. */
+    /**
+     * Applies a source and selects one of its genres (Explore Genres lane on
+     * Home hands off here). The selection re-runs the genre search on that
+     * source; nothing is silently broadened if the source cannot filter.
+     */
+    fun prefillGenre(source: BookSource, genre: String) {
+        if (_uiState.value.source != source) {
+            onSourceSelected(source)
+        }
+        onGenreToggled(genre)
+    }
+
     fun onGenreToggled(genre: String) {
         searchJob?.cancel()
         val current = _uiState.value.activeGenres
