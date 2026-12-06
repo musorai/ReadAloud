@@ -819,6 +819,7 @@ Landed inside Task 9.1, before any feature code:
 | Library | Badge tap retries a failed copy | LibraryAbsE2ETest.badgeTapRetries | L1 |
 | Settings | Preferred source includes Audiobookshelf; persists | SettingsE2ETest.absPreferredSourceOption | L1 |
 | Home | Preferred ABS feeds new releases from recently added | HomeE2ETest.absPreferredSourceFeedsHome | L1 |
+| Home | Unreachable-server state on the server feed | HomeE2ETest.absPreferredSourceFeedFailure | L1 |
 | Settings | Disconnect side effects: badges lost, rows kept, device copies stay | SettingsAbsE2ETest.disconnectSideEffects | L1 |
 | Player | Offline error state for uncached server book + Retry | PlaybackServiceIntegrationTest.absOfflineErrorState | L2 |
 | Unit | Staging never counts against the limit; eviction keeps the server copy | CacheAccountingTest | unit |
@@ -870,8 +871,10 @@ locale-override capability. Queue rows live in the Library > Downloaded tab
 - `AudiobookshelfRepository`: paginated items (limit/page), search, detail,
   covers; server-ordered browse - `sortedBrowse` is bypassed for this source and
   the genre/section chip bar is hidden; `SortedBrowseTest` updated
-- Unreachable banner + Retry, empty states, re-auth link
-- **Acceptance:** SearchAbsE2ETest green; the ABS Home row green.
+- Unreachable banner + Retry, empty states, re-auth link; the Home server feed
+  shows the same unreachable state (banner + Retry) when the preferred source is
+  the server and it cannot be reached
+- **Acceptance:** SearchAbsE2ETest green; the ABS Home rows green.
 
 ### Task 9.3 - Playback and progress sync (1.5d)
 
