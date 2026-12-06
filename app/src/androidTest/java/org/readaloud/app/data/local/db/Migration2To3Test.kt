@@ -1,0 +1,115 @@
+package org.readaloud.app.data.local.db
+
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.filters.MediumTest
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.data.local.db.entity.BookEntity
+import org.readaloud.app.di.DatabaseModule
+import org.readaloud.app.domain.model.NarrationType
+
+/**
+ * Phase 10 migration safety (plan Task 10.3 / risk 11): a v1 database (real
+ * installs may still be at v1) is created, seeded with user data, then migrated
+ * through 1->2->3. Asserts bookmarks and playback positions survive, the
+ * server_copies table (created by 1->2) is present, and the new discovery columns
+ * are readable and writable. runMigrationsAndValidate also checks the post-
+ * migration schema against the exported 3.json, so a migration/entity mismatch
+ * fails here rather than at runtime.
+ */
+@RunWith(AndroidJUnit4::class)
+@MediumTest
+class Migration2To3Test {
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var helper: MigrationTestHelper
+
+    @Before
+    fun setup() {
+        helper = MigrationTestHelper(
+            InstrumentationRegistry.getInstrumentation(),
+            ReadAloudDatabase::class.java,
+        )
+    }
+
+    @Test
+    fun migration1to2to3PreservesUserData() = runBlocking {
+        // 1. Create a v1 database and seed user data with the v1 columns only.
+        val dbV1 = helper.createDatabase(TEST_DB, 1)
+        dbV1.execSQL(
+            "INSERT INTO books (id, source, title, author, genre, description, cover_url, " +
+                "duration_ms, source_url, is_bookmarked, is_pinned, last_played_at, cached_at) " +
+                "VALUES ('b1', 'LIBRIVOX', 'Old Book', 'Author A', 'Drama', 'desc', 'cover', " +
+                "1000, 'src', 1, 0, 999, 1000)",
+        )
+        dbV1.execSQL(
+            "INSERT INTO playback_positions (book_id, book_source, chapter_id, position_ms, updated_at) " +
+                "VALUES ('b1', 'LIBRIVOX', 'ch1', 5000, 12345)",
+        )
+        dbV1.close()
+
+        // 2. Migrate v1 -> v3, validating the result against the exported 3.json.
+        helper.runMigrationsAndValidate(
+            TEST_DB,
+            3,
+            true,
+            DatabaseModule.MIGRATION_1_2,
+            DatabaseModule.MIGRATION_2_3,
+        )
+
+        // 3. Open the migrated database and assert the data survived.
+        val db = Room.databaseBuilder(context, ReadAloudDatabase::class.java, TEST_DB)
+            .addMigrations(DatabaseModule.MIGRATION_1_2, DatabaseModule.MIGRATION_2_3)
+            .build()
+        try {
+            val book = db.bookDao().getById("b1", "LIBRIVOX")
+            assertNotNull("bookmark row must survive the migration", book)
+            assertEquals(true, book!!.isBookmarked)
+            assertEquals("Old Book", book.title)
+            assertEquals("Drama", book.genre)
+            // New discovery columns read back as null/empty for a pre-migration row.
+            assertNull(book.language)
+            assertNull(book.narrator)
+            assertNull(book.workKey)
+
+            val position = db.playbackPositionDao().get("b1", "LIBRIVOX")
+            assertNotNull("playback position must survive the migration", position)
+            assertEquals(5000L, position!!.positionMs)
+
+            // server_copies was created by 1->2 and must exist (query does not throw).
+            assertNull(db.serverCopyDao().get("absent-key"))
+
+            // 4. The new columns are writable and readable (round trip).
+            val updated = book.copy(
+                language = "de",
+                languageNative = "German",
+                narrator = "Markus Wachenheim",
+                narrationType = NarrationType.HUMAN.name,
+                genres = """["Drama","Science"]""",
+                publishedYear = 1887,
+                firstSeenAt = 1_700_000_000_000L,
+            )
+            db.bookDao().upsert(updated)
+            val reloaded = db.bookDao().getById("b1", "LIBRIVOX")!!
+            assertEquals("de", reloaded.language)
+            assertEquals("German", reloaded.languageNative)
+            assertEquals("Markus Wachenheim", reloaded.narrator)
+            assertEquals(1887, reloaded.publishedYear)
+            assertEquals(1_700_000_000_000L, reloaded.firstSeenAt)
+        } finally {
+            db.close()
+        }
+    }
+
+    private companion object {
+        const val TEST_DB = "migration-2-to-3-test-db"
+    }
+}

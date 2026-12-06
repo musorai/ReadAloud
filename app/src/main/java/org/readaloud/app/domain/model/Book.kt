@@ -37,6 +37,37 @@ data class Book(
     val durationMs: Long? = null,
     /** Source page URL (akniga slug page); used to re-fetch metadata and as Referer. */
     val url: String? = null,
+
+    // --- Phase 10 discovery extensions. All defaulted so old cached search JSON
+    // (search_cache.results_json) and pre-extension BookEntity rows keep parsing.
+    // See DESIGN.md "Domain model extensions". ---
+
+    /** Normalised language tag (e.g. "de"); null means unknown. */
+    val language: String? = null,
+    /** The source's own language representation ("German", "deu"); server-side
+     *  filters must use this native value, client-side filtering uses [language]. */
+    val languageNative: String? = null,
+    val narrator: String? = null,
+    val narrationType: NarrationType = NarrationType.UNKNOWN,
+    /** Full genre list; [genre] above is kept as the primary for backward
+     *  compatibility. Genre following and the favourite-genres shelf need all. */
+    val genres: List<String> = emptyList(),
+    /** Series label preserved as the provider gives it; never coerced to an int. */
+    val seriesName: String? = null,
+    val seriesPosition: String? = null,
+    /** Original literary publication year (distinct from recording/catalogue dates). */
+    val publishedYear: Int? = null,
+    /** Recording release date, epoch millis, when known. */
+    val releaseDate: Long? = null,
+    /** Provider catalogue addition date, epoch millis. */
+    val addedAt: Long? = null,
+    /** Stable first-observed / personal-library addition date. Unlike BookEntity
+     *  cachedAt (refreshed on re-cache) this is never overwritten once set. */
+    val firstSeenAt: Long? = null,
+    /** Stable work identity (Open Library work key / Wikidata QID) when known;
+     *  only opt-in enrichment supplies it, so cross-source dedup is best-effort
+     *  without it and never merges on title/author. */
+    val workKey: String? = null,
 )
 
 /**

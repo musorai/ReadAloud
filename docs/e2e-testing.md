@@ -194,10 +194,10 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 |---|---|---|---|---|
 | ABS | Search envelope parses `{book:[{libraryItem}],...}`; server-source query returns books | AbsSearchResponseTest + SearchAbsE2ETest.serverQueryReturnsBooks (real shape) | unit + L1 | v0.0.13 |
 | ABS | Items request sends `desc=1/0`, not `sortDesc` | AbsClientSortParamTest | unit | v0.0.13 |
-| Domain | `Book` round-trips pre-extension cached JSON via defaults | BookSerializationCompatTest | unit | foundation |
-| Domain | Language normalisation incl. display names (German/deu/de), subtag preservation, unknown null; native value retained | LanguageTagsTest | unit | foundation |
-| Domain | All genres + native language survive Book -> BookEntity -> Book | BookEntityMapperTest | unit | foundation |
-| DB | Migration 1->2->3 preserves bookmarks, positions, server_copies; new tables + book_genres queryable | Migration2To3Test | instrumented | foundation |
+| Domain | `Book` round-trips pre-extension cached JSON via defaults; full field set round-trips | BookPersistenceCompatTest | unit | foundation |
+| Domain | Language normalisation incl. display names (German/deu/de), subtag preservation, unknown/multilingual null; native value retained | LanguageTagsTest | unit | foundation |
+| Domain | All genres + native language + dates survive Book -> BookEntity -> Book | BookPersistenceCompatTest | unit | foundation |
+| DB | Migration 1->2->3 preserves bookmarks, positions, server_copies; new book columns read and write | Migration2To3Test | instrumented | foundation |
 | Capabilities | Destination sheet options conditional on supportsCopyToServer; Phase 9 rows unchanged | DestinationSheetE2ETest + SourceCapabilityRegistryTest | L1 + unit | foundation |
 | Settings | preferredLanguages + narrationPreference persist; HUMAN_ONLY keeps UNKNOWN labelled | SettingsLanguageE2ETest | L1 | foundation |
 | Settings | Each source builds its filter from the source-native value, not the normalised tag | LanguageFilterParamTest | unit | foundation |

@@ -1075,22 +1075,27 @@ their tests; it does not include the schema migration or any foundation work:
   genres and the source-native language value survive `Book` -> `BookEntity` ->
   `Book`.
 
-### Task 10.3 - Room migration 2 to 3 (1.5d)
+### Task 10.3 - Room migration 2 to 3 (DONE) (1.5d)
 
-- New defaulted columns on `books` (including `first_seen_at`); a `book_genres`
-  join table for the genre list; new tables `follows`, `saved_searches`, `series`,
-  `series_books`, `update_events`, `enrichment`, `work_states`, `rec_feedback`.
-  Hand-written `MIGRATION_2_3`, schema export (3.json), DAOs.
-- Specify indexes and foreign keys now for the known query paths (follows by
-  source+externalId, series_books by seriesId, book_genres by bookKey) so later
-  phases do not each need their own migration. `publishedYear` maps from the ABS
-  `String?` with a safe parse that ignores bad values.
-- `MigrationTestHelper` test seeds a **v1** database, runs the full **1->2->3**
-  path (real installs may be at v1), and asserts bookmarks, positions, and
-  `server_copies` (created by 1->2) all survive and the new tables are
-  empty/queryable. This is the project's first migration test.
-- **Acceptance:** `Migration2To3Test` (1->2->3) green; existing DAO tests green;
-  no destructive SQL (review the migration for drops).
+- **Implemented as additive on `books` only:** new nullable columns (language,
+  language_native, narrator, narration_type, genres, series_name, series_position,
+  published_year, release_date, added_at, first_seen_at, work_key). Hand-written
+  `MIGRATION_2_3`, schema export (3.json), `BookEntity` + mapper updates.
+- **Genres are a JSON list column** on `books`, not a join table: persists the full
+  list (fixing single-genre loss) without touching the BookDao hot path. Phase 12
+  genre following reads it from there or promotes to a join table if a query pattern
+  demands it (its own migration).
+- **Feature tables are deferred to their consuming phase's migration** (the risk-D5
+  option), not all in 2 to 3: `follows`/`saved_searches` in Phase 12, `series`/
+  `series_books` in Phase 13, `update_events` in Phase 15, `enrichment`/`work_states`/
+  `rec_feedback` in Phase 16. Each carries the indexes/foreign keys its queries need.
+  This keeps Phase 10 from carrying unused entities for features that land later.
+- `publishedYear` maps from the ABS `String?` with a safe parse that ignores bad values.
+- `MigrationTestHelper` test seeds a **v1** database, runs the full **1->2->3** path
+  (real installs may be at v1), and asserts bookmarks, positions, and `server_copies`
+  (created by 1->2) survive and the new columns read and write. First migration test.
+- **Acceptance (met):** `Migration2To3Test` (1->2->3) green; existing DAO tests green;
+  no destructive SQL.
 
 ### Task 10.4 - Source capabilities (0.5d)
 

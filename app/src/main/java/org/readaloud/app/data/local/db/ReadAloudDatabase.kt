@@ -21,7 +21,7 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         SearchCacheEntity::class,
         ServerCopyEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {

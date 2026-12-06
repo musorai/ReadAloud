@@ -34,11 +34,36 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Phase 10: additive discovery columns on `books` (language, narrator,
+     * narration type, genres JSON, series, the four date kinds, work identity).
+     * Nullable with no defaults so existing rows read back as "unknown"; nothing
+     * is dropped or altered. Feature tables (follows, saved searches, series,
+     * updates, enrichment, feedback) arrive in their own consuming-phase
+     * migrations (plan risk D5), so this migration only touches `books`.
+     */
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `language` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `language_native` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `narrator` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `narration_type` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `genres` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `series_name` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `series_position` TEXT")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `published_year` INTEGER")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `release_date` INTEGER")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `added_at` INTEGER")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `first_seen_at` INTEGER")
+            db.execSQL("ALTER TABLE `books` ADD COLUMN `work_key` TEXT")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides

@@ -798,26 +798,35 @@ values (never guesses from script). The normalised tag and the source-native val
 are both retained on `LanguageTag`. `displayName` comes from `java.util.Locale`.
 Unit-tested against an alias table including display names.
 
-### Database migration 2 to 3 (additive only)
+### Database migrations (additive only, per phase)
 
-- `books` gains the new defaulted columns (language, narrator, narration_type,
-  series_name, series_position, published_year, release_date, added_at, first_seen_at,
-  work_key).
-- A `book_genres` join table stores the full genre list per book.
-- New tables: `follows`, `saved_searches`, `series`, `series_books`,
-  `update_events`, `enrichment`, `work_states`, `rec_feedback`. Indexes and foreign
-  keys are specified now for the known query paths (follows by source+externalId,
-  series_books by seriesId, book_genres by bookKey) so later phases do not each
-  need their own migration.
-- Hand-written `MIGRATION_2_3` (no drops, no destructive change), schema export
-  (3.json), and a `MigrationTestHelper` test that seeds a **v1** database, runs the
-  full **1->2->3** path (real installs may be at v1), and asserts bookmarks,
-  positions, and `server_copies` (created by 1->2) survive. This is the project's
-  first migration test. Queued worker inputs (`AbsCopyWorker`, `ChapterDownloadWorker`)
-  are unaffected. `publishedYear` maps from the ABS `String?` with a safe parse.
-- Downgrade note: a v2 app cannot open a v3 database (Room schema-version check).
-  This is standard; downgrade means reinstall. Documented as a known limitation,
-  consistent with the existing `fromStored` leniency for source values.
+Migration 2 to 3 (Phase 10) is **additive on `books` only**: new nullable columns
+(language, language_native, narrator, narration_type, genres, series_name,
+series_position, published_year, release_date, added_at, first_seen_at, work_key).
+Nothing is dropped or altered; existing rows read back as "unknown".
+
+- **Genres are a JSON list column** on `books`, not a join table. This persists the
+  full list (fixing the single-genre data loss) with no invasive change to the
+  BookDao hot path. Phase 12's genre following reads the list from there, or
+  promotes it to a join table if a query pattern (e.g. "books in genre X") demands
+  it; that would be its own migration.
+- **Feature tables land in their consuming phase's migration**, not all in 2 to 3:
+  `follows`/`saved_searches` in Phase 12, `series`/`series_books` in Phase 13,
+  `update_events` in Phase 15, `enrichment`/`work_states`/`rec_feedback` in Phase
+  16. Each is additive with the indexes/foreign keys its queries need. This is the
+  plan's risk-D5 option ("each consuming phase may need its own migration"), chosen
+  over one large migration so Phase 10 does not carry unused entities for features
+  that land weeks later.
+- `MIGRATION_2_3` is hand-written, schema is exported (3.json), and a
+  `MigrationTestHelper` test seeds a **v1** database, runs the full **1->2->3** path
+  (real installs may be at v1), and asserts bookmarks, positions, and
+  `server_copies` (created by 1->2) survive while the new columns read and write.
+  This is the project's first migration test. Queued worker inputs
+  (`AbsCopyWorker`, `ChapterDownloadWorker`) are unaffected. `publishedYear` maps
+  from the ABS `String?` with a safe parse.
+- Downgrade note: an older app cannot open a newer database (Room schema-version
+  check); downgrade means reinstall. Documented as a known limitation, consistent
+  with the existing `fromStored` leniency for source values.
 
 ### Source capabilities
 
