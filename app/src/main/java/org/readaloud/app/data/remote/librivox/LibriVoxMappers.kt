@@ -6,6 +6,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.LanguageTags
 
 /**
  * Maps LibriVox DTOs to domain models. All quirks of the live API are handled here:
@@ -17,18 +18,38 @@ import org.readaloud.app.domain.model.Chapter
 
 fun LibriVoxFeed.toBooks(): List<Book> = books.map { it.toBook() }
 
-fun LibriVoxBookDto.toBook(): Book = Book(
-    id = id,
-    source = BookSource.LIBRIVOX,
-    title = title,
-    author = authorDisplayName(),
-    genre = genres.mapNotNull { it.name }
-        .takeIf { it.isNotEmpty() }
-        ?.joinToString(", "),
-    description = description,
-    coverUrl = coverartThumbnail ?: coverartJpg,
-    durationMs = totaltimesecs?.takeIf { it > 0 }?.times(1000),
-)
+fun LibriVoxBookDto.toBook(): Book {
+    val genreNames = genres.mapNotNull { it.name }
+    // LibriVox returns language as an English display name; normalise to a tag while
+    // retaining the raw value (LanguageTag.native) for provenance and filtering.
+    val lang = language?.let { LanguageTags.normalize(it) }
+    return Book(
+        id = id,
+        source = BookSource.LIBRIVOX,
+        title = title,
+        author = authorDisplayName(),
+        genre = genreNames.takeIf { it.isNotEmpty() }?.joinToString(", "),
+        description = description,
+        coverUrl = coverartThumbnail ?: coverartJpg,
+        durationMs = totaltimesecs?.takeIf { it > 0 }?.times(1000),
+        language = lang?.tag,
+        languageNative = lang?.native,
+        narrator = narratorFromSections(),
+        genres = genreNames,
+        publishedYear = copyrightYear?.trim()?.toIntOrNull(),
+    )
+}
+
+/**
+ * Narrators are per-section in the LibriVox feed; a book is normally read by one
+ * or a few readers. Collect unique non-blank display names across all sections.
+ */
+private fun LibriVoxBookDto.narratorFromSections(): String? =
+    sections.flatMap { it.readers }
+        .mapNotNull { it.displayName?.takeIf { n -> n.isNotBlank() } }
+        .distinct()
+        .joinToString(", ")
+        .takeIf { it.isNotBlank() }
 
 fun LibriVoxBookDto.toBookDetails(): BookDetails = BookDetails(
     book = toBook(),

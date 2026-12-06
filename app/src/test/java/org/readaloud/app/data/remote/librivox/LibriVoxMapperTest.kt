@@ -3,6 +3,7 @@ package org.readaloud.app.data.remote.librivox
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -91,5 +92,42 @@ class LibriVoxMapperTest {
             assertTrue(book.author.isNotBlank())
             assertTrue(book.author != "Unknown" || dto.authors.isEmpty())
         }
+    }
+
+    @Test
+    fun `german book maps language, narrator, genres and publication year`() {
+        // Recorded live 2026-12-06 (Die Verwandlung, id 2689). LibriVox returns the
+        // language as an English display name; the mapper normalises it to a tag and
+        // retains the native value for provenance and filtering.
+        val feed = fixture("single_book_german.json")
+        val book = feed.books.first().toBook()
+        assertEquals("2689", book.id)
+        assertEquals("de", book.language)
+        assertEquals("German", book.languageNative)
+        assertEquals("Markus Wachenheim", book.narrator)
+        assertEquals(listOf("General Fiction"), book.genres)
+        assertEquals(1915, book.publishedYear)
+    }
+
+    @Test
+    fun `english book maps language and publication year`() {
+        val feed = fixture("search_prefix_count.json")
+        val book = feed.books.first().toBook()
+        assertEquals("en", book.language)
+        assertEquals("English", book.languageNative)
+        assertEquals(1844, book.publishedYear)
+        assertTrue(book.genres.isNotEmpty())
+        // Narrators come from the per-section readers array.
+        assertNotNull(book.narrator)
+    }
+
+    @Test
+    fun `unknown language normalises to null and is not guessed`() {
+        // A non-language string must not become a tag; the field stays null.
+        val feed = fixture("single_book_german.json")
+        val dto = feed.books.first().copy(language = "Klingon")
+        val book = dto.toBook()
+        assertNull(book.language)
+        assertNull(book.languageNative)
     }
 }
