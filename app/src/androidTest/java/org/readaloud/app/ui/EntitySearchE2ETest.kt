@@ -137,6 +137,11 @@ class EntitySearchE2ETest {
                             """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One"}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
+                    path.contains("filter=genres.Fantasy") -> MockResponse()
+                        .setBody(
+                            """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}""",
+                        )
+                        .setHeader("Content-Type", "application/json")
                     else -> MockResponse()
                         .setBody("""{"results":[],"total":0,"limit":20,"page":0}""")
                         .setHeader("Content-Type", "application/json")
@@ -190,6 +195,29 @@ class EntitySearchE2ETest {
         val follow = FakeHolder.followRepository.follows.value.single()
         assertEquals("a1", follow.externalId)
         assertEquals("Author One", follow.displayName)
+    }
+
+    @Test
+    fun genrePageLoadsThroughTheServerGenreFilter() {
+        goToAbsSearch("author one")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.GENRE.ABS_SERVER.Fantasy")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.GENRE.ABS_SERVER.Fantasy").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        composeRule.awaitTag("${EntityTags.BOOK_ROW}.ABS_SERVER.li7")
+        // Following a genre is provider-scoped like every other kind.
+        composeRule.onNodeWithTag(EntityTags.FOLLOW).performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            FakeHolder.followRepository.follows.value.size == 1
+        }
+        val follow = FakeHolder.followRepository.follows.value.single()
+        assertEquals("Fantasy", follow.externalId)
+        assertEquals(
+            org.readaloud.app.domain.model.FollowEntityType.GENRE,
+            follow.type,
+        )
     }
 
     @Test
