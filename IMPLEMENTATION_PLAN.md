@@ -2,6 +2,37 @@
 
 Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases. Each phase ends with a working, testable state of the app. Within a phase, tasks are listed in dependency order.
 
+## Multilingual catalogue progress (2026-12-06)
+
+Branch `phase-10-multilingual`. The expansion is being built in the settled
+order (v0.0.13 hotfix, Phase 10 foundation, Internet Archive track, then the
+discovery phases). Status:
+
+- **v0.0.13 RELEASED** - the two confirmed ABS defect fixes (search envelope,
+  sort direction), smoke-tested on the release APK and published.
+- **Phase 10: DONE** except 10.7 (ABS reuse surface: `AbsApi` personalized /
+  series / filterdata / items-in-progress + `AbsMetadata` series/language/
+  narrators + the shared MockWebServer ABS harness). 10.7 is deferred to just
+  before Phase 12, where those endpoints are first consumed. Delivered: 10.1
+  defect fixes, 10.2 model fields, 10.3 migration 2->3, 10.4 capabilities,
+  10.5 language setting + filtering, 10.6 LibriVox multilingual surfacing.
+- **Phase 14 Internet Archive track: DONE** (14.1 eligibility manifest, 14.2
+  provider, 14.3 registration). 14.4 Wikimedia is the optional supplement,
+  deferred.
+- **Phase 11 Home shelves: CORE DONE** - lane-based Home, shared BookCard,
+  mini-player on Home, hero removed, cold-start fallback, Continue Listening +
+  Recently Available lanes. Deferred within the phase (they populate with later
+  phases): Explore Genres lane, shelf show/hide/reorder preferences, See-all
+  destinations.
+- **Phases 12, 13, 15, 16: NOT STARTED.** Following/entity-search/saved-searches,
+  series, recommendations/updates, and enrichment remain. Each lands with its
+  migration, repositories, screens, and E2E tests.
+
+Verification at this checkpoint: 89 unit tests green; instrumented suite green
+across the affected classes (a full-suite run shows one load-related flake in
+BookDaoTest that passes in isolation - the suite has known emulator-timing
+flakiness under full load, e.g. the Media3 playback tests).
+
 ## Completion status (2026-12-05)
 
 **Phases 0-5, 6.1, 6.2, 6.5, 7.1, 7.2: COMPLETE.** All committed; verified by:
