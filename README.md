@@ -21,20 +21,12 @@ themes follow the system setting.
     <td align="center"><img src="docs/screenshots/dark/04-sort-menu.png" width="300" alt="Sort menu with newest, title, author" /><br /><sub>Sort: newest first, title, author</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/dark/05-detail.png" width="300" alt="Book detail with chapter list" /><br /><sub>Book detail with per-chapter play and download</sub></td>
     <td align="center"><img src="docs/screenshots/dark/06-player.png" width="300" alt="Player screen" /><br /><sub>Player with background playback</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/dark/08-library.png" width="300" alt="Library screen" /><br /><sub>Library: bookmarks, in-progress, downloads</sub></td>
-    <td align="center"><img src="docs/screenshots/dark/09-settings.png" width="300" alt="Settings screen" /><br /><sub>Settings</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="docs/screenshots/dark/10-settings-abs.png" width="300" alt="Audiobookshelf settings section" /><br /><sub>Audiobookshelf: connection, upload folder, Wi-Fi gating</sub></td>
-    <td align="center"><img src="docs/screenshots/dark/11-destination-sheet.png" width="300" alt="Destination sheet with device, server, both" /><br /><sub>Per-download destination: device, server, or both</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/dark/12-copy-queue.png" width="300" alt="Copy jobs queue" /><br /><sub>Copy jobs queue with cancel</sub></td>
-    <td></td>
+    <td align="center"><img src="docs/screenshots/dark/11-destination-sheet.png" width="300" alt="Destination sheet with device, server, both" /><br /><sub>Per-download destination: device, server, or both</sub></td>
+    <td align="center"><img src="docs/screenshots/dark/12-copy-queue.png" width="300" alt="Copy jobs queue in the library" /><br /><sub>Library: copy jobs queue with cancel</sub></td>
   </tr>
 </table>
 
