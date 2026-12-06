@@ -69,6 +69,9 @@ class SettingsAbsE2ETest {
     fun badCredentialsSurfaceOnStatus() {
         server.enqueue(MockResponse().setResponseCode(401))
         goToSettings()
+        // The language/narration sections (Phase 10.5) push the ABS section
+        // below the fold; scroll the connect button into view before clicking.
+        composeRule.onNodeWithTag(SettingsTags.ABS_CONNECT).performScrollTo()
         composeRule.onNodeWithTag(SettingsTags.ABS_URL).performTextInput(server.url("/").toString())
         composeRule.onNodeWithTag(SettingsTags.ABS_USER).performTextInput("user")
         composeRule.onNodeWithTag(SettingsTags.ABS_PASS).performTextInput("pass")

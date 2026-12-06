@@ -106,6 +106,10 @@ class AbsBookRepository @Inject constructor(
 
     private suspend fun toBook(item: AbsItem): Book {
         val meta = item.media?.metadata ?: item.mediaMetadata
+        // ABS carries the raw language code (e.g. "eng"); normalise to the tag
+        // and keep the native value for server-side filter round-trips.
+        val language = meta?.language?.let { org.readaloud.app.domain.model.LanguageTags.normalize(it) }
+        val series = meta?.series?.firstOrNull()
         return Book(
             id = item.id,
             source = BookSource.ABS_SERVER,
@@ -115,6 +119,15 @@ class AbsBookRepository @Inject constructor(
             description = meta?.subtitle,
             coverUrl = client.coverUrl(item.id),
             durationMs = null,
+            language = language?.tag,
+            languageNative = language?.native,
+            narrator = meta?.narrators?.firstOrNull(),
+            genres = meta?.genres.orEmpty(),
+            seriesName = series?.name ?: meta?.seriesName,
+            // sequence stays verbatim: fractional or empty values are valid.
+            seriesPosition = series?.sequence,
+            publishedYear = meta?.publishedYear?.toIntOrNull(),
+            addedAt = item.addedAt,
         )
     }
 

@@ -101,6 +101,28 @@ class AbsClient @Inject constructor(
         api.item(base + "api/items/$itemId")
     }
 
+    /**
+     * Phase 12/13 reuse surface (plan Task 10.7): the server computes these;
+     * the client never reimplements shelf logic, series ordering, or filter
+     * vocabularies. All verified against ABS v2.38.0 on 2026-12-06.
+     */
+    suspend fun personalizedShelves(libraryId: String): List<AbsShelf> = withAuthRetry { base ->
+        api.personalized(base + "api/libraries/$libraryId/personalized")
+    }
+
+    suspend fun series(libraryId: String, page: Int = 0, limit: Int = 20): AbsSeriesListResponse =
+        withAuthRetry { base ->
+            api.series(base + "api/libraries/$libraryId/series?limit=$limit&page=$page")
+        }
+
+    suspend fun filterData(libraryId: String): AbsFilterData = withAuthRetry { base ->
+        api.filterData(base + "api/libraries/$libraryId/filterdata")
+    }
+
+    suspend fun itemsInProgress(): AbsItemsInProgress = withAuthRetry { base ->
+        api.itemsInProgress(base + "api/me/items-in-progress")
+    }
+
     suspend fun progressAll(): List<AbsProgress> = withAuthRetry { base ->
         api.progressAll(base + "api/me/progress")
     }

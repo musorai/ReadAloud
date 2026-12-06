@@ -34,6 +34,19 @@ interface AbsApi {
     @GET
     suspend fun item(@Url url: String): AbsItem
 
+    /** Server-computed personalized shelves (Home reuse, plan Task 10.7). */
+    @GET
+    suspend fun personalized(@Url url: String): List<AbsShelf>
+
+    @GET
+    suspend fun series(@Url url: String): AbsSeriesListResponse
+
+    @GET
+    suspend fun filterData(@Url url: String): AbsFilterData
+
+    @GET
+    suspend fun itemsInProgress(@Url url: String): AbsItemsInProgress
+
     @GET
     suspend fun progressAll(@Url url: String): List<AbsProgress>
 
