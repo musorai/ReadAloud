@@ -44,7 +44,11 @@ fun BookCard(
 ) {
     val book = item.book
     Card(modifier = modifier.width(160.dp)) {
-        Column(modifier = Modifier.clickable(onClick = onClick)) {
+        Column(
+            modifier = Modifier
+                .clickable(onClick = onClick)
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        ) {
             Box {
                 BookCover(
                     coverUrl = book.coverUrl,
@@ -100,7 +104,9 @@ fun BookCard(
                 if (onResume != null) {
                     TextButton(
                         onClick = onResume,
-                        modifier = Modifier.testTag(testTag ?: "bookCard.resume"),
+                        modifier = Modifier.testTag(
+                            if (testTag != null) "$testTag.resume" else "bookCard.resume",
+                        ),
                     ) {
                         Text(text = stringResource(R.string.home_resume))
                     }

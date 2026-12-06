@@ -81,9 +81,9 @@ fun ReadAloudApp(
     val showBottomBar = !isPlayer && !isSettings
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
-    val showMiniPlayer = showBottomBar &&
-        currentRoute != Screen.Home.route &&
-        miniPlayerState.hasBook
+    // Phase 11: the mini-player is the persistent Home control surface (the hero
+    // card is gone), so it shows on Home too, not just other tabs.
+    val showMiniPlayer = showBottomBar && miniPlayerState.hasBook
 
     fun openBook(bookId: String, source: String) {
         navController.navigate(Screen.BookDetail.createRoute(bookId, source))

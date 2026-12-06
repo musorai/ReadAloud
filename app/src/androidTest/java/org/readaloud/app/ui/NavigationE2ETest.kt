@@ -52,9 +52,11 @@ class NavigationE2ETest {
     @Test
     fun startsOnHomeScreen() {
         composeRule.awaitTag("nav.home")
-        // Home shows the empty hero and the new releases section
-        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.EMPTY).assertExists()
-        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.NEW_RELEASES_SECTION).assertExists()
+        // Phase 11 shelf Home: the discovery lane (Recently Available) renders on
+        // start. The old hero card and "nothing playing" empty state are gone.
+        composeRule.awaitTag(
+            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
+        )
     }
 
     @Test
@@ -73,7 +75,10 @@ class NavigationE2ETest {
         // Bottom bar is hidden on settings
         composeRule.onNodeWithTag("nav.search").assertDoesNotExist()
         composeRule.onNodeWithTag("nav.back").performClick()
-        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.home.HomeTags.EMPTY).assertExists()
+        // Back on Home: the discovery lane renders (the old hero empty state is gone).
+        composeRule.awaitTag(
+            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
+        )
     }
 
     /**

@@ -20,6 +20,10 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.Shelf
+import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.domain.model.ShelfState
+import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -57,6 +61,10 @@ class HomeViewModel @Inject constructor(
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
         val newReleasesError: Boolean = false,
+        /** Shelf-based Home lanes (Phase 11). Derived from continueItems and
+         *  newReleases; the hero card is gone and the mini-player is the control
+         *  surface for the current book. */
+        val shelves: List<Shelf> = emptyList(),
     )
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -75,6 +83,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             playbackRepository.observeContinueListening().collect { items ->
                 _uiState.update { it.copy(continueItems = items) }
+                recomputeShelves()
             }
         }
         viewModelScope.launch {
@@ -146,6 +155,7 @@ class HomeViewModel @Inject constructor(
         }
         lastNewReleasesSource = preference
         _uiState.update { it.copy(newReleasesLoading = true) }
+        recomputeShelves()
         val settings = settingsRepository.settings.first()
         val autoResolved =
             if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
@@ -164,6 +174,54 @@ class HomeViewModel @Inject constructor(
             .onFailure {
                 _uiState.update { it.copy(newReleasesLoading = false, newReleasesError = true) }
             }
+        recomputeShelves()
+    }
+
+    /**
+     * Rebuild the Home lanes from the current continue list and new-releases feed.
+     * Phase 11 ships Continue Listening and Recently Available; the series,
+     * following, recommendation, and saved-search lanes arrive with their phases.
+     * Each lane carries independent state so one failed remote lane never hides the
+     * others (product doc section 3.4).
+     */
+    private fun recomputeShelves() {
+        _uiState.update { s ->
+            val shelves = buildList {
+                if (s.continueItems.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            type = ShelfType.CONTINUE_LISTENING,
+                            items = s.continueItems.map { ci ->
+                                ShelfItem(
+                                    book = ci.book,
+                                    progressFraction = ci.progressFraction,
+                                    isResume = true,
+                                )
+                            },
+                            state = ShelfState.SUCCESS,
+                        ),
+                    )
+                }
+                val recentState = when {
+                    s.newReleases.isNotEmpty() -> ShelfState.SUCCESS
+                    s.newReleasesError -> ShelfState.ERROR
+                    s.newReleasesLoading -> ShelfState.LOADING
+                    else -> ShelfState.EMPTY
+                }
+                // Show the lane while loading/errored/empty too, so its state is
+                // visible and retryable; hide only a genuinely empty success.
+                if (s.newReleases.isNotEmpty() || s.newReleasesLoading || s.newReleasesError) {
+                    add(
+                        Shelf(
+                            type = ShelfType.RECENTLY_AVAILABLE,
+                            items = s.newReleases.map { ShelfItem(book = it) },
+                            state = recentState,
+                        ),
+                    )
+                }
+            }
+            s.copy(shelves = shelves)
+        }
     }
 
     fun onRetryNewReleases() {

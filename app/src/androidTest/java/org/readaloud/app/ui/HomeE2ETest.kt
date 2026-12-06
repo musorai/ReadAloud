@@ -1,9 +1,7 @@
 package org.readaloud.app.ui
 
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -21,10 +19,12 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.fakeBooks
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.home.HomeTags
-import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.screens.miniplayer.MiniPlayerTags
 
 /**
- * E2E: Home tab (Phase 8) - hero card, continue-listening list, new releases.
+ * E2E: Home tab (Phase 11 shelf redesign). The hero card is gone; Home is a stack
+ * of lanes (Continue Listening, Recently Available) rendered with the shared book
+ * card, and the mini-player is the persistent control surface for the current book.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -61,73 +61,53 @@ class HomeE2ETest {
     }
 
     @Test
-    fun emptyHeroShownWithoutPosition() {
-        composeRule.onNodeWithTag(HomeTags.EMPTY).assertExists()
-        composeRule.onNodeWithText("Nothing playing").assertExists()
-        composeRule.onNodeWithTag(HomeTags.BROWSE_BUTTON).assertExists()
+    fun coldStartShowsRecentlyAvailableLane() {
+        // No history: the discovery lane (Recently Available) appears, not a
+        // "nothing playing" hero. The fake feed serves book1 on page 0.
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
     }
 
     @Test
-    fun browseButtonSwitchesToSearch() {
-        composeRule.onNodeWithTag(HomeTags.BROWSE_BUTTON).performClick()
-        composeRule.awaitTag(SearchTags.OPEN)
-    }
-
-    @Test
-    fun newReleasesShownFromPreferredSource() {
-        composeRule.onNodeWithTag(HomeTags.NEW_RELEASES_SECTION).assertExists()
-        composeRule.onNodeWithTag("${HomeTags.NEW_RELEASE_CARD}.LIBRIVOX.book1").assertExists()
-    }
-
-    @Test
-    fun newReleaseTapOpensDetail() {
-        composeRule.onNodeWithTag("${HomeTags.NEW_RELEASE_CARD}.LIBRIVOX.book1").performClick()
+    fun recentlyAvailableTapOpensDetail() {
+        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
     }
 
     @Test
-    fun heroShownWithSeededPosition() {
-        seedPosition(book1)
-        composeRule.onNodeWithTag(HomeTags.HERO).assertExists()
-        // Title lives inside a clickable (merged tree absorbs inner tags)
-        composeRule.onNodeWithTag(HomeTags.HERO_TITLE, useUnmergedTree = true)
-            .assertTextEquals("Test Book One")
-        composeRule.onNodeWithTag(HomeTags.HERO_PLAY_PAUSE).assertExists()
-        composeRule.onNodeWithTag(HomeTags.HERO_SKIP_BACK).assertExists()
-        composeRule.onNodeWithTag(HomeTags.HERO_SKIP_FORWARD).assertExists()
-        composeRule.onNodeWithTag(HomeTags.HERO_SEEK).assertExists()
+    fun continueLaneHiddenWithoutProgress() {
+        // Wait for the discovery lane so the feed has settled, then assert the
+        // Continue Listening lane is absent with no saved progress.
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING").assertDoesNotExist()
     }
 
     @Test
-    fun heroChapterLabelShown() {
-        seedPosition(book1)
-        // Fake chapters: book1-ch1 is index 0 of 3. The label is inside a
-        // clickable Column, so query the unmerged tree.
-        composeRule.onNodeWithTag(HomeTags.HERO_CHAPTER_LABEL, useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithText("Chapter 1 of 3").assertExists()
-    }
-
-    @Test
-    fun continueListShownAndTapOpensPlayer() {
+    fun continueListeningLaneResumeOpensPlayer() {
         FakeHolder.playbackRepository.continueItems.value = listOf(
             ContinueItem(
                 book = book1,
-                position = PlaybackPosition(book1.id, book1.source, "${book1.id}-ch2", 45_000, System.currentTimeMillis()),
+                position = PlaybackPosition(
+                    book1.id, book1.source, "${book1.id}-ch2", 45_000, System.currentTimeMillis(),
+                ),
                 chapterIndex = 1,
                 chapterCount = 3,
                 progressFraction = 0.5f,
                 isFinished = false,
-            )
+            ),
         )
-        composeRule.onNodeWithTag("${HomeTags.CONTINUE_ROW}.LIBRIVOX.book1").assertExists()
-        composeRule.onNodeWithTag("${HomeTags.CONTINUE_ROW}.LIBRIVOX.book1").performClick()
-        // Tap resumes and opens the full player
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1.resume").performClick()
+        // Resume starts playback from the saved position and opens the player.
         composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE, timeoutMs = 10_000)
     }
 
     @Test
-    fun miniPlayerHiddenOnHome() {
+    fun miniPlayerShownOnHome() {
+        // Phase 11 inverts the old "hidden on Home": the hero is gone, so the
+        // mini-player is the Home control surface once a book is loaded.
         seedPosition(book1)
-        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.miniplayer.MiniPlayerTags.BAR).assertDoesNotExist()
+        composeRule.awaitTag(MiniPlayerTags.BAR)
     }
 }
