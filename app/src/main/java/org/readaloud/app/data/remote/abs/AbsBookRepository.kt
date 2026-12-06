@@ -34,7 +34,11 @@ class AbsBookRepository @Inject constructor(
 
     override suspend fun search(query: SearchQuery): List<Book> {
         val id = effectiveLibraryId()
-        val response = if (query.query.isBlank()) {
+        // Browse (blank query) uses the items envelope {results:[...]}; a text query
+        // uses the search envelope {book:[{libraryItem}],...}. The two shapes differ,
+        // which is why the old single-path parse returned zero results for queries
+        // (v0.0.13 defect fix).
+        return if (query.query.isBlank()) {
             // Browse sort is server-side for this source (the client-side
             // sortedBrowse is bypassed for it in SearchViewModel).
             val (sort, desc) = when (settingsRepository.settings.first().browseSort) {
@@ -43,10 +47,11 @@ class AbsBookRepository @Inject constructor(
                 org.readaloud.app.domain.model.BrowseSort.AUTHOR -> "media.metadata.authorName" to false
             }
             client.items(id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc)
+                .results.map { toBook(it) }
         } else {
             client.search(id, query.query)
+                .book.map { toBook(it.libraryItem) }
         }
-        return response.results.map { toBook(it) }
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {

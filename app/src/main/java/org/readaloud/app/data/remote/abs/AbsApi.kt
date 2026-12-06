@@ -29,6 +29,9 @@ interface AbsApi {
     suspend fun items(@Url url: String): AbsItemsResponse
 
     @GET
+    suspend fun search(@Url url: String): AbsSearchResponse
+
+    @GET
     suspend fun item(@Url url: String): AbsItem
 
     @GET

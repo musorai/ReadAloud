@@ -72,6 +72,23 @@ data class AbsItemsResponse(
     val page: Int = 0,
 )
 
+/** One search hit: the server wraps each library item under a `libraryItem` key. */
+@Serializable
+data class AbsSearchBookHit(val libraryItem: AbsItem = AbsItem())
+
+/**
+ * The `/api/libraries/:id/search` envelope. The server returns entity-grouped
+ * results: `book` hits (each wrapping a libraryItem) plus narrators/genres/series/
+ * authors/tags groups. Only `book` is parsed here (the v0.0.13 defect fix); the
+ * group fields are ignored by the shared Json (ignoreUnknownKeys) until entity
+ * search needs them. Verified against ABS v2.38.0 on 2026-12-06: the top-level
+ * keys are book/narrators/tags/genres/series/authors, with no `results` key.
+ */
+@Serializable
+data class AbsSearchResponse(
+    val book: List<AbsSearchBookHit> = emptyList(),
+)
+
 @Serializable
 data class AbsProgress(
     val libraryItemId: String = "",

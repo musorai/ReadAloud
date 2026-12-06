@@ -7,6 +7,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -17,8 +18,10 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -160,6 +163,54 @@ class SearchAbsE2ETest {
             composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR)
                 .fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    @Test
+    fun serverSourceQueryReturnsBooks() {
+        // v0.0.13 regression: a text query against the server source must return
+        // books. The /search endpoint returns the entity-grouped envelope
+        // {book:[{libraryItem}],...}, not the items {results} envelope; the old
+        // single-path parse returned zero books for every query.
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+        )
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
+        // A path-based dispatcher is robust against how many browse/search requests
+        // the UI fires and in what order: any /search gets the entity-grouped
+        // envelope, any /items gets the browse envelope. A fixed enqueue queue let a
+        // late browse request steal the search response and hang the query on the
+        // loading spinner.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = if (request.path.orEmpty().contains("/search")) {
+                    """{"book":[{"libraryItem":{"id":"li1","media":{"metadata":{"title":"Searched Server Book","authorName":"Author Q"},"tracks":[{"ino":1,"index":0}]}}}],"narrators":[],"tags":[],"genres":[],"series":[],"authors":[]}"""
+                } else {
+                    """{"results":[{"id":"li0","media":{"metadata":{"title":"Server Browse Book","authorName":"Author S"}}}],"total":1,"limit":20,"page":0}"""
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+        goToSearch()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        // Browse renders from the items envelope.
+        composeRule.onNodeWithText("Server Browse Book").assertExists()
+
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(SearchTags.FIELD).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Searched")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Searched Server Book").assertExists()
     }
 
     @Test
