@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.AppSettings
@@ -55,6 +56,23 @@ class SettingsViewModel @Inject constructor(
 
     fun onPreferredSource(preference: SourcePreference) {
         viewModelScope.launch { settingsRepository.setPreferredSource(preference) }
+    }
+
+    /** Toggle a language in the preferred set; empty set means all languages. */
+    fun onToggleLanguage(tag: String) {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().preferredLanguages
+            val updated = if (tag in current) current - tag else current + tag
+            settingsRepository.setPreferredLanguages(updated)
+        }
+    }
+
+    fun onClearLanguages() {
+        viewModelScope.launch { settingsRepository.setPreferredLanguages(emptyList()) }
+    }
+
+    fun onNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {
+        viewModelScope.launch { settingsRepository.setNarrationPreference(preference) }
     }
 
     fun onPlaybackSpeed(speed: Float) {

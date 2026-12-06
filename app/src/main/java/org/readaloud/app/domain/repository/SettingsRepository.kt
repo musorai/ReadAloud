@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DownloadDestination
+import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 
 interface SettingsRepository {
@@ -21,4 +22,6 @@ interface SettingsRepository {
     suspend fun setAbsWifiOnly(enabled: Boolean)
     suspend fun setDownloadDestination(destination: DownloadDestination)
     suspend fun setRememberDownloadDestination(remember: Boolean)
+    suspend fun setPreferredLanguages(languages: List<String>)
+    suspend fun setNarrationPreference(preference: NarrationPreference)
 }

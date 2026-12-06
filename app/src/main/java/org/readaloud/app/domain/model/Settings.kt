@@ -18,6 +18,16 @@ enum class DownloadDestination {
     BOTH,
 }
 
+/**
+ * How synthetic narration is treated in discovery. HUMAN_ONLY hides SYNTHETIC
+ * recordings but keeps UNKNOWN with its label (unknown is never silently treated
+ * as human); ANY shows all with labels. Product doc section 4.
+ */
+enum class NarrationPreference {
+    ANY,
+    HUMAN_ONLY,
+}
+
 /** Order applied to browse lists (idle / genre). Text search keeps relevance. */
 enum class BrowseSort {
     NEWEST,
@@ -39,6 +49,13 @@ data class AppSettings(
     val absWifiOnly: Boolean = false,
     val downloadDestination: DownloadDestination = DownloadDestination.ASK,
     val rememberDownloadDestination: Boolean = false,
+    /**
+     * Preferred audiobook languages as normalised tags (e.g. "en", "de"). Empty
+     * means all languages. Independent of the app interface locale (product doc
+     * section 4); kept as-is unless the user changes it.
+     */
+    val preferredLanguages: List<String> = emptyList(),
+    val narrationPreference: NarrationPreference = NarrationPreference.ANY,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

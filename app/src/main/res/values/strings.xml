@@ -91,6 +91,11 @@
     <!-- Settings -->
     <string name="settings_default_source">Default source</string>
     <string name="settings_source_auto">Auto</string>
+    <string name="settings_languages">Preferred languages</string>
+    <string name="settings_languages_all">All languages</string>
+    <string name="settings_narration">Narration</string>
+    <string name="settings_narration_any">Any narration</string>
+    <string name="settings_narration_human_only">Human narration only</string>
     <string name="settings_default_speed">Default playback speed</string>
     <string name="settings_skip_interval">Skip interval</string>
     <string name="settings_cache_limit">Download cache limit</string>

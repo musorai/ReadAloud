@@ -91,6 +91,11 @@
     <!-- Settings -->
     <string name="settings_default_source">Источник по умолчанию</string>
     <string name="settings_source_auto">Авто</string>
+    <string name="settings_languages">Предпочитаемые языки</string>
+    <string name="settings_languages_all">Все языки</string>
+    <string name="settings_narration">Озвучка</string>
+    <string name="settings_narration_any">Любая озвучка</string>
+    <string name="settings_narration_human_only">Только живая озвучка</string>
     <string name="settings_default_speed">Скорость по умолчанию</string>
     <string name="settings_skip_interval">Интервал перемотки</string>
     <string name="settings_cache_limit">Лимит кэша загрузок</string>

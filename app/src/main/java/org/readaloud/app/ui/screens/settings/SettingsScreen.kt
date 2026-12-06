@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.LanguageTags
+import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 
 // Test tags follow the Phase 7 convention: screen.control
@@ -52,11 +54,19 @@ object SettingsTags {
     const val ABS_FOLDER = "settings.absFolder"
     const val ABS_WIFI = "settings.absWifi"
     const val DESTINATION = "settings.destination"
+    const val LANGUAGE_OPTION = "settings.language"
+    const val LANGUAGE_CLEAR = "settings.languageClear"
+    const val NARRATION_OPTION = "settings.narration"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 private val SKIP_OPTIONS = listOf(10, 30, 60)
 private val CACHE_OPTIONS_GB = listOf(1L, 2L, 5L, 10L)
+
+// Filter choices for the language preference. This is a convenience set of common
+// source languages, not a claim of full catalogue coverage; the product doc warns
+// against hardcoding approximate counts, so the UI labels these as filters.
+private val LANGUAGE_OPTIONS = listOf("en", "de", "fr", "ru", "es", "it", "pt", "ja", "zh")
 
 @Composable
 fun SettingsScreen(
@@ -97,6 +107,61 @@ fun SettingsScreen(
                 stringResource(R.string.search_source_abs),
                 settings.preferredSource == SourcePreference.ABS_SERVER,
             ) { viewModel.onPreferredSource(SourcePreference.ABS_SERVER) }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+        SectionLabel(stringResource(R.string.settings_languages))
+        Text(
+            text = if (settings.preferredLanguages.isEmpty()) {
+                stringResource(R.string.settings_languages_all)
+            } else {
+                settings.preferredLanguages.joinToString(", ") { LanguageTags.displayName(it) ?: it }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ChipRow {
+            LANGUAGE_OPTIONS.forEach { tag ->
+                FilterChip(
+                    selected = tag in settings.preferredLanguages,
+                    onClick = { viewModel.onToggleLanguage(tag) },
+                    label = { Text(LanguageTags.displayName(tag) ?: tag) },
+                    modifier = Modifier.testTag("${SettingsTags.LANGUAGE_OPTION}.$tag"),
+                )
+            }
+            if (settings.preferredLanguages.isNotEmpty()) {
+                FilterChip(
+                    selected = false,
+                    onClick = { viewModel.onClearLanguages() },
+                    label = { Text(stringResource(R.string.settings_languages_all)) },
+                    modifier = Modifier.testTag(SettingsTags.LANGUAGE_CLEAR),
+                )
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+        SectionLabel(stringResource(R.string.settings_narration))
+        ChipRow {
+            NarrationPreference.entries.forEach { pref ->
+                FilterChip(
+                    selected = settings.narrationPreference == pref,
+                    onClick = { viewModel.onNarrationPreference(pref) },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (pref == NarrationPreference.HUMAN_ONLY) {
+                                    R.string.settings_narration_human_only
+                                } else {
+                                    R.string.settings_narration_any
+                                },
+                            ),
+                        )
+                    },
+                    modifier = Modifier.testTag("${SettingsTags.NARRATION_OPTION}.$pref"),
+                )
+            }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

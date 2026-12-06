@@ -265,6 +265,14 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setRememberDownloadDestination(remember: Boolean) {
         state.update { it.copy(rememberDownloadDestination = remember) }
     }
+
+    override suspend fun setPreferredLanguages(languages: List<String>) {
+        state.update { it.copy(preferredLanguages = languages) }
+    }
+
+    override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {
+        state.update { it.copy(narrationPreference = preference) }
+    }
 }
 
 class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {

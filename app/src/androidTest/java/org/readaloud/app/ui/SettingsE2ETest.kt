@@ -1,6 +1,7 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,6 +10,7 @@ import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -60,6 +62,41 @@ class SettingsE2ETest {
             FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.AKNINGA
         }
         assertEquals(SourcePreference.AKNINGA, FakeHolder.settingsRepository.state.value.preferredSource)
+    }
+
+    @Test
+    fun languageSelectionPersists() {
+        // Default is all languages (empty preferred set).
+        assertTrue(FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty())
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.LANGUAGE_OPTION}.de").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.preferredLanguages.contains("de")
+        }
+        assertEquals(listOf("de"), FakeHolder.settingsRepository.state.value.preferredLanguages)
+        // Clearing returns to all languages. The clear chip only composes when a
+        // language is selected, so wait for it before clicking.
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(SettingsTags.LANGUAGE_CLEAR).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SettingsTags.LANGUAGE_CLEAR).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty()
+        }
+    }
+
+    @Test
+    fun narrationPreferencePersists() {
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.narrationPreference ==
+                org.readaloud.app.domain.model.NarrationPreference.HUMAN_ONLY
+        }
+        assertEquals(
+            org.readaloud.app.domain.model.NarrationPreference.HUMAN_ONLY,
+            FakeHolder.settingsRepository.state.value.narrationPreference,
+        )
     }
 
     @Test

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DownloadDestination
+import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 
@@ -42,6 +43,14 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.let { runCatching { DownloadDestination.valueOf(it) }.getOrNull() }
                 ?: DownloadDestination.ASK,
             rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
+            preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
+            narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
+                ?.let { runCatching { NarrationPreference.valueOf(it) }.getOrNull() }
+                ?: NarrationPreference.ANY,
         )
     }
 
@@ -93,6 +102,14 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_REMEMBER_DESTINATION] = remember }
     }
 
+    override suspend fun setPreferredLanguages(languages: List<String>) {
+        dataStore.edit { it[KEY_PREFERRED_LANGUAGES] = languages.joinToString(",") }
+    }
+
+    override suspend fun setNarrationPreference(preference: NarrationPreference) {
+        dataStore.edit { it[KEY_NARRATION_PREFERENCE] = preference.name }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -106,5 +123,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_ABS_WIFI_ONLY = booleanPreferencesKey("abs_wifi_only")
         val KEY_DOWNLOAD_DESTINATION = stringPreferencesKey("download_destination")
         val KEY_REMEMBER_DESTINATION = booleanPreferencesKey("remember_destination")
+        val KEY_PREFERRED_LANGUAGES = stringPreferencesKey("preferred_languages")
+        val KEY_NARRATION_PREFERENCE = stringPreferencesKey("narration_preference")
     }
 }

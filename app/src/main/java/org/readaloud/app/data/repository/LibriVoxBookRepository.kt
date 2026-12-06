@@ -3,6 +3,7 @@ package org.readaloud.app.data.repository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -46,7 +47,23 @@ class LibriVoxBookRepository @Inject constructor(
     private val searchCacheDao: SearchCacheDao,
     private val networkMonitor: NetworkMonitor,
     private val json: Json,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
 ) : BookRepository {
+
+    /**
+     * The cache stores RAW (unfiltered) results keyed by query, so changing the
+     * language preference re-filters cached entries without a refetch. Filtering is
+     * applied at the return boundary. LibriVox has no server-side language filter
+     * (verified 2026-12-06), so this is client-side.
+     */
+    private suspend fun List<Book>.filtered(): List<Book> {
+        val settings = settingsRepository.settings.first()
+        return org.readaloud.app.domain.model.DiscoveryFilters.applyBooks(
+            this,
+            settings.preferredLanguages,
+            settings.narrationPreference,
+        )
+    }
 
     override suspend fun search(query: SearchQuery): List<Book> {
         require(query.source == BookSource.LIBRIVOX) {
@@ -56,12 +73,12 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson)
+            return deserialize(cached.resultsJson).filtered()
         }
 
         if (!networkMonitor.isCurrentlyOnline()) {
             // Offline fallback: stale cache beats an error screen
-            return cached?.let { deserialize(it.resultsJson) } ?: emptyList()
+            return (cached?.let { deserialize(it.resultsJson) } ?: emptyList()).filtered()
         }
 
         val books = if (query.genre != null) {
@@ -97,7 +114,7 @@ class LibriVoxBookRepository @Inject constructor(
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books
+        return books.filtered()
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -130,10 +147,10 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson)
+            return deserialize(cached.resultsJson).filtered()
         }
         if (!networkMonitor.isCurrentlyOnline()) {
-            return cached?.let { deserialize(it.resultsJson) } ?: emptyList()
+            return (cached?.let { deserialize(it.resultsJson) } ?: emptyList()).filtered()
         }
         // Newest-first uploads are dominated by in-progress projects without cover
         // art; scan a wide window and curate down to books that have covers.
@@ -146,6 +163,8 @@ class LibriVoxBookRepository @Inject constructor(
                 extended = 0,
             )
         }
+        // Cache the curated-but-unfiltered set so a language change re-filters
+        // without a refetch; filtering is applied at the return boundary.
         val books = curateNewReleases(raw)
         searchCacheDao.upsert(
             SearchCacheEntity(
@@ -156,7 +175,7 @@ class LibriVoxBookRepository @Inject constructor(
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books
+        return books.filtered()
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
