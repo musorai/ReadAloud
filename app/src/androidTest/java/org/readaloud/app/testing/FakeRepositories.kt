@@ -313,3 +313,100 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
         copies.value = emptyList()
     }
 }
+
+class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepository {
+    private val follows = MutableStateFlow<List<org.readaloud.app.domain.model.Follow>>(emptyList())
+
+    override fun observeFollows(): Flow<List<org.readaloud.app.domain.model.Follow>> = follows
+
+    override fun observeFollows(type: org.readaloud.app.domain.model.FollowEntityType):
+        Flow<List<org.readaloud.app.domain.model.Follow>> =
+        follows.map { list -> list.filter { it.type == type } }
+
+    override suspend fun isFollowing(
+        type: org.readaloud.app.domain.model.FollowEntityType,
+        source: BookSource,
+        externalId: String,
+    ): Boolean = follows.value.any { it.type == type && it.source == source && it.externalId == externalId }
+
+    override suspend fun follow(
+        type: org.readaloud.app.domain.model.FollowEntityType,
+        source: BookSource,
+        externalId: String,
+        displayName: String,
+    ) {
+        // Provider-scoped identity: re-following the same entity updates in place.
+        follows.update { current ->
+            val existing = current.firstOrNull { it.type == type && it.source == source && it.externalId == externalId }
+            val entry = org.readaloud.app.domain.model.Follow(
+                id = "${type.name}:${source.name}:$externalId",
+                type = type,
+                source = source,
+                externalId = externalId,
+                displayName = displayName,
+                followedAt = System.currentTimeMillis(),
+            )
+            if (existing == null) current + entry
+            else current.map { if (it.id == entry.id) entry else it }
+        }
+    }
+
+    override suspend fun unfollow(
+        type: org.readaloud.app.domain.model.FollowEntityType,
+        source: BookSource,
+        externalId: String,
+    ) {
+        follows.update { current ->
+            current.filterNot { it.type == type && it.source == source && it.externalId == externalId }
+        }
+    }
+
+    fun resetAll() {
+        follows.value = emptyList()
+    }
+}
+
+class FakeSavedSearchRepository : org.readaloud.app.domain.repository.SavedSearchRepository {
+    private val searches = MutableStateFlow<List<org.readaloud.app.domain.model.SavedSearch>>(emptyList())
+    private var idCounter = 0
+
+    override fun observeSavedSearches(): Flow<List<org.readaloud.app.domain.model.SavedSearch>> = searches
+
+    override fun observePinned(): Flow<List<org.readaloud.app.domain.model.SavedSearch>> =
+        searches.map { list -> list.filter { it.pinnedToHome } }
+
+    override suspend fun get(id: String): org.readaloud.app.domain.model.SavedSearch? =
+        searches.value.firstOrNull { it.id == id }
+
+    override suspend fun save(
+        name: String,
+        query: org.readaloud.app.domain.model.SavedSearchQuery,
+    ): org.readaloud.app.domain.model.SavedSearch {
+        val saved = org.readaloud.app.domain.model.SavedSearch(
+            id = "saved-${++idCounter}",
+            name = name,
+            query = query,
+            pinnedToHome = false,
+            createdAt = System.currentTimeMillis(),
+        )
+        searches.update { it + saved }
+        return saved
+    }
+
+    override suspend fun update(saved: org.readaloud.app.domain.model.SavedSearch) {
+        searches.update { current -> current.map { if (it.id == saved.id) saved else it } }
+    }
+
+    override suspend fun delete(id: String) {
+        searches.update { it.filterNot { s -> s.id == id } }
+    }
+
+    override suspend fun setPinned(id: String, pinned: Boolean) {
+        searches.update { current -> current.map { if (it.id == id) it.copy(pinnedToHome = pinned) else it } }
+    }
+
+    fun resetAll() {
+        searches.value = emptyList()
+        idCounter = 0
+    }
+}

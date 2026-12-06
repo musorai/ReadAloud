@@ -1,0 +1,109 @@
+package org.readaloud.app.data.repository
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.db.entity.SavedSearchEntity
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntityType
+import org.readaloud.app.domain.model.SavedSearchQuery
+
+/**
+ * Phase 12: RoomSavedSearchRepository against in-memory Room - save/rerun/edit/
+ * delete/pin plus the corrupted-query tolerance the repository promises.
+ */
+@RunWith(AndroidJUnit4::class)
+class SavedSearchRepositoryTest {
+
+    private lateinit var database: ReadAloudDatabase
+    private lateinit var repository: RoomSavedSearchRepository
+
+    @Before
+    fun setup() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            ReadAloudDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        repository = RoomSavedSearchRepository(database.savedSearchDao(), Json { ignoreUnknownKeys = true })
+    }
+
+    @After
+    fun teardown() {
+        database.close()
+    }
+
+    private fun query(text: String = "german fairy tales") = SavedSearchQuery(
+        text = text,
+        entityType = EntityType.BOOKS,
+        source = BookSource.LIBRIVOX,
+        language = "de",
+        genres = listOf("Fairy Tale"),
+    )
+
+    @Test
+    fun saveThenObserveRoundTripsTheQuery() = runTest {
+        val saved = repository.save("German tales", query())
+        val observed = repository.observeSavedSearches().first { it.isNotEmpty() }
+        assertEquals(1, observed.size)
+        assertEquals(saved.id, observed[0].id)
+        assertEquals("German tales", observed[0].name)
+        assertEquals("de", observed[0].query.language)
+        assertEquals(BookSource.LIBRIVOX, observed[0].query.source)
+        assertEquals(listOf("Fairy Tale"), observed[0].query.genres)
+    }
+
+    @Test
+    fun updateRerunsTheEditedQuery() = runTest {
+        val saved = repository.save("Original", query("old text"))
+        repository.update(saved.copy(query = query("new text")))
+        val reloaded = repository.get(saved.id)
+        assertEquals("new text", reloaded?.query?.text)
+    }
+
+    @Test
+    fun deleteRemovesTheSavedSearch() = runTest {
+        val saved = repository.save("Temp", query())
+        repository.delete(saved.id)
+        val observed = repository.observeSavedSearches().first { it.isEmpty() }
+        assertTrue(observed.isEmpty())
+        assertNull(repository.get(saved.id))
+    }
+
+    @Test
+    fun setPinnedControlsThePinnedShelfSource() = runTest {
+        val first = repository.save("Pinned", query())
+        repository.save("Unpinned", query("other"))
+        repository.setPinned(first.id, pinned = true)
+        val pinned = repository.observePinned().first { it.size == 1 }
+        assertEquals(first.id, pinned[0].id)
+        assertTrue(pinned[0].pinnedToHome)
+    }
+
+    @Test
+    fun corruptedQueryJsonIsSkippedNotCrashing() = runTest {
+        database.savedSearchDao().upsert(
+            SavedSearchEntity(
+                id = "broken",
+                name = "Broken",
+                queryJson = "{not valid json",
+                pinnedToHome = false,
+                createdAt = 1L,
+            ),
+        )
+        // The flow emits (empty) rather than throwing; the row simply disappears.
+        val observed = repository.observeSavedSearches().first { it.isEmpty() }
+        assertTrue(observed.isEmpty())
+        assertNull(repository.get("broken"))
+    }
+}
