@@ -1,15 +1,42 @@
+<p align="center">
+  <img src="docs/logo.png" alt="ReadAloud" width="120" />
+</p>
+
 # ReadAloud
 
 An Android audiobook app for public-domain sources: **LibriVox** (English) and
 **akniga.org** (Russian). Search, stream, download, and listen with full
 background playback.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/07-home-progress.png" width="300" alt="Home screen with a book in progress" /><br /><sub>Home: current book, continue listening, new releases</sub></td>
+    <td align="center"><img src="docs/screenshots/02-search.png" width="300" alt="Browse list with covers" /><br /><sub>Browse: source dropdown, genres, new releases</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/03-search-open.png" width="300" alt="Search field open in the top bar" /><br /><sub>The top bar morphs into the search field</sub></td>
+    <td align="center"><img src="docs/screenshots/04-sort-menu.png" width="300" alt="Sort menu with newest, title, author" /><br /><sub>Sort: newest first, title, author</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-detail.png" width="300" alt="Book detail with chapter list" /><br /><sub>Book detail with per-chapter play and download</sub></td>
+    <td align="center"><img src="docs/screenshots/06-player.png" width="300" alt="Player screen" /><br /><sub>Player with background playback</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/08-library.png" width="300" alt="Library screen" /><br /><sub>Library: bookmarks, in-progress, downloads</sub></td>
+    <td align="center"><img src="docs/screenshots/09-settings.png" width="300" alt="Settings screen" /><br /><sub>Settings</sub></td>
+  </tr>
+</table>
+
 ## Features
 
 - **Home** - current book at a glance with lock-screen-style controls, a
   "Continue listening" list of unfinished books, and new releases
-- **Search & browse** - pick a source, search by title/author, browse new releases
-  and genres (LibriVox) or sections (akniga)
+- **Search & browse** - compact top bar with a source dropdown (LibriVox /
+  akniga), a search field that morphs open from the title, and a sort menu
+  (newest first, title A-Z, author A-Z); browse new releases and genres
+  (LibriVox) or sections (akniga)
 - **Player** - background playback, notification & lock-screen controls, seek bar,
   skip intervals (10/30/60s), playback speed (0.5x-3x), chapter list with auto-advance
 - **Mini-player** - persistent slim player above the navigation while you browse

@@ -15,8 +15,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +46,14 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Read the installed version from the package so the About section can never
+    // drift from the build it ships in (it was hardcoded once and went stale).
+    val appVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
 
     Column(
         modifier = Modifier
@@ -135,7 +145,7 @@ fun SettingsScreen(
 
         SectionLabel(stringResource(R.string.settings_about))
         Text(
-            text = stringResource(R.string.settings_version, "0.0.6"),
+            text = stringResource(R.string.settings_version, appVersion),
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag(SettingsTags.VERSION),
         )

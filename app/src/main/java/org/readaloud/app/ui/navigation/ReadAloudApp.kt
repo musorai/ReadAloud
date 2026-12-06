@@ -1,7 +1,12 @@
 package org.readaloud.app.ui.navigation
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
@@ -17,8 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -119,14 +127,22 @@ fun ReadAloudApp(
                 }
                 else -> TopAppBar(
                     title = {
-                        Text(
-                            when (currentRoute) {
-                                Screen.Search.route -> stringResource(R.string.nav_search)
-                                Screen.Library.route -> stringResource(R.string.nav_library)
-                                Screen.Settings.route -> stringResource(R.string.nav_settings)
-                                else -> stringResource(R.string.app_name)
-                            }
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(R.drawable.readaloud_brand_mark),
+                                contentDescription = null,
+                                modifier = Modifier.size(28.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                when (currentRoute) {
+                                    Screen.Search.route -> stringResource(R.string.nav_search)
+                                    Screen.Library.route -> stringResource(R.string.nav_library)
+                                    Screen.Settings.route -> stringResource(R.string.nav_settings)
+                                    else -> stringResource(R.string.app_name)
+                                }
+                            )
+                        }
                     },
                     navigationIcon = {
                         if (isDetail || isSettings) {
