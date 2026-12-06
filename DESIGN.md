@@ -108,6 +108,8 @@ API facts below were verified against https://api.audiobookshelf.org on
    are on the server (copied or played) get a small server badge on their rows.
 4. **Server books cache to device.** Their detail screen offers Download, which
    stores the audio under the existing cache management for offline playback.
+   Cached server books are pinned by default: auto-cleanup never evicts them
+   until the user unpins, and the size limit keeps applying to everything else.
 5. **Copy from anywhere.** Any book not yet on the server (public source or
    already downloaded) gets a "Copy to server" action on its detail screen.
 
@@ -119,6 +121,16 @@ API facts below were verified against https://api.audiobookshelf.org on
   re-logs-in once silently; a second 401 prompts the user to re-auth.
 - Uploads require a server user with upload permission. A 403 is surfaced as
   "the server user lacks upload permission", not a generic failure.
+- After a successful Connect the app fetches `GET /api/libraries`. With more
+  than one library, Settings shows a library picker; the upload folder comes
+  from that library's `folders[]` (default: the first folder, changeable in
+  Settings). Browse and search always use the selected library.
+- Settings also carries "Upload over Wi-Fi only" (default off): copy jobs wait
+  on mobile data and show "Waiting for Wi-Fi" in the queue.
+- Disconnect clears absUrl/absToken/absLibraryId/absFolderId and the remembered
+  destination. Downloaded server books stay on the device but lose the badge
+  and server progress sync; `server_copies` rows are kept so re-connecting
+  re-associates them.
 
 ### API surface used
 
@@ -143,34 +155,106 @@ API facts below were verified against https://api.audiobookshelf.org on
 ### Architecture changes
 
 - `BookSource` gains `AUDIOBOOKSHELF`; the source dropdown lists it only when a
-  server is configured.
+  server is configured - hidden, not greyed out, otherwise.
 - A dedicated `AbsClient` (Retrofit) with an auth interceptor handling token
   refresh; `AudiobookshelfRepository` implements browse/search/details/covers.
 - Playback uses the local cache file when present, otherwise the stream.
   Progress is reported to the server on pause/exit and seeded from the server
-  when the book is opened; when both exist the later position wins.
+  when the book is opened. Merge rule: per book, the larger of local and server
+  position by playback timestamp; ties or missing timestamps prefer the server.
 - Room gains `server_copies(bookKey PK, itemId, status, copiedAt)` where status
   is copying / copied / failed. This drives the Library badge and the copy
-  retry action.
+  retry action. Playing a server book does not write a row; the badge for
+  played books derives from the source or an in-progress entry.
 - Settings gains: absUrl, absUser, absToken, absLibraryId, absFolderId,
-  downloadDestination (DEVICE / SERVER / BOTH), rememberDownloadDestination.
+  absWifiOnly, downloadDestination (DEVICE / SERVER / BOTH),
+  rememberDownloadDestination.
 
 ### Copy-to-server flow
 
 1. Resolve the book's audio files: public sources use the existing downloaders
    into a staging directory; already-downloaded books reuse the cached files.
+   Staging files are temporary and never count against the download size limit.
 2. A one-time WorkManager worker uploads multipart (progress notification,
-   survives app exit).
+   survives app exit). The notification carries a Cancel action while the
+   worker runs. The upload worker posts through the same POST_NOTIFICATIONS
+   path as playback; if denied, the worker still runs and completion shows in
+   the UI only.
 3. On success record `server_copies`; delete staging unless the destination was
-   Both. On failure keep the row as `failed` with a retry action.
+   Both. On failure keep the row as `failed`.
 4. Failure modes surfaced distinctly: 403 permission, 404 missing library/folder,
    network errors.
+5. A 500 "directory already exists" is resolved by re-querying the target
+   library for a normalized title+author match; the matched item id is recorded.
+   When a copy finds an existing match before uploading, the user-facing result
+   is "This book is already on your server".
+6. Queue surface: the Library > Downloaded tab lists copy jobs alongside device
+   downloads with title, progress, cancel and retry. The badge tap on the book
+   row is the primary retry surface for failed copies; the queue entry mirrors
+   it. Cancelling stops the worker, deletes staging, and removes the row
+   (user-cancelled jobs never enter the failed state).
+7. Storage accounting: for Both, the device copy follows the normal cache rules
+   for public-source downloads; server-cached books are pinned by default.
+   Eviction of a device copy never removes the server copy; the badge stays.
+
+### Destination sheet behavior
+
+- Modal bottom sheet per Material 3: a scrim tap or swipe-down dismisses it and
+  the download does not proceed; there is no other close path.
+- Option subtext makes the outcome explicit: "Save to device - as today.";
+  "Copy to server - uploads the book and removes the local copy; playback
+  streams from your server."; "Both - keep a copy on this device and upload a
+  copy to the server."
+- The sheet opens only from the whole-book Download action on a public-source
+  book. Per-chapter downloads are always device-only. Copy to server is always
+  whole-book and never opens the sheet.
+- Settings > Audiobookshelf shows "Default download destination": Ask every
+  time / Save to device / Copy to server / Both. The sheet checkbox reads
+  "Remember this choice"; choosing "Ask every time" in Settings clears the
+  remembered default.
+
+### Server source states
+
+- Unreachable server: a persistent "Server unreachable" banner with Retry over
+  the browse list; search shows the same state. Cached server books remain
+  playable offline. Streaming an uncached book while offline fails with
+  "Server unreachable - this book is not downloaded" plus Retry.
+- Empty states: no libraries on the server ("Add a library on your server
+  first"), zero results ("No matches on your server"), fetch failure (banner +
+  Retry). A second 401 prompts re-auth with a link to Settings > Audiobookshelf.
+- The sort menu applies to the server browse as well: Newest maps to addedAt
+  desc, Title to the media title, Author to the author name. The choice is
+  shared across sources, as it is today.
+- A successful copy's snackbar points at where the book now lives: the server
+  source browse.
+
+### Badges and accessibility
+
+- Badge states: copying (small progress dot), copied (server glyph), failed
+  (alert glyph; tap retries). Played server rows carry the glyph too, per the
+  settled decision.
+- The row marker is a small glyph plus short label (or assist chip), not the
+  Material 3 Badge component, which targets navigation counts and item counts.
+- Progress indicators stay consistent: linear for row and notification progress,
+  circular centered for blocking waits.
+- Every badge carries a contentDescription ("Copied to server", "Copy failed -
+  tap to retry", "Played from your server") and rows announce it after
+  title/author.
+- The Downloaded tab labels cached server books with their source ("Your
+  server") so cached-vs-evicted is legible at a glance.
+
+### Localization
+
+All new strings ship in en and ru: sheet options and subtext, badge content
+descriptions, connection and unreachable states, the copy-failure messages,
+queue labels.
 
 ### Non-goals for the first iteration
 
 Multiple servers, background auto-mirroring, server-side library/folder
 management, genre chips for the server source (list + search only), podcast
-libraries.
+libraries, OIDC/SSO sign-in and reverse-proxy custom headers (plain URL plus
+user/password may not work behind auth proxies).
 
 ### Verification plan
 
