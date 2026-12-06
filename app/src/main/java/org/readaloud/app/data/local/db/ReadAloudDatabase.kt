@@ -35,7 +35,7 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         SeriesBookEntity::class,
         WorkStateEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {

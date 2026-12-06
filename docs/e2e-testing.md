@@ -250,10 +250,12 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Series | Membership order; fractional/unknown positions preserved; replace swaps membership; delete removes rows | SeriesRepositoryTest | instrumented |
 | Series | Multi-series membership; same id on different sources stays distinct; work-state read mark is reversible without progress | SeriesRepositoryTest | instrumented |
 | ABS | Series response maps to local model (corrected fixture) | AbsSeriesMappingTest + SeriesAbsE2ETest | unit + L1 |
-| Series detail | Order, completion status, Find Book for missing instalment | SeriesDetailE2ETest | L1 |
-| Series detail | Mark-read-elsewhere reversible; no playback progress fabricated | SeriesDetailE2ETest | L1 |
-| Series detail | Mark-read-elsewhere issues no ABS write (local-only state) | SeriesDetailE2ETest.noRemoteWrite | L1 |
-| Series detail | Progress denominator shown only when scope/completeness clear; order type only when data supports it | SeriesDetailE2ETest.denominatorAndOrder | L1 |
+| Series detail | Opened from the book-detail series link; ordered rows with verbatim position labels | SeriesAbsE2ETest.seriesPageShowsOrderAndEvidencedGap | L1 |
+| Series detail | Missing instalments only when whole-number labels evidence a gap; Find Book offered explicitly | SeriesAbsE2ETest.seriesPageShowsOrderAndEvidencedGap + SeriesGapsTest (unit) | unit + L1 |
+| Series detail | Per-recording completion (finished badge from real playback state); mark-read-elsewhere reversible; no playback progress fabricated | SeriesAbsE2ETest.completionIsPerRecordingAndReadElsewhereIsReversible | L1 |
+| Series detail | Book detail records series membership locally from provider metadata | SeriesAbsE2ETest.bookDetailRecordsSeriesMembershipLocally | instrumented |
+| Series detail | Mark-read-elsewhere issues no ABS write (local-only state) | planned (work state is local-only by construction) | pending |
+| Series detail | Progress denominator shown only when scope/completeness clear | planned | pending |
 | Series | Cross-source series merging is out of scope until a trusted identifier exists (provider-scoped follows stay separate) | SeriesRepositoryTest.scopeNote | unit |
 | Series | Shelf renders from cache when offline | SeriesOfflineE2ETest | L1 |
 | Continue Your Series | One next instalment per active series; suppressed while playing | ContinueSeriesE2ETest | L1 |

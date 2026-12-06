@@ -30,6 +30,7 @@ class AbsBookRepository @Inject constructor(
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val seriesRepository: org.readaloud.app.domain.repository.SeriesRepository,
 ) : BookRepository {
 
     override suspend fun search(query: SearchQuery): List<Book> {
@@ -60,6 +61,7 @@ class AbsBookRepository @Inject constructor(
             val details = BookDetails(book = toBook(item), chapters = toChapters(item))
             bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
             chapterDao.upsertAll(details.chapters.map { it.toEntity() })
+            recordSeriesMembership(item)
             return details
         } catch (e: IOException) {
             // Offline fallback: cached book + chapters (downloaded files)
@@ -124,11 +126,43 @@ class AbsBookRepository @Inject constructor(
             narrator = meta?.narrators?.firstOrNull(),
             genres = meta?.genres.orEmpty(),
             seriesName = series?.name ?: meta?.seriesName,
+            seriesId = series?.id,
             // sequence stays verbatim: fractional or empty values are valid.
             seriesPosition = series?.sequence,
             publishedYear = meta?.publishedYear?.toIntOrNull(),
             addedAt = item.addedAt,
         )
+    }
+
+    /**
+     * Phase 13 (plan Task 13.1): when the provider exposes series metadata,
+     * derive local tracking from it. Membership rows are per (series, book);
+     * the series page refines ordering with the server's own CAST(sequence)
+     * list when the user opens it. A recording failure here never fails the
+     * detail load: tracking is best-effort derived data.
+     */
+    private suspend fun recordSeriesMembership(item: AbsItem) {
+        val meta = item.media?.metadata ?: item.mediaMetadata ?: return
+        val links = meta.series.orEmpty()
+        if (links.isEmpty()) return
+        runCatching {
+            links.forEach { link ->
+                if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
+                val tracked = AbsSeriesMapper.trackedSeries(
+                    AbsSeriesOld(id = link.id, name = link.name),
+                )
+                seriesRepository.upsertSeries(tracked)
+                seriesRepository.upsertBook(
+                    org.readaloud.app.domain.model.SeriesBookEntry(
+                        seriesId = tracked.id,
+                        bookId = item.id,
+                        bookSource = BookSource.ABS_SERVER,
+                        position = link.sequence,
+                        orderIndex = 0,
+                    ),
+                )
+            }
+        }
     }
 
     private suspend fun toChapters(item: AbsItem): List<Chapter> {

@@ -30,6 +30,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.prefs.AndroidSecretCipher
 import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.repository.RoomSeriesRepository
 import org.readaloud.app.data.remote.abs.AbsApi
 import org.readaloud.app.data.remote.abs.AbsBookRepository
 import org.readaloud.app.data.remote.abs.AbsClient
@@ -109,7 +110,10 @@ class EntitySearchE2ETest {
             .build()
         val (client, manager) = absStack()
         FakeHolder.bookRepository.absDelegate =
-            AbsBookRepository(client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao())
+            AbsBookRepository(
+            client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
+        )
         FakeHolder.entitySearchRepository.delegate =
             EntitySearchRepositoryImpl(client, manager, FakeHolder.settingsRepository)
     }

@@ -32,6 +32,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.prefs.AndroidSecretCipher
 import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.repository.RoomSeriesRepository
 import org.readaloud.app.data.remote.abs.AbsApi
 import org.readaloud.app.data.remote.abs.AbsBookRepository
 import org.readaloud.app.data.remote.abs.AbsClient
@@ -106,7 +107,10 @@ class SearchAbsE2ETest {
         val manager = AbsConnectionManager(
             client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
-        return AbsBookRepository(client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao())
+        return AbsBookRepository(
+            client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
+        )
     }
 
     private fun seedCannedItems() {

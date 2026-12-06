@@ -58,6 +58,8 @@ data class Book(
     val genres: List<String> = emptyList(),
     /** Series label preserved as the provider gives it; never coerced to an int. */
     val seriesName: String? = null,
+    /** Provider series identity (e.g. the ABS series id) when the source exposes one. */
+    val seriesId: String? = null,
     val seriesPosition: String? = null,
     /** Original literary publication year (distinct from recording/catalogue dates). */
     val publishedYear: Int? = null,

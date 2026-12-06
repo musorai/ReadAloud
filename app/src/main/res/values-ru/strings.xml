@@ -186,4 +186,10 @@
     <string name="search_entity_partial">Некоторые источники недоступны</string>
     <string name="entity_empty">Книги не найдены</string>
     <string name="entity_unsupported">Этот источник не поддерживает страницы сущностей</string>
+    <string name="series_missing_header">Пропущенные части</string>
+    <string name="series_missing_volume">Часть %1$d отсутствует в каталоге</string>
+    <string name="series_find_book">Найти книгу</string>
+    <string name="series_finished">Прослушано</string>
+    <string name="series_read_elsewhere_on">Прочитано вне приложения - нажмите, чтобы отменить</string>
+    <string name="series_read_elsewhere_off">Отметить прочитанным вне приложения</string>
 </resources>

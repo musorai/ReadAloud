@@ -19,6 +19,8 @@ interface SeriesRepository {
     fun observeBooks(seriesId: String): Flow<List<SeriesBookEntry>>
     /** Replaces the membership of one series with the provider-ordered list. */
     suspend fun replaceBooks(seriesId: String, entries: List<SeriesBookEntry>)
+    /** Upserts one membership (derived from book metadata); never touches siblings. */
+    suspend fun upsertBook(entry: SeriesBookEntry)
     suspend fun bookEntry(seriesId: String, bookId: String, bookSource: String): SeriesBookEntry?
 
     fun observeWorkStates(): Flow<List<WorkState>>

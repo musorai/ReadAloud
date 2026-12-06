@@ -75,7 +75,8 @@ class EntitySearchRepositoryImpl @Inject constructor(
                         title = meta?.title ?: item.id,
                         author = meta?.authorName.orEmpty(),
                         coverUrl = client.coverUrl(item.id),
-                        seriesName = if (target.kind == EntityPageKind.SERIES) seriesLink?.name ?: target.name else null,
+                        seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
+                        seriesId = seriesLink?.id,
                         seriesPosition = seriesLink?.sequence,
                     )
                 }

@@ -64,6 +64,21 @@ object FakeRepositoryModule {
     fun provideEntitySearchRepository(): org.readaloud.app.domain.repository.EntitySearchRepository =
         FakeHolder.entitySearchRepository
 
+    /**
+     * Series tracking stays real in E2E tests: it is deterministic Room state
+     * (the test graph builds the database in memory), and the series UI
+     * asserts against its rows directly.
+     */
+    @Provides
+    @Singleton
+    fun provideSeriesRepository(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.domain.repository.SeriesRepository =
+        org.readaloud.app.data.repository.RoomSeriesRepository(
+            database.seriesDao(),
+            database.workStateDao(),
+        )
+
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
     // replaced by this module in tests).

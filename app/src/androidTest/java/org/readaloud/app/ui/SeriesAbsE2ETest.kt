@@ -1,0 +1,250 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.MediumTest
+import androidx.test.platform.app.InstrumentationRegistry
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.prefs.AndroidSecretCipher
+import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.remote.abs.AbsApi
+import org.readaloud.app.data.remote.abs.AbsBookRepository
+import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.data.remote.abs.AbsConnectionManager
+import org.readaloud.app.data.remote.abs.AbsHostHolder
+import org.readaloud.app.data.remote.abs.AbsTokenHolder
+import org.readaloud.app.data.repository.EntitySearchRepositoryImpl
+import org.readaloud.app.data.repository.RoomSeriesRepository
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.detail.BookDetailTags
+import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.screens.series.SeriesDetailTags
+import retrofit2.Retrofit
+import androidx.room.Room
+
+/**
+ * E2E: Phase 13 series detail (plan Task 13.3). The ABS stack runs against
+ * MockWebServer; the series page is reached the way a user reaches it: a
+ * series link on the book detail. The fake playback repository is seeded for
+ * per-recording completion; the series/work-state rows are real Room state.
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+@MediumTest
+class SeriesAbsE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var server: MockWebServer
+    private lateinit var db: ReadAloudDatabase
+
+    @Before
+    fun setup() {
+        FakeHolder.reset()
+        server = MockWebServer()
+        server.start()
+        db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            ReadAloudDatabase::class.java,
+        ).allowMainThreadQueries().build()
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun absClientAndManager(): Pair<AbsClient, AbsConnectionManager> {
+        val dataStore = InMemoryPreferencesDataStore()
+        runBlocking {
+            dataStore.updateData {
+                it.toMutablePreferences().apply {
+                    this[stringPreferencesKey("abs_url")] = server.url("/").toString()
+                }
+            }
+        }
+        val tokenHolder = AbsTokenHolder()
+        val hostHolder = AbsHostHolder()
+        val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
+        val json = Json { ignoreUnknownKeys = true }
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val manager = AbsConnectionManager(
+            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+        )
+        return client to manager
+    }
+
+    private fun wireRepositories() {
+        val (client, manager) = absClientAndManager()
+        FakeHolder.bookRepository.absDelegate = AbsBookRepository(
+            client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
+        )
+        FakeHolder.entitySearchRepository.delegate =
+            EntitySearchRepositoryImpl(client, manager, FakeHolder.settingsRepository)
+    }
+
+    /**
+     * Dispatcher: the series page's filter, the book detail item, and the
+     * browse envelope. The series has instalments 1 and 3 - volume 2 is a
+     * whole-number gap, so the page must offer Find Book for it.
+     */
+    private fun seedSeriesServer() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val body = when {
+                    path.contains("filter=series.s1") -> """
+                        {"results":[
+                          {"id":"li1","media":{"metadata":{"title":"Part One","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1"}]}}},
+                          {"id":"li3","media":{"metadata":{"title":"Part Three","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"3"}]}}}
+                        ],"total":2,"limit":50,"page":0}
+                    """.trimIndent()
+                    path.contains("/api/items/li-series") -> """
+                        {"id":"li-series","media":{"metadata":{"title":"Part Two Book","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"2"}]}}}
+                    """.trimIndent()
+                    else -> """
+                        {"results":[{"id":"li-series","media":{"metadata":{"title":"Part Two Book","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"2"}]}}}],"total":1,"limit":20,"page":0}
+                    """.trimIndent()
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+    }
+
+    private fun openSeriesPageFromBookDetail() {
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+        )
+        wireRepositories()
+        seedSeriesServer()
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li-series")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li-series").performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        // The series label carries the provider's position verbatim.
+        composeRule.onNodeWithText("Test Series · 2").assertExists()
+        composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
+        composeRule.awaitTag(SeriesDetailTags.TITLE)
+    }
+
+    @Test
+    fun seriesPageShowsOrderAndEvidencedGap() {
+        openSeriesPageFromBookDetail()
+        // Ordered rows, position labels verbatim.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.li1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("1 · Part One").assertExists()
+        composeRule.onNodeWithText("3 · Part Three").assertExists()
+        // Whole-number gap 1..3: volume 2 is missing, and Find Book is offered.
+        composeRule.onNodeWithTag(SeriesDetailTags.MISSING_SECTION).assertExists()
+        composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").assertExists()
+    }
+
+    @Test
+    fun completionIsPerRecordingAndReadElsewhereIsReversible() {
+        // Seed a finished recording (per-recording completion, never fabricated).
+        val book = Book(id = "li1", source = BookSource.ABS_SERVER, title = "Part One", author = "Author One")
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book,
+                position = PlaybackPosition("li1", BookSource.ABS_SERVER, "li1-ch1", 60_000, System.currentTimeMillis()),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        openSeriesPageFromBookDetail()
+        // The Finished indicator merges into its row's semantics, so it is
+        // asserted by text (the row tag stays the addressable unit).
+        composeRule.waitUntil(timeoutMillis = 15000) {
+            composeRule.onAllNodesWithText("Finished").fetchSemanticsNodes().isNotEmpty()
+        }
+        // Work-level mark on another instalment: reversible, separate state.
+        composeRule.onNodeWithTag("${SeriesDetailTags.READ_ELSEWHERE}.li3").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("${SeriesDetailTags.READ_ELSEWHERE}.li3")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("Read elsewhere - tap to undo").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Read elsewhere - tap to undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithText("Mark as read elsewhere").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun bookDetailRecordsSeriesMembershipLocally() = runBlocking {
+        val (client, manager) = absClientAndManager()
+        seedSeriesServer()
+        val repository = AbsBookRepository(
+            client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
+        )
+        val details = repository.getBookDetails("li-series", BookSource.ABS_SERVER)
+        assertEquals("s1", details.book.seriesId)
+        assertEquals("2", details.book.seriesPosition)
+        // Tracking derived from the cached metadata: the series and the membership.
+        val seriesRepository = RoomSeriesRepository(db.seriesDao(), db.workStateDao())
+        assertNotNull(seriesRepository.get("ABS_SERVER:s1"))
+        val entry = seriesRepository.bookEntry("ABS_SERVER:s1", "li-series", "ABS_SERVER")
+        assertNotNull(entry)
+        assertEquals("2", entry?.position)
+        // An absent book records nothing.
+        assertNull(seriesRepository.bookEntry("ABS_SERVER:s1", "nope", "ABS_SERVER"))
+    }
+}

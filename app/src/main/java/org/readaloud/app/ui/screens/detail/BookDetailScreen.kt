@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,11 +56,13 @@ object BookDetailTags {
     const val COPY_SERVER = "detail.copyServer"
     const val FOLLOW_AUTHOR = "detail.followAuthor"
     const val FOLLOW_NARRATOR = "detail.followNarrator"
+    const val SERIES = "detail.series"
 }
 
 @Composable
 fun BookDetailScreen(
     onPlayClick: (chapterId: String?, positionMs: Long?) -> Unit,
+    onSeriesClick: (org.readaloud.app.domain.model.Book) -> Unit = {},
     viewModel: BookDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -186,6 +189,28 @@ fun BookDetailScreen(
                                         text = genre,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                // Phase 13: the series label opens the series page
+                                // when the provider exposed a series identity.
+                                book.seriesName?.let { seriesName ->
+                                    val position = book.seriesPosition
+                                    Text(
+                                        text = if (position != null) "$seriesName · $position" else seriesName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .testTag(BookDetailTags.SERIES)
+                                            .then(
+                                                if (book.seriesId != null) {
+                                                    Modifier.clickable { onSeriesClick(book) }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     )
                                 }
                             }

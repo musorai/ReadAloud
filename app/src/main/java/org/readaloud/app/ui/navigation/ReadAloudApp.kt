@@ -51,6 +51,7 @@ import org.readaloud.app.ui.screens.savedsearches.SavedSearchesScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
 import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
+import org.readaloud.app.ui.screens.series.SeriesDetailScreen
 import org.readaloud.app.ui.screens.settings.SettingsScreen
 
 /**
@@ -279,6 +280,29 @@ fun ReadAloudApp(
                 FollowingScreen(onBack = { navController.popBackStack() })
             }
             composable(
+                route = Screen.SeriesDetail.route,
+                arguments = listOf(
+                    navArgument("source") { type = NavType.StringType },
+                    navArgument("seriesId") { type = NavType.StringType },
+                    navArgument("seriesName") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val sourceName = entry.arguments?.getString("source").orEmpty()
+                val seriesName = entry.arguments?.getString("seriesName").orEmpty()
+                SeriesDetailScreen(
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onFindBook = { volume ->
+                        // Explicit, labelled search for the missing instalment;
+                        // the query is the series name plus the number.
+                        val src = runCatching { BookSource.valueOf(sourceName) }
+                            .getOrDefault(BookSource.ABS_SERVER)
+                        searchViewModel.onSourceSelected(src)
+                        searchViewModel.onQueryChanged("$seriesName $volume")
+                        onTabSelected(Screen.Search.route)
+                    },
+                )
+            }
+            composable(
                 route = Screen.Entity.route,
                 arguments = listOf(
                     navArgument("kind") { type = NavType.StringType },
@@ -307,6 +331,15 @@ fun ReadAloudApp(
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
                 BookDetailScreen(
+                    onSeriesClick = { book ->
+                        val seriesId = book.seriesId
+                        val seriesName = book.seriesName
+                        if (seriesId != null && seriesName != null) {
+                            navController.navigate(
+                                Screen.SeriesDetail.createRoute(book.source.name, seriesId, seriesName),
+                            )
+                        }
+                    },
                     onPlayClick = { chapterId, positionMs ->
                         val source = runCatching { BookSource.valueOf(sourceName) }
                             .getOrDefault(BookSource.LIBRIVOX)

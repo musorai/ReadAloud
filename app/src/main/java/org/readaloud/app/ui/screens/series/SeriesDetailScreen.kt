@@ -1,0 +1,246 @@
+package org.readaloud.app.ui.screens.series
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.readaloud.app.R
+import org.readaloud.app.domain.model.Book
+
+object SeriesDetailTags {
+    const val TITLE = "seriesDetail.title"
+    const val KIND = "seriesDetail.kind"
+    const val FOLLOW = "seriesDetail.follow"
+    const val BOOK_ROW = "seriesDetail.bookRow"
+    const val READ_ELSEWHERE = "seriesDetail.readElsewhere"
+    const val FINISHED = "seriesDetail.finished"
+    const val LOADING = "seriesDetail.loading"
+    const val EMPTY = "seriesDetail.empty"
+    const val UNSUPPORTED = "seriesDetail.unsupported"
+    const val MISSING_SECTION = "seriesDetail.missingSection"
+    const val MISSING_ROW = "seriesDetail.missingRow"
+    const val FIND_BOOK = "seriesDetail.findBook"
+}
+
+/**
+ * Phase 13 (plan Task 13.3): series detail. Ordered instalments with verbatim
+ * position labels, per-recording playback state, a reversible work-level
+ * "read elsewhere" mark, a provider-scoped follow, and explicitly labelled
+ * Find Book rows for evidenced missing instalments.
+ */
+@Composable
+fun SeriesDetailScreen(
+    onBookClick: (Book) -> Unit,
+    onFindBook: (volume: Int) -> Unit,
+    viewModel: SeriesDetailViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = viewModel.seriesName,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.testTag(SeriesDetailTags.TITLE),
+                )
+                Text(
+                    text = stringResource(R.string.following_type_series),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(SeriesDetailTags.KIND),
+                )
+            }
+            IconButton(
+                onClick = viewModel::toggleFollow,
+                modifier = Modifier.testTag(SeriesDetailTags.FOLLOW),
+            ) {
+                Icon(
+                    imageVector = if (state.isFollowed) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = stringResource(
+                        if (state.isFollowed) R.string.detail_unfollow else R.string.detail_follow,
+                    ),
+                    tint = if (state.isFollowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        when {
+            state.loading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.testTag(SeriesDetailTags.LOADING))
+                }
+            }
+
+            state.unsupported -> {
+                Text(
+                    text = stringResource(R.string.entity_unsupported),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .testTag(SeriesDetailTags.UNSUPPORTED),
+                )
+            }
+
+            else -> {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(state.rows, key = { "${it.book.source.name}:${it.book.id}" }) { row ->
+                        SeriesBookRow(
+                            row = row,
+                            onClick = { onBookClick(row.book) },
+                            onToggleReadElsewhere = { viewModel.toggleReadElsewhere(row.book) },
+                        )
+                        HorizontalDivider()
+                    }
+                    if (state.missingVolumes.isNotEmpty()) {
+                        item(key = "missing_header") {
+                            Text(
+                                text = stringResource(R.string.series_missing_header),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+                                    .testTag(SeriesDetailTags.MISSING_SECTION),
+                            )
+                        }
+                        items(state.missingVolumes) { volume ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .testTag("${SeriesDetailTags.MISSING_ROW}.$volume"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.series_missing_volume, volume),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { onFindBook(volume) },
+                                    modifier = Modifier.testTag("${SeriesDetailTags.FIND_BOOK}.$volume"),
+                                ) {
+                                    Text(stringResource(R.string.series_find_book))
+                                }
+                            }
+                        }
+                    }
+                    if (state.rows.isEmpty() && state.missingVolumes.isEmpty()) {
+                        item(key = "empty") {
+                            Text(
+                                text = stringResource(R.string.entity_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .padding(16.dp)
+                                    .testTag(SeriesDetailTags.EMPTY),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesBookRow(
+    row: SeriesRow,
+    onClick: () -> Unit,
+    onToggleReadElsewhere: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("${SeriesDetailTags.BOOK_ROW}.${row.book.source.name}.${row.book.id}")
+            .clickable(onClick = onClick),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    // The provider's own sequence label, verbatim ("1.5" stays
+                    // "1.5"); a missing label stays missing.
+                    text = row.positionLabel?.let { "$it · ${row.book.title}" } ?: row.book.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.book.author.isNotBlank()) {
+                    Text(
+                        text = row.book.author,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (row.isFinished) {
+                Text(
+                    text = stringResource(R.string.series_finished),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("${SeriesDetailTags.FINISHED}.${row.book.id}"),
+                )
+            }
+        }
+        if (row.progressFraction != null && !row.isFinished) {
+            LinearProgressIndicator(
+                progress = { row.progressFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+            )
+        }
+        Text(
+            text = if (row.readElsewhere) {
+                stringResource(R.string.series_read_elsewhere_on)
+            } else {
+                stringResource(R.string.series_read_elsewhere_off)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (row.readElsewhere) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .clickable(onClick = onToggleReadElsewhere)
+                .testTag("${SeriesDetailTags.READ_ELSEWHERE}.${row.book.id}"),
+        )
+    }
+}

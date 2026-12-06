@@ -186,4 +186,10 @@
     <string name="search_entity_partial">Some sources are unavailable</string>
     <string name="entity_empty">No books found</string>
     <string name="entity_unsupported">This source does not support entity pages</string>
+    <string name="series_missing_header">Missing instalments</string>
+    <string name="series_missing_volume">Volume %1$d is not in the catalogue</string>
+    <string name="series_find_book">Find book</string>
+    <string name="series_finished">Finished</string>
+    <string name="series_read_elsewhere_on">Read elsewhere - tap to undo</string>
+    <string name="series_read_elsewhere_off">Mark as read elsewhere</string>
 </resources>

@@ -38,6 +38,14 @@ sealed class Screen(val route: String) {
                 java.net.URLEncoder.encode(entityName, "UTF-8")
     }
 
+    /** Phase 13: series detail; ids are URL-encoded. */
+    data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}") {
+        fun createRoute(source: String, seriesId: String, seriesName: String): String =
+            "series/$source/" +
+                java.net.URLEncoder.encode(seriesId, "UTF-8") + "/" +
+                java.net.URLEncoder.encode(seriesName, "UTF-8")
+    }
+
     companion object {
         /** Bottom-bar tab routes, in display order. */
         val TABS = listOf(Home, Search, Library)

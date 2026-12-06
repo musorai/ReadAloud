@@ -37,6 +37,7 @@ data class BookEntity(
      *  [genre] above stays the single primary value. */
     val genres: String? = null,
     @ColumnInfo(name = "series_name") val seriesName: String? = null,
+    @ColumnInfo(name = "series_id") val seriesId: String? = null,
     @ColumnInfo(name = "series_position") val seriesPosition: String? = null,
     @ColumnInfo(name = "published_year") val publishedYear: Int? = null,
     @ColumnInfo(name = "release_date") val releaseDate: Long? = null,

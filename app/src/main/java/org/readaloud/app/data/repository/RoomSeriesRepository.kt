@@ -68,6 +68,19 @@ class RoomSeriesRepository @Inject constructor(
         )
     }
 
+    override suspend fun upsertBook(entry: SeriesBookEntry) {
+        seriesDao.upsertBook(
+            SeriesBookEntity(
+                seriesId = entry.seriesId,
+                bookSource = entry.bookSource.name,
+                bookId = entry.bookId,
+                position = entry.position,
+                orderIndex = entry.orderIndex,
+                addedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
     override suspend fun bookEntry(
         seriesId: String,
         bookId: String,
