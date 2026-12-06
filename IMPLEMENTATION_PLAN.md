@@ -753,7 +753,8 @@ settled UX decisions and the reviewed additions live in DESIGN.md ("Audiobookshe
 Integration"); this phase turns them into tasks, each landing with the tests that
 cover it. Every new control gets a matrix row below before its task closes.
 
-**Phase test substrate: `FakeAbsServer`.** A MockWebServer fixture serving canned
+**Phase test substrate: MockWebServer ABS fixtures** (a locally-built
+`AbsClient`/`AbsBookRepository`; there is no separate `FakeAbsServer` class). A MockWebServer fixture serving canned
 Audiobookshelf JSON (login, libraries with folders, paginated items, item detail
 with tracks/chapters, cover bytes, progress endpoints, and an upload endpoint with
 success plus 403/404/500 paths and request capture). JVM unit tests and the
@@ -906,7 +907,7 @@ locale-override capability. Queue rows live in the Library > Downloaded tab
 - Settings section: URL / user / password, Connect / Disconnect, status, library
   picker, folder picker, Wi-Fi only, default download destination
 - `AbsClient` (Retrofit) with auth interceptor (token header, one silent re-login
-  on 401), DataStore keys, `FakeAbsServer` fixture
+  on 401), DataStore keys, MockWebServer ABS fixtures
 - Network security configs: release permits cleartext; debug also permits
   loopback cleartext for the test substrate
 - Server password Keystore-encrypted at rest; in-memory token holder fed by a
@@ -1000,6 +1001,506 @@ covered by the matrix above. (~13d)**
 
 ---
 
+## Phase 10: Foundation, ABS Defect Fixes, Language Support
+
+Goal: fix the two confirmed shipped defects, lay the data/model foundation every
+later phase builds on, and make language a first-class facet.
+
+**This phase splits into two releases.** Task 10.1 (the two ABS defect fixes) is a
+small, self-contained hotfix that ships on its own as **v0.0.13**; it touches no
+schema and no other task. Tasks 10.2-10.7 are the foundation and ship together in
+the next release. The split keeps the safe hotfix decoupled from the riskiest
+change (the schema migration).
+
+**Baseline captured 2026-12-06 before any change: 41 unit tests green, 0 failures;
+instrumented suite 82 green at the last release verification. Every phase boundary
+re-runs both and requires them green.**
+
+### Task 10.1 - ABS defect fixes (0.5d) [ships as standalone v0.0.13]
+
+Two functional defects in shipped Phase 9 code, confirmed against the live test
+server (DESIGN.md "Confirmed defects"). This task contains only these fixes and
+their tests; it does not include the schema migration or any foundation work:
+
+- **Search shape:** `AbsClient.search` parses `/api/libraries/:id/search` as
+  `AbsItemsResponse` (`results`), but the endpoint returns `{book: [{libraryItem}],
+  narrators, genres, series, authors, tags}`. Server-source text search returns
+  zero books. Add an `AbsSearchResponse` DTO, unwrap `book[].libraryItem`, map to
+  `Book`. The grouped shape is retained for entity search (Phase 12).
+- **Sort direction:** `AbsClient.items` sends `sortDesc=true/false`; the server
+  reads `desc=1/0`, so "Newest" returns ascending. Send `desc=1`/`desc=0`.
+- **Fixtures:** correct `SearchAbsE2ETest.seedCannedItems` (it used the items
+  `{results}` shape for a browse call and never exercised search) and add a
+  search-query test that types a query against the server source and asserts
+  results render, using the real `{book: [...]}` shape recorded from the live
+  server. Add `AbsSearchResponseTest` (unit, recorded fixture) and a unit test
+  asserting the `desc` param and the search envelope parse.
+- **Acceptance:** `AbsSearchResponseTest`, `AbsClientSortParamTest`, and the
+  instrumented search-query test green against the real shape; existing ABS tests
+  stay green. Release v0.0.13 with the mandatory release smoke test.
+
+### Task 10.2 - Domain model extensions (1.5d)
+
+- `Book` gains defaulted fields: `language`, `narrator`, `narrationType`,
+  `seriesName`, `seriesPosition`, `publishedYear`, `releaseDate`, `addedAt`,
+  `firstSeenAt`, `workKey` (DESIGN.md "Domain model extensions"). `firstSeenAt` is
+  the stable personal-library/first-observed date (the fourth date kind; distinct
+  from `cached_at`, which is refreshed on re-cache). Defaults keep old cached
+  search JSON parseable.
+- **Genres become a list.** `Book.genre` (single `String?`) is insufficient for
+  genre following and the "New in Your Favourite Genres" shelf; the ABS mapper
+  currently keeps only `genres.firstOrNull()`. Add `genres: List<String>` (keeping
+  `genre` as the primary for backward compatibility) and populate it from every
+  source's full genre list.
+- **Language identity carries the source-native value.** `LanguageTag` holds the
+  normalised tag (e.g. "de") AND the per-source raw/native value (e.g. IA ISO
+  639-2 "deu", LibriVox display name "German", ABS filterdata value). The alias
+  table maps three-letter codes AND common English display names (German, French,
+  Russian, Japanese, Spanish, Italian, Portuguese, ...) to the normalised tag;
+  unknown returns null. Server-side filters always use the source-native value,
+  never the normalised tag.
+- **Edition identity is explicit, not inferred.** The recording's `language` is the
+  text-edition proxy; equivalence between recordings is never inferred from
+  title/author (product doc section 7.2). A dedicated `editionKey` is out of scope
+  until a trusted identifier exists; until then `language` plus `workKey` (when
+  enrichment supplies one) is the only edition signal.
+- **`BookEntity` and the Book<->BookEntity mappers carry every new field**, so
+  bookmarked and offline books persist language/narrator/series/genres/workKey, not
+  just the search-cache JSON path.
+- New domain types: `Follow`, `SavedSearch`, `Series`, `SeriesBook`, `UpdateEvent`,
+  `SourceCapabilities`, `Shelf`/`ShelfItem`, `EntityType`, `NarrationType`,
+  `LanguageTag`.
+- **Acceptance:** `LanguageTagsTest` covers "German"/"deu"/"de" and display names;
+  `Book` serialization round-trips old and new JSON; a mapper test proves all
+  genres and the source-native language value survive `Book` -> `BookEntity` ->
+  `Book`.
+
+### Task 10.3 - Room migration 2 to 3 (1.5d)
+
+- New defaulted columns on `books` (including `first_seen_at`); a `book_genres`
+  join table for the genre list; new tables `follows`, `saved_searches`, `series`,
+  `series_books`, `update_events`, `enrichment`, `work_states`, `rec_feedback`.
+  Hand-written `MIGRATION_2_3`, schema export (3.json), DAOs.
+- Specify indexes and foreign keys now for the known query paths (follows by
+  source+externalId, series_books by seriesId, book_genres by bookKey) so later
+  phases do not each need their own migration. `publishedYear` maps from the ABS
+  `String?` with a safe parse that ignores bad values.
+- `MigrationTestHelper` test seeds a **v1** database, runs the full **1->2->3**
+  path (real installs may be at v1), and asserts bookmarks, positions, and
+  `server_copies` (created by 1->2) all survive and the new tables are
+  empty/queryable. This is the project's first migration test.
+- **Acceptance:** `Migration2To3Test` (1->2->3) green; existing DAO tests green;
+  no destructive SQL (review the migration for drops).
+
+### Task 10.4 - Source capabilities (0.5d)
+
+- `SourceCapabilities` + `SourceCapabilityRegistry` (per `BookSource`); wire the
+  destination sheet and search filters to query capabilities instead of the
+  hardcoded `serverConfigured`. `DestinationSheet` renders the SERVER/BOTH options
+  conditionally on `supportsCopyToServer` rather than always showing them.
+  `serverConfigured` stays as a compatibility delegate so Phase 9 tests pass
+  unchanged.
+- **Acceptance:** the current `DestinationSheetE2ETest` rows still pass for the
+  three existing sources; registry unit test green; capability-gated options
+  verified.
+
+### Task 10.5 - Language settings and filtering (1d)
+
+- `AppSettings.preferredLanguages: List<String>` (normalised tags; empty = all) +
+  `narrationPreference`. `HUMAN_ONLY` hides SYNTHETIC but keeps UNKNOWN with its
+  label (UNKNOWN is never silently treated as human); `ANY` shows all with labels.
+  SettingsRepository/DataStore setters; Settings UI (multi-select, "All languages"
+  default). `SearchQuery` gains `language`/`narrationType`. Each source builds its
+  filter from the **source-native** value (IA 639-2, ABS filterdata value, LibriVox
+  raw display name), per Task 10.2; LibriVox filters client-side now, ABS/IA
+  server-side in their phases.
+- en/ru strings.
+- **Acceptance:** `SettingsLanguageE2ETest` (persist, default all-languages); a unit
+  test proves each source's filter parameter is built from the native value, not the
+  normalised tag.
+
+### Task 10.6 - LibriVox adapter enrichment (1d)
+
+- Map book-level `language` (an English display name such as "German") through the
+  Task 10.2 alias table to the normalised tag while retaining the raw value for
+  client-side filtering; map narrators from `sections[].readers`, `copyright_year`,
+  and the full `genres[]`. No server-side language filter exists (verified), so
+  language browsing leans on Internet Archive (Phase 14); this task only surfaces
+  and client-filters language on existing flows.
+- Re-record fixtures if the live shape changed; `LibriVoxMapperTest` updated.
+- **Acceptance:** mapper tests green on recorded fixtures; a German search surfaces
+  `language` normalised to "de" with the native "German" retained; an **L1** test
+  (fake repo seeded with a language-bearing book) asserts the surfaced label and
+  the client-side language filter operate in the UI.
+
+### Task 10.7 - ABS reuse surface and shared test harness (1.5d)
+
+- Extend `AbsApi` with the endpoints the discovery phases reuse but that do not
+  exist yet: `GET /api/libraries/:id/personalized`, `GET /api/libraries/:id/series`
+  and `/series/:seriesId?include=progress`, `GET /api/libraries/:id/filterdata`,
+  `GET /api/me/items-in-progress`, and a typed `/search`. Extend `AbsMetadata`
+  with `series: List<{id, name, sequence}>` (the real shape, not just the
+  `seriesName` string), `language`, and `narrator(s)`.
+- **Probe ABS `/filterdata` before implementation** to learn its language value
+  format (the live test server's library has no language data yet, so this is a
+  recorded-shape task, not guesswork).
+- **Extract a shared ABS test harness** (MockWebServer + locally-built
+  `AbsClient`/`AbsBookRepository`, the pattern currently duplicated as
+  `SearchAbsE2ETest.configuredRepo()`). There is no `FakeAbsServer` class in the
+  repo; earlier references to it are corrected to this harness so Phases 12-15 do
+  not re-copy the wiring and every ABS feature tests against the real response
+  shape from one corrected fixture source.
+- **Acceptance:** `AbsApi` extension compiles; harness unit test parses recorded
+  personalized/series/filterdata/search fixtures; existing ABS tests green on the
+  harness.
+
+**Phase 10 milestone: v0.0.13 ships the two defect fixes; the foundation release
+adds the extended model, migration, capabilities, language, and ABS reuse surface.
+(~7d total; ~0.5d of that is the standalone v0.0.13.)**
+
+---
+
+## Phase 11: Home Shelves
+
+Goal: replace the hero card plus two sections with the lane-based shelf Home from
+the product doc, using one shared book card and per-lane state. The hero removal
+is approved by the maintainer: the mini-player becomes the persistent Home control
+surface (it is currently hidden on Home and must be shown there), and full controls
+remain on the player screen.
+
+### Task 11.1 - Shelf model and shared book card (1.5d)
+
+- `Shelf`/`ShelfItem` models; one `BookCard` composable (cover-first, progress
+  indicator, explicit resume action, optional reason/series label) used by every
+  lane. Original neutral placeholder for missing artwork.
+- Lane renderer: horizontal `LazyRow` inside the vertical Home `LazyColumn`,
+  independent scroll per lane, adaptive card count, partial next card hint.
+- **Acceptance:** `BookCard` renders personal and public content identically; a
+  Compose screenshot/unit check that all lanes share one card; a rendering test
+  passes a CJK + diacritic + long-title fixture (product-doc candidates: a Japanese
+  title and Don Quijote) through `BookCard` and a Home lane at large-text, RTL,
+  and landscape configurations, asserting diacritics/Unicode render intact, no
+  essential action is truncated, and focus is not trapped.
+
+### Task 11.2 - Shelf assembly (2d)
+
+- `HomeShelvesProvider` builds the shelf list: Continue Listening (local positions
+  plus ABS progress merge), Recently Available (enabled sources' `getNewReleases`
+  plus ABS recently-added via `/personalized`), Explore Genres, cold-start shelves.
+  Per-lane independent loaders with loading/empty/error/retry; a failed remote lane
+  never hides personal lanes. Cached content retained during refresh.
+- **Shelves delivered in this phase are a subset** (Continue Listening, Recently
+  Available, Explore Genres, cold-start). Continue Your Series needs Phase 13, New
+  From Your Favourites / Recommended / New in Your Favourite Genres need Phases 12
+  and 15, and pinned saved-search shelves need Phase 12; the full default order is
+  complete only at Phase 15. This incremental delivery is intentional, not a gap.
+- Continue Listening merge precedence follows the existing ABS rule (larger
+  timestamp wins, ties to server; see `AbsProgressMerge`), stated for the
+  cross-source lane. Each shelf's offline source is stated (Follows and positions
+  are Room-backed; series membership and recommendation candidates render from
+  cache when offline).
+- **Acceptance:** `HomeShelvesE2ETest` (lane rendering, per-lane error isolation,
+  resume from card, See-all, cold start omits personal lanes, offline usable, and
+  multiple unfinished titles render in last-played order with correct progress).
+
+### Task 11.3 - HomeViewModel refactor (1d)
+
+- Produce `List<Shelf>`; refresh membership/order after pause, exit, completion,
+  reset, and sync without manual refresh; no network per card render; bounded
+  pages. Fold the current book into the first Continue Listening lane. **Remove the
+  hero card** (approved) and **show the mini-player on Home** so it replaces the
+  hero as the always-available control surface; full controls remain on the player
+  screen.
+- Each lane keys its load on the resolved source, so a Settings preferred-source
+  change reloads only the affected lanes (closes risk 7, which the current
+  `lastNewReleasesSource` guard causes).
+- **Invert the shipped mini-player test:** `HomeE2ETest.miniPlayerHiddenOnHome`
+  currently asserts the bar does NOT exist on Home; it must be updated to assert
+  the mini-player IS present and functional on Home, and the related
+  `MiniPlayerE2ETest` rows and the `ReadAloudApp` `currentRoute != Screen.Home`
+  gate updated. Without this the settled decision contradicts a green test.
+- **Acceptance:** `HomeE2ETest` updated and green (including the inverted
+  mini-player row and a play/pause + tap-to-open row on Home); completion updates
+  shelf membership; a source-switch test proves only affected lanes reload and a
+  discovery language/source filter change does not hide personal lanes.
+
+### Task 11.4 - Shelf preferences (0.5d)
+
+- Show/hide/reorder optional shelves, restore defaults (DataStore). Saved-search
+  shelves (Phase 12) reuse the same renderer.
+- **Acceptance:** preferences persist and restore; `HomeShelfPrefsE2ETest`.
+
+### Task 11.5 - Localization and accessibility (0.5d)
+
+- en/ru strings for shelf titles, See-all, empty/error states; contentDescriptions
+  on cards and progress (not colour-alone); TalkBack announce order.
+- **Acceptance:** no untranslated strings; ru pass recorded in the manual register.
+
+**Phase 11 milestone: shelf-based Home shipping with consistent cards. (~5.5d)**
+
+---
+
+## Phase 12: Following, Entity Search, Saved Searches
+
+Goal: the discovery entities (authors, series, narrators, genres), follow state,
+grouped entity search, and saved queries.
+
+### Task 12.1 - Follow repository and UI (1.5d)
+
+- `FollowRepository` over Room `follows`; provider-scoped identity
+  (`source + externalId`) to avoid false merges. Follow/Unfollow on book detail
+  (author, genre) and entity pages; consolidated management view in Library.
+  Unfollow deletes no books/history/downloads.
+- **Acceptance:** `FollowingE2ETest` (follow/unfollow persists, management view,
+  same-name entities stay distinct, unfollow keeps history).
+
+### Task 12.2 - Entity search (2d)
+
+- `SearchQuery.entityType`; `EntitySearchRepository` fans out per source, merges
+  grouped results, isolates per-source failures, respects pagination/cancellation
+  (stale requests never overwrite a newer search). ABS reuses `/search` (grouped)
+  plus `/filterdata`; LibriVox uses the `authors` feed; IA uses faceted search.
+- **Acceptance:** `EntitySearchE2ETest` (grouped All view, focused types, partial
+  results on one source failing, stale-query cancellation).
+
+### Task 12.3 - Entity pages (1.5d)
+
+- Author/Series/Narrator/Genre pages listing works/recordings with Follow; local
+  aliases do not merge identities. New screens plus routes in `Screen`.
+- **Acceptance:** `EntityPageE2ETest` (author page lists works, narrator page lists
+  recordings not same-name authors, genre page filters, Follow present).
+
+### Task 12.4 - Saved searches (1d)
+
+- `SavedSearchRepository` over Room `saved_searches`; save the current query plus
+  entity type, filters, sort, source scope from Search; rerun from Library;
+  edit/delete; optional pin as a Home shelf. Unsupported filters reported
+  accurately, never silently broadened. No notifications implied.
+- **Acceptance:** `SavedSearchesE2ETest` (save, rerun, edit, delete, pin to Home,
+  unsupported-filter reporting).
+
+**Phase 12 milestone: entity discovery and following. (~6d)**
+
+---
+
+## Phase 13: Series
+
+Goal: series as first-class entities with ordered membership, cross-source
+identity, a series detail page, and the Continue Your Series shelf.
+
+### Task 13.1 - Series repository (1.5d)
+
+- `SeriesRepository` over Room `series`/`series_books`; map ABS series identity
+  (series id plus sequence) for follows and cross-source shelves; derive from
+  cached book metadata where a provider exposes it. Position labels preserved
+  (fractional/unknown orders supported); never coerce to integers.
+- **Acceptance:** `SeriesRepositoryTest` (membership order, fractional/unknown
+  positions, multi-series membership, no invented completeness).
+
+### Task 13.2 - ABS series reuse (1d)
+
+- Series detail plus next-book from `/series/:id?include=progress` and the
+  continue-series shelf; map to the local model. Server-calculated recommendations
+  stay compatible with local cross-provider reasoning without duplicating cards or
+  overwriting server history.
+- **Acceptance:** unit test mapping the ABS series response to the local model;
+  instrumented test against the shared ABS harness series fixture (Task 10.7).
+
+### Task 13.3 - Series detail page (1.5d)
+
+- Ordered books, completion status, playable editions, follow/unfollow, Find Book
+  for missing instalments (explicit, labelled), mark-as-read-elsewhere via
+  `work_states` (work-level, reversible, never fabricating playback progress).
+  Distinguish work-level completion from per-recording position.
+- **Acceptance:** `SeriesDetailE2ETest` (order, completion, missing-instalment Find
+  Book, reversible mark-read, no progress fabrication).
+
+### Task 13.4 - Continue Your Series shelf (1.5d)
+
+- One eligible next instalment per active series (from follows or reliable
+  history); suppressed while an instalment is actively playing; "missing" (known but
+  unavailable, with Find Book) distinct from "next available"; explicit reversible
+  skip; preferred-language edition selection without transferring offsets.
+- **Acceptance:** `ContinueSeriesE2ETest` with fixtures: missing fourth instalment,
+  partial series knowledge, multiple narrations/translations, active series
+  listening, same-name series.
+
+**Phase 13 milestone: series continuity across sources. (~5.5d)**
+
+---
+
+## Phase 14: New Public Providers (Internet Archive, Wikimedia Commons)
+
+Goal: the multilingual catalogue backbone and a supplementary open source, behind
+a reviewable eligibility manifest.
+
+**Settled execution order (2026-12-06):** the Internet Archive track (Tasks 14.1
+manifest, 14.2 provider, 14.3 source registration) runs directly after Phase 10,
+ahead of the Home shelves, because the LibriVox API has no language filter and IA
+is the multilingual backbone. Task 14.4 (Wikimedia Commons) is a niche supplement
+and runs after the Series phase or is deferred. Phases 11-13 have no dependency on
+the Internet Archive track. The provider track also validates extensibility: a new
+source reuses the catalogue, shelf, and player contracts without duplicating core
+features.
+
+### Task 14.1 - Eligibility manifest (1d)
+
+- Committed collection-level JSON: approved collections with quoted evidence (IA
+  `librivoxaudio` public-domain statement), credits, licence, per-action
+  eligibility (play/download/copy), verification date. Loader plus validation.
+  Runtime per-file filtering excludes non-audio/derivatives and detects LibriVox
+  mirrors. Unknown rights never imply permission. A means to remove/correct an
+  entry without corrupting progress. Source and licence information is surfaced on
+  book details for every new provider (not only Wikimedia).
+- **Acceptance:** `EligibilityManifestTest` (valid entries load, unverified entries
+  excluded, action eligibility per provider, mirror detection).
+
+### Task 14.2 - Internet Archive provider (2.5d)
+
+- `InternetArchiveBookRepository` (`BookSource.INTERNET_ARCHIVE`): advancedsearch
+  (`collection:librivoxaudio AND mediatype:audio AND language:<iso639-2>`), metadata
+  API (audio `format` filter, mirror detection, three quality tiers plus m4b),
+  download via the 302-redirect with range support. Language filter uses the
+  source-native 639-2 value from `LanguageTag` (Task 10.2), never the normalised
+  tag. Descriptive User-Agent, honour 429/Retry-After, caching.
+- **Acceptance:** `InternetArchiveE2ETest` (MockWebServer fixtures: search, details,
+  chapters, language filter, derivative exclusion, mirror dedup); mapper unit tests;
+  **multi-file chapter resolution** is exercised against a fixture, and real IA
+  playback (302 redirect, range, tier selection) is either an L2 media-session test
+  or an explicit manual-register row with a reason (it is not claimed from unit
+  tests alone).
+
+### Task 14.3 - Source registration (0.5d)
+
+- `BookSource` plus `SourcePreference` enum additions (compile-check the toolchain
+  enum bug; keep lenient `fromStored`). **`BookRepositoryRouter.repo()` is an
+  exhaustive `when` with no `else`, so adding a source breaks compilation until the
+  router is edited; this is the required safety-net edit.** Source dropdown entries;
+  capabilities; destination-sheet copy eligibility per provider (only when the
+  recording and user/server permission allow it; never bypass the existing
+  queue/upload path).
+- **Acceptance:** dropdown lists new sources; capability-gated copy; enum
+  serialization round-trips; router compiles and routes the new source.
+
+### Task 14.4 - Wikimedia Commons provider (1.5d) [runs after Series or deferred]
+
+- `WikimediaBookRepository` (`BookSource.WIKIMEDIA_COMMONS`): MediaWiki
+  categorymembers (`cmcontinue`, cmlimit 500) plus imageinfo (url/mime/
+  extmetadata); ogg/opus handling by extension; per-file CC BY-SA attribution UI;
+  continuation and licence/credit fields maintained.
+- **Acceptance:** `WikimediaE2ETest` (category paging, audio-only filter, attribution
+  shown, continuation); mapper unit tests.
+
+### Task 14.5 - Live smoke (0.5d, manual)
+
+- Tagged manual smoke: browse and play an approved IA item and a Wikimedia item
+  with correct chapters and metadata; confirm unapproved entries and derivative
+  files are excluded. The manual register gains IA/Wikimedia playback rows.
+- **Acceptance:** manual register entries completed before the release that ships it.
+
+**Phase 14 milestone: Internet Archive (multilingual backbone) live behind the
+manifest; Wikimedia supplement optional. (~6d)**
+
+---
+
+## Phase 15: Recommendations and Your Updates
+
+Goal: explainable local recommendations and a consolidated updates feed. Depends
+on following (Phase 12) and benefits from series (Phase 13) and the new providers
+(Phase 14, since Your Updates scans enabled sources).
+
+### Task 15.1 - Recommendation engine (2d)
+
+- Pure `RecommendationEngine` (no network inside): signals from follows, preferred
+  genres/languages, series relationships, completed/saved books, narrator
+  preferences; candidates from accessible catalogues plus cached metadata; bounded,
+  cancellable fetches. Reasons grounded in real signals. Suppression of unavailable
+  items, the current book, completed works, alternate recordings of completed
+  works; diversity; dedupe. Feedback (dismiss/Not interested) suppresses and
+  persists with undo/reset, without losing playback history.
+- **Work-level suppression and cross-source dedup are best-effort without
+  `workKey`** (which only opt-in enrichment supplies). The safe fallback suppresses
+  by recording id only and never merges on title/author (product doc section 7.2
+  forbids title/author identity). The engine must not claim cross-source dedup it
+  cannot deliver; this degradation is stated, not hidden.
+- **Acceptance:** `RecommendationEngineTest` (reasons match fixture signals, no
+  repeat of current/completed, language eligibility, feedback suppression, no
+  invented popularity, and no title/author merge when `workKey` is null).
+
+### Task 15.2 - Recommendation shelves (1d)
+
+- Wire "Recommended for You" and "New From Your Favourites" shelves to the engine;
+  refresh on relevant progress/preference/availability change with stable ordering
+  and bounded work.
+- **Acceptance:** `RecommendationShelfE2ETest` (shelves render with reasons,
+  diversity, cold-start labelling).
+
+### Task 15.3 - Your Updates (2d)
+
+- `UpdateRepository` over Room `update_events`; periodic WorkManager scan of enabled
+  sources (including ABS `addedAt`/`filterdata`) for new items matching follows;
+  idempotent events (dedupe by bookKey plus reason), seen/dismissed, combined
+  reasons, first-catalogue-scan flood suppression, in-app feed. Opt-in notifications
+  with daily/weekly digest and **per-update-type controls**; the in-app feed stays
+  useful when notification permission is denied. A disconnected private source is
+  never fetched through public services. **Prerequisite:** the ABS `filterdata`
+  endpoint lands in Task 10.7; this task depends on it.
+- **Acceptance:** `UpdatesE2ETest` (first-scan no flood, idempotent refresh, combined
+  reasons, dismiss/mark-read, digest opt-in, per-type notification controls, in-app
+  feed with permission denied, private-data isolation).
+
+**Phase 15 milestone: personalised discovery and updates. (~5d)**
+
+---
+
+## Phase 16: Metadata Enrichment (opt-in)
+
+Goal: optional work/edition identity and authority identifiers, privacy-bounded.
+Lowest priority; can ship independently or be deferred.
+
+### Task 16.1 - Enrichment repository (1.5d)
+
+- `EnrichmentRepository`: Open Library (work/edition identity, first-publish-year)
+  and Wikidata (author QID, VIAF/GND/LoC), CC0-equivalent data. Opt-in, default
+  off. Private titles, server identifiers, follows, history never sent without an
+  explicit scoped choice. Cached with provenance (source, confidence, verifiedAt);
+  never overwrites reliable original metadata or stable IDs. Polite requests
+  (User-Agent, 429 backoff, caching).
+- **Acceptance:** `EnrichmentRepositoryTest` (opt-in gating, no private data to
+  public endpoints by default, provenance recorded, ambiguous matches unlinked).
+
+### Task 16.2 - Work identity and corrections (1d)
+
+- `workKey` linkage from enrichment; ambiguous matches stay unlinked; user
+  corrections take local precedence unless the user explicitly writes supported
+  changes to their own server.
+- **Acceptance:** `WorkIdentityTest` (linkage, no false merges, correction precedence).
+
+### Task 16.3 - Enrichment UI (1d)
+
+- Enrichment info on book detail (work, original language, publication date with
+  provenance); correction management; source and licence information accessible on
+  details.
+- **Acceptance:** `EnrichmentE2ETest` (detail enrichment renders with provenance,
+  correction flow, missing enrichment never blocks playback/discovery).
+
+### Task 16.4 - Localization and accessibility (0.5d)
+
+- en/ru strings; contentDescriptions; TalkBack.
+- **Acceptance:** no untranslated strings; ru pass in the manual register.
+
+**Phase 16 milestone: opt-in enrichment. (~4d)**
+
+### Deferred and optional (documented, not scheduled)
+
+Audiocité, Liber Liber, Project Gutenberg Open Audiobooks, Open Audiobooks,
+StoryWeaver, and Wolne Lektury (deferred regional provider) are evaluated
+individually per the product doc, not integrated by scraping. Local imports, OPDS,
+RSS, Audiobookshelf enhancements, multiple servers, SSO, and server administration
+are separate opportunities and not blockers.
+
+---
+
 ## Phase Summary and Ordering
 
 | Phase | Content | Depends on | Risk | Estimate |
@@ -1013,11 +1514,38 @@ covered by the matrix above. (~13d)**
 | 6 | Localization, polish, release | all | Low | ~3.5d |
 | 7 | E2E control coverage | 4, 5, 6 | Low | ~5d |
 | 8 | Navigation redesign (Home tab, mini-player, tab semantics) | 7 | Low | ~2d, done |
-| 9 | Audiobookshelf source + copy-to-server | 7 | Medium (server API churn, uploads over real networks) | ~13d |
+| 9 | Audiobookshelf source + copy-to-server | 7 | Medium (server API churn, uploads over real networks) | ~13d, done |
+| 10 | Foundation: ABS defect fixes, model/storage extensions, capabilities, language | 9 | Low (additive migration) | ~5.5d |
+| 11 | Home shelves (lane UI, shared book card, shelf prefs) | 10 | Medium (hero-removal UX needs confirmation) | ~5.5d |
+| 12 | Following, entity search, saved searches | 10 | Medium | ~6d |
+| 13 | Series (cross-source, ABS reuse, Continue Your Series) | 10, 12 | Medium | ~5.5d |
+| 14 | New providers: Internet Archive, Wikimedia Commons + eligibility | 10 | Medium (licences, API churn) | ~6d |
+| 15 | Recommendations + Your Updates | 12, 13, 14 | Medium | ~5d |
+| 16 | Metadata enrichment (opt-in) | 10 | Low | ~4d |
 
 Phases 2-3 give a usable app (English only). That is a natural checkpoint: use it daily, then decide whether Phase 5's akniga work proceeds as planned.
 
 Phase 7 runs after Phase 6 so the suite covers the finished, localized app. If an earlier feedback loop is preferred, Tasks 7.1 steps 1-2 (navigation + search E2E) can be pulled forward into Phase 2 using the Task 1.5 harness.
+
+Phases 10-16 implement the multilingual catalogue and discovery expansion (DESIGN.md
+"Multilingual Catalogue and Discovery").
+
+**Settled execution order (maintainer, 2026-12-06):**
+
+1. **v0.0.13** - Task 10.1 alone (the two ABS defect fixes), standalone.
+2. **Phase 10** remainder (10.2-10.7) - the additive foundation.
+3. **Phase 14 Internet Archive track** (14.1 manifest, 14.2 provider, 14.3
+   registration) - pulled forward directly after Phase 10 because the LibriVox API
+   has no language filter and IA is the multilingual backbone.
+4. **Phase 11** (Home shelves) -> **Phase 12** (following/entity/saved) ->
+   **Phase 13** (series) - the personalised-discovery direction, source-agnostic.
+5. **Phase 15** (recommendations, updates) - depends on following, benefits from
+   series and the new sources.
+6. **Phase 16** (enrichment) - optional, lowest priority.
+7. **Phase 14 Wikimedia track** (14.4) - niche supplement, after series or deferred.
+
+Phase numbers stay stable as identifiers; the execution order above is what matters.
+Each phase ends with a working, testable state and a green suite.
 
 ## Testing Strategy Summary
 
@@ -1044,6 +1572,39 @@ Per-task acceptance criteria in Phases 0-6 remain manual on-device checklists du
    session (the search VM resolves its default once per creation by design).
    Verify in the next iteration whether the Home VM's settings collection
    re-loads in a live session; if not, key the load on the resolved source.
+8. **Fixtures that match the client instead of the live server hid a shipped bug.**
+   The ABS search-shape defect (Task 10.1) survived because the test fixture used
+   the items `{results}` shape rather than the real `/search` `{book: [...]}`
+   envelope, and no test typed a query against the server source. Mitigation:
+   record fixtures from live responses, and for any endpoint the app parses, add at
+   least one test that exercises the real response shape end to end.
+9. **LibriVox has no server-side language filter (verified 2026-12-06).** Multilingual
+   browsing cannot rest on the LibriVox adapter; it leans on Internet Archive
+   (`language:` filter). The LibriVox adapter only surfaces language on existing
+   flows (Task 10.6). If Internet Archive integration is deferred, multilingual
+   browse is limited to the ABS source (`languages.<l>` filter) until Phase 14.
+10. **New-provider licences and terms vary per item and jurisdiction.** IA/LibriVox
+    rights are US-public-domain per the collection description but vary outside the
+    US; Wikimedia audio is mostly CC BY-SA (attribution required). The eligibility
+    manifest (Task 14.1) records evidence and per-action eligibility; unknown rights
+    never imply permission. Re-verify terms before each release that ships a provider.
+11. **Schema migration rollback.** Migration 2 to 3 is additive, but a v2 app cannot
+    open a v3 database (Room schema-version check); downgrade means reinstall. The
+    `MigrationTestHelper` test proves v2 data survives; the limitation is documented.
+12. **ABS server API churn.** The reuse surface (`/personalized`, series, search
+    envelope, filterdata, progress fields) was verified against v2.38.0. Re-probe
+    before a release that depends on any of it; the corrected shared-harness fixtures
+    make breakage visible.
+13. **Home hero removal is approved (settled 2026-12-06).** Phase 11 replaces the
+    hero card (seek/skip/speed) with lanes; the mini-player becomes the persistent
+    Home control surface (shown on Home, where it is currently hidden) and full
+    controls remain on the player screen. The shipped `HomeE2ETest.miniPlayerHiddenOnHome`
+    test must be inverted so the decision is verified rather than contradicting a
+    green test (Task 11.3).
+14. **Enrichment privacy.** Open Library/Wikidata enrichment is opt-in and default
+    off; private titles, server identifiers, follows, and history must never reach a
+    public enrichment endpoint without an explicit scoped choice. `EnrichmentRepositoryTest`
+    asserts no private data leaks by default.
 
 ## Estimated Effort
 
@@ -1058,5 +1619,19 @@ Per-task estimates are listed in each task heading. Phase totals:
 - Phase 6: ~3.5 days
 - Phase 7: ~5 days (E2E suite + CI gate)
 - Phase 9: ~13 days (each task lands with its matrix tests green)
+- Phase 10: ~7 days (Task 10.1 defect fixes ship standalone as v0.0.13 in ~0.5 day;
+  the 10.2-10.7 foundation is the remaining ~6.5 days)
+- Phase 11: ~5.5 days (shelf Home; hero removal approved, mini-player on Home)
+- Phase 12: ~6 days (following, entity search, saved searches)
+- Phase 13: ~5.5 days (series)
+- Phase 14: ~6 days (Internet Archive track pulled forward; Wikimedia optional)
+- Phase 15: ~5 days (recommendations, Your Updates)
+- Phase 16: ~4 days (opt-in enrichment)
 
-Total: roughly 7-8 weeks part-time (~37-38 working days), with a usable English-only app after Phase 3 (~2.5 weeks in).
+Phases 0-9 total roughly 7-8 weeks part-time (~37-38 working days), with a usable
+English-only app after Phase 3. Phases 10-16 add roughly 39 working days for the
+full multilingual catalogue and discovery expansion. The first shipped increment is
+v0.0.13 (Task 10.1 defect fixes, ~0.5 day), then the Phase 10 foundation plus the
+Internet Archive track, then the discovery phases. The maintainer can descope:
+Phase 16 is optional, Wikimedia (Task 14.4) is niche, and Phases 11-13 can ship
+incrementally as separate releases.

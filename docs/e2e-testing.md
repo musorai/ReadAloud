@@ -181,6 +181,123 @@ a user reported it; reproduced by installing the release APK on the emulator.
 | Manual | Notification Cancel action on a real device | manual register | manual |
 | Manual | Offline playback of cached server book with server stopped | manual register | manual |
 
+## Phases 10-16 control matrix (Multilingual Catalogue and Discovery)
+
+Every new feature lands with at least one automated test or a manual-register row
+with a reason. Test classes are the deliverable; levels are L1 (Compose UI),
+L2 (MediaController), unit (JVM), or manual.
+
+**Phase 10 - Foundation and defect fixes.** The two ABS rows ship standalone as
+v0.0.13 (Task 10.1); the rest is the foundation release.
+
+| Area | Control / behaviour | Test | Level | Release |
+|---|---|---|---|---|
+| ABS | Search envelope parses `{book:[{libraryItem}],...}`; server-source query returns books | AbsSearchResponseTest + SearchAbsE2ETest.serverQueryReturnsBooks (real shape) | unit + L1 | v0.0.13 |
+| ABS | Items request sends `desc=1/0`, not `sortDesc` | AbsClientSortParamTest | unit | v0.0.13 |
+| Domain | `Book` round-trips pre-extension cached JSON via defaults | BookSerializationCompatTest | unit | foundation |
+| Domain | Language normalisation incl. display names (German/deu/de), subtag preservation, unknown null; native value retained | LanguageTagsTest | unit | foundation |
+| Domain | All genres + native language survive Book -> BookEntity -> Book | BookEntityMapperTest | unit | foundation |
+| DB | Migration 1->2->3 preserves bookmarks, positions, server_copies; new tables + book_genres queryable | Migration2To3Test | instrumented | foundation |
+| Capabilities | Destination sheet options conditional on supportsCopyToServer; Phase 9 rows unchanged | DestinationSheetE2ETest + SourceCapabilityRegistryTest | L1 + unit | foundation |
+| Settings | preferredLanguages + narrationPreference persist; HUMAN_ONLY keeps UNKNOWN labelled | SettingsLanguageE2ETest | L1 | foundation |
+| Settings | Each source builds its filter from the source-native value, not the normalised tag | LanguageFilterParamTest | unit | foundation |
+| LibriVox | Language surfaced on results; client-side language filter operates in the UI | LibriVoxMapperTest (fixture) + SearchE2ETest language filter row | unit + L1 | foundation |
+| ABS | Shared MockWebServer harness parses recorded personalized/series/filterdata/search fixtures (no FakeAbsServer class exists) | AbsHarnessTest | unit | foundation |
+
+**Phase 11 - Home shelves:**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Home | Lanes render with one shared BookCard; consistent across personal/public | HomeShelvesE2ETest.sharedCardAcrossLanes | L1 |
+| Home | Per-lane error isolation (a failed remote lane keeps personal lanes) | HomeShelvesE2ETest.laneErrorIsolation | L1 |
+| Home | Resume from card starts at saved position | HomeShelvesE2ETest.resumeFromCard | L1 |
+| Home | See-all opens the larger list with lane context | HomeShelvesE2ETest.seeAllNavigation | L1 |
+| Home | Cold start omits personal shelves, shows discovery | HomeShelvesE2ETest.coldStart | L1 |
+| Home | Offline usable; cached content retained during refresh | HomeShelvesE2ETest.offlineUsable | L1 |
+| Home | Completion updates shelf membership without manual refresh | HomeShelvesE2ETest.completionUpdatesShelf | L1 |
+| Home | Multiple unfinished titles render in last-played order with correct progress | HomeShelvesE2ETest.lastPlayedOrder | L1 |
+| Home | Discovery language/source filter change does not hide personal lanes | HomeShelvesE2ETest.filterDoesNotHideHistory | L1 |
+| Home | Preferred-source switch reloads only affected lanes (risk 7) | HomeShelvesE2ETest.sourceSwitchReloadsLanes | L1 |
+| Home | Hero removed; **mini-player IS shown and functional on Home** (inverts the shipped `miniPlayerHiddenOnHome`) | HomeE2ETest.miniPlayerShownOnHome + play/pause/tap-to-open rows | L1 |
+| Render | CJK + diacritic + long-title intact at large-text, RTL, landscape; no truncated actions, no trapped focus | HomeShelvesE2ETest.unicodeRtlLongTitle | L1 |
+| Prefs | Shelf show/hide/reorder persists; restore defaults | HomeShelfPrefsE2ETest | L1 |
+| A11y | Card/progress contentDescriptions; not colour-alone | HomeShelvesE2ETest.accessibleLabels | L1 |
+
+**Phase 12 - Following, entity search, saved searches:**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Following | Follow/unfollow persists; management view in Library | FollowingE2ETest | L1 |
+| Following | All four entity types (author, series, narrator, genre) can be followed/unfollowed and persist | FollowingE2ETest.allEntityTypes | L1 |
+| Following | Same-name entities stay distinct (provider-scoped identity) | FollowingE2ETest.sameNameDistinct | L1 |
+| Following | Unfollow keeps books/history/downloads | FollowingE2ETest.unfollowKeepsData | L1 |
+| Privacy | Public adapters (LibriVox/IA/Wikimedia) carry no ABS auth interceptor or token | PublicAdapterNoAbsAuthTest | unit |
+| Entity search | Grouped All view + focused entity types | EntitySearchE2ETest | L1 |
+| Entity search | Book text search stays single-source by design (unified book search is out of scope; only entity search fans out) | EntitySearchE2ETest.scopeNote | L1 |
+| Entity search | Partial results when one source fails; failures isolated | EntitySearchE2ETest.partialSourceFailure | L1 |
+| Entity search | Stale query cancelled; newer query wins | EntitySearchE2ETest.staleQueryCancelled | L1 |
+| Entity pages | Author lists works; narrator lists recordings (not same-name authors) | EntityPageE2ETest | L1 |
+| Entity pages | Genre page filters; Follow present | EntityPageE2ETest | L1 |
+| Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest | L1 |
+| Saved searches | Pin as Home shelf; unsupported filter reported, not broadened | SavedSearchesE2ETest | L1 |
+
+**Phase 13 - Series:**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Series | Membership order; fractional/unknown positions preserved | SeriesRepositoryTest | unit |
+| Series | Multi-series membership; no invented completeness | SeriesRepositoryTest | unit |
+| ABS | Series response maps to local model (corrected fixture) | AbsSeriesMappingTest + SeriesAbsE2ETest | unit + L1 |
+| Series detail | Order, completion status, Find Book for missing instalment | SeriesDetailE2ETest | L1 |
+| Series detail | Mark-read-elsewhere reversible; no playback progress fabricated | SeriesDetailE2ETest | L1 |
+| Series detail | Mark-read-elsewhere issues no ABS write (local-only state) | SeriesDetailE2ETest.noRemoteWrite | L1 |
+| Series detail | Progress denominator shown only when scope/completeness clear; order type only when data supports it | SeriesDetailE2ETest.denominatorAndOrder | L1 |
+| Series | Cross-source series merging is out of scope until a trusted identifier exists (provider-scoped follows stay separate) | SeriesRepositoryTest.scopeNote | unit |
+| Series | Shelf renders from cache when offline | SeriesOfflineE2ETest | L1 |
+| Continue Your Series | One next instalment per active series; suppressed while playing | ContinueSeriesE2ETest | L1 |
+| Continue Your Series | Missing vs next-available distinct; explicit reversible skip | ContinueSeriesE2ETest (fixtures: missing 4th, partial knowledge, multi-narration, active listening, same-name series) | L1 |
+
+**Phase 14 - New providers:**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Manifest | Valid entries load; unverified excluded; per-action eligibility | EligibilityManifestTest | unit |
+| Manifest | LibriVox mirror detection; derivative files excluded | EligibilityManifestTest | unit |
+| IA | Search, details, chapters, language filter uses native 639-2 (MockWebServer) | InternetArchiveE2ETest | L1 |
+| IA | Audio format filter; mirror dedup; m4b/tier selection | InternetArchiveE2ETest + mapper unit tests | L1 + unit |
+| IA | Multi-file chapter resolution against a fixture | InternetArchiveE2ETest.multiFileChapters | L1 |
+| IA | Real playback (302 redirect, range, tier selection) via media session, or manual register row with reason | InternetArchivePlaybackL2Test or manual register | L2 / manual |
+| Wikimedia | Category paging (continuation); audio-only filter | WikimediaE2ETest | L1 |
+| Wikimedia | CC BY-SA attribution shown | WikimediaE2ETest | L1 |
+| Detail | Source and licence information accessible on book details for every new provider | ProviderAttributionE2ETest | L1 |
+| Sources | Dropdown lists new sources; capability-gated copy; router routes the new source | SourceRegistrationE2ETest | L1 |
+| Sources | Enum serialization round-trips (toolchain compile check) | BookSourceSerializationTest | unit |
+| Live | Approved IA + Wikimedia item browse/play with chapters | manual register (pre-release) | manual |
+
+**Phase 15 - Recommendations and Your Updates:**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Engine | Reasons match fixture signals; no invented popularity | RecommendationEngineTest | unit |
+| Engine | No repeat of current/completed; alternate editions discoverable | RecommendationEngineTest | unit |
+| Engine | Language eligibility; feedback suppression with undo/reset | RecommendationEngineTest | unit |
+| Shelves | Recommended / New From Your Favourites render with reasons + diversity | RecommendationShelfE2ETest | L1 |
+| Updates | First catalogue scan does not flood; idempotent refresh | UpdatesE2ETest | L1 |
+| Updates | Combined reasons; dismiss/mark-read; digest opt-in | UpdatesE2ETest | L1 |
+| Updates | Per-update-type notification controls; in-app feed works with permission denied | UpdatesE2ETest.notificationControlsAndDenialSafe | L1 |
+| Updates | Disconnected private source never fetched via public services | UpdatesE2ETest.privateDataIsolation | L1 |
+| Engine | No title/author merge when workKey is null (recording-id-only suppression) | RecommendationEngineTest.noTitleAuthorMerge | unit |
+
+**Phase 16 - Metadata enrichment (opt-in):**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Enrichment | Opt-in gating; default off | EnrichmentRepositoryTest | unit |
+| Enrichment | No private data to public endpoints by default | EnrichmentRepositoryTest | unit |
+| Enrichment | Provenance recorded; ambiguous matches unlinked | EnrichmentRepositoryTest | unit |
+| Work identity | Linkage; no false merges; correction precedence | WorkIdentityTest | unit |
+| UI | Detail enrichment renders with provenance; missing never blocks playback | EnrichmentE2ETest | L1 |
+
 ## CI
 
 The unit suite runs on every push (JVM only). The instrumented suite needs an

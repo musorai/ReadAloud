@@ -88,7 +88,7 @@ data class AknigaBook(
 )
 ```
 
-## Audiobookshelf Integration (designed 2026-12-06, not yet implemented)
+## Audiobookshelf Integration (implemented in v0.0.12; API surface re-verified 2026-12-06)
 
 The user's own Audiobookshelf server plays a dual role: a third content source
 (browse, search, stream) and a copy destination for books from public sources.
@@ -646,16 +646,378 @@ dependencies {
 }
 ```
 
+## Multilingual Catalogue and Discovery (Phase 10+)
+
+**Status:** designed 2026-12-06 from `MULTILINGUAL_CATALOGUE_DESIGN.md` (revision 2).
+This is the proposed technical strategy, prepared for review; nothing here is
+implemented yet. `IMPLEMENTATION_PLAN.md` Phases 10-16 turn it into tasks. The
+product document governs desired behaviour, acceptance criteria, and scope
+boundaries; this section governs architecture, data, dependencies, and sequence.
+
+### Research findings (verified 2026-12-06)
+
+Two investigations ran against live services. They are recorded here because they
+change the design and would otherwise be re-derived.
+
+**Audiobookshelf (server v2.38.0; verified against a source clone matching the
+running version plus the live test server):**
+
+- The server computes all Home shelves for a library at
+  `GET /api/libraries/:id/personalized`. It returns shelf objects
+  `{id, label, labelStringKey, type, entities, total}` with ids
+  `continue-listening`, `continue-reading`, `continue-series`, `recently-added`,
+  `recent-series`, `discover`, `listen-again`, `read-again`, `newest-authors`.
+  The official app makes exactly one request. ReadAloud reuses this for
+  server-source shelves instead of reimplementing shelf logic. The `discover`
+  shelf is random, not a preference model, so it is a candidate source, never the
+  recommendation brain.
+- Series are first-class in ABS: a `series` table plus a `bookSeries` join with
+  `sequence` (a string, ordered numerically). A book can belong to several
+  series. Item JSON carries `media.metadata.series = [{id, name, sequence}]`.
+  `GET /api/libraries/:id/series/:seriesId?include=progress` returns ordered
+  books plus `progress.libraryItemIdsFinished`, and the server computes the
+  "next unfinished book" (`getContinueSeriesLibraryItems`). ReadAloud reuses the
+  server for ABS series detail and next-book rather than deriving from metadata
+  strings.
+- Collections are user-created groupings, separate from series. Not needed for
+  series; optional for a curated shelf later.
+- `GET /api/libraries/:id/items` supports server-side filtering via `filter`
+  (groups: `progress.*`, `series.<id>`, `authors.<id>`, `genres.<g>`,
+  `narrators.<n>`, `languages.<l>`, `tags.<t>`, `publishers.<p>`, `missing.<f>`,
+  `publishedDecades.<d>`, `recent`, `abridged`) and ordering via `sort` + `desc`.
+  Language, narrator, genre, author, and series filtering are all available
+  server-side for the ABS source.
+- `GET /api/libraries/:id/search?q=` returns entity-grouped results:
+  `{book: [{libraryItem}], narrators: [{name, numBooks}], tags, genres, series,
+  authors}`. This is the entity search ReadAloud wants, already provided by the
+  server for ABS. There is no cross-library search; fan out client-side.
+- `GET /api/libraries/:id/filterdata` returns every filterable value for a
+  library in one call (authors, genres, tags, series, narrators, languages,
+  publishers, publishedDecades, counts). The best single source for ABS
+  browse/filter UI.
+- Progress: `GET /api/me/progress`, `PATCH /api/me/progress/batch/update`, and
+  `GET /api/me/items-in-progress?limit=` (a ready cross-library continue list).
+  Current payload fields are `progress` (0-1), `currentTime`, `duration`,
+  `isFinished`, `lastUpdate`; the legacy `progressNum`/`progressPercent`/
+  `listenTime` do not exist in v2.38.0.
+- All discovery endpoints above need only a logged-in user with library access;
+  none require admin.
+
+**Public provider APIs (verified with live requests 2026-12-06):**
+
+- **The LibriVox API has no server-side language filter.** `languages`/`language`
+  are silently ignored. The only language signal is a book-level `language` field
+  (English display names); section-level language is unreliable. There is no
+  `section_type` field and no genre-listing endpoint (`/api/feed/genres` returns
+  500). `limit` paging caps at 500. What it does provide: `title`/`author`/
+  `genre` (exact) /`since` filters, per-section `readers` (narrators), `genres[]`,
+  `copyright_year`, and an `authors` feed. Consequence: multilingual browsing
+  cannot rest on the LibriVox adapter; it leans on Internet Archive.
+- **Internet Archive is the multilingual backbone.** `advancedsearch.php` with
+  `q=collection:librivoxaudio AND mediatype:audio AND language:deu` (ISO 639-2)
+  gives server-side language filtering across 21,984 LibriVox items. The metadata
+  API yields per-chapter download URLs in three quality tiers plus a single-file
+  m4b; a `format` field separates real audio from derivatives (ZIP, BitTorrent,
+  OCR, cover art). Downloads 302-redirect to nodes with range support and CORS.
+  LibriVox mirrors are identified by collection `librivoxaudio` and the
+  `_librivox` identifier suffix.
+- **Wikimedia Commons is feasible but niche.** MediaWiki API (categorymembers
+  capped at 500 with `cmcontinue`, imageinfo with url/mime/extmetadata). Audio is
+  small, scattered across subcategories, mostly ogg/opus, and dominated by
+  CC BY-SA, so it needs a per-file attribution UI. Best as a supplementary source.
+- **Enrichment sources check out.** Open Library search returns work/edition
+  identity and first-publish-year unauthenticated. Wikidata resolves author names
+  to QIDs with CC0 data and exposes VIAF/GND/LoC identifiers. Both only require
+  polite request behaviour (descriptive User-Agent, honour 429).
+
+### Confirmed defects in the shipped ABS integration (v0.0.12)
+
+Two functional defects surfaced during this analysis and were confirmed against
+the live test server. Both live in shipped Phase 9 code and are fixed first
+(Phase 10, Task 10.1):
+
+1. **Server-source text search returns zero books.** `AbsClient.search` parses the
+   `/api/libraries/:id/search` response as `AbsItemsResponse` (which reads
+   `results`), but the endpoint returns `{book: [{libraryItem}], narrators,
+   genres, series, authors, tags}` with no `results` key. The suite missed it
+   because no test typed a query against the server source, and the browse
+   fixture used the (correct) items shape. Fix: parse the entity-grouped envelope
+   and unwrap `book[].libraryItem`. The grouped shape also gives ABS entity
+   search for free.
+2. **Server-source sort direction is inverted.** `AbsClient.items` sends
+   `sortDesc=true/false`; the server ignores that parameter and reads
+   `desc=1/0`. "Newest" (addedAt desc) therefore returns ascending, oldest first.
+   Fix: send `desc=1`/`desc=0`.
+
+Both land with regression tests against the real response shape (recorded
+fixtures), and the browse/search fixtures are corrected so the bugs cannot recur.
+
+### Domain model extensions
+
+`Book` gains defaulted fields, backward-compatible because old cached search JSON
+parses through the defaults and the shared `Json` already uses
+`ignoreUnknownKeys`/`coerceInputValues`. The same fields are carried on `BookEntity`
+and the Book<->BookEntity mappers, so bookmarked and offline books persist them, not
+just the search-cache JSON path:
+
+- `language: LanguageTag?` - carries the normalised tag (e.g. "de") AND the
+  source-native raw value (IA ISO 639-2 "deu", LibriVox display name "German", ABS
+  filterdata value). Server-side filters always use the native value. null means
+  unknown.
+- `narrator: String?` - primary narrator display name
+- `narrationType: NarrationType` - HUMAN / SYNTHETIC / UNKNOWN (default UNKNOWN)
+- `genres: List<String>` - the full genre list (the existing single `genre` stays
+  as the primary for backward compatibility; genre following and the favourite-genres
+  shelf need all of them, and the ABS mapper currently keeps only the first)
+- `seriesName: String?`, `seriesPosition: String?` - preserved as provider labels,
+  never coerced to integers
+- `publishedYear: Int?` (original literary work), `releaseDate: Long?`
+  (recording), `addedAt: Long?` (provider catalogue addition), `firstSeenAt: Long?`
+  (personal-library / first-observed-by-ReadAloud) - the four distinct date kinds,
+  nullable and source-labelled. `firstSeenAt` is stable; `cached_at` is not (it is
+  refreshed on re-cache). "Newly discovered by ReadAloud" labels use `firstSeenAt`,
+  never a provider release date.
+- `workKey: String?` - stable work identity where known (Open Library work key or
+  Wikidata QID); null when unknown. Only opt-in enrichment (Phase 16) supplies it,
+  so work-level suppression and cross-source dedup are best-effort without it and
+  fall back to recording-id-only suppression, never title/author merging.
+
+**Edition identity is explicit, not inferred.** A recording's `language` is the
+text-edition proxy. Equivalence between recordings is never inferred from
+title/author (product doc section 7.2). A dedicated `editionKey` is out of scope
+until a trusted identifier exists.
+
+New domain types: `Follow`, `SavedSearch`, `Series`, `SeriesBook`, `UpdateEvent`,
+`SourceCapabilities`, `Shelf`/`ShelfItem`, `EntityType`, `NarrationType`,
+`LanguageTag`.
+
+`LanguageTags.normalize(raw)` maps three-letter codes AND common English display
+names (German, French, Russian, Japanese, Spanish, Italian, Portuguese, ...) to the
+normalised tag, preserves regional/script subtags, and returns null for unknown
+values (never guesses from script). The normalised tag and the source-native value
+are both retained on `LanguageTag`. `displayName` comes from `java.util.Locale`.
+Unit-tested against an alias table including display names.
+
+### Database migration 2 to 3 (additive only)
+
+- `books` gains the new defaulted columns (language, narrator, narration_type,
+  series_name, series_position, published_year, release_date, added_at, first_seen_at,
+  work_key).
+- A `book_genres` join table stores the full genre list per book.
+- New tables: `follows`, `saved_searches`, `series`, `series_books`,
+  `update_events`, `enrichment`, `work_states`, `rec_feedback`. Indexes and foreign
+  keys are specified now for the known query paths (follows by source+externalId,
+  series_books by seriesId, book_genres by bookKey) so later phases do not each
+  need their own migration.
+- Hand-written `MIGRATION_2_3` (no drops, no destructive change), schema export
+  (3.json), and a `MigrationTestHelper` test that seeds a **v1** database, runs the
+  full **1->2->3** path (real installs may be at v1), and asserts bookmarks,
+  positions, and `server_copies` (created by 1->2) survive. This is the project's
+  first migration test. Queued worker inputs (`AbsCopyWorker`, `ChapterDownloadWorker`)
+  are unaffected. `publishedYear` maps from the ABS `String?` with a safe parse.
+- Downgrade note: a v2 app cannot open a v3 database (Room schema-version check).
+  This is standard; downgrade means reinstall. Documented as a known limitation,
+  consistent with the existing `fromStored` leniency for source values.
+
+### Source capabilities
+
+`SourceCapabilities` per `BookSource`: `supportsLanguageFilter`,
+`supportsSeries`, `supportsAuthorBrowse`, `supportsNarratorBrowse`,
+`supportsGenreBrowse`, `supportsEntitySearch`, `supportsDownload`,
+`supportsCopyToServer`, `licenseNote`. A `SourceCapabilityRegistry` is injected
+into UI and ViewModels, replacing the hardcoded `serverConfigured` checks. The
+destination sheet and search filters query capabilities rather than source names.
+New providers declare their capabilities; the eligibility manifest below drives
+`supportsCopyToServer` and the license note.
+
+### Language settings and filtering
+
+- `AppSettings.preferredLanguages: List<String>` (normalised tags; empty means all
+  languages) plus `narrationPreference: NarrationPreference` (ANY / HUMAN_ONLY).
+  `HUMAN_ONLY` hides SYNTHETIC but keeps UNKNOWN with its label; it never silently
+  treats UNKNOWN as human. Persisted in DataStore, edited in Settings.
+- `SearchQuery` gains `language: String?` and `narrationType` filters. Each source
+  builds its filter from the **source-native value** carried on `LanguageTag`, never
+  the normalised tag: Internet Archive uses ISO 639-2 (`language:deu`), ABS uses its
+  `filterdata` language value (`languages.<native>`), LibriVox filters client-side on
+  the raw display name. The ABS `filterdata` language value format is probed
+  before implementation (Task 10.7), not assumed. Unsupported filters are never
+  presented as effective.
+
+### Home shelves
+
+- `Shelf` model: id, title, `List<ShelfItem>` (a Book plus optional decorations:
+  progressFraction, reasonLabel, seriesLabel, isResume), per-lane state
+  (Loading/Success/Empty/Error), and an optional See-all route.
+- One shared `BookCard` composable (cover-first, progress indicator, explicit
+  resume action) serves every lane, personal and public.
+- `HomeViewModel` produces `List<Shelf>` with independent per-lane loaders, so a
+  failed remote lane never hides personal lanes. Shelves: Continue Listening
+  (local positions plus ABS progress merge), Continue Your Series (local series
+  state plus ABS continue-series), New From Your Favourites (follows), Recommended
+  for You (engine), New in Your Favourite Genres, Recently Available (enabled
+  sources plus ABS recently-added), Explore Genres, and pinned saved-search
+  shelves.
+- Cold start (no history or follows): omit personal lanes, show Recently
+  Available, Explore Genres, and curated starter collections. Generic suggestions
+  are never labelled personalised.
+- Shelf preferences: show/hide/reorder optional shelves, restore defaults
+  (DataStore).
+- Phase 11 ships a subset of shelves (Continue Listening, Recently Available,
+  Explore Genres, cold-start); the full default order completes at Phase 15 as the
+  following/recommendation/series shelves land. This incremental delivery is
+  intentional.
+- The current book folds into the first Continue Listening lane. **The hero card is
+  removed (maintainer-approved 2026-12-06) and the mini-player becomes the
+  persistent Home control surface, so it is shown on Home** (the current
+  `currentRoute != Home` gate is dropped). Full controls (seek/skip/speed) remain on
+  the player screen. The shipped `HomeE2ETest.miniPlayerHiddenOnHome` test is
+  inverted to assert the mini-player is present and functional on Home.
+
+### Audiobookshelf reuse (private-library scope)
+
+The server's personalised shelves, series, search, filterdata, and progress are
+reused for the ABS source rather than reimplemented:
+
+- Server-source Home shelves (Continue Your Series within the server, Recently
+  Added, Discover) map from `/personalized`.
+- Series detail and next-book come from `/series/:id?include=progress` and the
+  continue-series shelf.
+- Entity search and browse filters come from `/search`, `/filterdata`, and the
+  `filter` params.
+- Cross-source personal shelves (Continue Listening across all sources, Your
+  Updates, Recommendations) are ReadAloud-level layers over local Room state plus
+  ABS progress, because the server shelves are private-library-scoped and must not
+  be treated as a complete international catalogue (product doc section 7.3).
+  Private metadata never leaves the device except toward the configured server.
+
+**These endpoints and fields are not all in the current code.** `AbsApi` today has
+only login, libraries, items, item, progressAll, progressUpdate, downloadItem, and
+upload; there is no `/personalized`, `/series`, typed `/search`, `/filterdata`, or
+`/items-in-progress`, and `AbsMetadata` carries only a `seriesName` string (not the
+real `series: [{id, name, sequence}]`, `language`, or narrator(s)). Task 10.7
+extends `AbsApi`/`AbsMetadata` and extracts a shared MockWebServer-based ABS test
+harness (the repo has no `FakeAbsServer` class; earlier references to one are
+corrected), so Phases 12-15 test against the real response shape from one corrected
+fixture source.
+
+### Series (cross-source)
+
+- Local `Series`/`SeriesBook` (Room) cache provider series info and membership
+  with position labels. ABS series identity (series id plus sequence) maps for
+  follows and cross-source shelves.
+- Series detail page: ordered books, completion status, follow/unfollow, Find Book
+  for missing instalments (explicit and labelled), and mark-as-read-elsewhere via
+  `work_states` (work-level, reversible, never fabricating a playback position).
+- Continue Your Series: one eligible next instalment per active series; suppressed
+  while an instalment is actively playing; "missing" (known but unavailable, with
+  Find Book) kept distinct from "next available"; explicit reversible skip. A
+  complete series is never invented from a partial library.
+
+### Following and Your Updates
+
+- `FollowRepository` (Room `follows`): follow/unfollow authors, series, narrators,
+  genres. Provider-scoped identity (`source + externalId`) avoids false merges of
+  same-name entities. Follow state stays separate from bookmarks and progress;
+  unfollowing deletes no books, history, or downloads.
+- Follow/Unfollow appears on book detail and entity pages, with a consolidated
+  management view in Library.
+- Your Updates: `UpdateRepository` plus a periodic WorkManager scan of enabled
+  sources for new items matching follows; idempotent events (deduped by bookKey
+  plus reason), seen/dismissed state, combined reasons, first-catalogue-scan flood
+  suppression, and an in-app feed. Notifications are opt-in with a daily/weekly
+  digest. A disconnected private source is never fetched through public services.
+
+### Recommendations
+
+- A pure `RecommendationEngine` (unit-tested, no network inside the engine):
+  signals from explicit follows, preferred genres and languages, series
+  relationships, completed and saved books, and narrator preferences; candidates
+  from accessible catalogues plus already-cached metadata; bounded, cancellable
+  fetches.
+- Every suggestion carries an intelligible reason grounded in real signals
+  ("Next in your series", "Because you follow X", "New in your favourite genre",
+  "Narrated by someone you follow"). No fabricated history or explanations.
+- Suppression: exclude unavailable items, the current book, completed works, and
+  alternate recordings of completed works; enforce diversity (no overconcentration
+  on one author or genre); dedupe equivalent recordings. Feedback (dismiss / Not
+  interested) suppresses candidates, persists, and offers undo/reset without losing
+  playback history.
+- The ABS `discover` shelf (random) is a candidate source, not the ranking brain.
+
+### Entity search and saved searches
+
+- `SearchQuery.entityType` (BOOKS/AUTHORS/SERIES/NARRATORS/GENRES/ALL).
+  `EntitySearchRepository` fans out per source and merges into grouped results,
+  isolating per-source failures.
+- ABS reuses `/search` (already grouped) plus `/filterdata`. LibriVox uses the
+  `authors` feed. Internet Archive uses faceted search. Entity pages
+  (Author/Series/Narrator/Genre) list works and recordings with Follow.
+- Saved searches: save a named query plus entity type, filters, sort, and source
+  scope; rerun from Library; edit/delete rather than freezing a result list;
+  optionally pin as a Home shelf. Unsupported filters are reported accurately and
+  never silently broadened.
+
+### New public providers and eligibility
+
+- A committed collection-level eligibility manifest (reviewable JSON): approved
+  collections with quoted evidence (for example the IA `librivoxaudio` public-domain
+  statement), credits, licence, per-action eligibility (play/download/copy), and
+  verification date. Runtime per-file filtering excludes non-audio and derivative
+  files and detects LibriVox mirrors. Unknown rights never imply permission.
+- `InternetArchiveBookRepository` (`BookSource.INTERNET_ARCHIVE`): advancedsearch
+  plus the metadata API; ISO 639-2 language mapping; three quality tiers plus m4b;
+  download through the 302-redirect with range support.
+- `WikimediaBookRepository` (`BookSource.WIKIMEDIA_COMMONS`): MediaWiki
+  categorymembers plus imageinfo; ogg/opus handling; per-file CC BY-SA attribution
+  UI.
+- New enum names need a compile check (the toolchain previously mis-resolved
+  `AUDIOBOOKSHELF`); keep the lenient `fromStored`.
+
+### Metadata enrichment (opt-in)
+
+- `EnrichmentRepository`: Open Library (work/edition identity, first-publish-year)
+  and Wikidata (author QID, VIAF/GND/LoC), under CC0-equivalent data. Opt-in,
+  default off. Private titles, server identifiers, follows, and history are never
+  sent to public enrichment without an explicit, scoped user choice. Cached with
+  provenance (source, confidence, verifiedAt); never overwrites reliable original
+  metadata or stable IDs. Ambiguous matches stay unlinked. User corrections take
+  local precedence.
+
+### Privacy boundaries
+
+- Private library metadata and credentials stay on the device and the configured
+  server. Public enrichment is opt-in and receives no private data by default.
+  Public adapters never receive ABS auth. Enrichment and catalogue fetches are
+  cached and bounded, never per-card.
+
+### Dependencies
+
+No new third-party dependencies. Retrofit/OkHttp/kotlinx-serialization cover
+Internet Archive, Wikimedia, Open Library, and Wikidata; Room covers the new
+tables; WorkManager covers the updates scan; DataStore covers settings. Language
+normalisation is hand-rolled plus `java.util.Locale`.
+
+### Testing strategy
+
+Each phase lands with unit plus instrumented E2E tests and a control-matrix row in
+`docs/e2e-testing.md`. Fixtures use real recorded API shapes; the ABS defect fix
+shows why, since a fixture that matches the client's assumption instead of the
+live server hid a shipped bug. The existing suite (41 unit, 82 instrumented at the
+2026-12-06 baseline) stays green at every phase boundary. Live provider and
+device smoke tests are tagged manual.
+
 ## Future Enhancements (Out of Scope for MVP)
 
 - Sleep timer
 - Book sharing via Android share sheet
 - Home screen widgets
 - Cross-device sync
-- Additional audiobook sources
 - Offline search (cached catalog)
 - Playlist creation
-- Audiobook recommendations
+
+Additional audiobook sources and audiobook recommendations were on this list and
+are now planned in "Multilingual Catalogue and Discovery" (Phases 10-16).
 
 ## Project Setup Steps
 
