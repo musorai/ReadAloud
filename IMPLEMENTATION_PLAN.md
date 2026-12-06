@@ -32,11 +32,16 @@ discovery phases). Status:
   follow). Migration 3->4 shipped with it. Remaining: pinned saved searches
   rendering as Home shelves (lands with the Phase 11 shelf-preferences
   increment).
-- **Phase 13: TASKS 13.1-13.2 DONE** - migration 4->5 (series, series_books,
-  work_states), RoomSeriesRepository, ABS series mapping, and series entity
-  pages with verbatim sequence labels (CAST(sequence) ordering, fractional
-  labels preserved). Remaining: 13.3 Find Book / mark-read-elsewhere UI and
-  completion status, 13.4 Continue Your Series shelf.
+- **Phase 13: DONE (core)** - migration 4->5 (series, series_books,
+  work_states) plus 5->6 (books.series_id), RoomSeriesRepository, ABS series
+  mapping, series entity pages with verbatim sequence labels, series detail
+  page (order, per-recording completion, provider-scoped follow, reversible
+  read-elsewhere mark, Find Book solely for whole-number-evidenced gaps via
+  SeriesGaps), and the Continue Your Series shelf (ContinueSeriesPlanner:
+  one eligible next instalment per followed series, current-book
+  suppression, explicit reversible skip with snackbar undo). Deferred with
+  reasons in docs/e2e-testing.md: preferred-language edition selection,
+  offline shelf caching, progress-denominator labelling.
 - **Phases 15, 16: NOT STARTED.** Recommendations/updates and enrichment
   remain, each with its migration, repositories, screens, and E2E tests.
 
