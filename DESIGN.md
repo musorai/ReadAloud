@@ -131,6 +131,15 @@ API facts below were verified against https://api.audiobookshelf.org on
   destination. Downloaded server books stay on the device but lose the badge
   and server progress sync; `server_copies` rows are kept so re-connecting
   re-associates them.
+- Cleartext and TLS: the release config permits cleartext for user-entered
+  server hosts (see "Network Security"); debug builds also allow loopback
+  cleartext for the test substrate.
+- The server password is Keystore-encrypted at rest; silent re-login uses the
+  stored password because Audiobookshelf has no refresh tokens.
+- Audiobookshelf joins the preferred-source setting and the Home new-releases
+  feed (recently-added items). AUTO resolution is unchanged (ru -> akniga,
+  otherwise -> LibriVox); the server reaches Home only when explicitly
+  preferred.
 
 ### API surface used
 
@@ -561,7 +570,14 @@ data class PlaybackPositionEntity(
 - robots.txt conflict: the `/ajax/` endpoints the token flow uses are disallowed for all user-agents. Accepted for personal use with minimal request volume and no redistribution. Phase 5 is droppable without affecting the rest of the app.
 
 ### Network Security
-- HTTPS only (network security config)
+- LibriVox and akniga.org are accessed over HTTPS URLs.
+- The release network security config permits cleartext so a user's LAN
+  Audiobookshelf server (commonly plain HTTP) works out of the box. Debug
+  builds additionally permit cleartext to loopback (127.0.0.1, localhost,
+  10.0.2.2) so the MockWebServer test substrate runs.
+- The server password is stored encrypted with a Keystore-backed key; the JWT
+  lives in an in-memory holder fed by a collector, so OkHttp threads never read
+  DataStore synchronously.
 - Certificate pinning for API endpoints (optional)
 - No sensitive data in logs
 

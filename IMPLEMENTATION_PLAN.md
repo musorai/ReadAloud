@@ -761,6 +761,26 @@ instrumented suite both use it; instrumented E2E points the app at it by seeding
 the server URL in settings, so the real Retrofit client runs against a local,
 deterministic server - no live network in CI.
 
+### Substrate and groundwork
+
+Landed inside Task 9.1, before any feature code:
+
+- `androidTestImplementation(libs.okhttp.mockwebserver)` - MockWebServer is
+  currently JVM-only; the instrumented suite needs it too.
+- `FakeSettingsRepository` and `FakeHolder.reset()` gain the ABS keys
+  (absUrl, absToken, absLibraryId, absFolderId, absWifiOnly,
+  downloadDestination, rememberDownloadDestination, encrypted server password),
+  so instrumented tests seed a connection deterministically.
+- The ABS client module stays real under `FakeRepositoryModule`; the L2 player
+  rows use a hybrid graph: fake repos for UI books, real PlaybackService and
+  real AbsClient for server books.
+- `AbsClient` takes its base URL from settings at runtime: a client factory
+  keyed by URL (rebuilt on change), not the constant-bundle singleton Retrofit
+  in `NetworkModule`.
+- Network security: the release config permits cleartext (settled decision,
+  DESIGN.md "Network Security"); the debug config also permits cleartext to
+  127.0.0.1 / localhost / 10.0.2.2 for MockWebServer.
+
 ### Phase 9 Control Matrix
 
 | Screen | Control | Test | Level |
@@ -790,8 +810,20 @@ deterministic server - no live network in CI.
 | Detail | Server book chapter list | BookDetailE2ETest.serverBookShowsChapters | L1 |
 | Library | Played server book carries badge (derived) | LibraryAbsE2ETest.playedServerBookBadged | L1 |
 | Library | Badge contentDescriptions present (TalkBack) | LibraryAbsE2ETest.badgeContentDescriptions | L1 |
-| Downloads | Copy queue rows with cancel + retry; cancel removes the row | DownloadQueueE2ETest.cancelAndRetryCopyJobs | L1 |
-| Downloads | Cached server book labelled "Your server" | LibraryE2ETest.serverCachedBookLabelledYourServer | L1 |
+| Library > Downloaded | Copy queue rows with cancel + retry; cancel removes the row | DownloadQueueE2ETest.cancelAndRetryCopyJobs | L1 |
+| Library > Downloaded | Cached server book labelled "Your server" | LibraryE2ETest.serverCachedBookLabelledYourServer | L1 |
+| Library > Downloaded | "Waiting for Wi-Fi" label on gated jobs | DownloadQueueE2ETest.waitingForWifiLabel | L1 |
+| Detail | Sheet dismissal (scrim tap / swipe) cancels the download | DestinationSheetE2ETest.sheetDismissCancelsDownload | L1 |
+| Detail | Copy success snackbar points at server browse | DestinationSheetE2ETest.copySuccessSnackbar | L1 |
+| Detail | "Already on your server" outcome shown in UI | DestinationSheetE2ETest.alreadyOnServerOutcome | L1 |
+| Library | Badge tap retries a failed copy | LibraryAbsE2ETest.badgeTapRetries | L1 |
+| Settings | Preferred source includes Audiobookshelf; persists | SettingsE2ETest.absPreferredSourceOption | L1 |
+| Home | Preferred ABS feeds new releases from recently added | HomeE2ETest.absPreferredSourceFeedsHome | L1 |
+| Settings | Disconnect side effects: badges lost, rows kept, device copies stay | SettingsAbsE2ETest.disconnectSideEffects | L1 |
+| Player | Offline error state for uncached server book + Retry | PlaybackServiceIntegrationTest.absOfflineErrorState | L2 |
+| Unit | Staging never counts against the limit; eviction keeps the server copy | CacheAccountingTest | unit |
+| Unit | Server chapter downloads carry auth and re-login on 401 | AbsDownloadAuthTest | unit |
+| Unit | DB migration 1->2 preserves bookmarks and positions | AbsMigrationTest | unit |
 | Player | Streams from server with Bearer header | PlaybackServiceIntegrationTest.absStreamsWithAuthToken | L2 |
 | Player | Progress seeded from server on open | PlaybackServiceIntegrationTest.absSeedsProgressFromServer | L2 |
 | Player | Progress reported on pause / exit | PlaybackServiceIntegrationTest.absReportsProgress | L2 |
@@ -806,26 +838,46 @@ deterministic server - no live network in CI.
 | Manual | Notification Cancel action on a real device | manual register | manual |
 | Manual | Offline playback of a cached server book with the server stopped | manual register | manual |
 
-### Task 9.1 - Connection, settings, AbsClient (2d)
+### Conventions
+
+Matrix rows and manual-register entries land in docs/e2e-testing.md as each
+task closes (Task 7.2 rule); the manual rows get register entries with reasons.
+The ru pass in Task 9.7 is recorded as manual: the instrumented harness has no
+locale-override capability. Queue rows live in the Library > Downloaded tab
+(there is no standalone Downloads route).
+
+### Task 9.1 - Connection, settings, AbsClient (3d)
 
 - Settings section: URL / user / password, Connect / Disconnect, status, library
   picker, folder picker, Wi-Fi only, default download destination
 - `AbsClient` (Retrofit) with auth interceptor (token header, one silent re-login
   on 401), DataStore keys, `FakeAbsServer` fixture
+- Network security configs: release permits cleartext; debug also permits
+  loopback cleartext for the test substrate
+- Server password Keystore-encrypted at rest; in-memory token holder fed by a
+  collector (no synchronous DataStore reads on OkHttp threads)
 - **Acceptance:** AbsClientAuthTest green; SettingsAbsE2ETest green; matrix rows
   for Settings pass or are registered in the manual register with a reason.
 
 ### Task 9.2 - Source model, browse, states (2d)
 
 - `BookSource.AUDIOLIBSHELF`; dropdown entry shown only when configured
+- `SourcePreference.AUDIOLIBSHELF` joins preferred source; Home new releases
+  resolve to the server's recently-added items when preferred (AUTO unchanged)
+- Lenient stored-source parsing: `BookSource.fromStored` falls back instead of
+  throwing on unknown values, and the search-cache deserialize is wrapped with
+  cache invalidation on parse failure (downgrade safety)
 - `AudiobookshelfRepository`: paginated items (limit/page), search, detail,
-  covers; sort mapping (Newest=addedAt desc, Title, Author); shared sort choice
+  covers; server-ordered browse - `sortedBrowse` is bypassed for this source and
+  the genre/section chip bar is hidden; `SortedBrowseTest` updated
 - Unreachable banner + Retry, empty states, re-auth link
-- **Acceptance:** SearchAbsE2ETest green.
+- **Acceptance:** SearchAbsE2ETest green; the ABS Home row green.
 
 ### Task 9.3 - Playback and progress sync (1.5d)
 
 - Stream URI with an ExoPlayer RequestTransformer carrying the Bearer header
+- Playback prefers the local cache file when present, matching the design
+  ("cache file first, otherwise stream")
 - Chapter list from the item; progress seeded from the server on open, reported
   on pause/exit; merge rule (larger position by timestamp, ties to server)
 - **Acceptance:** the three Abs PlaybackServiceIntegrationTest rows green;
@@ -838,24 +890,40 @@ deterministic server - no live network in CI.
 - Settings default destination editing and clearing
 - **Acceptance:** DestinationSheetE2ETest green.
 
-### Task 9.5 - Copy-to-server worker, queue, badges (2.5d)
+### Task 9.5 - Copy-to-server worker, queue, badges (3d)
 
-- Staging dir + one-time WorkManager multipart worker with Cancel on the
-  notification; queue rows in the Downloaded tab with cancel/retry
-- `server_copies` Room table; badge rendering (copying/copied/failed) with
-  contentDescriptions; already-on-server normalized lookup; 403/404/500 surfaces;
-  Wi-Fi gating; storage accounting (staging never counts; eviction keeps the
-  server copy)
-- **Acceptance:** AbsUploadWorkerTest green; LibraryAbsE2ETest and
-  DownloadQueueE2ETest green.
+- Staging dir + WorkManager multipart worker; queue rows in the Downloaded tab
+  with cancel/retry; `server_copies` Room table; badge rendering
+  (copying/copied/failed) with contentDescriptions; already-on-server normalized
+  lookup; 403/404/500 surfaces; Wi-Fi gating; storage accounting (staging never
+  counts; eviction keeps the server copy)
+- DB version 2 with `Migration(1, 2)` creating `server_copies`; acceptance adds
+  a `MigrationTestHelper` test (the schema assets are already wired)
+- Upload mirrors the per-chapter chaining pattern (per-file workers) or accepts
+  long runtimes with a specified process-death resume; the design's 500
+  re-lookup keeps retries idempotent - retries always restart from byte 0
+- Cancel cleanup runs outside `doWork` (NonCancellable) so staging is not
+  deleted under an in-flight writer; the queue UI is backed by `server_copies`
+- The Cancel action on the notification requires a foreground worker
+  (`dataSync` FGS type + permission); if it drops from scope, the manual
+  register row stays and the notification carries no action
+- Upload uses a dedicated OkHttp client (auth interceptor only, no
+  RetryInterceptor) with file-backed streaming multipart parts
+- **Acceptance:** AbsUploadWorkerTest and AbsMigrationTest green;
+  LibraryAbsE2ETest and DownloadQueueE2ETest green.
 
-### Task 9.6 - Server-book caching and library integration (1.5d)
+### Task 9.6 - Server-book caching and library integration (2d)
 
 - Download action on server books caches audio locally, pinned by default;
   offline playback of cached books; Downloaded tab source label; badge derivation
   for played server books
+- Authenticated download path for server chapters: the download worker gets an
+  auth-aware data source (or an AbsClient-backed fetch) with 401 re-login,
+  because the shared unauthenticated client would 401 permanently
+- ABS items are often m4a/flac/opus; staging names carry the real extension
+  instead of the worker's hardcoded .mp3
 - **Acceptance:** serverCachedBookLabelledYourServer and playedServerBookBadged
-  green; CacheAccountingTest green.
+  green; CacheAccountingTest and AbsDownloadAuthTest green.
 
 ### Task 9.7 - Localization and accessibility (0.5d)
 
@@ -871,7 +939,7 @@ deterministic server - no live network in CI.
 - **Acceptance:** manual register entries completed; smoke green.
 
 **Phase 9 milestone: server as source and copy destination, with every control
-covered by the matrix above. (~11.5d)**
+covered by the matrix above. (~13d)**
 
 ---
 
@@ -888,7 +956,7 @@ covered by the matrix above. (~11.5d)**
 | 6 | Localization, polish, release | all | Low | ~3.5d |
 | 7 | E2E control coverage | 4, 5, 6 | Low | ~5d |
 | 8 | Navigation redesign (Home tab, mini-player, tab semantics) | 7 | Low | ~2d, done |
-| 9 | Audiobookshelf source + copy-to-server | 7 | Medium (server API churn, uploads over real networks) | ~11.5d |
+| 9 | Audiobookshelf source + copy-to-server | 7 | Medium (server API churn, uploads over real networks) | ~13d |
 
 Phases 2-3 give a usable app (English only). That is a natural checkpoint: use it daily, then decide whether Phase 5's akniga work proceeds as planned.
 
@@ -926,6 +994,6 @@ Per-task estimates are listed in each task heading. Phase totals:
 - Phase 5: ~7 days (range 5-10 depending on token flow cooperativity)
 - Phase 6: ~3.5 days
 - Phase 7: ~5 days (E2E suite + CI gate)
-- Phase 9: ~11.5 days (each task lands with its matrix tests green)
+- Phase 9: ~13 days (each task lands with its matrix tests green)
 
 Total: roughly 7-8 weeks part-time (~37-38 working days), with a usable English-only app after Phase 3 (~2.5 weeks in).
