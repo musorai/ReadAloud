@@ -94,4 +94,38 @@ class SettingsViewModel @Inject constructor(
     fun onEnrichment(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setEnrichmentEnabled(enabled) }
     }
+
+    /** Show/hide a Home shelf; hiding removes the lane, never the data. */
+    fun onToggleShelfVisible(type: org.readaloud.app.domain.model.ShelfType, visible: Boolean) {
+        viewModelScope.launch {
+            val hidden = settingsRepository.settings.first().hiddenShelves.toMutableList()
+            if (visible) hidden.remove(type.name) else if (type.name !in hidden) hidden.add(type.name)
+            settingsRepository.setShelfHidden(hidden)
+        }
+    }
+
+    /** Move a shelf up/down in the Home order (stable, explicit). */
+    fun onMoveShelf(type: org.readaloud.app.domain.model.ShelfType, up: Boolean) {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().shelfOrder
+                .ifEmpty {
+                    org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name }
+                }
+                .toMutableList()
+            val index = current.indexOf(type.name)
+            if (index < 0) return@launch
+            val target = if (up) index - 1 else index + 1
+            if (target !in current.indices) return@launch
+            current.removeAt(index)
+            current.add(target, type.name)
+            settingsRepository.setShelfOrder(current)
+        }
+    }
+
+    fun onRestoreShelfDefaults() {
+        viewModelScope.launch {
+            settingsRepository.setShelfHidden(emptyList())
+            settingsRepository.setShelfOrder(emptyList())
+        }
+    }
 }

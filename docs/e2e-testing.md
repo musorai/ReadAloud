@@ -224,7 +224,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Home | Hero removed; **mini-player IS shown and functional on Home** (inverts the shipped `miniPlayerHiddenOnHome`) | HomeE2ETest.miniPlayerShownOnHome + play/pause/tap-to-open rows | L1 |
 | Render | CJK + diacritic + long-title intact at large-text, RTL, landscape; no truncated actions, no trapped focus | HomeShelvesE2ETest.unicodeRtlLongTitle | L1 |
 | Home | Explore Genres lane offers only the source's filterable vocabulary; LibriVox hands off to the search chip bar, the server source opens its genre entity page | ExploreGenresE2ETest (2 tests) | L1 |
-| Prefs | Shelf show/hide/reorder persists; restore defaults | planned (lands with the Phase 15 full default order) | pending |
+| Prefs | Shelf hide removes the lane but not the data; restore defaults brings it back; reorder changes the lane sequence | ShelfPrefsE2ETest (2 tests) | L1 |
 | A11y | Card/progress contentDescriptions; not colour-alone | HomeShelvesE2ETest.accessibleLabels | L1 |
 
 **Phase 12 - Following, entity search, saved searches:**

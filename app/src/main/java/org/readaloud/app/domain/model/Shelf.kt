@@ -40,6 +40,20 @@ data class ShelfItem(
 )
 
 /**
+ * The default Home shelf order (plan Phase 15 note): personal history first,
+ * then discovery, then the listener's own saved searches. The settings screen
+ * reorders/hides from this list; an empty saved order means "use this".
+ */
+val DEFAULT_SHELF_ORDER = listOf(
+    ShelfType.CONTINUE_LISTENING,
+    ShelfType.CONTINUE_SERIES,
+    ShelfType.RECENTLY_AVAILABLE,
+    ShelfType.RECOMMENDED,
+    ShelfType.SAVED_SEARCH,
+    ShelfType.EXPLORE_GENRES,
+)
+
+/**
  * A rendered lane. [seeAllTitleKey] non-null means a larger list can be opened;
  * null hides "See all" (product doc section 3.4). [savedSearchId] is set for
  * SAVED_SEARCH shelves so the lane can rerun its query.

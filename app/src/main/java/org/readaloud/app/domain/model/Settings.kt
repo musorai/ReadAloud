@@ -74,6 +74,14 @@ data class AppSettings(
      * bibliographic query (title, author) is sent to the provider.
      */
     val enrichmentEnabled: Boolean = false,
+    /**
+     * Shelf preferences (plan Task 11.x, completed with the Phase 15 default
+     * order): hidden shelf type names and an explicit order of type names.
+     * Empty order means the default order. Hiding a shelf never deletes its
+     * data; it only removes the Home lane.
+     */
+    val hiddenShelves: List<String> = emptyList(),
+    val shelfOrder: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

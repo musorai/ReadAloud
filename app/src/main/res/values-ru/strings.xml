@@ -215,4 +215,8 @@
     <string name="detail_enrichment_work">Произведение %1$s · впервые опубликовано %2$d · источник %3$s</string>
     <string name="detail_enrichment_work_no_year">Произведение %1$s · источник %2$s</string>
     <string name="detail_enrichment_ambiguous">Точного совпадения не найдено (Open Library); связь не создана</string>
+    <string name="settings_shelves">Полки на главном</string>
+    <string name="settings_shelf_restore">Восстановить по умолчанию</string>
+    <string name="settings_shelf_up">Переместить выше</string>
+    <string name="settings_shelf_down">Переместить ниже</string>
 </resources>

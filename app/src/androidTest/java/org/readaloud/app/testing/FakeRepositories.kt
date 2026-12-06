@@ -301,6 +301,14 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {
         state.update { it.copy(enrichmentEnabled = enabled) }
     }
+
+    override suspend fun setShelfHidden(types: List<String>) {
+        state.update { it.copy(hiddenShelves = types) }
+    }
+
+    override suspend fun setShelfOrder(types: List<String>) {
+        state.update { it.copy(shelfOrder = types) }
+    }
 }
 
 class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {

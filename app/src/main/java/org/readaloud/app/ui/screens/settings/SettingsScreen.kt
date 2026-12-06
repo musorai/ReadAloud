@@ -1,5 +1,11 @@
 package org.readaloud.app.ui.screens.settings
 
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import org.readaloud.app.ui.screens.home.titleRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,6 +64,10 @@ object SettingsTags {
     const val LANGUAGE_CLEAR = "settings.languageClear"
     const val NARRATION_OPTION = "settings.narration"
     const val ENRICHMENT = "settings.enrichment"
+    const val SHELF_TOGGLE = "settings.shelfToggle"
+    const val SHELF_UP = "settings.shelfUp"
+    const val SHELF_DOWN = "settings.shelfDown"
+    const val SHELF_RESTORE = "settings.shelfRestore"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -253,6 +263,10 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+        ShelfPrefsSection(viewModel = viewModel, settings = settings)
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
         AbsSection(viewModel = viewModel, settings = settings)
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -297,6 +311,74 @@ private fun SourcePreferenceOption(label: String, selected: Boolean, onClick: ()
         label = { Text(label) },
         modifier = Modifier.testTag("${SettingsTags.SOURCE_OPTION}.$label"),
     )
+}
+
+/**
+ * Shelf preferences (plan Task 11.x): show/hide and reorder the Home lanes.
+ * Hiding removes the lane, never the data; restore returns to the defaults.
+ */
+private val SHELF_PREF_TYPES = listOf(
+    org.readaloud.app.domain.model.ShelfType.CONTINUE_LISTENING,
+    org.readaloud.app.domain.model.ShelfType.CONTINUE_SERIES,
+    org.readaloud.app.domain.model.ShelfType.RECENTLY_AVAILABLE,
+    org.readaloud.app.domain.model.ShelfType.RECOMMENDED,
+    org.readaloud.app.domain.model.ShelfType.SAVED_SEARCH,
+    org.readaloud.app.domain.model.ShelfType.EXPLORE_GENRES,
+)
+
+@Composable
+private fun ShelfPrefsSection(
+    viewModel: SettingsViewModel,
+    settings: org.readaloud.app.domain.model.AppSettings,
+) {
+    SectionLabel(stringResource(R.string.settings_shelves))
+    val order = settings.shelfOrder.ifEmpty {
+        org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name }
+    }
+    SHELF_PREF_TYPES.forEach { type ->
+        val index = order.indexOf(type.name)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(type.titleRes()),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { viewModel.onMoveShelf(type, up = true) },
+                enabled = index > 0,
+                modifier = Modifier.testTag("${SettingsTags.SHELF_UP}.${type.name}"),
+            ) {
+                Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Filled.ArrowUpward,
+                    contentDescription = stringResource(R.string.settings_shelf_up),
+                )
+            }
+            IconButton(
+                onClick = { viewModel.onMoveShelf(type, up = false) },
+                enabled = index in 0 until order.lastIndex,
+                modifier = Modifier.testTag("${SettingsTags.SHELF_DOWN}.${type.name}"),
+            ) {
+                Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Filled.ArrowDownward,
+                    contentDescription = stringResource(R.string.settings_shelf_down),
+                )
+            }
+            Switch(
+                checked = type.name !in settings.hiddenShelves,
+                onCheckedChange = { viewModel.onToggleShelfVisible(type, it) },
+                modifier = Modifier.testTag("${SettingsTags.SHELF_TOGGLE}.${type.name}"),
+            )
+        }
+    }
+    TextButton(
+        onClick = viewModel::onRestoreShelfDefaults,
+        modifier = Modifier.testTag(SettingsTags.SHELF_RESTORE),
+    ) {
+        Text(stringResource(R.string.settings_shelf_restore))
+    }
 }
 
 @Composable

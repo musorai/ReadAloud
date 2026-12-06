@@ -147,7 +147,9 @@ fun HomeScreen(
                     // Explore Genres: a chip lane, not book cards - the genres
                     // the resolved source can actually filter on. Hidden when the
                     // source has no vocabulary.
-                    if (state.exploreGenres.isNotEmpty() || state.exploreLoading) {
+                    if ((state.exploreGenres.isNotEmpty() || state.exploreLoading) &&
+                        "EXPLORE_GENRES" !in state.hiddenShelves
+                    ) {
                         item(key = "explore_genres") {
                             ExploreGenresLane(
                                 genres = state.exploreGenres,
@@ -333,8 +335,8 @@ private fun ColdStartDiscovery(onBrowseClick: () -> Unit) {
     }
 }
 
-/** Localized lane title per shelf type. */
-private fun ShelfType.titleRes(): Int = when (this) {
+/** Localized lane title per shelf type (shared with the shelf preferences UI). */
+internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.CONTINUE_LISTENING -> R.string.home_continue_listening
     ShelfType.RECENTLY_AVAILABLE -> R.string.home_new_releases
     // Lanes that arrive with their phases keep a stable fallback title.

@@ -215,4 +215,8 @@
     <string name="detail_enrichment_work">Work %1$s · first published %2$d · via %3$s</string>
     <string name="detail_enrichment_work_no_year">Work %1$s · via %2$s</string>
     <string name="detail_enrichment_ambiguous">No exact work match found (Open Library); nothing linked</string>
+    <string name="settings_shelves">Home shelves</string>
+    <string name="settings_shelf_restore">Restore defaults</string>
+    <string name="settings_shelf_up">Move up</string>
+    <string name="settings_shelf_down">Move down</string>
 </resources>

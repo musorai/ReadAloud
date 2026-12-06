@@ -88,6 +88,8 @@ class HomeViewModel @Inject constructor(
         val exploreLoading: Boolean = false,
         /** Pinned saved searches rendered as Home shelves (Phase 12 completion). */
         val pinnedShelves: List<PinnedShelfState> = emptyList(),
+        /** Shelf types the listener hid (preferences); the explore lane checks it. */
+        val hiddenShelves: List<String> = emptyList(),
         /** RecommendationEngine output for the Recommended lane (Phase 15). */
         val recommendations: List<org.readaloud.app.domain.model.Recommendation> = emptyList(),
     )
@@ -110,6 +112,8 @@ class HomeViewModel @Inject constructor(
     private var lastCurrentKey: String? = null
     private var preferredLanguages: List<String> = emptyList()
     private var dismissedKeys: Set<String> = emptySet()
+    private var hiddenShelves: List<String> = emptyList()
+    private var shelfOrder: List<String> = emptyList()
 
     private var controller: MediaController? = null
     private var pollJob: Job? = null
@@ -167,6 +171,9 @@ class HomeViewModel @Inject constructor(
             settingsRepository.settings.collect { settings ->
                 preferredLanguages = settings.preferredLanguages
                 dismissedKeys = settings.dismissedRecommendations.toSet()
+                hiddenShelves = settings.hiddenShelves
+                shelfOrder = settings.shelfOrder
+                _uiState.update { it.copy(hiddenShelves = settings.hiddenShelves) }
                 recomputeShelves()
             }
         }
@@ -544,7 +551,20 @@ class HomeViewModel @Inject constructor(
                     )
                 }
             }
-            s.copy(shelves = shelves, recommendations = recommendations)
+            // Shelf preferences (show/hide/reorder): hidden types drop out,
+            // an explicit order re-sorts the lanes; both never touch data.
+            var ordered = shelves
+            if (shelfOrder.isNotEmpty()) {
+                val rank: (ShelfType) -> Int = { type ->
+                    val i = shelfOrder.indexOf(type.name)
+                    if (i < 0) Int.MAX_VALUE else i
+                }
+                ordered = ordered.sortedBy { rank(it.type) }
+            }
+            if (hiddenShelves.isNotEmpty()) {
+                ordered = ordered.filterNot { it.type.name in hiddenShelves }
+            }
+            s.copy(shelves = ordered, recommendations = recommendations)
         }
     }
 
