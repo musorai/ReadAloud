@@ -69,8 +69,11 @@ discovery phases). Status:
   reason labels show exactly which follow produced each item and it reads the
   same new-releases pool. A near-duplicate lane would be redundant UI, not
   new signal.
-- **Checkpoint 2026-12-06 (late, second):** full instrumented suite 139/139
-  green; unit 126 green; branch pushed. Optional remainder: 14.4 Wikimedia.
+- **Checkpoint 2026-12-06 (final):** full instrumented suite 146/146 green
+  (the one playPauseAndSpeed failure traced to stuck emulator audio focus,
+  cleared by reboot - not a code regression); unit suite green; branch
+  pushed. Phases 10-16 cores and the Phase 11/15 completions are done.
+  Optional remainder: 14.4 Wikimedia Commons provider.
 
 Checkpoint 2026-12-06 (late): unit suite 104 green; full instrumented suite
 112 tests with the single known load flake (playPauseAndSpeed, green in
