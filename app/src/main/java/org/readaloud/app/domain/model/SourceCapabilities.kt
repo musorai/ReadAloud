@@ -1,0 +1,84 @@
+package org.readaloud.app.domain.model
+
+/**
+ * What a source supports, so UI and routing query capabilities instead of
+ * hardcoding source names (DESIGN.md "Source capabilities", plan Task 10.4).
+ *
+ * New providers declare their capabilities when registered (Phase 14); the
+ * eligibility manifest drives [supportsCopyToServer] and [licenseNote] for
+ * public-source additions. Capability differences are explicit, never simulated
+ * with unreliable defaults: an unsupported filter is not presented as effective.
+ *
+ * Note the distinction the product doc draws between "unsupported" and
+ * "temporarily unavailable": these flags are static per source; live availability
+ * (e.g. a disconnected server) is a separate runtime state.
+ */
+data class SourceCapabilities(
+    val source: BookSource,
+    /** Language filtering is possible for this source (server-side or client-side). */
+    val supportsLanguageFilter: Boolean,
+    val supportsSeries: Boolean,
+    val supportsAuthorBrowse: Boolean,
+    val supportsNarratorBrowse: Boolean,
+    val supportsGenreBrowse: Boolean,
+    /** The source provides entity-grouped search results (authors/series/etc.). */
+    val supportsEntitySearch: Boolean,
+    val supportsDownload: Boolean,
+    /** Public-source recordings may be copied to the user's server. */
+    val supportsCopyToServer: Boolean,
+    /** Shown on book details so source and licence stay accessible. */
+    val licenseNote: String? = null,
+)
+
+object SourceCapabilityRegistry {
+
+    private val bySource: Map<BookSource, SourceCapabilities> =
+        BookSource.entries.associateWith { capabilitiesFor(it) }
+
+    fun of(source: BookSource): SourceCapabilities = bySource.getValue(source)
+
+    /**
+     * Exhaustive over [BookSource]; adding a source breaks compilation here until
+     * its capabilities are declared, the same safety net as BookRepositoryRouter.
+     */
+    private fun capabilitiesFor(source: BookSource): SourceCapabilities = when (source) {
+        BookSource.LIBRIVOX -> SourceCapabilities(
+            source = source,
+            // No server-side language filter (verified 2026-12-06); filtering is
+            // client-side on the book-level language field.
+            supportsLanguageFilter = true,
+            supportsSeries = false,
+            supportsAuthorBrowse = true,
+            supportsNarratorBrowse = true,
+            supportsGenreBrowse = true,
+            supportsEntitySearch = false,
+            supportsDownload = true,
+            supportsCopyToServer = true,
+            licenseNote = "LibriVox recordings are US public domain; per-item rights vary outside the US.",
+        )
+        BookSource.AKNINGA -> SourceCapabilities(
+            source = source,
+            supportsLanguageFilter = false, // Russian-only catalogue
+            supportsSeries = false,
+            supportsAuthorBrowse = false,
+            supportsNarratorBrowse = false,
+            supportsGenreBrowse = true, // site sections
+            supportsEntitySearch = false,
+            supportsDownload = true,
+            supportsCopyToServer = true,
+            licenseNote = "akniga.org; personal use, minimal request volume, no content redistribution.",
+        )
+        BookSource.ABS_SERVER -> SourceCapabilities(
+            source = source,
+            supportsLanguageFilter = true, // server-side languages filter
+            supportsSeries = true,
+            supportsAuthorBrowse = true,
+            supportsNarratorBrowse = true,
+            supportsGenreBrowse = true,
+            supportsEntitySearch = true, // /search is entity-grouped
+            supportsDownload = true,
+            supportsCopyToServer = false, // already on the server
+            licenseNote = "Your Audiobookshelf server; private library.",
+        )
+    }
+}
