@@ -6,9 +6,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -31,6 +33,10 @@ data class LibraryRow(
     val totalChapters: Int,
     val isPinned: Boolean,
     val sortKey: Long,
+    /** Copy state on the server, or null when this book was never copied. */
+    val serverStatus: org.readaloud.app.domain.model.CopyStatus? = null,
+    /** True when the book lives on the server (source is the server). */
+    val isServerSource: Boolean = false,
 ) {
     val key: String get() = "${book.source.name}:${book.id}"
 }
@@ -40,14 +46,56 @@ class LibraryViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val playbackRepository: PlaybackRepository,
     private val downloadRepository: DownloadRepository,
+    private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
+
+    /** Copy jobs for the Downloaded-tab queue. */
+    val copyJobs: StateFlow<List<org.readaloud.app.domain.model.ServerCopy>> =
+        serverCopyRepository.observeCopies()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val settings: StateFlow<org.readaloud.app.domain.model.AppSettings> =
+        settingsRepository.settings
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), org.readaloud.app.domain.model.AppSettings())
+
+    /** Sync queue-label helper: gated jobs show "Waiting for Wi-Fi". */
+    fun isWaitingForWifi(copy: org.readaloud.app.domain.model.ServerCopy): Boolean {
+        if (copy.status != org.readaloud.app.domain.model.CopyStatus.COPYING) return false
+        return settings.value.absWifiOnly && !networkMonitor.isOnWifi()
+    }
+
+    fun retryCopyFor(bookKey: String) {
+        copyJobs.value.firstOrNull { it.bookKey == bookKey }?.let(::retryCopy)
+    }
+
+    fun retryCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
+        org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = copy.bookKey,
+            bookId = copy.bookId,
+            source = copy.source,
+            title = copy.title,
+            author = copy.author,
+            keepLocal = false,
+        )
+    }
+
+    fun cancelCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
+        org.readaloud.app.data.download.AbsCopyWorker.cancel(context, copy.bookKey)
+        viewModelScope.launch { serverCopyRepository.delete(copy.bookKey) }
+    }
 
     val rows: StateFlow<List<LibraryRow>> =
         combine(
             bookRepository.getBookmarks(),
             playbackRepository.observeContinueListening(includeFinished = true),
             downloadRepository.getDownloadedBooks(),
-        ) { bookmarks, continueItems, downloads ->
+            serverCopyRepository.observeCopies(),
+        ) { bookmarks, continueItems, downloads, copies ->
+            val copiesByKey = copies.associateBy { it.bookKey }
             val byKey = HashMap<String, LibraryRow>()
 
             downloads.forEach { d ->
@@ -113,8 +161,13 @@ class LibraryViewModel @Inject constructor(
 
             byKey.values.sortedWith(
                 compareByDescending<LibraryRow> { it.sortKey }
-                    .thenBy { it.book.title }
-            )
+                    .thenBy { it.book.title },
+            ).map { row ->
+                row.copy(
+                    serverStatus = copiesByKey[row.key]?.status,
+                    isServerSource = row.book.source == BookSource.ABS_SERVER,
+                )
+            }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun removeBookmark(book: Book) {

@@ -50,6 +50,7 @@ object BookDetailTags {
     const val RETRY = "detail.retry"
     const val ERROR = "detail.error"
     const val FALLBACK = "detail.fallback"
+    const val COPY_SERVER = "detail.copyServer"
 }
 
 @Composable
@@ -203,6 +204,21 @@ fun BookDetailScreen(
                                     }
                                 )
                             }
+                            // Copy-to-server appears for any book not yet on the
+                            // server (public sources and downloaded books).
+                            if (state.serverConfigured &&
+                                viewModel.source != org.readaloud.app.domain.model.BookSource.ABS_SERVER &&
+                                state.copyStatus != org.readaloud.app.domain.model.CopyStatus.COPIED
+                            ) {
+                                OutlinedButton(
+                                    onClick = viewModel::onCopyToServer,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag(BookDetailTags.COPY_SERVER),
+                                ) {
+                                    Text(stringResource(R.string.detail_copy_server))
+                                }
+                            }
                         }
 
                         book.description?.let { html ->
@@ -231,6 +247,12 @@ fun BookDetailScreen(
                         onDownload = { viewModel.onDownloadChapter(chapter) },
                     )
                 }
+            }
+            if (state.showDestinationSheet) {
+                DestinationSheet(
+                    onPicked = viewModel::onDestinationPicked,
+                    onDismiss = viewModel::onSheetDismissed,
+                )
             }
         }
     }

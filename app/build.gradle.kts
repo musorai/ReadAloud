@@ -37,8 +37,8 @@ android {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.0.11"
+        versionCode = 12
+        versionName = "0.0.12"
 
         testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
         vectorDrawables {
@@ -131,6 +131,7 @@ dependencies {
 
     // Playback
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
 
@@ -154,6 +155,7 @@ dependencies {
     testImplementation(libs.room.testing)
 
     // Instrumented / E2E tests
+    androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)

@@ -34,9 +34,9 @@ background playback.
 - **Home** - current book at a glance with lock-screen-style controls, a
   "Continue listening" list of unfinished books, and new releases
 - **Search & browse** - compact top bar with a source dropdown (LibriVox /
-  akniga), a search field that morphs open from the title, and a sort menu
-  (newest first, title A-Z, author A-Z); browse new releases and genres
-  (LibriVox) or sections (akniga)
+  akniga / your Audiobookshelf), a search field that morphs open from the
+  title, and a sort menu (newest first, title A-Z, author A-Z); browse new
+  releases and genres (LibriVox) or sections (akniga)
 - **Player** - background playback, notification & lock-screen controls, seek bar,
   skip intervals (10/30/60s), playback speed (0.5x-3x), chapter list with auto-advance
 - **Mini-player** - persistent slim player above the navigation while you browse
@@ -44,6 +44,9 @@ background playback.
 - **Library** - everything you've touched: bookmarks, in-progress books with progress,
   and downloaded books with storage management
 - **Offline** - download books with automatic cache management (size limit + pinning)
+- **Audiobookshelf** - connect your own server: browse and stream your library,
+  choose per download where a book goes (device, server, or both), copy public-source
+  books to the server, cache server books for offline, and resume across devices
 - **English & Russian UI**
 
 ## Install
@@ -81,6 +84,10 @@ per-source data implementations behind a router.
   engineering - see `docs/akniga-token-flow.md`. Personal use only, minimal request
   volume, no content redistribution. The site can rotate its keys; when that happens
   the app falls back to opening the book in a browser.
+- **Audiobookshelf** - your own self-hosted server, optional. The app speaks its
+  REST API (login, libraries, items, covers, progress, upload). The server password
+  is stored encrypted with an AndroidKeyStore key; the auth header is only sent to
+  the host you configured. See `DESIGN.md` ("Audiobookshelf Integration").
 
 ## Project docs
 

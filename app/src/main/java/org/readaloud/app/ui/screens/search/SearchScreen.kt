@@ -84,21 +84,26 @@ fun SearchScreen(
         val genreOptions: List<Pair<String, String>> = when (state.source) {
             BookSource.LIBRIVOX -> VERIFIED_GENRES.map { it to it }
             BookSource.AKNINGA -> AKNINGA_SECTIONS
+            // The server source is list + search only (DESIGN.md non-goal);
+            // an empty option list hides the chip bar below.
+            BookSource.ABS_SERVER -> emptyList()
         }
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(SearchTags.GENRE_CHIP_BAR),
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(genreOptions) { (value, label) ->
-                FilterChip(
-                    selected = value in state.activeGenres,
-                    onClick = { viewModel.onGenreToggled(value) },
-                    label = { Text(label, maxLines = 1) },
-                    modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
-                )
+        if (genreOptions.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SearchTags.GENRE_CHIP_BAR),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(genreOptions) { (value, label) ->
+                    FilterChip(
+                        selected = value in state.activeGenres,
+                        onClick = { viewModel.onGenreToggled(value) },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                    )
+                }
             }
         }
 

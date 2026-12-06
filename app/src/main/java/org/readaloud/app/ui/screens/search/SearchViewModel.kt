@@ -52,6 +52,8 @@ data class SearchUiState(
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,
     val browseSort: BrowseSort = BrowseSort.NEWEST,
+    /** A server URL is configured; the dropdown offers the server source only then. */
+    val serverConfigured: Boolean = false,
 ) {
     fun isBookmarked(book: Book) = bookmarkKey(book) in bookmarkedKeys
 
@@ -60,7 +62,13 @@ data class SearchUiState(
      * over the books loaded so far; new pages merge in and re-sort. Text queries
      * keep relevance order untouched.
      */
-    fun displayBooks(): List<Book> = sortedBrowse(books, browseSort, query.isBlank())
+    /**
+     * Display order. The server source arrives in the server's own order
+     * (addedAt/title/author via query params), so client-side sorting is
+     * bypassed for it; public sources keep the persisted browse sort.
+     */
+    fun displayBooks(): List<Book> =
+        if (source == BookSource.ABS_SERVER) books else sortedBrowse(books, browseSort, query.isBlank())
 
     companion object {
         const val PAGE_SIZE = 20
@@ -142,12 +150,18 @@ class SearchViewModel @Inject constructor(
                     val resolved = when (settings.preferredSource) {
                         org.readaloud.app.domain.model.SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
                         org.readaloud.app.domain.model.SourcePreference.AKNINGA -> BookSource.AKNINGA
+                        // The server source only resolves when a server is configured;
+                        // otherwise fall back to the AUTO rule.
+                        org.readaloud.app.domain.model.SourcePreference.ABS_SERVER ->
+                            if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER
+                            else if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
                         org.readaloud.app.domain.model.SourcePreference.AUTO ->
                             if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
                     }
                     _uiState.update { it.copy(source = resolved) }
                     loadNewReleases()
                 }
+                _uiState.update { it.copy(serverConfigured = settings.absUrl.isNotBlank()) }
             }
         }
         viewModelScope.launch {

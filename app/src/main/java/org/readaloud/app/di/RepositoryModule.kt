@@ -33,6 +33,12 @@ abstract class RepositoryModule {
     @Singleton
     abstract fun bindDownloadRepository(impl: DownloadRepositoryImpl): DownloadRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindServerCopyRepository(
+        impl: org.readaloud.app.data.repository.RoomServerCopyRepository,
+    ): org.readaloud.app.domain.repository.ServerCopyRepository
+
     companion object {
         @Provides
         @Singleton

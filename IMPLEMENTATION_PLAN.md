@@ -783,6 +783,60 @@ Landed inside Task 9.1, before any feature code:
 
 ### Phase 9 Control Matrix
 
+The authoritative, synced matrix lives in `docs/e2e-testing.md` (Phase 9
+section). Summary of what is automated vs manual:
+
+| Screen | Control | Test | Level |
+|---|---|---|---|
+| Settings | ABS section renders (unconfigured) | SettingsAbsE2ETest.unconfiguredSectionRendersConnectControls | L1 |
+| Settings | Bad credentials surface on status | SettingsAbsE2ETest.badCredentialsSurfaceOnStatus | L1 |
+| Settings | Configured section shows connected state | SettingsAbsE2ETest.configuredSectionRendersConnectedState | L1 |
+| Settings | Destination chip persists; Wi-Fi control renders | SettingsAbsE2ETest.wifiAndDestinationPersistToSettings | L1 |
+| Search | Dropdown hides server when unconfigured | SearchAbsE2ETest.dropdownHidesServerWhenUnconfigured | L1 |
+| Search | Configured source browses server, chips hidden | SearchAbsE2ETest.configuredSourceBrowsesServerAndHidesChips | L1 |
+| Search | Dead server surfaces error + retry | SearchAbsE2ETest.deadServerSurfacesErrorState | L1 |
+| Detail | Sheet opens for public book when unremembered | DestinationSheetE2ETest.sheetOpensForPublicBookWhenUnremembered | L1 |
+| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy | L1 |
+| Detail | Remembered destination skips the sheet | DestinationSheetE2ETest.rememberedDestinationSkipsSheet | L1 |
+| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge | L1 |
+| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow | L1 |
+| Unit | Auth: login, one silent re-login, repeated 401, host-scoped bearer | AbsClientAuthTest | unit |
+| Unit | Upload multipart identity + files; 403/500 surface | AbsUploadTest | unit |
+| Unit | Progress merge rule | AbsProgressMergeTest | unit |
+| Unit | Destination resolution | DestinationDefaultTest | unit |
+| Manual | Multi-library picker and folder selection | manual register (needs >1 library on a live server) | manual |
+| Manual | Disconnect side effects (badge loss, rows kept) | manual register | manual |
+| Manual | Home server feed when ABS preferred | manual register (live server) | manual |
+| Manual | Live server round trip: browse, play, copy, cache | manual register | manual |
+| Manual | Wi-Fi gating on real mobile data | manual register | manual |
+| Manual | Notification Cancel action on a real device | manual register | manual |
+| Manual | Offline playback of cached server book, server stopped | manual register | manual |
+| Manual | Sheet dismissal via scrim/swipe | manual register | manual |
+| Manual | Badge tap retry, copy-failure messages, already-on-server outcome, waiting-for-Wi-Fi label | manual register | manual |
+| Manual | Server chapter download with auth (401 re-login) | manual register (live server) | manual |
+
+### Substrate and groundwork
+
+Landed inside Task 9.1, before any feature code:
+
+- `androidTestImplementation(libs.okhttp.mockwebserver)` - MockWebServer is
+  currently JVM-only; the instrumented suite needs it too.
+- `FakeSettingsRepository` and `FakeHolder.reset()` gain the ABS keys
+  (absUrl, absToken, absLibraryId, absFolderId, absWifiOnly,
+  downloadDestination, rememberDownloadDestination, encrypted server password),
+  so instrumented tests seed a connection deterministically.
+- The ABS client module stays real under `FakeRepositoryModule`; the L2 player
+  rows use a hybrid graph: fake repos for UI books, real PlaybackService and
+  real AbsClient for server books.
+- `AbsClient` takes its base URL from settings at runtime: a client factory
+  keyed by URL (rebuilt on change), not the constant-bundle singleton Retrofit
+  in `NetworkModule`.
+- Network security: the release config permits cleartext (settled decision,
+  DESIGN.md "Network Security"); the debug config also permits cleartext to
+  127.0.0.1 / localhost / 10.0.2.2 for MockWebServer.
+
+### Phase 9 Control Matrix
+
 | Screen | Control | Test | Level |
 |---|---|---|---|
 | Settings | ABS section renders; connect / disconnect | SettingsAbsE2ETest.connectAndDisconnect | L1 |
@@ -862,7 +916,7 @@ locale-override capability. Queue rows live in the Library > Downloaded tab
 
 ### Task 9.2 - Source model, browse, states (2d)
 
-- `BookSource.AUDIOLIBSHELF`; dropdown entry shown only when configured
+- `BookSource.ABS_SERVER` (user-facing "Audiobookshelf"); dropdown entry shown only when configured
 - `SourcePreference.AUDIOLIBSHELF` joins preferred source; Home new releases
   resolve to the server's recently-added items when preferred (AUTO unchanged)
 - Lenient stored-source parsing: `BookSource.fromStored` falls back instead of

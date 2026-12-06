@@ -15,10 +15,43 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val connectionManager: org.readaloud.app.data.remote.abs.AbsConnectionManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+
+    val connection: StateFlow<org.readaloud.app.data.remote.abs.AbsConnectionState> =
+        connectionManager.state
+
+    fun onConnect(url: String, username: String, password: String) {
+        viewModelScope.launch { connectionManager.connect(url, username, password) }
+    }
+
+    fun onDisconnect() {
+        viewModelScope.launch { connectionManager.disconnect() }
+    }
+
+    fun onLibrarySelected(id: String) {
+        viewModelScope.launch { connectionManager.selectLibrary(id) }
+    }
+
+    fun onFolderSelected(id: String) {
+        viewModelScope.launch { connectionManager.selectFolder(id) }
+    }
+
+    fun onWifiOnly(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAbsWifiOnly(enabled) }
+    }
+
+    fun onDownloadDestination(destination: org.readaloud.app.domain.model.DownloadDestination) {
+        viewModelScope.launch {
+            settingsRepository.setDownloadDestination(destination)
+            if (destination == org.readaloud.app.domain.model.DownloadDestination.ASK) {
+                settingsRepository.setRememberDownloadDestination(false)
+            }
+        }
+    }
 
     fun onPreferredSource(preference: SourcePreference) {
         viewModelScope.launch { settingsRepository.setPreferredSource(preference) }

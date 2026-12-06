@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,6 +34,11 @@ data class BookDetailUiState(
     val errorKind: DetailErrorKind? = null,
     /** akniga fallback: open the book page in a browser when the token flow fails. */
     val fallbackUrl: String? = null,
+    /** A server URL is configured; copy-to-server becomes available. */
+    val serverConfigured: Boolean = false,
+    val showDestinationSheet: Boolean = false,
+    /** Copy state of this book on the server, null when never copied. */
+    val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
 )
 
 @HiltViewModel
@@ -41,6 +47,9 @@ class BookDetailViewModel @Inject constructor(
     private val playbackRepository: PlaybackRepository,
     private val downloadRepository: DownloadRepository,
     private val chapterDao: ChapterDao,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -68,13 +77,101 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _uiState.update { it.copy(serverConfigured = settings.absUrl.isNotBlank()) }
+            }
+        }
+        viewModelScope.launch {
+            serverCopyRepository.observeCopies().collect { copies ->
+                _uiState.update { it.copy(copyStatus = copies.firstOrNull { c -> c.bookKey == bookKey }?.status) }
+            }
+        }
     }
+
+    private val bookKey: String get() = "${source.name}:$bookId"
 
     fun onDownloadAll() {
         val details = _uiState.value.details ?: return
         viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            when (resolveDownloadAction(
+                sourceIsServer = source == BookSource.ABS_SERVER,
+                serverConfigured = settings.absUrl.isNotBlank(),
+                destination = settings.downloadDestination,
+                remember = settings.rememberDownloadDestination,
+            )) {
+                DestinationAction.DEVICE -> downloadToDevice(details)
+                DestinationAction.SERVER -> enqueueCopy(keepLocal = false)
+                DestinationAction.BOTH -> {
+                    downloadToDevice(details)
+                    enqueueCopy(keepLocal = true)
+                }
+                DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
+            }
+        }
+    }
+
+    fun onDestinationPicked(
+        destination: org.readaloud.app.domain.model.DownloadDestination,
+        remember: Boolean,
+    ) {
+        val details = _uiState.value.details ?: return
+        _uiState.update { it.copy(showDestinationSheet = false) }
+        viewModelScope.launch {
+            if (remember) {
+                settingsRepository.setRememberDownloadDestination(true)
+                settingsRepository.setDownloadDestination(destination)
+            }
+            applyDestination(destination, details, remember = false)
+        }
+    }
+
+    private suspend fun applyDestination(
+        destination: org.readaloud.app.domain.model.DownloadDestination,
+        details: BookDetails,
+        remember: Boolean,
+    ) {
+        when (destination) {
+            org.readaloud.app.domain.model.DownloadDestination.DEVICE -> downloadToDevice(details)
+            org.readaloud.app.domain.model.DownloadDestination.SERVER -> enqueueCopy(keepLocal = false)
+            org.readaloud.app.domain.model.DownloadDestination.BOTH -> {
+                downloadToDevice(details)
+                enqueueCopy(keepLocal = true)
+            }
+            org.readaloud.app.domain.model.DownloadDestination.ASK -> Unit
+        }
+    }
+
+    private fun downloadToDevice(details: BookDetails) {
+        viewModelScope.launch {
             downloadRepository.downloadBook(bookId, source, details.chapters)
         }
+    }
+
+    fun onSheetDismissed() {
+        _uiState.update { it.copy(showDestinationSheet = false) }
+    }
+
+    fun onCopyToServer() {
+        val details = _uiState.value.details ?: return
+        viewModelScope.launch { enqueueCopy(keepLocal = false) }
+    }
+
+    private suspend fun enqueueCopy(keepLocal: Boolean) {
+        val details = _uiState.value.details ?: return
+        serverCopyRepository.upsert(
+            org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
+        )
+        org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = bookKey,
+            bookId = bookId,
+            source = source.name,
+            title = details.book.title,
+            author = details.book.author,
+            keepLocal = keepLocal,
+        )
     }
 
     fun onDownloadChapter(chapter: Chapter) {

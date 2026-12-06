@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 
@@ -33,6 +34,14 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
             cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
             autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
+            absUrl = prefs[KEY_ABS_URL] ?: "",
+            absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
+            absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
+            absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
+            downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
+                ?.let { runCatching { DownloadDestination.valueOf(it) }.getOrNull() }
+                ?: DownloadDestination.ASK,
+            rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
         )
     }
 
@@ -60,6 +69,30 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_AUTO_CLEANUP] = enabled }
     }
 
+    override suspend fun setAbsUrl(url: String) {
+        dataStore.edit { it[KEY_ABS_URL] = url }
+    }
+
+    override suspend fun setAbsLibraryId(id: String) {
+        dataStore.edit { it[KEY_ABS_LIBRARY_ID] = id }
+    }
+
+    override suspend fun setAbsFolderId(id: String) {
+        dataStore.edit { it[KEY_ABS_FOLDER_ID] = id }
+    }
+
+    override suspend fun setAbsWifiOnly(enabled: Boolean) {
+        dataStore.edit { it[KEY_ABS_WIFI_ONLY] = enabled }
+    }
+
+    override suspend fun setDownloadDestination(destination: DownloadDestination) {
+        dataStore.edit { it[KEY_DOWNLOAD_DESTINATION] = destination.name }
+    }
+
+    override suspend fun setRememberDownloadDestination(remember: Boolean) {
+        dataStore.edit { it[KEY_REMEMBER_DESTINATION] = remember }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -67,5 +100,11 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_SKIP_INTERVAL = intPreferencesKey("skip_interval_seconds")
         val KEY_CACHE_LIMIT = longPreferencesKey("cache_limit_bytes")
         val KEY_AUTO_CLEANUP = booleanPreferencesKey("auto_cleanup")
+        val KEY_ABS_URL = stringPreferencesKey("abs_url")
+        val KEY_ABS_LIBRARY_ID = stringPreferencesKey("abs_library_id")
+        val KEY_ABS_FOLDER_ID = stringPreferencesKey("abs_folder_id")
+        val KEY_ABS_WIFI_ONLY = booleanPreferencesKey("abs_wifi_only")
+        val KEY_DOWNLOAD_DESTINATION = stringPreferencesKey("download_destination")
+        val KEY_REMEMBER_DESTINATION = booleanPreferencesKey("remember_destination")
     }
 }

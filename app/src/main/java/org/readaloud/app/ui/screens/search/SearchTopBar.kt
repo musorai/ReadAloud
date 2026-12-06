@@ -102,7 +102,10 @@ fun SearchTopBar(
                     expanded = sourceMenu,
                     onDismissRequest = { sourceMenu = false },
                 ) {
-                    BookSource.entries.forEach { source ->
+                    // The server source is offered only when a server is configured.
+                    BookSource.entries
+                        .filter { it != BookSource.ABS_SERVER || state.serverConfigured }
+                        .forEach { source ->
                         DropdownMenuItem(
                             text = { Text(stringResource(sourceLabelRes(source))) },
                             modifier = Modifier.testTag("${SearchTags.SOURCE_MENU_ITEM}.${source.name}"),
@@ -183,6 +186,7 @@ private fun MenuMark(selected: Boolean) {
 
 private fun sourceLabelRes(source: BookSource): Int = when (source) {
     BookSource.AKNINGA -> R.string.search_source_akniga
+    BookSource.ABS_SERVER -> R.string.search_source_abs
     else -> R.string.search_source_librivox
 }
 

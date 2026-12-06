@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 interface NetworkMonitor {
     val isOnline: Flow<Boolean>
     fun isCurrentlyOnline(): Boolean
+
+    /** True when the active network is Wi-Fi (gates "upload over Wi-Fi only"). */
+    fun isOnWifi(): Boolean
 }
 
 class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
@@ -47,5 +50,11 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    override fun isOnWifi(): Boolean {
+        val network = connectivityManager.activeNetwork ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 }

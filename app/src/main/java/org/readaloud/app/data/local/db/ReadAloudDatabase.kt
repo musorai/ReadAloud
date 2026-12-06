@@ -6,10 +6,12 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
+import org.readaloud.app.data.local.db.dao.ServerCopyDao
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.db.entity.ServerCopyEntity
 
 @Database(
     entities = [
@@ -17,8 +19,9 @@ import org.readaloud.app.data.local.db.entity.SearchCacheEntity
         ChapterEntity::class,
         PlaybackPositionEntity::class,
         SearchCacheEntity::class,
+        ServerCopyEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
@@ -26,6 +29,7 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun chapterDao(): ChapterDao
     abstract fun playbackPositionDao(): PlaybackPositionDao
     abstract fun searchCacheDao(): SearchCacheDao
+    abstract fun serverCopyDao(): ServerCopyDao
 
     companion object {
         const val NAME = "readaloud.db"

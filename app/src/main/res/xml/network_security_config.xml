@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settled decision (DESIGN.md "Network Security"): release permits cleartext so a
+     user's LAN Audiobookshelf server (commonly plain HTTP) works out of the box.
+     LibriVox and akniga URLs stay HTTPS, so they are unaffected. Debug builds also
+     rely on this for the loopback MockWebServer test substrate. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

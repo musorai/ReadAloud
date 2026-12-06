@@ -1,0 +1,197 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.MediumTest
+import androidx.test.platform.app.InstrumentationRegistry
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.prefs.AndroidSecretCipher
+import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.remote.abs.AbsApi
+import org.readaloud.app.data.remote.abs.AbsBookRepository
+import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.data.remote.abs.AbsConnectionManager
+import org.readaloud.app.data.remote.abs.AbsHostHolder
+import org.readaloud.app.data.remote.abs.AbsTokenHolder
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.SourcePreference
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import org.readaloud.app.ui.screens.search.SearchTags
+import retrofit2.Retrofit
+import androidx.room.Room
+
+/**
+ * E2E: the Audiobookshelf source in search (Phase 9 Task 9.2): dropdown
+ * visibility is gated on configuration, browse renders server items, the chip
+ * bar is hidden, and a dead server surfaces the error state.
+ *
+ * The ABS client stack is built locally against MockWebServer (no Hilt
+ * injection in the test class); the app under test still runs on the fake
+ * repository graph, with this real repository wired in as the ABS delegate.
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+@MediumTest
+class SearchAbsE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setup() {
+        FakeHolder.reset()
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun configuredRepo(): org.readaloud.app.domain.repository.BookRepository {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ReadAloudDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val dataStore = InMemoryPreferencesDataStore()
+        kotlinx.coroutines.runBlocking {
+            dataStore.updateData {
+                it.toMutablePreferences().apply {
+                    this[stringPreferencesKey("abs_url")] = server.url("/").toString()
+                }
+            }
+        }
+        val tokenHolder = AbsTokenHolder()
+        val hostHolder = AbsHostHolder()
+        val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
+        val json = Json { ignoreUnknownKeys = true }
+        val ok = OkHttpClient.Builder().build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(ok)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val manager = AbsConnectionManager(
+            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+        )
+        return AbsBookRepository(client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao())
+    }
+
+    private fun seedCannedItems() {
+        server.enqueue(
+            MockResponse()
+                .setBody(
+                    """{"results":[{"id":"li1","media":{"metadata":{"title":"Server Book One","authorName":"Author S"},"tracks":[{"ino":1,"index":0}]}},{"id":"li2","media":{"metadata":{"title":"Server Book Two","authorName":"Author T"},"tracks":[{"ino":2,"index":0}]}}],"total":2,"limit":20,"page":0}""",
+                )
+                .setHeader("Content-Type", "application/json"),
+        )
+    }
+
+    @Test
+    fun dropdownHidesServerWhenUnconfigured() {
+        goToSearch()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        assertFalse(
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun configuredSourceBrowsesServerAndHidesChips() {
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+        )
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
+        seedCannedItems()
+        goToSearch()
+        // Select the server source the way a user does: the dropdown offers it
+        // once configured, and the manual choice wins over settings resolution.
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        val settled = runCatching {
+            composeRule.waitUntil(timeoutMillis = 8000) {
+                composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li1")
+                    .fetchSemanticsNodes().isNotEmpty() ||
+                    composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT)
+                        .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        if (settled.isFailure) {
+            println("BROWSE_DEBUG_TREE:" + composeRule.onRoot().printToString())
+        }
+        composeRule.onNodeWithText("Server Book One").assertExists()
+        // The server source is list + search only: no genre/section chip bar.
+        assertFalse(
+            composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
+
+    @Test
+    fun deadServerSurfacesErrorState() {
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+            preferredSource = SourcePreference.ABS_SERVER,
+        )
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
+        goToSearch()
+        // No enqueued response and the server is shut down before the source
+        // switch: the browse request fails into the error state.
+        server.shutdown()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SearchTags.RETRY).assertExists()
+    }
+
+    private fun goToSearch() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(SearchTags.SOURCE_MENU)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+}

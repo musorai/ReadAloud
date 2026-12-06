@@ -1,5 +1,7 @@
 package org.readaloud.app.testing
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import dagger.Module
 import dagger.hilt.components.SingletonComponent
 import dagger.hilt.testing.TestInstallIn
@@ -44,9 +46,32 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideServerCopyRepository(): org.readaloud.app.domain.repository.ServerCopyRepository =
+        FakeHolder.serverCopyRepository
+
+    // The real AbsClient / SecureSecretStore stay in the test graph, so the
+    // stores and cipher they need must be provided here too (SettingsModule is
+    // replaced by this module in tests).
+    @Provides
+    @Singleton
+    fun provideSettingsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+
+    @Provides
+    @Singleton
+    @org.readaloud.app.di.SecretsDataStore
+    fun provideSecretsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+
+    @Provides
+    @Singleton
+    fun provideSecretCipher(): org.readaloud.app.data.local.prefs.SecretCipher =
+        org.readaloud.app.data.local.prefs.AndroidSecretCipher()
+
+    @Provides
+    @Singleton
     fun provideNetworkMonitor(): NetworkMonitor = object : NetworkMonitor {
         override val isOnline: Flow<Boolean> = flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
+        override fun isOnWifi(): Boolean = true
     }
 }
 
@@ -59,6 +84,7 @@ object FakeHolder {
     val playbackRepository = FakePlaybackRepository()
     val downloadRepository = FakeDownloadRepository()
     val settingsRepository = FakeSettingsRepository()
+    val serverCopyRepository = FakeServerCopyRepository()
 
     fun reset() {
         bookRepository.run {
@@ -74,6 +100,7 @@ object FakeHolder {
             searchQueries.clear()
         }
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
+        serverCopyRepository.resetAll()
         playbackRepository.resetAll()
         downloadRepository.run {
             downloads.value = emptyList()

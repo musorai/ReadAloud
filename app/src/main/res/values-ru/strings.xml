@@ -111,4 +111,44 @@
     <!-- Common -->
     <string name="common_retry">Повторить</string>
     <string name="common_cancel">Отмена</string>
+    <!-- Phase 9: Audiobookshelf -->
+    <string name="search_source_abs">Audiobookshelf</string>
+    <string name="settings_abs_title">Сервер Audiobookshelf</string>
+    <string name="settings_abs_url">URL сервера</string>
+    <string name="settings_abs_user">Имя пользователя</string>
+    <string name="settings_abs_pass">Пароль</string>
+    <string name="settings_abs_connect">Подключить</string>
+    <string name="settings_abs_disconnect">Отключить</string>
+    <string name="settings_abs_bad_credentials">Сервер отклонил учётные данные.</string>
+    <string name="settings_abs_unreachable">Сервер недоступен.</string>
+    <string name="settings_abs_connected">Подключено к %1$s</string>
+    <string name="settings_abs_library">Библиотека</string>
+    <string name="settings_abs_pick">Выбрать</string>
+    <string name="settings_abs_folder">Папка загрузки</string>
+    <string name="settings_abs_wifi_only">Загрузка только по Wi-Fi</string>
+    <string name="settings_abs_wifi_only_summary">Копирование ждёт Wi-Fi при мобильном интернете.</string>
+    <string name="settings_abs_destination">Куда сохранять по умолчанию</string>
+    <string name="settings_dest_ask">Спрашивать каждый раз</string>
+    <string name="settings_dest_device">На устройство</string>
+    <string name="settings_dest_server">На сервер</string>
+    <string name="settings_dest_both">Оба</string>
+    <string name="detail_destination_title">Куда сохранить книгу?</string>
+    <string name="detail_dest_device">На устройство</string>
+    <string name="detail_dest_device_sub">Локальная копия для офлайн-прослушивания.</string>
+    <string name="detail_dest_server">На сервер</string>
+    <string name="detail_dest_server_sub">Загрузить книгу и удалить локальную копию; воспроизведение с сервера.</string>
+    <string name="detail_dest_both">Оба</string>
+    <string name="detail_dest_both_sub">Копия на устройстве и копия на сервере.</string>
+    <string name="detail_remember_choice">Запомнить выбор</string>
+    <string name="detail_copy_server">На сервер</string>
+    <string name="abs_copying">Копирование на сервер…</string>
+    <string name="abs_copy_cancel">Отмена</string>
+    <string name="abs_copied">На вашем сервере</string>
+    <string name="abs_failed">Ошибка копирования</string>
+    <string name="abs_waiting_wifi">Ожидание Wi-Fi</string>
+    <string name="library_copy_jobs">Задачи копирования</string>
+    <string name="library_retry">Повторить</string>
+    <string name="library_server_badge_copying">Копируется на сервер</string>
+    <string name="library_server_badge_copied">На вашем сервере</string>
+    <string name="library_server_badge_failed">Ошибка копирования - нажмите для повтора</string>
 </resources>

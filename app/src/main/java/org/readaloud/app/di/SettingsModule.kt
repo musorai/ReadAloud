@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import org.readaloud.app.data.local.prefs.SettingsRepositoryImpl
+import org.readaloud.app.data.local.prefs.secretsDataStore
 import org.readaloud.app.data.local.prefs.settingsDataStore
 import org.readaloud.app.domain.repository.SettingsRepository
 
@@ -26,4 +27,15 @@ object SettingsModule {
     @Singleton
     fun provideSettingsRepository(dataStore: DataStore<Preferences>): SettingsRepository =
         SettingsRepositoryImpl(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideSecretCipher(): org.readaloud.app.data.local.prefs.SecretCipher =
+        org.readaloud.app.data.local.prefs.AndroidSecretCipher()
+
+    @Provides
+    @Singleton
+    @SecretsDataStore
+    fun provideSecretsDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        context.secretsDataStore
 }

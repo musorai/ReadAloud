@@ -156,6 +156,31 @@ History: v0.0.1 shipped without INTERNET in the manifest and crashed on every
 launch (SecurityException from DNS on a background dispatcher). Caught only when
 a user reported it; reproduced by installing the release APK on the emulator.
 
+## Phase 9 control matrix (Audiobookshelf)
+
+| Screen | Control | Test | Level |
+|---|---|---|---|
+| Settings | ABS section renders when unconfigured | SettingsAbsE2ETest.unconfiguredSectionRendersConnectControls | L1 |
+| Settings | Bad credentials surface on status | SettingsAbsE2ETest.badCredentialsSurfaceOnStatus | L1 |
+| Settings | Configured section shows connected state | SettingsAbsE2ETest.configuredSectionRendersConnectedState | L1 |
+| Settings | Destination chip persists; Wi-Fi control renders | SettingsAbsE2ETest.wifiAndDestinationPersistToSettings | L1 |
+| Search | Dropdown hides server when unconfigured | SearchAbsE2ETest.dropdownHidesServerWhenUnconfigured | L1 |
+| Search | Configured source browses server, chips hidden | SearchAbsE2ETest.configuredSourceBrowsesServerAndHidesChips | L1 |
+| Search | Dead server surfaces error + retry | SearchAbsE2ETest.deadServerSurfacesErrorState | L1 |
+| Detail | Sheet opens for public book when unremembered | DestinationSheetE2ETest.sheetOpensForPublicBookWhenUnremembered | L1 |
+| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy | L1 |
+| Detail | Remembered destination skips the sheet | DestinationSheetE2ETest.rememberedDestinationSkipsSheet | L1 |
+| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge | L1 |
+| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow | L1 |
+| Unit | Auth: login stores token/secret; one silent re-login on 401; repeated 401 surfaces; bearer only for ABS host | AbsClientAuthTest | unit |
+| Unit | Upload multipart carries identity + files; 403/500 surface raw | AbsUploadTest | unit |
+| Unit | Progress merge: larger timestamp wins, ties to server | AbsProgressMergeTest | unit |
+| Unit | Destination resolution: sheet vs direct vs device | DestinationDefaultTest | unit |
+| Manual | Live server round trip: browse, play, copy, cache | manual register (docs/akniga-token-flow.md style steps) | manual |
+| Manual | Wi-Fi gating on real mobile data | manual register | manual |
+| Manual | Notification Cancel action on a real device | manual register | manual |
+| Manual | Offline playback of cached server book with server stopped | manual register | manual |
+
 ## CI
 
 The unit suite runs on every push (JVM only). The instrumented suite needs an

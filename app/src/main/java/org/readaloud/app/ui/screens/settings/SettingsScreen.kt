@@ -8,14 +8,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +42,16 @@ object SettingsTags {
     const val CACHE_OPTION = "settings.cache"
     const val AUTO_CLEANUP = "settings.autoCleanup"
     const val VERSION = "settings.version"
+    const val ABS_URL = "settings.absUrl"
+    const val ABS_USER = "settings.absUser"
+    const val ABS_PASS = "settings.absPass"
+    const val ABS_CONNECT = "settings.absConnect"
+    const val ABS_DISCONNECT = "settings.absDisconnect"
+    const val ABS_STATUS = "settings.absStatus"
+    const val ABS_LIBRARY = "settings.absLibrary"
+    const val ABS_FOLDER = "settings.absFolder"
+    const val ABS_WIFI = "settings.absWifi"
+    const val DESTINATION = "settings.destination"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -76,6 +93,10 @@ fun SettingsScreen(
                 stringResource(R.string.search_source_akniga),
                 settings.preferredSource == SourcePreference.AKNINGA,
             ) { viewModel.onPreferredSource(SourcePreference.AKNINGA) }
+            SourcePreferenceOption(
+                stringResource(R.string.search_source_abs),
+                settings.preferredSource == SourcePreference.ABS_SERVER,
+            ) { viewModel.onPreferredSource(SourcePreference.ABS_SERVER) }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -143,6 +164,10 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+        AbsSection(viewModel = viewModel, settings = settings)
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
         SectionLabel(stringResource(R.string.settings_about))
         Text(
             text = stringResource(R.string.settings_version, appVersion),
@@ -183,4 +208,165 @@ private fun SourcePreferenceOption(label: String, selected: Boolean, onClick: ()
         label = { Text(label) },
         modifier = Modifier.testTag("${SettingsTags.SOURCE_OPTION}.$label"),
     )
+}
+
+@Composable
+private fun AbsSection(
+    viewModel: SettingsViewModel,
+    settings: org.readaloud.app.domain.model.AppSettings,
+) {
+    val connection by viewModel.connection.collectAsStateWithLifecycle()
+    val configured = settings.absUrl.isNotBlank()
+    var url by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var libraryMenu by remember { mutableStateOf(false) }
+    var folderMenu by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.settings_abs_title))
+
+        if (!configured) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text(stringResource(R.string.settings_abs_url)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_URL),
+            )
+            OutlinedTextField(
+                value = user,
+                onValueChange = { user = it },
+                label = { Text(stringResource(R.string.settings_abs_user)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_USER),
+            )
+            OutlinedTextField(
+                value = pass,
+                onValueChange = { pass = it },
+                label = { Text(stringResource(R.string.settings_abs_pass)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_PASS),
+            )
+            Button(
+                onClick = { viewModel.onConnect(url, user, pass) },
+                modifier = Modifier.testTag(SettingsTags.ABS_CONNECT),
+            ) {
+                Text(stringResource(R.string.settings_abs_connect))
+            }
+            if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED) {
+                Text(
+                    stringResource(R.string.settings_abs_bad_credentials),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                )
+            }
+            if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
+                Text(
+                    stringResource(R.string.settings_abs_unreachable),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                )
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.settings_abs_connected, settings.absUrl),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+            )
+            // Library picker: shown when the server exposes more than one library.
+            if (connection.libraries.size > 1) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.settings_abs_library), modifier = Modifier.weight(1f))
+                    Button(onClick = { libraryMenu = true }) {
+                        Text(
+                            connection.libraries
+                                .firstOrNull { it.id == settings.absLibraryId }?.name
+                                ?: stringResource(R.string.settings_abs_pick),
+                        )
+                    }
+                }
+                DropdownMenu(expanded = libraryMenu, onDismissRequest = { libraryMenu = false }) {
+                    connection.libraries.forEach { library ->
+                        DropdownMenuItem(
+                            text = { Text(library.name.orEmpty()) },
+                            modifier = Modifier.testTag("${SettingsTags.ABS_LIBRARY}.${library.id}"),
+                            onClick = {
+                                libraryMenu = false
+                                viewModel.onLibrarySelected(library.id)
+                            },
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.settings_abs_folder), modifier = Modifier.weight(1f))
+                Button(onClick = { folderMenu = true }) {
+                    Text(
+                        connection.libraries
+                            .firstOrNull { it.id == settings.absLibraryId }
+                            ?.folders?.firstOrNull { it.id == settings.absFolderId }?.fullPath
+                            ?: stringResource(R.string.settings_abs_pick),
+                    )
+                }
+            }
+            DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
+                connection.libraries
+                    .firstOrNull { it.id == settings.absLibraryId }
+                    ?.folders?.forEach { folder ->
+                        DropdownMenuItem(
+                            text = { Text(folder.fullPath.orEmpty()) },
+                            modifier = Modifier.testTag("${SettingsTags.ABS_FOLDER}.${folder.id}"),
+                            onClick = {
+                                folderMenu = false
+                                viewModel.onFolderSelected(folder.id)
+                            },
+                        )
+                    }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_abs_wifi_only), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.settings_abs_wifi_only_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.absWifiOnly,
+                    onCheckedChange = viewModel::onWifiOnly,
+                    modifier = Modifier.testTag(SettingsTags.ABS_WIFI),
+                )
+            }
+            OutlinedButton(
+                onClick = viewModel::onDisconnect,
+                modifier = Modifier.testTag(SettingsTags.ABS_DISCONNECT),
+            ) {
+                Text(stringResource(R.string.settings_abs_disconnect))
+            }
+        }
+
+        SectionLabel(stringResource(R.string.settings_abs_destination))
+        ChipRow {
+            org.readaloud.app.domain.model.DownloadDestination.entries.forEach { dest ->
+                FilterChip(
+                    selected = settings.downloadDestination == dest,
+                    onClick = { viewModel.onDownloadDestination(dest) },
+                    label = { Text(stringResource(dest.labelRes())) },
+                    modifier = Modifier.testTag("${SettingsTags.DESTINATION}.${dest.name}"),
+                )
+            }
+        }
+    }
+}
+
+private fun org.readaloud.app.domain.model.DownloadDestination.labelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.DownloadDestination.ASK -> R.string.settings_dest_ask
+    org.readaloud.app.domain.model.DownloadDestination.DEVICE -> R.string.settings_dest_device
+    org.readaloud.app.domain.model.DownloadDestination.SERVER -> R.string.settings_dest_server
+    org.readaloud.app.domain.model.DownloadDestination.BOTH -> R.string.settings_dest_both
 }

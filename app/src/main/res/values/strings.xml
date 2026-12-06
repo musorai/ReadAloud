@@ -111,4 +111,44 @@
     <!-- Common -->
     <string name="common_retry">Retry</string>
     <string name="common_cancel">Cancel</string>
+    <!-- Phase 9: Audiobookshelf -->
+    <string name="search_source_abs">Audiobookshelf</string>
+    <string name="settings_abs_title">Audiobookshelf server</string>
+    <string name="settings_abs_url">Server URL</string>
+    <string name="settings_abs_user">Username</string>
+    <string name="settings_abs_pass">Password</string>
+    <string name="settings_abs_connect">Connect</string>
+    <string name="settings_abs_disconnect">Disconnect</string>
+    <string name="settings_abs_bad_credentials">The server rejected the credentials.</string>
+    <string name="settings_abs_unreachable">Server unreachable.</string>
+    <string name="settings_abs_connected">Connected to %1$s</string>
+    <string name="settings_abs_library">Library</string>
+    <string name="settings_abs_pick">Pick</string>
+    <string name="settings_abs_folder">Upload folder</string>
+    <string name="settings_abs_wifi_only">Upload over Wi-Fi only</string>
+    <string name="settings_abs_wifi_only_summary">Copy jobs wait for Wi-Fi while on mobile data.</string>
+    <string name="settings_abs_destination">Default download destination</string>
+    <string name="settings_dest_ask">Ask every time</string>
+    <string name="settings_dest_device">Save to device</string>
+    <string name="settings_dest_server">Copy to server</string>
+    <string name="settings_dest_both">Both</string>
+    <string name="detail_destination_title">Where should this book go?</string>
+    <string name="detail_dest_device">Save to device</string>
+    <string name="detail_dest_device_sub">Keep a local copy for offline listening.</string>
+    <string name="detail_dest_server">Copy to server</string>
+    <string name="detail_dest_server_sub">Upload the book and remove the local copy; playback streams from your server.</string>
+    <string name="detail_dest_both">Both</string>
+    <string name="detail_dest_both_sub">Keep a copy on this device and upload a copy to the server.</string>
+    <string name="detail_remember_choice">Remember this choice</string>
+    <string name="detail_copy_server">Copy to server</string>
+    <string name="abs_copying">Copying to server…</string>
+    <string name="abs_copy_cancel">Cancel</string>
+    <string name="abs_copied">On your server</string>
+    <string name="abs_failed">Copy failed</string>
+    <string name="abs_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="library_copy_jobs">Copy jobs</string>
+    <string name="library_retry">Retry</string>
+    <string name="library_server_badge_copying">Copying to server</string>
+    <string name="library_server_badge_copied">On your server</string>
+    <string name="library_server_badge_failed">Copy failed - tap to retry</string>
 </resources>

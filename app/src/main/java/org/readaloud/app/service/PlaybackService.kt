@@ -13,9 +13,14 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import dagger.hilt.android.AndroidEntryPoint
+import okhttp3.OkHttpClient
+import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.data.remote.abs.mergeStartPosition
+import org.readaloud.app.data.remote.abs.AbsQualified
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -50,6 +55,11 @@ class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var playbackRepository: PlaybackRepository
 
+    @Inject @AbsQualified
+    lateinit var absOkHttpClient: OkHttpClient
+
+    @Inject lateinit var absClient: AbsClient
+
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionSaveJob: Job? = null
@@ -68,6 +78,13 @@ class PlaybackService : MediaSessionService() {
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
+            // OkHttp-backed data source so Audiobookshelf streams carry the
+            // Bearer header; file:// (downloaded chapters) stays on the default
+            // file source. The interceptor is host-scoped.
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this)
+                    .setDataSourceFactory(ReadAloudDataSourceFactory(this, absOkHttpClient)),
+            )
             .build()
 
         val session = MediaSession.Builder(this, player)
@@ -127,6 +144,19 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
 
+                // Server-side resume: seed from the server when the caller did not
+                // pass an explicit position (merge rule: server value when newer,
+                // ties and missing timestamps prefer the server).
+                var startPosition = startPositionMs
+                if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
+                    val server = runCatching {
+                        absClient.progressAll().firstOrNull {
+                            it.libraryItemId == bookId && it.episodeId == null
+                        }
+                    }.getOrNull()
+                    startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
+                }
+
                 val items = details.chapters.map { chapter ->
                     MediaItem.Builder()
                         .setUri(chapter.audioUrl)
@@ -173,7 +203,7 @@ class PlaybackService : MediaSessionService() {
                 } else {
                     0
                 }
-                player.seekTo(startIndex, if (startPositionMs >= 0) startPositionMs else 0L)
+                player.seekTo(startIndex, if (startPosition >= 0) startPosition else 0L)
                 player.prepare()
                 player.playWhenReady = true
             } catch (e: Exception) {
@@ -237,6 +267,12 @@ class PlaybackService : MediaSessionService() {
         val sourceName = extras.getString(EXTRA_TAG_SOURCE) ?: return
         if (!force && !player.isPlaying) return
         val positionMs = player.currentPosition.coerceAtLeast(0)
+        if (sourceName == BookSource.ABS_SERVER.name) {
+            val durationMs = player.duration.coerceAtLeast(0)
+            serviceScope.launch {
+                runCatching { absClient.reportProgress(bookId, positionMs, durationMs) }
+            }
+        }
         serviceScope.launch {
             playbackRepository.savePosition(
                 PlaybackPosition(

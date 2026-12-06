@@ -14,6 +14,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.Response
 import org.readaloud.app.data.local.db.dao.ChapterDao
@@ -42,6 +43,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val chapterDao: ChapterDao,
     private val okHttpClient: OkHttpClient,
+    private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
+    private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -64,6 +67,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val request = Request.Builder()
             .url(audioUrl)
             .apply { if (existingSize > 0) header("Range", "bytes=$existingSize-") }
+            .apply {
+                // Audiobookshelf chapters need the Bearer header; host-scoped so
+                // public sources never receive the token.
+                val absHost = absHostHolder.host.value
+                val token = absTokenHolder.token.value
+                if (absHost != null && !token.isNullOrBlank() &&
+                    audioUrl.toHttpUrlOrNull()?.host == absHost
+                ) {
+                    header("Authorization", "Bearer $token")
+                }
+            }
             .build()
 
         val downloaded = try {

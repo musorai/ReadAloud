@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
@@ -55,6 +56,7 @@ class HomeViewModel @Inject constructor(
         val continueItems: List<ContinueItem> = emptyList(),
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
+        val newReleasesError: Boolean = false,
     )
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -136,22 +138,38 @@ class HomeViewModel @Inject constructor(
     private var lastNewReleasesSource: SourcePreference? = null
 
     private suspend fun loadNewReleases(preference: SourcePreference) {
-        if (preference == lastNewReleasesSource && !_uiState.value.newReleasesLoading) return
+        if (preference == lastNewReleasesSource &&
+            !_uiState.value.newReleasesLoading &&
+            !_uiState.value.newReleasesError
+        ) {
+            return
+        }
         lastNewReleasesSource = preference
         _uiState.update { it.copy(newReleasesLoading = true) }
+        val settings = settingsRepository.settings.first()
+        val autoResolved =
+            if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
         val source = when (preference) {
             SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
             SourcePreference.AKNINGA -> BookSource.AKNINGA
-            SourcePreference.AUTO ->
-                if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
+            // Server feed only when configured; otherwise the AUTO rule applies.
+            SourcePreference.ABS_SERVER ->
+                if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
+            SourcePreference.AUTO -> autoResolved
         }
         runCatching { bookRepository.getNewReleases(source) }
             .onSuccess { books ->
-                _uiState.update { it.copy(newReleases = books, newReleasesLoading = false) }
+                _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
             }
             .onFailure {
-                _uiState.update { it.copy(newReleasesLoading = false) }
+                _uiState.update { it.copy(newReleasesLoading = false, newReleasesError = true) }
             }
+    }
+
+    fun onRetryNewReleases() {
+        viewModelScope.launch {
+            loadNewReleases(settingsRepository.settings.first().preferredSource)
+        }
     }
 
     // --- Hero controls ---

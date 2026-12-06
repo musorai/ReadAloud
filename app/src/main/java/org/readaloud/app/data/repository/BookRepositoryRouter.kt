@@ -18,11 +18,13 @@ import javax.inject.Singleton
 class BookRepositoryRouter @Inject constructor(
     private val librivox: LibriVoxBookRepository,
     private val akniga: AknigaBookRepository,
+    private val audiobookshelf: org.readaloud.app.data.remote.abs.AbsBookRepository,
 ) : BookRepository {
 
     private fun repo(source: BookSource): BookRepository = when (source) {
         BookSource.LIBRIVOX -> librivox
         BookSource.AKNINGA -> akniga
+        BookSource.ABS_SERVER -> audiobookshelf
     }
 
     override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)

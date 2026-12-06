@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -50,6 +54,7 @@ object LibraryTags {
     const val PROGRESS = "library.progress"
     const val CHAPTER_LABEL = "library.chapterLabel"
     const val DOWNLOAD_BADGE = "library.downloadBadge"
+    const val SERVER_BADGE = "library.serverBadge"
 }
 
 /**
@@ -82,6 +87,7 @@ fun LibraryScreen(
         if (selectedTab == 0) {
             val rows by viewModel.rows.collectAsStateWithLifecycle()
             if (rows.isEmpty()) {
+                // (empty-state branch unchanged)
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
@@ -104,14 +110,120 @@ fun LibraryScreen(
                             row = row,
                             onClick = { onBookClick(row.book) },
                             onRemoveBookmark = { viewModel.removeBookmark(row.book) },
+                            onRetryServer = { viewModel.retryCopyFor(row.key) },
                         )
                     }
                 }
             }
         } else {
-            DownloadsScreen(onBookClick = onBookClick)
+            val jobs by viewModel.copyJobs.collectAsStateWithLifecycle()
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (jobs.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.library_copy_jobs),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp),
+                    ) {
+                        items(jobs, key = { it.bookKey }) { job ->
+                            Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("library.copyJob.${job.bookKey}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = job.title.ifBlank { job.bookKey },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val statusText = when {
+                                    viewModel.isWaitingForWifi(job) -> R.string.abs_waiting_wifi
+                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.abs_copying
+                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
+                                    else -> R.string.abs_failed
+                                }
+                                Text(
+                                    text = stringResource(statusText),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (job.status == org.readaloud.app.domain.model.CopyStatus.COPYING) {
+                                IconButton(
+                                    onClick = { viewModel.cancelCopy(job) },
+                                    modifier = Modifier.testTag("library.copyJobCancel.${job.bookKey}"),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = stringResource(R.string.abs_copy_cancel),
+                                    )
+                                }
+                            }
+                            if (job.status == org.readaloud.app.domain.model.CopyStatus.FAILED) {
+                                IconButton(
+                                    onClick = { viewModel.retryCopy(job) },
+                                    modifier = Modifier.testTag("library.copyJobRetry.${job.bookKey}"),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = stringResource(R.string.library_retry),
+                                    )
+                                }
+                            }
+                        }
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    DownloadsScreen(onBookClick = onBookClick)
+                }
+            }
         }
     }
+}
+
+/**
+ * Server badge on library rows: copying (progress dot), copied (server glyph),
+ * failed (alert glyph, tap retries). Played server books carry the copied glyph
+ * per the settled decision. Not the M3 Badge component (that targets navigation
+ * counts); a small chip with a contentDescription for TalkBack.
+ */
+@Composable
+private fun ServerBadge(
+    row: LibraryRow,
+    onRetry: () -> Unit,
+) {
+    val status = row.serverStatus
+    val res = when {
+        status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.library_server_badge_copying
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED -> R.string.library_server_badge_failed
+        status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.library_server_badge_copied
+        row.isServerSource -> R.string.library_server_badge_copied
+        else -> null
+    } ?: return
+    val desc = stringResource(res)
+    SuggestionChip(
+        onClick = { if (status == org.readaloud.app.domain.model.CopyStatus.FAILED) onRetry() },
+        label = {
+            Text(
+                text = stringResource(res),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        },
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .semantics { contentDescription = desc }
+            .testTag("${LibraryTags.SERVER_BADGE}.${row.key}"),
+    )
 }
 
 @Composable
@@ -119,6 +231,7 @@ private fun LibraryRowItem(
     row: LibraryRow,
     onClick: () -> Unit,
     onRemoveBookmark: () -> Unit,
+    onRetryServer: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -191,6 +304,7 @@ private fun LibraryRowItem(
                         .testTag(LibraryTags.DOWNLOAD_BADGE),
                 )
             }
+            ServerBadge(row = row, onRetry = onRetryServer)
         }
         if (row.isBookmarked) {
             IconButton(

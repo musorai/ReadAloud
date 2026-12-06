@@ -12,10 +12,16 @@ import kotlinx.serialization.Serializable
 enum class BookSource {
     LIBRIVOX,
     AKNINGA,
+    // Named ABS_SERVER (not AUDIOBOOKSHELF): the Kotlin toolchain mis-resolves the
+    // literal member name on this @Serializable enum; the short name compiles.
+    // User-facing name stays "Audiobookshelf".
+    ABS_SERVER,
     ;
 
     companion object {
-        fun fromStored(value: String): BookSource = entries.first { it.name == value }
+        // Lenient: a value written by a newer version must never crash an older
+        // one's Room Flow paths (sideloaded app can be downgraded).
+        fun fromStored(value: String): BookSource = entries.firstOrNull { it.name == value } ?: LIBRIVOX
     }
 }
 

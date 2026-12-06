@@ -3,6 +3,7 @@ package org.readaloud.app.domain.repository
 import kotlinx.coroutines.flow.Flow
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.SourcePreference
 
 interface SettingsRepository {
@@ -14,4 +15,10 @@ interface SettingsRepository {
     suspend fun setSkipIntervalSeconds(seconds: Int)
     suspend fun setCacheLimitBytes(bytes: Long)
     suspend fun setAutoCleanup(enabled: Boolean)
+    suspend fun setAbsUrl(url: String)
+    suspend fun setAbsLibraryId(id: String)
+    suspend fun setAbsFolderId(id: String)
+    suspend fun setAbsWifiOnly(enabled: Boolean)
+    suspend fun setDownloadDestination(destination: DownloadDestination)
+    suspend fun setRememberDownloadDestination(remember: Boolean)
 }

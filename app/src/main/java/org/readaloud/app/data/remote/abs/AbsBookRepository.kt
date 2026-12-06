@@ -1,0 +1,142 @@
+package org.readaloud.app.data.remote.abs
+
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.local.db.dao.BookDao
+import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.repository.BookRepository
+
+/**
+ * Audiobookshelf as a [BookSource]: browse/search/details come from the user's
+ * server; audio URLs point at /api/items/{id}/file/{ino}, which the player and
+ * downloader fetch with the Bearer header. Bookmarks and cached books live in
+ * the shared Room tables, so this repository serves them like the other sources.
+ */
+@Singleton
+class AbsBookRepository @Inject constructor(
+    private val client: AbsClient,
+    private val connectionManager: AbsConnectionManager,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val bookDao: BookDao,
+    private val chapterDao: ChapterDao,
+) : BookRepository {
+
+    override suspend fun search(query: SearchQuery): List<Book> {
+        val id = effectiveLibraryId()
+        val response = if (query.query.isBlank()) {
+            // Browse sort is server-side for this source (the client-side
+            // sortedBrowse is bypassed for it in SearchViewModel).
+            val (sort, desc) = when (settingsRepository.settings.first().browseSort) {
+                org.readaloud.app.domain.model.BrowseSort.NEWEST -> "addedAt" to true
+                org.readaloud.app.domain.model.BrowseSort.TITLE -> "media.metadata.title" to false
+                org.readaloud.app.domain.model.BrowseSort.AUTHOR -> "media.metadata.authorName" to false
+            }
+            client.items(id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc)
+        } else {
+            client.search(id, query.query)
+        }
+        return response.results.map { toBook(it) }
+    }
+
+    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        try {
+            val item = client.item(bookId)
+            val details = BookDetails(book = toBook(item), chapters = toChapters(item))
+            bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
+            chapterDao.upsertAll(details.chapters.map { it.toEntity() })
+            return details
+        } catch (e: IOException) {
+            // Offline fallback: cached book + chapters (downloaded files)
+        }
+        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
+            ?: throw BookNotfoundException(bookId)
+        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        return BookDetails(book = cachedBook, chapters = cachedChapters)
+    }
+
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+        client.items(effectiveLibraryId(), page = page, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true)
+            .results.map { toBook(it) }
+
+    override fun getBookmarks(): Flow<List<Book>> =
+        bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
+
+    override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
+        bookDao.upsert(book.toEntity())
+        bookDao.setBookmarked(book.id, book.source.name, bookmarked)
+    }
+
+    override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
+        bookDao.getById(bookId, source.name)?.toDomain()
+
+    override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
+        val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
+        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        return BookDetails(book = book, chapters = chapters)
+    }
+
+    private suspend fun effectiveLibraryId(): String {
+        val state = connectionManager.state.value
+        return state.libraries.firstOrNull { it.id.isNotBlank() }?.id
+            ?: settingsRepository.settings.first().absLibraryId
+    }
+
+    private suspend fun toBook(item: AbsItem): Book {
+        val meta = item.media?.metadata ?: item.mediaMetadata
+        return Book(
+            id = item.id,
+            source = BookSource.ABS_SERVER,
+            title = meta?.title ?: item.id,
+            author = meta?.authorName ?: "",
+            genre = meta?.genres?.firstOrNull(),
+            description = meta?.subtitle,
+            coverUrl = client.coverUrl(item.id),
+            durationMs = null,
+        )
+    }
+
+    private suspend fun toChapters(item: AbsItem): List<Chapter> {
+        val tracks = item.media?.tracks.orEmpty()
+        if (tracks.isEmpty()) {
+            return listOf(
+                Chapter(
+                    id = "${item.id}-0",
+                    bookId = item.id,
+                    bookSource = BookSource.ABS_SERVER,
+                    position = 1,
+                    title = item.media?.metadata?.title ?: item.id,
+                    audioUrl = client.fileUrl(item.id, 0),
+                ),
+            )
+        }
+        return tracks.mapIndexed { index, track ->
+            Chapter(
+                id = "${item.id}-${track.ino}",
+                bookId = item.id,
+                bookSource = BookSource.ABS_SERVER,
+                position = index + 1,
+                title = track.metadata?.title
+                    ?: track.audioFile?.metadata?.filename?.substringBeforeLast('.')
+                    ?: "Chapter ${index + 1}",
+                audioUrl = client.fileUrl(item.id, track.ino),
+            )
+        }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 20
+    }
+}
+
+class BookNotfoundException(bookId: String) : Exception("Book not found: $bookId")

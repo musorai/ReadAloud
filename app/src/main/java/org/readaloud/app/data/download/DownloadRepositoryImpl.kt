@@ -38,6 +38,12 @@ class DownloadRepositoryImpl @Inject constructor(
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) {
         if (chapters.isEmpty()) return
         chapterDao.upsertAll(chapters.map { it.toEntity() })
+        // Server-cached books are pinned by default (settled decision): auto-
+        // cleanup must not evict what the user explicitly cached from their
+        // server. The size limit keeps applying to everything else.
+        if (source == BookSource.ABS_SERVER) {
+            bookDao.setPinned(bookId, source.name, true)
+        }
         val first = chapters.minByOrNull { it.position } ?: return
         ChapterDownloadWorker.enqueue(context, bookId, source, first)
     }

@@ -74,7 +74,16 @@ class FakeBookRepository : BookRepository {
     /** Every search() call, in order - lets tests assert multi-genre query fan-out. */
     val searchQueries = mutableListOf<SearchQuery>()
 
+    /**
+     * Optional real implementation for the server source (Phase 9 tests): the
+     * router fake delegates AUDIOBOOKSHELF to it while public sources stay fake.
+     */
+    var absDelegate: BookRepository? = null
+
     override suspend fun search(query: SearchQuery): List<Book> {
+        if (query.source == BookSource.ABS_SERVER) {
+            absDelegate?.let { return it.search(query) }
+        }
         searchQueries.add(query)
         lastSearchQuery = query
         throwOnSearch?.let { throw it }
@@ -84,6 +93,9 @@ class FakeBookRepository : BookRepository {
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        if (source == BookSource.ABS_SERVER) {
+            absDelegate?.let { return it.getBookDetails(bookId, source) }
+        }
         throwOnDetails?.let { throw it }
         return detailsToReturn ?: BookDetails(
             book = books.first { it.id == bookId && it.source == source },
@@ -91,9 +103,13 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+        if (source == BookSource.ABS_SERVER) {
+            absDelegate?.let { return it.getNewReleases(source, page) }
+        }
         // Simulate feed exhaustion: page 0 has content, later pages are empty
-        if (page == 0) books else emptyList()
+        return if (page == 0) books else emptyList()
+    }
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
 
@@ -224,5 +240,52 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setAutoCleanup(enabled: Boolean) {
         state.update { it.copy(autoCleanup = enabled) }
+    }
+
+    override suspend fun setAbsUrl(url: String) {
+        state.update { it.copy(absUrl = url) }
+    }
+
+    override suspend fun setAbsLibraryId(id: String) {
+        state.update { it.copy(absLibraryId = id) }
+    }
+
+    override suspend fun setAbsFolderId(id: String) {
+        state.update { it.copy(absFolderId = id) }
+    }
+
+    override suspend fun setAbsWifiOnly(enabled: Boolean) {
+        state.update { it.copy(absWifiOnly = enabled) }
+    }
+
+    override suspend fun setDownloadDestination(destination: org.readaloud.app.domain.model.DownloadDestination) {
+        state.update { it.copy(downloadDestination = destination) }
+    }
+
+    override suspend fun setRememberDownloadDestination(remember: Boolean) {
+        state.update { it.copy(rememberDownloadDestination = remember) }
+    }
+}
+
+class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {
+    val copies = MutableStateFlow<List<org.readaloud.app.domain.model.ServerCopy>>(emptyList())
+
+    override fun observeCopies(): Flow<List<org.readaloud.app.domain.model.ServerCopy>> = copies
+
+    override suspend fun get(bookKey: String): org.readaloud.app.domain.model.ServerCopy? =
+        copies.value.firstOrNull { it.bookKey == bookKey }
+
+    override suspend fun upsert(copy: org.readaloud.app.domain.model.ServerCopy) {
+        copies.update { current ->
+            (current.filterNot { it.bookKey == copy.bookKey } + copy).sortedBy { it.bookKey }
+        }
+    }
+
+    override suspend fun delete(bookKey: String) {
+        copies.update { it.filterNot { c -> c.bookKey == bookKey } }
+    }
+
+    fun resetAll() {
+        copies.value = emptyList()
     }
 }
