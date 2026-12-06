@@ -13,6 +13,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -22,8 +25,10 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         super.onCreate()
         installCrashHandler()
         // Phase 15: the updates scan is periodic, network-constrained work;
-        // KEEP keeps a single scheduled scan across launches.
+        // KEEP keeps a single scheduled scan across launches. The digest
+        // schedule re-syncs with the setting on every start.
         org.readaloud.app.data.updates.UpdatesScanWorker.schedulePeriodic(this)
+        digestScheduler.reschedule()
     }
 
     /**

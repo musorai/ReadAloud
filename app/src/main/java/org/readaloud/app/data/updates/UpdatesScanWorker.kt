@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /**
@@ -23,12 +24,38 @@ class UpdatesScanWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val scanner: UpdateScanner,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val updateRepository: org.readaloud.app.domain.repository.UpdateRepository,
+    private val notifier: org.readaloud.app.data.notifications.UpdateNotifier,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        return runCatching { scanner.scan() }
-            .map { Result.success() }
-            .getOrElse { Result.retry() }
+        val created = runCatching { scanner.scan() }
+            .map { it }
+            .getOrElse { return Result.retry() }
+        notifyIfSelected(created)
+        return Result.success()
+    }
+
+    /**
+     * Digest OFF posts as soon as a scan creates events; DAILY/WEEKLY defer
+     * the summary to the digest job. Muted types never notify; the feed keeps
+     * every event either way.
+     */
+    private suspend fun notifyIfSelected(created: Int) {
+        if (created <= 0) return
+        val settings = settingsRepository.settings.first()
+        val unseen = updateRepository.observeEvents().first().filterNot { it.seen }
+        val eligible = org.readaloud.app.data.notifications.UpdateNotificationRules
+            .eligible(unseen, settings.mutedUpdateTypes)
+        if (org.readaloud.app.data.notifications.UpdateNotificationRules.shouldPostOnScan(
+                notificationsEnabled = settings.updateNotificationsEnabled,
+                digest = settings.updateDigest,
+                created = created,
+            )
+        ) {
+            notifier.postSummary(eligible)
+        }
     }
 
     companion object {

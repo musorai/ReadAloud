@@ -17,6 +17,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val connectionManager: org.readaloud.app.data.remote.abs.AbsConnectionManager,
+    private val digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -126,6 +127,30 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.setShelfHidden(emptyList())
             settingsRepository.setShelfOrder(emptyList())
+        }
+    }
+
+    // --- Update notifications (plan Task 15.3) ---
+
+    fun onUpdateNotifications(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setUpdateNotificationsEnabled(enabled)
+            digestScheduler.reschedule()
+        }
+    }
+
+    fun onToggleMutedUpdateType(type: org.readaloud.app.domain.model.FollowEntityType) {
+        viewModelScope.launch {
+            val muted = settingsRepository.settings.first().mutedUpdateTypes.toMutableList()
+            if (type.name in muted) muted.remove(type.name) else muted.add(type.name)
+            settingsRepository.setMutedUpdateTypes(muted)
+        }
+    }
+
+    fun onUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {
+        viewModelScope.launch {
+            settingsRepository.setUpdateDigest(digest)
+            digestScheduler.reschedule()
         }
     }
 }

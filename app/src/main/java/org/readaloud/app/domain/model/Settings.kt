@@ -82,8 +82,32 @@ data class AppSettings(
      */
     val hiddenShelves: List<String> = emptyList(),
     val shelfOrder: List<String> = emptyList(),
+    /**
+     * Update notifications (plan Task 15.3): opt-in, default off. The master
+     * switch gates everything; [mutedUpdateTypes] holds the FollowEntityType
+     * names the listener muted (empty = all types on); [updateDigest] selects
+     * off / daily / weekly delivery of the summary notification. The in-app
+     * feed stays useful in every mode, and with permission denied nothing is
+     * posted (the feed is the contract).
+     */
+    val updateNotificationsEnabled: Boolean = false,
+    val mutedUpdateTypes: List<String> = emptyList(),
+    val updateDigest: UpdateDigest = UpdateDigest.OFF,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB
+    }
+}
+
+/** Delivery cadence for the updates summary notification. */
+enum class UpdateDigest {
+    OFF,
+    DAILY,
+    WEEKLY,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): UpdateDigest =
+            entries.firstOrNull { it.name == value } ?: OFF
     }
 }

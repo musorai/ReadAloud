@@ -219,4 +219,18 @@
     <string name="settings_shelf_restore">Восстановить по умолчанию</string>
     <string name="settings_shelf_up">Переместить выше</string>
     <string name="settings_shelf_down">Переместить ниже</string>
+    <string name="notification_updates_title">Новые обновления</string>
+    <string name="notification_channel_updates">Обновления</string>
+    <string name="settings_update_notifications">Уведомления об обновлениях</string>
+    <string name="settings_update_notifications_summary">По умолчанию выключено. Присылает сводку, когда у ваших подписок появляются новые книги; лента работает всегда, с уведомлениями и без них.</string>
+    <string name="settings_digest_off">Выкл</string>
+    <string name="settings_digest_daily">Ежедневно</string>
+    <string name="settings_digest_weekly">Еженедельно</string>
+    <string name="settings_digest">Сводка</string>
+    <plurals name="notification_updates_count">
+        <item quantity="one">%1$d новое обновление</item>
+        <item quantity="few">%1$d новых обновления</item>
+        <item quantity="many">%1$d новых обновлений</item>
+        <item quantity="other">%1$d обновлений</item>
+    </plurals>
 </resources>

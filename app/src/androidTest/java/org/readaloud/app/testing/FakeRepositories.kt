@@ -309,6 +309,18 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setShelfOrder(types: List<String>) {
         state.update { it.copy(shelfOrder = types) }
     }
+
+    override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        state.update { it.copy(updateNotificationsEnabled = enabled) }
+    }
+
+    override suspend fun setMutedUpdateTypes(types: List<String>) {
+        state.update { it.copy(mutedUpdateTypes = types) }
+    }
+
+    override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {
+        state.update { it.copy(updateDigest = digest) }
+    }
 }
 
 class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {

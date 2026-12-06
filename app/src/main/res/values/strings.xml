@@ -219,4 +219,16 @@
     <string name="settings_shelf_restore">Restore defaults</string>
     <string name="settings_shelf_up">Move up</string>
     <string name="settings_shelf_down">Move down</string>
+    <string name="notification_updates_title">New updates</string>
+    <string name="notification_channel_updates">Updates</string>
+    <string name="settings_update_notifications">Update notifications</string>
+    <string name="settings_update_notifications_summary">Off by default. Posts a summary when your follows bring new books; the feed below always works, with or without notifications.</string>
+    <string name="settings_digest_off">Off</string>
+    <string name="settings_digest_daily">Daily</string>
+    <string name="settings_digest_weekly">Weekly</string>
+    <string name="settings_digest">Digest</string>
+    <plurals name="notification_updates_count">
+        <item quantity="one">%1$d new update</item>
+        <item quantity="other">%1$d new updates</item>
+    </plurals>
 </resources>

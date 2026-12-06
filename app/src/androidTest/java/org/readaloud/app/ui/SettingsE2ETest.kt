@@ -152,4 +152,38 @@ class SettingsE2ETest {
             !FakeHolder.settingsRepository.state.value.enrichmentEnabled
         }
     }
+
+    @Test
+    fun updateNotificationSettingsPersist() {
+        // Default off; the master switch, per-type mutes, and digest cadence
+        // all persist. The chips only compose while the master is on.
+        org.junit.Assert.assertFalse(FakeHolder.settingsRepository.state.value.updateNotificationsEnabled)
+        org.junit.Assert.assertEquals(
+            org.readaloud.app.domain.model.UpdateDigest.OFF,
+            FakeHolder.settingsRepository.state.value.updateDigest,
+        )
+        goToSettings()
+        composeRule.onNodeWithTag(SettingsTags.UPDATE_NOTIFICATIONS).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.UPDATE_NOTIFICATIONS).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.updateNotificationsEnabled
+        }
+        composeRule.onNodeWithTag("${SettingsTags.MUTE_TYPE}.AUTHOR").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.MUTE_TYPE}.AUTHOR").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.mutedUpdateTypes.contains("AUTHOR")
+        }
+        composeRule.onNodeWithTag("${SettingsTags.DIGEST_OPTION}.DAILY").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.DIGEST_OPTION}.DAILY").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.updateDigest ==
+                org.readaloud.app.domain.model.UpdateDigest.DAILY
+        }
+        // Master off again: state persists; the chips stop composing.
+        composeRule.onNodeWithTag(SettingsTags.UPDATE_NOTIFICATIONS).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.UPDATE_NOTIFICATIONS).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            !FakeHolder.settingsRepository.state.value.updateNotificationsEnabled
+        }
+    }
 }

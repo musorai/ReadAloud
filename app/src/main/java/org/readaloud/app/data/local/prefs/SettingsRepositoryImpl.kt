@@ -72,6 +72,15 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
+            updateNotificationsEnabled = prefs[KEY_UPDATE_NOTIFICATIONS] ?: false,
+            mutedUpdateTypes = prefs[KEY_MUTED_UPDATE_TYPES]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
+            updateDigest = prefs[KEY_UPDATE_DIGEST]
+                ?.let { org.readaloud.app.domain.model.UpdateDigest.fromStored(it) }
+                ?: org.readaloud.app.domain.model.UpdateDigest.OFF,
         )
     }
 
@@ -151,6 +160,18 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_SHELF_ORDER] = types.joinToString(",") }
     }
 
+    override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_UPDATE_NOTIFICATIONS] = enabled }
+    }
+
+    override suspend fun setMutedUpdateTypes(types: List<String>) {
+        dataStore.edit { it[KEY_MUTED_UPDATE_TYPES] = types.joinToString(",") }
+    }
+
+    override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {
+        dataStore.edit { it[KEY_UPDATE_DIGEST] = digest.name }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -171,5 +192,8 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_ENRICHMENT_ENABLED = booleanPreferencesKey("enrichment_enabled")
         val KEY_HIDDEN_SHELVES = stringPreferencesKey("hidden_shelves")
         val KEY_SHELF_ORDER = stringPreferencesKey("shelf_order")
+        val KEY_UPDATE_NOTIFICATIONS = booleanPreferencesKey("update_notifications")
+        val KEY_MUTED_UPDATE_TYPES = stringPreferencesKey("muted_update_types")
+        val KEY_UPDATE_DIGEST = stringPreferencesKey("update_digest")
     }
 }

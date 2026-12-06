@@ -28,5 +28,8 @@ interface SettingsRepository {
     suspend fun setEnrichmentEnabled(enabled: Boolean)
     suspend fun setShelfHidden(types: List<String>)
     suspend fun setShelfOrder(types: List<String>)
+    suspend fun setUpdateNotificationsEnabled(enabled: Boolean)
+    suspend fun setMutedUpdateTypes(types: List<String>)
+    suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest)
     suspend fun setNarrationPreference(preference: NarrationPreference)
 }

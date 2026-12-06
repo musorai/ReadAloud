@@ -68,6 +68,9 @@ object SettingsTags {
     const val SHELF_UP = "settings.shelfUp"
     const val SHELF_DOWN = "settings.shelfDown"
     const val SHELF_RESTORE = "settings.shelfRestore"
+    const val UPDATE_NOTIFICATIONS = "settings.updateNotifications"
+    const val MUTE_TYPE = "settings.muteType"
+    const val DIGEST_OPTION = "settings.digest"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -267,6 +270,10 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+        UpdateNotificationsSection(viewModel = viewModel, settings = settings)
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
         AbsSection(viewModel = viewModel, settings = settings)
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -379,6 +386,82 @@ private fun ShelfPrefsSection(
     ) {
         Text(stringResource(R.string.settings_shelf_restore))
     }
+}
+
+/**
+ * Update notification controls (plan Task 15.3): opt-in master switch,
+ * per-type mutes, and the digest cadence. The in-app feed is unaffected by
+ * every control here.
+ */
+@Composable
+private fun UpdateNotificationsSection(
+    viewModel: SettingsViewModel,
+    settings: org.readaloud.app.domain.model.AppSettings,
+) {
+    SectionLabel(stringResource(R.string.settings_update_notifications))
+    Text(
+        text = stringResource(R.string.settings_update_notifications_summary),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_update_notifications),
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = settings.updateNotificationsEnabled,
+            onCheckedChange = viewModel::onUpdateNotifications,
+            modifier = Modifier.testTag(SettingsTags.UPDATE_NOTIFICATIONS),
+        )
+    }
+    if (settings.updateNotificationsEnabled) {
+        // Per-type controls mute notifications only; feed rows always remain.
+        org.readaloud.app.domain.model.FollowEntityType.entries.forEach { type ->
+            ChipRow {
+                FilterChip(
+                    selected = type.name !in settings.mutedUpdateTypes,
+                    onClick = { viewModel.onToggleMutedUpdateType(type) },
+                    label = { Text(stringResource(type.typeLabelRes())) },
+                    modifier = Modifier.testTag("${SettingsTags.MUTE_TYPE}.${type.name}"),
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_digest),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+        )
+        ChipRow {
+            org.readaloud.app.domain.model.UpdateDigest.entries.forEach { digest ->
+                FilterChip(
+                    selected = settings.updateDigest == digest,
+                    onClick = { viewModel.onUpdateDigest(digest) },
+                    label = { Text(stringResource(digest.labelRes())) },
+                    modifier = Modifier.testTag("${SettingsTags.DIGEST_OPTION}.${digest.name}"),
+                )
+            }
+        }
+    }
+}
+
+/** Reuse the following/entity labels for consistency. */
+private fun org.readaloud.app.domain.model.FollowEntityType.typeLabelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.FollowEntityType.AUTHOR -> R.string.following_type_authors
+    org.readaloud.app.domain.model.FollowEntityType.SERIES -> R.string.following_type_series
+    org.readaloud.app.domain.model.FollowEntityType.NARRATOR -> R.string.following_type_narrators
+    org.readaloud.app.domain.model.FollowEntityType.GENRE -> R.string.following_type_genres
+}
+
+private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.UpdateDigest.OFF -> R.string.settings_digest_off
+    org.readaloud.app.domain.model.UpdateDigest.DAILY -> R.string.settings_digest_daily
+    org.readaloud.app.domain.model.UpdateDigest.WEEKLY -> R.string.settings_digest_weekly
 }
 
 @Composable
