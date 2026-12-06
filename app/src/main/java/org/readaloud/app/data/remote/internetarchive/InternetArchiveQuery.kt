@@ -29,19 +29,34 @@ object InternetArchiveQuery {
         else codes.joinToString(" OR ", prefix = "(", postfix = ")") { "language:$it" }
     }
 
+    /** Wildcard collection id: the owner approved ALL archive.org collections. */
+    const val ALL_COLLECTIONS = "*"
+
     /**
-     * Builds the query: an optional free-text term ANDed with the approved
-     * collection restriction and mediatype:audio, plus the language clause. The
-     * collection restriction is what keeps this a curated catalogue rather than an
-     * unrestricted Archive browser.
+     * Builds the query.
+     *
+     * - A free-text term is matched in the catalogue's own identity fields only
+     *   (title, creator, series). IA's default full-text matching is fuzzy to the
+     *   point of noise (a "hobbit" search returned three books whose metadata
+     *   never contained the word); field-restricted matching was verified live
+     *   2026-12-06 to return genuine matches for terms and authors alike.
+     * - The collection clause lists the manifest-approved collections; the
+     *   wildcard [ALL_COLLECTIONS] removes it entirely (owner decision
+     *   2026-12-06: all archive.org collections, rights unverified outside the
+     *   documented LibriVox subset).
+     * - mediatype:audio keeps the source a catalogue of recordings.
      */
-    fun build(collections: List<String>, term: String?, langClause: String?): String {
-        val collectionClause = collections.joinToString(" OR ", prefix = "(", postfix = ")") { "collection:$it" }
-        return buildString {
-            if (!term.isNullOrBlank()) append(term.trim()).append(" AND ")
-            append(collectionClause).append(" AND mediatype:audio")
-            if (langClause != null) append(" AND ").append(langClause)
+    fun build(collections: List<String>, term: String?, langClause: String?): String = buildString {
+        if (!term.isNullOrBlank()) {
+            val t = term.trim()
+            append("(title:(").append(t).append(") OR creator:(").append(t).append(") OR series:(").append(t).append(")) AND ")
         }
+        if (!collections.contains(ALL_COLLECTIONS)) {
+            append(collections.joinToString(" OR ", prefix = "(", postfix = ")") { "collection:$it" })
+            append(" AND ")
+        }
+        append("mediatype:audio")
+        if (langClause != null) append(" AND ").append(langClause)
     }
 
     /** Convenience: term + collections + preferred languages in one call. */

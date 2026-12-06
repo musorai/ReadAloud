@@ -14,9 +14,26 @@ class InternetArchiveQueryTest {
     }
 
     @Test
-    fun searchQueryAndsTheTerm() {
+    fun searchQueryMatchesIdentityFieldsOnly() {
+        // IA's default full-text matching is fuzzy to the point of noise; the
+        // term is matched in title/creator/series only (verified live 2026-12-06).
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "kafka", emptyList())
-        assertEquals("kafka AND (collection:librivoxaudio) AND mediatype:audio", q)
+        assertEquals(
+            "(title:(kafka) OR creator:(kafka) OR series:(kafka)) AND " +
+                "(collection:librivoxaudio) AND mediatype:audio",
+            q,
+        )
+    }
+
+    @Test
+    fun wildcardApprovesAllCollectionsAndDropsTheClause() {
+        val browse = InternetArchiveQuery.build(listOf("librivoxaudio", "*"), null, emptyList())
+        assertEquals("mediatype:audio", browse)
+        val search = InternetArchiveQuery.build(listOf("*"), "hobbit", listOf("de"))
+        assertEquals(
+            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio AND language:ger",
+            search,
+        )
     }
 
     @Test
@@ -53,6 +70,6 @@ class InternetArchiveQueryTest {
     @Test
     fun termIsTrimmed() {
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "  kafka  ", emptyList())
-        assertTrue(q.startsWith("kafka AND"))
+        assertTrue(q.startsWith("(title:(kafka)"))
     }
 }

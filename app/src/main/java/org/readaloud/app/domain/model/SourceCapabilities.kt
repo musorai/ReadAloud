@@ -90,11 +90,12 @@ object SourceCapabilityRegistry {
             supportsGenreBrowse = false,
             supportsEntitySearch = false,
             supportsDownload = true,
-            // The only manifest-approved collection (librivoxaudio) grants copy;
-            // per-collection eligibility is enforced by the manifest at search time.
+            // The manifest approves all collections (owner decision 2026-12-06);
+            // the LibriVox subset remains the documented public-domain entry.
             supportsCopyToServer = true,
-            licenseNote = "Internet Archive curated collections; see the eligibility " +
-                "manifest for evidence, licence, and attribution.",
+            licenseNote = "Internet Archive items are user uploads; rights are " +
+                "unverified outside the documented LibriVox public-domain subset. " +
+                "See the eligibility manifest for evidence and scope.",
         )
     }
 }

@@ -70,6 +70,9 @@ class EligibilityTest {
         assertTrue("committed manifest must exist", file.exists())
         val manifest = parse(file.readText())
         assertTrue(Eligibility.canPlay(manifest, BookSource.INTERNET_ARCHIVE, "librivoxaudio"))
+        // Owner-approved wildcard (decision 2026-12-06): all collections play.
+        assertTrue(Eligibility.canPlay(manifest, BookSource.INTERNET_ARCHIVE, "*"))
+        assertTrue(Eligibility.canDownload(manifest, BookSource.INTERNET_ARCHIVE, "*"))
         assertTrue(Eligibility.canCopyToServer(manifest, BookSource.INTERNET_ARCHIVE, "librivoxaudio"))
     }
 }

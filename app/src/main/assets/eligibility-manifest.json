@@ -1,8 +1,25 @@
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "generatedAt": "2026-12-06",
-  "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. Unknown rights never imply permission. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
+  "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. The wildcard id \"*\" approves ALL collections of its source. Unknown rights never imply permission unless the owner explicitly approved the expansion below. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
   "collections": [
+    {
+      "id": "*",
+      "source": "INTERNET_ARCHIVE",
+      "name": "All Internet Archive collections (owner-approved)",
+      "evidenceUrl": "https://archive.org/details/additional_collections",
+      "evidenceQuote": "Owner decision 2026-12-06, made after being shown that most archive.org items carry unverified rights: expand the Internet Archive source to all collections.",
+      "license": "unverified-user-uploads",
+      "territory": null,
+      "attribution": null,
+      "actions": {
+        "play": true,
+        "download": true,
+        "copyToServer": true
+      },
+      "verifiedAt": "2026-12-06",
+      "notes": "Rights are unverified for most items: archive.org hosts user uploads, including commercial recordings. Search matches title/creator/series only. The LibriVox entry remains the documented public-domain subset."
+    },
     {
       "id": "librivoxaudio",
       "source": "INTERNET_ARCHIVE",
@@ -12,7 +29,11 @@
       "license": "public-domain",
       "territory": "US",
       "attribution": "LibriVox",
-      "actions": { "play": true, "download": true, "copyToServer": true },
+      "actions": {
+        "play": true,
+        "download": true,
+        "copyToServer": true
+      },
       "verifiedAt": "2026-12-06",
       "notes": "US public domain per the collection description. Per-item rights may vary outside the US."
     }

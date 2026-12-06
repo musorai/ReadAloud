@@ -982,6 +982,15 @@ fixture source.
   UI.
 - New enum names need a compile check (the toolchain previously mis-resolved
   `AUDIOBOOKSHELF`); keep the lenient `fromStored`.
+- **Scope decision 2026-12-06 (owner):** the Internet Archive source was expanded
+  from the `librivoxaudio`-only manifest entry to ALL archive.org collections
+  (wildcard `*` entry, manifest v2), after being shown that most items carry
+  unverified rights and that the Hobbit-class recordings in question are
+  commercial uploads. Search terms are matched in title/creator/series only:
+  IA's default full-text matching returned books whose metadata never contained
+  the word (verified live). The LibriVox entry remains as the documented
+  public-domain subset; rights for everything else are unverified and labelled
+  as such in the manifest and the source licence note.
 
 ### Metadata enrichment (opt-in)
 
