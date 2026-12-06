@@ -17,6 +17,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.SeriesDao
+import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
@@ -126,11 +127,28 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Phase 15: Your Updates. Additive new table only; nothing existing is
+     * touched. Event ids are deterministic (source:book:reason kind), so a
+     * rescan never duplicates an event or resets its seen/dismissed state.
+     */
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `update_events` (`id` TEXT NOT NULL, `book_source` TEXT NOT NULL, " +
+                    "`book_id` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, " +
+                    "`reason_type` TEXT NOT NULL, `reason_label` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, `seen` INTEGER NOT NULL, `dismissed` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .build()
 
     @Provides
@@ -162,4 +180,7 @@ object DatabaseModule {
 
     @Provides
     fun provideWorkStateDao(database: ReadAloudDatabase): WorkStateDao = database.workStateDao()
+
+    @Provides
+    fun provideUpdateEventDao(database: ReadAloudDatabase): UpdateEventDao = database.updateEventDao()
 }

@@ -63,6 +63,12 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.RoomSeriesRepository,
     ): org.readaloud.app.domain.repository.SeriesRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindUpdateRepository(
+        impl: org.readaloud.app.data.repository.RoomUpdateRepository,
+    ): org.readaloud.app.domain.repository.UpdateRepository
+
     companion object {
         @Provides
         @Singleton

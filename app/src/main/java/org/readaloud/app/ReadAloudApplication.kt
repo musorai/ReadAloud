@@ -21,6 +21,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
+        // Phase 15: the updates scan is periodic, network-constrained work;
+        // KEEP keeps a single scheduled scan across launches.
+        org.readaloud.app.data.updates.UpdatesScanWorker.schedulePeriodic(this)
     }
 
     /**

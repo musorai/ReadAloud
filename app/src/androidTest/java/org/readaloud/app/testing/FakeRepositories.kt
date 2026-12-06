@@ -454,3 +454,40 @@ class FakeSavedSearchRepository : org.readaloud.app.domain.repository.SavedSearc
         idCounter = 0
     }
 }
+
+class FakeUpdateRepository : org.readaloud.app.domain.repository.UpdateRepository {
+    val events = MutableStateFlow<List<org.readaloud.app.domain.model.UpdateEvent>>(emptyList())
+
+    override fun observeEvents(): Flow<List<org.readaloud.app.domain.model.UpdateEvent>> =
+        events.map { list -> list.filterNot { it.dismissed } }
+
+    override fun observeUnseenCount(): Flow<Int> =
+        events.map { list -> list.count { !it.seen && !it.dismissed } }
+
+    override suspend fun get(id: String): org.readaloud.app.domain.model.UpdateEvent? =
+        events.value.firstOrNull { it.id == id }
+
+    override suspend fun recordIfAbsent(
+        event: org.readaloud.app.domain.model.UpdateEvent,
+    ): Boolean {
+        if (events.value.any { it.id == event.id }) return false
+        events.update { it + event }
+        return true
+    }
+
+    override suspend fun markSeen(id: String) {
+        events.update { list -> list.map { if (it.id == id) it.copy(seen = true) else it } }
+    }
+
+    override suspend fun markAllSeen() {
+        events.update { list -> list.map { it.copy(seen = true) } }
+    }
+
+    override suspend fun dismiss(id: String) {
+        events.update { list -> list.map { if (it.id == id) it.copy(dismissed = true) else it } }
+    }
+
+    fun resetAll() {
+        events.value = emptyList()
+    }
+}
