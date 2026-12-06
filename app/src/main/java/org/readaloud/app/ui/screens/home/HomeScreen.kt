@@ -96,10 +96,13 @@ fun HomeScreen(
                             continueItems = state.continueItems,
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
-                            onRetry = if (shelf.type == ShelfType.CONTINUE_SERIES) {
-                                viewModel::onRetrySeriesLane
-                            } else {
-                                viewModel::onRetryNewReleases
+                            onRetry = when (shelf.type) {
+                                ShelfType.CONTINUE_SERIES -> viewModel::onRetrySeriesLane
+                                ShelfType.SAVED_SEARCH -> {
+                                    val id = shelf.savedSearchId
+                                    { if (id != null) viewModel.retrySavedSearch(id) }
+                                }
+                                else -> viewModel::onRetryNewReleases
                             },
                             onSkipItem = if (shelf.type == ShelfType.CONTINUE_SERIES) {
                                 { item ->
@@ -157,12 +160,15 @@ private fun ShelfLane(
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
+        // Saved-search lanes carry the search name and a per-search tag suffix
+        // so several pinned shelves never collide in tests or semantics.
+        val tagSuffix = shelf.savedSearchId?.let { ".$it" }.orEmpty()
         Text(
-            text = stringResource(shelf.type.titleRes()),
+            text = shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}"),
+                .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}$tagSuffix"),
         )
         when (shelf.state) {
             ShelfState.LOADING -> Box(
@@ -194,9 +200,11 @@ private fun ShelfLane(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(shelf.items, key = { "${it.book.source.name}:${it.book.id}" }) { item ->
-                    // Tag includes the shelf type: the same book can appear in more
-                    // than one lane (e.g. Continue Listening and Recently Available).
-                    val cardTag = "${HomeTags.CARD}.${shelf.type.name}.${item.book.source.name}.${item.book.id}"
+                    // Tag includes the shelf type (and the saved-search id): the
+                    // same book can appear in more than one lane.
+                    val cardTag =
+                        "${HomeTags.CARD}.${shelf.type.name}${tagSuffix}." +
+                            "${item.book.source.name}.${item.book.id}"
                     BookCard(
                         item = item,
                         onClick = { onBookClick(item.book) },

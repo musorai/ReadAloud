@@ -33,6 +33,7 @@ import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.SavedSearchRepository
 import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.service.PlaybackService
@@ -55,6 +56,7 @@ class HomeViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val seriesRepository: SeriesRepository,
     private val entitySearchRepository: EntitySearchRepository,
+    private val savedSearchRepository: SavedSearchRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -83,6 +85,16 @@ class HomeViewModel @Inject constructor(
         val exploreGenres: List<String> = emptyList(),
         val exploreSource: BookSource? = null,
         val exploreLoading: Boolean = false,
+        /** Pinned saved searches rendered as Home shelves (Phase 12 completion). */
+        val pinnedShelves: List<PinnedShelfState> = emptyList(),
+    )
+
+    /** One pinned saved search and its rerun preview (text + source scope). */
+    data class PinnedShelfState(
+        val search: org.readaloud.app.domain.model.SavedSearch,
+        val books: List<Book> = emptyList(),
+        val loading: Boolean = true,
+        val error: Boolean = false,
     )
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -122,7 +134,89 @@ class HomeViewModel @Inject constructor(
                 rebuildSeriesLane()
             }
         }
+        // Pinned saved searches render as Home shelves; each reruns its saved
+        // query (text + source scope) against the current catalogues. The lane
+        // is a preview: the full saved-search flow (genres, sort) reruns through
+        // the Saved searches screen.
+        viewModelScope.launch {
+            savedSearchRepository.observePinned().collect { pinned ->
+                lastPinned = pinned
+                rebuildPinnedShelves(pinned)
+            }
+        }
         connectController()
+    }
+
+    private var lastPinned: List<org.readaloud.app.domain.model.SavedSearch> = emptyList()
+    private var pinnedJob: Job? = null
+
+    private fun rebuildPinnedShelves(pinned: List<org.readaloud.app.domain.model.SavedSearch>) {
+        pinnedJob?.cancel()
+        if (pinned.isEmpty()) {
+            _uiState.update { it.copy(pinnedShelves = emptyList()) }
+            recomputeShelves()
+            return
+        }
+        pinnedJob = viewModelScope.launch {
+            _uiState.update { s ->
+                val existing = s.pinnedShelves.associateBy { it.search.id }
+                s.copy(
+                    pinnedShelves = pinned.map { p ->
+                        existing[p.id]?.copy(search = p, loading = true, error = false)
+                            ?: PinnedShelfState(search = p)
+                    },
+                )
+            }
+            recomputeShelves()
+            val defaultSource = resolveFeedSource()
+            for (p in pinned) {
+                val source = p.query.source ?: defaultSource
+                val result = runCatching {
+                    bookRepository.search(
+                        org.readaloud.app.domain.model.SearchQuery(
+                            query = p.query.text,
+                            source = source,
+                            page = 0,
+                            pageSize = 10,
+                        ),
+                    )
+                }
+                _uiState.update { s ->
+                    s.copy(
+                        pinnedShelves = s.pinnedShelves.map { row ->
+                            if (row.search.id == p.id) {
+                                row.copy(
+                                    books = result.getOrDefault(emptyList()),
+                                    loading = false,
+                                    error = result.isFailure,
+                                )
+                            } else {
+                                row
+                            }
+                        },
+                    )
+                }
+                recomputeShelves()
+            }
+        }
+    }
+
+    fun retrySavedSearch(id: String) {
+        rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
+    }
+
+    /** The feed source resolution shared by new releases and pinned reruns. */
+    private suspend fun resolveFeedSource(): BookSource {
+        val settings = settingsRepository.settings.first()
+        val autoResolved =
+            if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
+        return when (settings.preferredSource) {
+            SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
+            SourcePreference.AKNINGA -> BookSource.AKNINGA
+            SourcePreference.ABS_SERVER ->
+                if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
+            SourcePreference.AUTO -> autoResolved
+        }
     }
 
     private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
@@ -341,6 +435,22 @@ class HomeViewModel @Inject constructor(
                             type = ShelfType.RECENTLY_AVAILABLE,
                             items = s.newReleases.map { ShelfItem(book = it) },
                             state = recentState,
+                        ),
+                    )
+                }
+                s.pinnedShelves.forEach { pinned ->
+                    add(
+                        Shelf(
+                            type = ShelfType.SAVED_SEARCH,
+                            items = pinned.books.map { ShelfItem(book = it) },
+                            state = when {
+                                pinned.books.isNotEmpty() -> ShelfState.SUCCESS
+                                pinned.error -> ShelfState.ERROR
+                                pinned.loading -> ShelfState.LOADING
+                                else -> ShelfState.EMPTY
+                            },
+                            savedSearchId = pinned.search.id,
+                            titleOverride = pinned.search.name,
                         ),
                     )
                 }

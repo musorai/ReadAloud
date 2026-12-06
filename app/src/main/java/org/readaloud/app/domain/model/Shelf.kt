@@ -50,6 +50,8 @@ data class Shelf(
     val state: ShelfState = ShelfState.LOADING,
     val seeAll: Boolean = false,
     val savedSearchId: String? = null,
+    /** Dynamic lane title (saved-search names); null falls back to the type label. */
+    val titleOverride: String? = null,
 ) {
     val key: String get() = if (savedSearchId != null) "$type:$savedSearchId" else type.name
 }

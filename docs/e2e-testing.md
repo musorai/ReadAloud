@@ -242,7 +242,8 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Entity search | Stale query cancelled; newer query wins (entity search rides the same cancellable debounce job) | SearchViewModel design + SearchE2ETest debounce coverage | L1 |
 | Entity pages | Author page lists the source's books via the server filter; Follow present and provider-scoped | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest (saveQueryFromSearchThenRunItFromLibrary, renameUpdatesTheSavedSearchName) | L1 |
-| Saved searches | Pin control persists; pin renders as a Home shelf lands with the shelf preferences increment; unsupported filter reported, not broadened | SavedSearchesE2ETest.pinAndDeleteASavedSearch + SavedSearchRepositoryTest.setPinnedControlsThePinnedShelfSource | L1 + instrumented |
+| Saved searches | Pin control persists; unsupported filter reported, not broadened | SavedSearchesE2ETest.pinAndDeleteASavedSearch + SavedSearchRepositoryTest.setPinnedControlsThePinnedShelfSource | L1 + instrumented |
+| Saved searches | Pinned search renders as a Home shelf titled with the search name; the lane reruns the query against current catalogues; unpinning removes the shelf | SavedSearchShelfE2ETest (2 tests) | L1 |
 
 **Phase 13 - Series:**
 
