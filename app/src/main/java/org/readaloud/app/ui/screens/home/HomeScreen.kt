@@ -75,6 +75,7 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val skippedMessage = stringResource(R.string.home_skipped_series)
+    val dismissedMessage = stringResource(R.string.rec_dismissed)
     val undoLabel = stringResource(R.string.home_skip_undo)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -104,26 +105,42 @@ fun HomeScreen(
                                 }
                                 else -> viewModel::onRetryNewReleases
                             },
-                            onSkipItem = if (shelf.type == ShelfType.CONTINUE_SERIES) {
-                                { item ->
-                                    val seriesId = item.seriesId
-                                    if (seriesId != null) {
-                                        viewModel.skipSeries(seriesId)
-                                        scope.launch {
-                                            val result = snackbarHostState.showSnackbar(
-                                                message = skippedMessage,
-                                                actionLabel = undoLabel,
-                                            )
-                                            // Reversible by construction: the undo
-                                            // action restores the row immediately.
-                                            if (result == SnackbarResult.ActionPerformed) {
-                                                viewModel.undoSkipSeries(seriesId)
+                            onSkipItem = when (shelf.type) {
+                                ShelfType.CONTINUE_SERIES, ShelfType.RECOMMENDED -> {
+                                    val isSeriesLane = shelf.type == ShelfType.CONTINUE_SERIES
+                                    { item ->
+                                        val seriesId = item.seriesId
+                                        if (isSeriesLane && seriesId != null) {
+                                            viewModel.skipSeries(seriesId)
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = skippedMessage,
+                                                    actionLabel = undoLabel,
+                                                )
+                                                // Reversible by construction: the undo
+                                                // action restores the row immediately.
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    viewModel.undoSkipSeries(seriesId)
+                                                }
+                                            }
+                                        } else if (!isSeriesLane) {
+                                            // "Not interested": suppress and persist,
+                                            // undoable at once via the snackbar.
+                                            val key = "${item.book.source.name}:${item.book.id}"
+                                            viewModel.dismissRecommendation(key)
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = dismissedMessage,
+                                                    actionLabel = undoLabel,
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    viewModel.undoDismissRecommendation(key)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            } else {
-                                null
+                                else -> null
                             },
                         )
                     }
@@ -220,10 +237,15 @@ private fun ShelfLane(
                         } else {
                             null
                         },
-                        onSkip = if (onSkipItem != null && item.seriesId != null) {
+                        onSkip = if (onSkipItem != null) {
                             { onSkipItem(item) }
                         } else {
                             null
+                        },
+                        skipLabelRes = if (shelf.type == ShelfType.RECOMMENDED) {
+                            R.string.rec_not_interested
+                        } else {
+                            R.string.home_skip_series
                         },
                         testTag = cardTag,
                     )
@@ -318,7 +340,7 @@ private fun ShelfType.titleRes(): Int = when (this) {
     // Lanes that arrive with their phases keep a stable fallback title.
     ShelfType.CONTINUE_SERIES -> R.string.home_continue_series
     ShelfType.NEW_FROM_FAVOURITES -> R.string.home_new_releases
-    ShelfType.RECOMMENDED -> R.string.home_new_releases
+    ShelfType.RECOMMENDED -> R.string.home_recommended
     ShelfType.NEW_IN_FAVOURITE_GENRES -> R.string.home_new_releases
     ShelfType.EXPLORE_GENRES -> R.string.home_new_releases
     ShelfType.SAVED_SEARCH -> R.string.home_new_releases

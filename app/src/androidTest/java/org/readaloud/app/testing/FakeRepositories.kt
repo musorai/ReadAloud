@@ -293,6 +293,10 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setSkippedSeriesIds(ids: List<String>) {
         state.update { it.copy(skippedSeriesIds = ids) }
     }
+
+    override suspend fun setDismissedRecommendations(keys: List<String>) {
+        state.update { it.copy(dismissedRecommendations = keys) }
+    }
 }
 
 class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {

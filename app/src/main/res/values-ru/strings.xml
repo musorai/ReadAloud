@@ -197,4 +197,12 @@
     <string name="home_skipped_series">Серия пропущена</string>
     <string name="home_skip_undo">Отменить</string>
     <string name="home_explore_genres">Жанры</string>
+    <string name="home_recommended">Рекомендуем вам</string>
+    <string name="rec_not_interested">Не интересно</string>
+    <string name="rec_dismissed">Рекомендация скрыта</string>
+    <string name="rec_reason_author">Автор из подписок</string>
+    <string name="rec_reason_narrator">Чтец из подписок</string>
+    <string name="rec_reason_genre">Жанр из подписок</string>
+    <string name="rec_reason_series">Серия из подписок</string>
+    <string name="rec_reason_language">На вашем языке</string>
 </resources>

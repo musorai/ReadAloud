@@ -62,6 +62,12 @@ data class AppSettings(
      * touches follows, books, or playback state.
      */
     val skippedSeriesIds: List<String> = emptyList(),
+    /**
+     * Recommendation keys ("SOURCE:id") the listener explicitly dismissed
+     * ("Not interested"). Dismissal suppresses and persists, with undo at the
+     * moment of dismissal; it never touches playback history (plan Task 15.2).
+     */
+    val dismissedRecommendations: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

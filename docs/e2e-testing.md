@@ -218,6 +218,9 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Home | Multiple unfinished titles render in last-played order with correct progress | HomeShelvesE2ETest.lastPlayedOrder | L1 |
 | Home | Discovery language/source filter change does not hide personal lanes | HomeShelvesE2ETest.filterDoesNotHideHistory | L1 |
 | Home | Preferred-source switch reloads only affected lanes (risk 7) | HomeShelvesE2ETest.sourceSwitchReloadsLanes | L1 |
+| Recommendations | Pure engine: grounded reasons, provider-scoped follows, suppression, workKey-vs-recording dedupe, diversity caps, no invented popularity | RecommendationEngineTest (9 unit) | unit |
+| Recommendations | Lane renders from real signals with a grounded reason; cold start without signals shows no lane | RecommendationShelfE2ETest (2 tests) | L1 |
+| Recommendations | "Not interested" dismisses and persists; snackbar undo restores; playback history untouched | RecommendationShelfE2ETest.notInterestedDismissesAndUndoRestores | L1 |
 | Home | Hero removed; **mini-player IS shown and functional on Home** (inverts the shipped `miniPlayerHiddenOnHome`) | HomeE2ETest.miniPlayerShownOnHome + play/pause/tap-to-open rows | L1 |
 | Render | CJK + diacritic + long-title intact at large-text, RTL, landscape; no truncated actions, no trapped focus | HomeShelvesE2ETest.unicodeRtlLongTitle | L1 |
 | Home | Explore Genres lane offers only the source's filterable vocabulary; LibriVox hands off to the search chip bar, the server source opens its genre entity page | ExploreGenresE2ETest (2 tests) | L1 |

@@ -40,6 +40,7 @@ fun BookCard(
     onClick: () -> Unit,
     onResume: (() -> Unit)? = null,
     onSkip: (() -> Unit)? = null,
+    skipLabelRes: Int = R.string.home_skip_series,
     modifier: Modifier = Modifier,
     testTag: String? = null,
 ) {
@@ -120,7 +121,7 @@ fun BookCard(
                             if (testTag != null) "$testTag.skip" else "bookCard.skip",
                         ),
                     ) {
-                        Text(text = stringResource(R.string.home_skip_series))
+                        Text(text = stringResource(skipLabelRes))
                     }
                 }
             }

@@ -197,4 +197,12 @@
     <string name="home_skipped_series">Series skipped</string>
     <string name="home_skip_undo">Undo</string>
     <string name="home_explore_genres">Explore genres</string>
+    <string name="home_recommended">Recommended for you</string>
+    <string name="rec_not_interested">Not interested</string>
+    <string name="rec_dismissed">Recommendation dismissed</string>
+    <string name="rec_reason_author">Author you follow</string>
+    <string name="rec_reason_narrator">Narrator you follow</string>
+    <string name="rec_reason_genre">Genre you follow</string>
+    <string name="rec_reason_series">Series you follow</string>
+    <string name="rec_reason_language">Matches your language</string>
 </resources>

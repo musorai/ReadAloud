@@ -36,6 +36,7 @@ import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SavedSearchRepository
 import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.R
 import org.readaloud.app.service.PlaybackService
 import java.util.Locale
 import javax.inject.Inject
@@ -87,6 +88,8 @@ class HomeViewModel @Inject constructor(
         val exploreLoading: Boolean = false,
         /** Pinned saved searches rendered as Home shelves (Phase 12 completion). */
         val pinnedShelves: List<PinnedShelfState> = emptyList(),
+        /** RecommendationEngine output for the Recommended lane (Phase 15). */
+        val recommendations: List<org.readaloud.app.domain.model.Recommendation> = emptyList(),
     )
 
     /** One pinned saved search and its rerun preview (text + source scope). */
@@ -99,6 +102,14 @@ class HomeViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    // Recommendation signals (plan Task 15.2): all follow kinds, finished
+    // recordings, the current book, and the listener's own preferences.
+    private var lastFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+    private var finishedKeys: Set<String> = emptySet()
+    private var lastCurrentKey: String? = null
+    private var preferredLanguages: List<String> = emptyList()
+    private var dismissedKeys: Set<String> = emptySet()
 
     private var controller: MediaController? = null
     private var pollJob: Job? = null
@@ -128,10 +139,35 @@ class HomeViewModel @Inject constructor(
         // series fetch never hides the other lanes.
         viewModelScope.launch {
             followRepository.observeFollows().collect { follows ->
+                lastFollows = follows
                 lastSeriesFollows = follows.filter {
                     it.type == FollowEntityType.SERIES && entitySearchRepository.supports(it.source)
                 }
                 rebuildSeriesLane()
+                recomputeShelves()
+            }
+        }
+        // Finished recordings suppress re-recommendation; the current book and
+        // the language/dismiss preferences feed the engine's signals.
+        viewModelScope.launch {
+            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
+                finishedKeys = items.filter { it.isFinished }
+                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
+                    .toSet()
+                recomputeShelves()
+            }
+        }
+        viewModelScope.launch {
+            playbackRepository.observeAllPositions().collect { positions ->
+                lastCurrentKey = positions.maxByOrNull { it.updatedAt }
+                    ?.let { "${it.bookSource.name}:${it.bookId}" }
+            }
+        }
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                preferredLanguages = settings.preferredLanguages
+                dismissedKeys = settings.dismissedRecommendations.toSet()
+                recomputeShelves()
             }
         }
         // Pinned saved searches render as Home shelves; each reruns its saved
@@ -149,6 +185,7 @@ class HomeViewModel @Inject constructor(
 
     private var lastPinned: List<org.readaloud.app.domain.model.SavedSearch> = emptyList()
     private var pinnedJob: Job? = null
+
 
     private fun rebuildPinnedShelves(pinned: List<org.readaloud.app.domain.model.SavedSearch>) {
         pinnedJob?.cancel()
@@ -405,6 +442,25 @@ class HomeViewModel @Inject constructor(
      */
     private fun recomputeShelves() {
         _uiState.update { s ->
+            // Recommendation candidates: the accessible catalogue already in
+            // state (new releases feed + personal history). The engine is pure;
+            // no fetch happens per render.
+            val recCandidates = (s.newReleases + s.continueItems.map { it.book })
+                .distinctBy { org.readaloud.app.domain.model.RecommendationEngine.key(it) }
+            val recommendations = if (recCandidates.isEmpty()) {
+                emptyList()
+            } else {
+                org.readaloud.app.domain.model.RecommendationEngine.plan(
+                    recCandidates,
+                    org.readaloud.app.domain.model.RecommendationSignals(
+                        follows = lastFollows,
+                        preferredLanguages = preferredLanguages,
+                        completedKeys = finishedKeys,
+                        currentBookKey = lastCurrentKey,
+                        dismissedKeys = dismissedKeys,
+                    ),
+                )
+            }
             val shelves = buildList {
                 if (s.continueItems.isNotEmpty()) {
                     add(
@@ -435,6 +491,20 @@ class HomeViewModel @Inject constructor(
                             type = ShelfType.RECENTLY_AVAILABLE,
                             items = s.newReleases.map { ShelfItem(book = it) },
                             state = recentState,
+                        ),
+                    )
+                }
+                if (recommendations.isNotEmpty()) {
+                    add(
+                        Shelf(
+                            type = ShelfType.RECOMMENDED,
+                            items = recommendations.map { rec ->
+                                ShelfItem(
+                                    book = rec.book,
+                                    reasonLabel = reasonLabelFor(rec.reason),
+                                )
+                            },
+                            state = ShelfState.SUCCESS,
                         ),
                     )
                 }
@@ -474,7 +544,41 @@ class HomeViewModel @Inject constructor(
                     )
                 }
             }
-            s.copy(shelves = shelves)
+            s.copy(shelves = shelves, recommendations = recommendations)
+        }
+    }
+
+    /** Localized reason label for the recommendation card. */
+    private fun reasonLabelFor(reason: org.readaloud.app.domain.model.RecommendationReason): String =
+        when (reason) {
+            is org.readaloud.app.domain.model.RecommendationReason.FollowedAuthor ->
+                context.getString(R.string.rec_reason_author)
+            is org.readaloud.app.domain.model.RecommendationReason.FollowedNarrator ->
+                context.getString(R.string.rec_reason_narrator)
+            is org.readaloud.app.domain.model.RecommendationReason.FollowedGenre ->
+                context.getString(R.string.rec_reason_genre)
+            is org.readaloud.app.domain.model.RecommendationReason.FollowedSeries ->
+                context.getString(R.string.rec_reason_series)
+            is org.readaloud.app.domain.model.RecommendationReason.PreferredLanguage ->
+                context.getString(R.string.rec_reason_language)
+        }
+
+    /** Explicit "Not interested": suppresses and persists, undoable at once. */
+    fun dismissRecommendation(key: String) {
+        viewModelScope.launch {
+            dismissedKeys = dismissedKeys + key
+            val current = settingsRepository.settings.first().dismissedRecommendations
+            settingsRepository.setDismissedRecommendations((current + key).distinct())
+            recomputeShelves()
+        }
+    }
+
+    fun undoDismissRecommendation(key: String) {
+        viewModelScope.launch {
+            dismissedKeys = dismissedKeys - key
+            val current = settingsRepository.settings.first().dismissedRecommendations
+            settingsRepository.setDismissedRecommendations(current - key)
+            recomputeShelves()
         }
     }
 
