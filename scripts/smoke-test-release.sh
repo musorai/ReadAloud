@@ -47,6 +47,33 @@ else:
     print('NOTFOUND')"
 }
 
+wait_for() { # wait_for <text> <xml-out> [timeout_s] - poll the dump until the text appears
+  local text="$1" out="$2" timeout="${3:-12}" i=0
+  while [ "$i" -lt "$timeout" ]; do
+    dump "$out"
+    if grep -qF "$text" "$out"; then return 0; fi
+    sleep 1; i=$((i+1))
+  done
+  return 1
+}
+
+scroll_until_found() { # scroll_until_found <text> <xml-out> [max_swipes]
+  local text="$1" out="$2" max="${3:-8}" i=0
+  while [ "$i" -lt "$max" ]; do
+    dump "$out"
+    if grep -qF "$text" "$out"; then return 0; fi
+    $ADB shell input swipe 540 1700 540 800 300; sleep 1; i=$((i+1))
+  done
+  return 1
+}
+
+scroll_to_top() { # swipe down repeatedly to reach the top of a long column
+  local i
+  for i in 1 2 3 4 5 6 7 8; do
+    $ADB shell input swipe 540 800 540 1700 250; sleep 0.3
+  done
+}
+
 coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> "x y" or NOTFOUND
   python3 -I -c "
 import sys, re
@@ -96,24 +123,33 @@ check "search: field label after open" "Search audiobooks" /tmp/s2.xml
 echo "=== Flow 3: book detail ==="
 C=$(coords_of /tmp/s2.xml 'text="Search audiobooks"')
 tap_coords "$C"; sleep 1
-$ADB shell input text "count"; sleep 5
-dump /tmp/s3.xml
+$ADB shell input text "count"
+# The feed is network-bound; poll instead of sleeping a fixed window.
+wait_for "Count of Monte Cristo" /tmp/s3.xml 25 || dump /tmp/s3.xml
 check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" /tmp/s3.xml
 C=$(coords_of /tmp/s3.xml 'text="Count of Monte Cristo"')
-tap_coords "$C"; sleep 5
-dump /tmp/s4.xml
+tap_coords "$C"
+wait_for "Count of Monte Cristo" /tmp/s4.xml 15 || dump /tmp/s4.xml
 check "detail: title" "Count of Monte Cristo" /tmp/s4.xml
+# Phase 12's narrator row adds height: the chapters line and the action row
+# can sit below the fold. Scroll them into view instead of polling for them.
+scroll_until_found "chapters" /tmp/s4.xml 4
 check "detail: chapters count" "chapters" /tmp/s4.xml
 # Button reads "Play" fresh, "Resume" when a saved position exists - accept both
 C=$(coords_of /tmp/s4.xml 'text="Play"')
 [ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s4.xml 'text="Resume"')
+if [ "$C" = "NOTFOUND" ]; then
+  scroll_until_found "Play" /tmp/s4.xml 2 || scroll_until_found "Resume" /tmp/s4.xml 2
+  C=$(coords_of /tmp/s4.xml 'text="Play"')
+  [ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s4.xml 'text="Resume"')
+fi
 if [ "$C" != "NOTFOUND" ]; then echo "PASS: detail: play/resume button"; PASS=$((PASS+1)); else echo "FAIL: detail: play/resume button"; FAIL=$((FAIL+1)); fi
 check "detail: back arrow" 'content-desc="Back"' /tmp/s4.xml
 
 echo "=== Flow 4: play -> player ==="
-tap_coords "$C"; sleep 3
+tap_coords "$C"
+wait_for "Count of Monte Cristo" /tmp/s5.xml 12 || dump /tmp/s5.xml
 # notification permission dialog may appear AFTER the tap - check the post-tap dump
-dump /tmp/s5.xml
 C=$(coords_of /tmp/s5.xml 'text="Allow"')
 if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; dump /tmp/s5.xml; fi
 check "player: book title" "Count of Monte Cristo" /tmp/s5.xml
@@ -123,14 +159,15 @@ check_absent "player: bottom bar hidden (no Library tab)" 'text="Library"' /tmp/
 
 echo "=== Flow 5: player back -> detail ==="
 C=$(coords_of /tmp/s5.xml 'content-desc="Back"')
-tap_coords "$C"; sleep 3
-dump /tmp/s6.xml
+tap_coords "$C"
+sleep 2
+scroll_until_found "chapters" /tmp/s6.xml 4
 check "back on detail: chapters" "chapters" /tmp/s6.xml
 check "detail: bottom bar visible" 'text="Library"' /tmp/s6.xml
 
 echo "=== Flow 6: mini-player on search ==="
-$ADB shell input keyevent KEYCODE_BACK; sleep 3
-dump /tmp/s7.xml
+$ADB shell input keyevent KEYCODE_BACK
+wait_for "Count of Monte Cristo" /tmp/s7.xml 12 || dump /tmp/s7.xml
 check "mini-player: title shown" "Count of Monte Cristo" /tmp/s7.xml
 check "mini-player: play/pause control" 'content-desc="Pause"' /tmp/s7.xml
 C=$(python3 -I -c "
@@ -185,7 +222,9 @@ if curl -s -o /dev/null http://localhost:13378/; then
     C=$(coords_of /tmp/s13.xml 'content-desc="Settings"')
   fi
   tap_coords "$C"; sleep 3
-  dump /tmp/s14.xml
+  # Settings grew (shelf preferences, notification controls): scroll until the
+  # ABS section is on screen instead of assuming it is.
+  scroll_until_found "Audiobookshelf server" /tmp/s14.xml 8
   check "abs: section rendered" "Audiobookshelf server" /tmp/s14.xml
   # The soft keyboard covers lower fields after each input: dismiss it and
   # re-dump before every field so taps land on the field, not a key.
@@ -196,6 +235,12 @@ if curl -s -o /dev/null http://localhost:13378/; then
     dump /tmp/sf.xml
     local C
     C=$(coords_of /tmp/sf.xml "text=\"$1\"")
+    if [ "$C" = "NOTFOUND" ]; then
+      # The field may sit just below the fold after the keyboard dismiss.
+      $ADB shell input swipe 540 1500 540 900 300; sleep 1
+      dump /tmp/sf.xml
+      C=$(coords_of /tmp/sf.xml "text=\"$1\"")
+    fi
     if [ "$C" = "NOTFOUND" ]; then
       echo "FAIL: abs: field $1 not found"; FAIL=$((FAIL+1)); return
     fi
@@ -209,11 +254,15 @@ if curl -s -o /dev/null http://localhost:13378/; then
   $ADB shell input keyevent KEYCODE_BACK; sleep 1
   dump /tmp/s15.xml
   C=$(coords_of /tmp/s15.xml 'text="Connect"'); tap_coords "$C"; sleep 4
-  dump /tmp/s16.xml
+  scroll_until_found "Connected to" /tmp/s16.xml 5
   check "abs: connected" "Connected to" /tmp/s16.xml
   # Browse check without the fragile top bar: make the server the preferred
   # source via the settings chip, then read Home's new-releases feed, which
-  # resolves to the server's recently-added items.
+  # resolves to the server's recently-added items. The chip section sits near
+  # the top, so scroll back up first.
+  scroll_to_top
+  sleep 1
+  dump /tmp/s16.xml
   C=$(coords_of /tmp/s16.xml 'text="Audiobookshelf"')
   if [ "$C" = "NOTFOUND" ]; then
     echo "FAIL: abs: preferred-source chip not found"; FAIL=$((FAIL+1))
