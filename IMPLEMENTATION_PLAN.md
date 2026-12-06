@@ -57,8 +57,18 @@ discovery phases). Status:
   matches unlinked, provenance-cached results, query privacy (title/author
   only), migration 7->8. Tasks 16.2 (workKey linkage) and 16.3 (detail UI)
   remain, marked pending in the matrix.
-- **Phase 11 remaining deferrals:** shelf show/hide/reorder preferences and
-  See-all destinations (the Phase 15 full default order note applies).
+- **Phase 11: COMPLETE** - shelf show/hide/reorder preferences (settings
+  section, DEFAULT_SHELF_ORDER, hiding removes lanes but never data) and the
+  See-all destination for the paginated Recently Available lane (non-
+  paginated lanes deliberately offer none, stated by test).
+- **Phase 15: COMPLETE** - notifications shipped as opt-in master switch +
+  per-type mutes (notifications only; the feed keeps every event) + off/
+  daily/weekly digest cadence with a single synced periodic job. Settled
+  planner discretion (design doc section 10): the "New From Your Favourites"
+  shelf is NOT a separate lane - the Recommended lane subsumes it, since its
+  reason labels show exactly which follow produced each item and it reads the
+  same new-releases pool. A near-duplicate lane would be redundant UI, not
+  new signal.
 - **Checkpoint 2026-12-06 (late, second):** full instrumented suite 139/139
   green; unit 126 green; branch pushed. Optional remainder: 14.4 Wikimedia.
 
