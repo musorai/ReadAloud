@@ -366,6 +366,34 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
     }
 }
 
+/**
+ * Entity search fake: supports the server source by default (the only source
+ * with entity search today) and delegates to a real repository built against
+ * MockWebServer when a test wires one in.
+ */
+class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySearchRepository {
+    var delegate: org.readaloud.app.domain.repository.EntitySearchRepository? = null
+    var supportedSources: Set<BookSource> = setOf(BookSource.ABS_SERVER)
+
+    override fun supports(source: BookSource): Boolean =
+        delegate?.supports(source) ?: (source in supportedSources)
+
+    override suspend fun search(
+        query: String,
+        source: BookSource,
+    ): org.readaloud.app.domain.model.EntitySearchResults =
+        delegate?.search(query, source) ?: org.readaloud.app.domain.model.EntitySearchResults()
+
+    override suspend fun booksFor(
+        target: org.readaloud.app.domain.model.EntityRefTarget,
+    ): List<Book> = delegate?.booksFor(target) ?: emptyList()
+
+    fun resetAll() {
+        delegate = null
+        supportedSources = setOf(BookSource.ABS_SERVER)
+    }
+}
+
 class FakeSavedSearchRepository : org.readaloud.app.domain.repository.SavedSearchRepository {
     val searches = MutableStateFlow<List<org.readaloud.app.domain.model.SavedSearch>>(emptyList())
     private var idCounter = 0

@@ -183,4 +183,7 @@
     <string name="saved_search_rename_title">Rename saved search</string>
     <string name="saved_search_delete">Delete</string>
     <string name="common_ok">OK</string>
+    <string name="search_entity_partial">Some sources are unavailable</string>
+    <string name="entity_empty">No books found</string>
+    <string name="entity_unsupported">This source does not support entity pages</string>
 </resources>

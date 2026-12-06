@@ -84,14 +84,23 @@ class AbsClient @Inject constructor(
         api.libraries(base + "api/libraries")
     }
 
-    suspend fun items(libraryId: String, page: Int, limit: Int, sort: String, sortDesc: Boolean): AbsItemsResponse =
-        withAuthRetry { base ->
-            // The server reads `desc` ('1'/'0'), NOT `sortDesc`; sending sortDesc is
-            // silently ignored and the sort direction stays ascending (v0.0.13 fix).
-            api.items(
-                base + "api/libraries/$libraryId/items?limit=$limit&page=$page&sort=$sort&desc=${if (sortDesc) 1 else 0}",
-            )
-        }
+    suspend fun items(
+        libraryId: String,
+        page: Int,
+        limit: Int,
+        sort: String,
+        sortDesc: Boolean,
+        filter: String? = null,
+    ): AbsItemsResponse = withAuthRetry { base ->
+        // The server reads `desc` ('1'/'0'), NOT `sortDesc`; sending sortDesc is
+        // silently ignored and the sort direction stays ascending (v0.0.13 fix).
+        // `filter` uses the server's dot syntax (verified 2026-12-06):
+        // filter=authors.<id>, series.<id>, narrators.<name>, genres.<genre>.
+        val filterPart = if (filter != null) "&filter=${filter.encodeUrlComponent()}" else ""
+        api.items(
+            base + "api/libraries/$libraryId/items?limit=$limit&page=$page&sort=$sort&desc=${if (sortDesc) 1 else 0}$filterPart",
+        )
+    }
 
     suspend fun search(libraryId: String, query: String): AbsSearchResponse = withAuthRetry { base ->
         api.search(base + "api/libraries/$libraryId/search?q=${query.encodeUrlComponent()}")

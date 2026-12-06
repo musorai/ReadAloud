@@ -62,6 +62,9 @@ object SearchTags {
     const val SAVE_CONFIRM = "search.saveConfirm"
     const val ERROR_TEXT = "search.errorText"
     const val EMPTY_TEXT = "search.emptyText"
+    const val ENTITY_SECTION = "search.entitySection"
+    const val ENTITY_CHIP = "search.entityChip"
+    const val ENTITY_FAILURE = "search.entityFailure"
 }
 
 /**
@@ -73,6 +76,7 @@ object SearchTags {
 fun SearchScreen(
     viewModel: SearchViewModel,
     onBookClick: (Book) -> Unit,
+    onEntityClick: (org.readaloud.app.domain.model.EntityRef) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -110,6 +114,17 @@ fun SearchScreen(
                     )
                 }
             }
+        }
+
+        // Phase 12: entity groups from the active text query (only sources with
+        // entity search populate this); a failing source shows a notice and the
+        // rest of the results survive.
+        val entityResults = state.entityResults
+        if (entityResults != null && (!entityResults.isEmpty || entityResults.failures.isNotEmpty())) {
+            EntitySections(
+                results = entityResults,
+                onEntityClick = onEntityClick,
+            )
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -254,6 +269,93 @@ private fun BookRow(
                 ),
                 tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+/**
+ * Phase 12: entity groups from a text query (product doc section 4.1). Chips
+ * carry the provider-scoped identity; tapping one opens the entity page. A
+ * failing source shows a notice instead of vanishing silently.
+ */
+@Composable
+private fun EntitySections(
+    results: org.readaloud.app.domain.model.EntitySearchResults,
+    onEntityClick: (org.readaloud.app.domain.model.EntityRef) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        EntityChipRow(
+            labelRes = R.string.following_type_authors,
+            kind = org.readaloud.app.domain.model.EntityPageKind.AUTHOR,
+            refs = results.authors,
+            onEntityClick = onEntityClick,
+        )
+        EntityChipRow(
+            labelRes = R.string.following_type_series,
+            kind = org.readaloud.app.domain.model.EntityPageKind.SERIES,
+            refs = results.series,
+            onEntityClick = onEntityClick,
+        )
+        EntityChipRow(
+            labelRes = R.string.following_type_narrators,
+            kind = org.readaloud.app.domain.model.EntityPageKind.NARRATOR,
+            refs = results.narrators,
+            onEntityClick = onEntityClick,
+        )
+        EntityChipRow(
+            labelRes = R.string.following_type_genres,
+            kind = org.readaloud.app.domain.model.EntityPageKind.GENRE,
+            refs = results.genres,
+            onEntityClick = onEntityClick,
+        )
+        if (results.failures.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.search_entity_partial),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(SearchTags.ENTITY_FAILURE),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EntityChipRow(
+    labelRes: Int,
+    kind: org.readaloud.app.domain.model.EntityPageKind,
+    refs: List<org.readaloud.app.domain.model.EntityRef>,
+    onEntityClick: (org.readaloud.app.domain.model.EntityRef) -> Unit,
+) {
+    if (refs.isEmpty()) return
+    Column {
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .padding(start = 16.dp, top = 8.dp)
+                .testTag("${SearchTags.ENTITY_SECTION}.${kind.name}"),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(refs) { ref ->
+                FilterChip(
+                    selected = false,
+                    onClick = { onEntityClick(ref) },
+                    label = {
+                        Text(
+                            text = if (ref.count > 0) "${ref.name} (${ref.count})" else ref.name,
+                            maxLines = 1,
+                        )
+                    },
+                    modifier = Modifier.testTag(
+                        "${SearchTags.ENTITY_CHIP}.${kind.name}.${ref.source.name}.${ref.id}",
+                    ),
+                )
+            }
         }
     }
 }

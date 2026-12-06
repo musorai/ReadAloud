@@ -1,0 +1,91 @@
+package org.readaloud.app.ui.screens.entity
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URLDecoder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntityPageKind
+import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.FollowRepository
+import javax.inject.Inject
+
+data class EntityUiState(
+    val loading: Boolean = true,
+    val books: List<Book> = emptyList(),
+    val isFollowed: Boolean = false,
+    /** True when the source does not support entity pages (never silently broadened). */
+    val unsupported: Boolean = false,
+)
+
+/**
+ * Phase 12: an entity page (author / series / narrator / genre). Books come
+ * from the source's own filter vocabulary; the follow state is provider-scoped
+ * (kind + source + id), so same-name entities on other sources stay separate.
+ */
+@HiltViewModel
+class EntityViewModel @Inject constructor(
+    private val entitySearchRepository: EntitySearchRepository,
+    private val followRepository: FollowRepository,
+    savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+
+    val kind: EntityPageKind =
+        EntityPageKind.fromStored(savedStateHandle["kind"]) ?: EntityPageKind.AUTHOR
+    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+        .getOrDefault(BookSource.ABS_SERVER)
+    val id: String = decode(savedStateHandle["entityId"])
+    val name: String = decode(savedStateHandle["entityName"])
+
+    private val target = EntityRefTarget(kind, source, id, name)
+
+    private val _uiState = MutableStateFlow(EntityUiState())
+    val uiState: StateFlow<EntityUiState> = _uiState.asStateFlow()
+
+    init {
+        if (!entitySearchRepository.supports(source)) {
+            _uiState.update { it.copy(loading = false, unsupported = true) }
+        } else {
+            viewModelScope.launch {
+                val books = entitySearchRepository.booksFor(target)
+                _uiState.update { it.copy(loading = false, books = books) }
+            }
+        }
+        viewModelScope.launch {
+            followRepository.observeFollows().collect { follows ->
+                _uiState.update {
+                    it.copy(
+                        isFollowed = follows.any { f ->
+                            f.source == source &&
+                                f.externalId == id &&
+                                f.type == org.readaloud.app.domain.model.FollowEntityType.fromStored(kind.name)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleFollow() {
+        val followType = org.readaloud.app.domain.model.FollowEntityType.fromStored(kind.name) ?: return
+        val followed = _uiState.value.isFollowed
+        viewModelScope.launch {
+            if (followed) {
+                followRepository.unfollow(followType, source, id)
+            } else {
+                followRepository.follow(followType, source, id, name)
+            }
+        }
+    }
+
+    private fun decode(value: String?): String =
+        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
+}

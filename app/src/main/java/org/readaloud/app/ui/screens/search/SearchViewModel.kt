@@ -54,6 +54,12 @@ data class SearchUiState(
     val browseSort: BrowseSort = BrowseSort.NEWEST,
     /** A server URL is configured; the dropdown offers the server source only then. */
     val serverConfigured: Boolean = false,
+    /**
+     * Entity-grouped results for the active text query (Phase 12), null when the
+     * source has no entity search or the query is not a text search. Failures are
+     * carried per source; a failing source never blanks the others.
+     */
+    val entityResults: org.readaloud.app.domain.model.EntitySearchResults? = null,
 ) {
     fun isBookmarked(book: Book) = bookmarkKey(book) in bookmarkedKeys
 
@@ -126,6 +132,7 @@ class SearchViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val savedSearchRepository: org.readaloud.app.domain.repository.SavedSearchRepository,
+    private val entitySearchRepository: org.readaloud.app.domain.repository.EntitySearchRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -194,7 +201,9 @@ class SearchViewModel @Inject constructor(
     /** Closes the field and returns to the unfiltered browse list. */
     fun closeSearch() {
         searchJob?.cancel()
-        _uiState.update { it.copy(searchVisible = false, query = "", activeGenres = emptySet()) }
+        _uiState.update {
+            it.copy(searchVisible = false, query = "", activeGenres = emptySet(), entityResults = null)
+        }
         searchJob = viewModelScope.launch { loadNewReleases() }
     }
 
@@ -393,10 +402,17 @@ class SearchViewModel @Inject constructor(
 
     private suspend fun search(query: String) {
         _uiState.update {
-            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenres = emptySet())
+            it.copy(
+                status = SearchStatus.Loading,
+                errorKind = null,
+                books = emptyList(),
+                activeGenres = emptySet(),
+                entityResults = null,
+            )
         }
+        val source = _uiState.value.source
         runCatching {
-            bookRepository.search(SearchQuery(query = query, source = _uiState.value.source))
+            bookRepository.search(SearchQuery(query = query, source = source))
         }.onSuccess { books ->
             _uiState.update {
                 it.copy(
@@ -409,11 +425,23 @@ class SearchViewModel @Inject constructor(
         }.onFailure { e ->
             _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
         }
+        // Entity search rides the same cancellable job: a newer query (debounce
+        // or source switch) cancels this one, so the newest query always wins.
+        if (entitySearchRepository.supports(source)) {
+            val entityResults = entitySearchRepository.search(query, source)
+            _uiState.update { it.copy(entityResults = entityResults) }
+        }
     }
 
     private suspend fun loadNewReleases() {
         _uiState.update {
-            it.copy(status = SearchStatus.Loading, errorKind = null, books = emptyList(), activeGenres = emptySet())
+            it.copy(
+                status = SearchStatus.Loading,
+                errorKind = null,
+                books = emptyList(),
+                activeGenres = emptySet(),
+                entityResults = null,
+            )
         }
         runCatching {
             bookRepository.getNewReleases(_uiState.value.source)

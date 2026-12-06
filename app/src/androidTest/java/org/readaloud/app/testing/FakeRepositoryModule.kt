@@ -59,6 +59,11 @@ object FakeRepositoryModule {
     fun provideSavedSearchRepository(): org.readaloud.app.domain.repository.SavedSearchRepository =
         FakeHolder.savedSearchRepository
 
+    @Provides
+    @Singleton
+    fun provideEntitySearchRepository(): org.readaloud.app.domain.repository.EntitySearchRepository =
+        FakeHolder.entitySearchRepository
+
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
     // replaced by this module in tests).
@@ -97,10 +102,12 @@ object FakeHolder {
     val serverCopyRepository = FakeServerCopyRepository()
     val followRepository = FakeFollowRepository()
     val savedSearchRepository = FakeSavedSearchRepository()
+    val entitySearchRepository = FakeEntitySearchRepository()
 
     fun reset() {
         followRepository.resetAll()
         savedSearchRepository.resetAll()
+        entitySearchRepository.resetAll()
         bookRepository.run {
             books.clear()
             books.addAll(org.readaloud.app.testing.fakeBooks)

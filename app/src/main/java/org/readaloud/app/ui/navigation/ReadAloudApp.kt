@@ -40,6 +40,7 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
+import org.readaloud.app.ui.screens.entity.EntityScreen
 import org.readaloud.app.ui.screens.following.FollowingScreen
 import org.readaloud.app.ui.screens.home.HomeScreen
 import org.readaloud.app.ui.screens.library.LibraryScreen
@@ -152,7 +153,9 @@ fun ReadAloudApp(
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings || isFollowing || isSavedSearches) {
+                        if (isDetail || isSettings || isFollowing || isSavedSearches ||
+                            currentRoute == Screen.Entity.route
+                        ) {
                             IconButton(
                                 onClick = { navController.popBackStack() },
                                 modifier = Modifier.testTag("nav.back"),
@@ -255,6 +258,11 @@ fun ReadAloudApp(
                 SearchScreen(
                     viewModel = searchViewModel,
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onEntityClick = { ref ->
+                        navController.navigate(
+                            Screen.Entity.createRoute(ref.kind.name, ref.source.name, ref.id, ref.name),
+                        )
+                    },
                 )
             }
             composable(Screen.Library.route) {
@@ -269,6 +277,17 @@ fun ReadAloudApp(
             }
             composable(Screen.Following.route) {
                 FollowingScreen(onBack = { navController.popBackStack() })
+            }
+            composable(
+                route = Screen.Entity.route,
+                arguments = listOf(
+                    navArgument("kind") { type = NavType.StringType },
+                    navArgument("source") { type = NavType.StringType },
+                    navArgument("entityId") { type = NavType.StringType },
+                    navArgument("entityName") { type = NavType.StringType },
+                ),
+            ) {
+                EntityScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
             }
             composable(Screen.SavedSearches.route) {
                 SavedSearchesScreen(

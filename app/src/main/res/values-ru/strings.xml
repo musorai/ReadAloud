@@ -183,4 +183,7 @@
     <string name="saved_search_rename_title">Переименовать сохранённый поиск</string>
     <string name="saved_search_delete">Удалить</string>
     <string name="common_ok">ОК</string>
+    <string name="search_entity_partial">Некоторые источники недоступны</string>
+    <string name="entity_empty">Книги не найдены</string>
+    <string name="entity_unsupported">Этот источник не поддерживает страницы сущностей</string>
 </resources>

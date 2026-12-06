@@ -1,0 +1,89 @@
+package org.readaloud.app.data.repository
+
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.data.remote.abs.AbsConnectionManager
+import org.readaloud.app.data.remote.abs.AbsEntityMapper
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntityPageKind
+import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.EntitySearchFailure
+import org.readaloud.app.domain.model.EntitySearchResults
+import org.readaloud.app.domain.model.SourceCapabilityRegistry
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+
+/**
+ * Entity search over the sources that support it. Today that is the user's
+ * Audiobookshelf server (verified reuse surface, plan Task 10.7): the search
+ * envelope's entity groups map to provider-scoped refs, and entity pages read
+ * through the server's items filter (filter=authors.<id> & friends). A failing
+ * source is recorded in [EntitySearchResults.failures]; other sources survive.
+ */
+@Singleton
+class EntitySearchRepositoryImpl @Inject constructor(
+    private val client: AbsClient,
+    private val connectionManager: AbsConnectionManager,
+    private val settingsRepository: SettingsRepository,
+) : EntitySearchRepository {
+
+    override fun supports(source: BookSource): Boolean =
+        SourceCapabilityRegistry.of(source).supportsEntitySearch
+
+    override suspend fun search(query: String, source: BookSource): EntitySearchResults {
+        if (!supports(source)) return EntitySearchResults()
+        return runCatching {
+            val libraryId = effectiveLibraryId() ?: return EntitySearchResults(
+                failures = listOf(EntitySearchFailure(source, "No library selected")),
+            )
+            AbsEntityMapper.searchResults(client.search(libraryId, query))
+        }.fold(
+            onSuccess = { it },
+            onFailure = { EntitySearchResults(failures = listOf(EntitySearchFailure(source, it.message ?: "Search failed"))) },
+        )
+    }
+
+    override suspend fun booksFor(target: EntityRefTarget): List<Book> {
+        if (!supports(target.source)) return emptyList()
+        val filter = when (target.kind) {
+            // The server filter uses the dot syntax; names are URL-encoded with
+            // the whole filter value (AbsClient.items).
+            EntityPageKind.AUTHOR -> "authors.${target.id}"
+            EntityPageKind.SERIES -> "series.${target.id}"
+            EntityPageKind.NARRATOR -> "narrators.${target.name}"
+            EntityPageKind.GENRE -> "genres.${target.name}"
+        }
+        val libraryId = effectiveLibraryId() ?: return emptyList()
+        return runCatching {
+            client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true, filter = filter)
+                .results
+                .map { item ->
+                    val meta = item.media?.metadata ?: item.mediaMetadata
+                    Book(
+                        id = item.id,
+                        source = target.source,
+                        title = meta?.title ?: item.id,
+                        author = meta?.authorName.orEmpty(),
+                        coverUrl = client.coverUrl(item.id),
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun effectiveLibraryId(): String? {
+        val state = connectionManager.state.value
+        state.libraries.firstOrNull { it.id.isNotBlank() }?.let { return it.id }
+        val stored = settingsRepository.settings.first().absLibraryId
+        if (stored.isNotBlank()) return stored
+        connectionManager.refreshLibraries()
+        return connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }?.id
+            ?: settingsRepository.settings.first().absLibraryId.ifBlank { null }
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 50
+    }
+}

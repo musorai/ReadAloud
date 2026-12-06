@@ -1,0 +1,212 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.MediumTest
+import androidx.test.platform.app.InstrumentationRegistry
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.prefs.AndroidSecretCipher
+import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.remote.abs.AbsApi
+import org.readaloud.app.data.remote.abs.AbsBookRepository
+import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.data.remote.abs.AbsConnectionManager
+import org.readaloud.app.data.remote.abs.AbsHostHolder
+import org.readaloud.app.data.remote.abs.AbsTokenHolder
+import org.readaloud.app.data.repository.EntitySearchRepositoryImpl
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.entity.EntityTags
+import org.readaloud.app.ui.screens.search.SearchTags
+import retrofit2.Retrofit
+import androidx.room.Room
+
+/**
+ * E2E: Phase 12 entity search. The ABS stack is built locally against
+ * MockWebServer (same pattern as SearchAbsE2ETest); the app runs on the fake
+ * graph with the real entity search wired in as the fake's delegate.
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+@MediumTest
+class EntitySearchE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setup() {
+        FakeHolder.reset()
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    private fun absStack(): Pair<AbsClient, AbsConnectionManager> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dataStore = InMemoryPreferencesDataStore()
+        kotlinx.coroutines.runBlocking {
+            dataStore.updateData {
+                it.toMutablePreferences().apply {
+                    this[stringPreferencesKey("abs_url")] = server.url("/").toString()
+                }
+            }
+        }
+        val tokenHolder = AbsTokenHolder()
+        val hostHolder = AbsHostHolder()
+        val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
+        val json = Json { ignoreUnknownKeys = true }
+        val ok = OkHttpClient.Builder().build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(ok)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val manager = AbsConnectionManager(
+            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+        )
+        return client to manager
+    }
+
+    private fun wireAbsRepositories() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ReadAloudDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val (client, manager) = absStack()
+        FakeHolder.bookRepository.absDelegate =
+            AbsBookRepository(client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao())
+        FakeHolder.entitySearchRepository.delegate =
+            EntitySearchRepositoryImpl(client, manager, FakeHolder.settingsRepository)
+    }
+
+    /** Path-based dispatcher: /search answers the entity-grouped envelope; filtered /items answers entity books. */
+    private fun seedGroups(searchStatus: Int = 200) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("/search") && searchStatus != 200 ->
+                        MockResponse().setResponseCode(searchStatus)
+                    path.contains("/search") -> MockResponse()
+                        .setBody(
+                            """
+                            {"book":[{"libraryItem":{"id":"li1","media":{"metadata":{"title":"Grouped Book","authorName":"Author One"}}}}],
+                             "narrators":[],"tags":[],
+                             "genres":[{"name":"Fantasy","numItems":4}],
+                             "series":[{"series":{"id":"s1","name":"Test Series"},"books":[{"id":"b1"}]}],
+                             "authors":[{"id":"a1","name":"Author One","numBooks":2}]}
+                            """.trimIndent(),
+                        )
+                        .setHeader("Content-Type", "application/json")
+                    path.contains("filter=authors.a1") -> MockResponse()
+                        .setBody(
+                            """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One"}}}],"total":1,"limit":50,"page":0}""",
+                        )
+                        .setHeader("Content-Type", "application/json")
+                    else -> MockResponse()
+                        .setBody("""{"results":[],"total":0,"limit":20,"page":0}""")
+                        .setHeader("Content-Type", "application/json")
+                }
+            }
+        }
+    }
+
+    private fun goToAbsSearch(query: String, searchStatus: Int = 200) {
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+        )
+        wireAbsRepositories()
+        seedGroups(searchStatus)
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput(query)
+    }
+
+    @Test
+    fun entityChipsRenderAndOpenTheEntityPage() {
+        goToAbsSearch("author one")
+        // Book results and the entity groups come from the same envelope.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_SECTION}.AUTHOR").assertExists()
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_SECTION}.SERIES").assertExists()
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_SECTION}.GENRE").assertExists()
+
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a1").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        // The page loads through the server's author filter and offers the follow.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${EntityTags.BOOK_ROW}.ABS_SERVER.li9")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(EntityTags.FOLLOW).performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            FakeHolder.followRepository.follows.value.size == 1
+        }
+        val follow = FakeHolder.followRepository.follows.value.single()
+        assertEquals("a1", follow.externalId)
+        assertEquals("Author One", follow.displayName)
+    }
+
+    @Test
+    fun failingSourceSurfacesANoticeWithoutHidingResults() {
+        goToAbsSearch("author one", searchStatus = 500)
+        // The dispatcher fails /search with 500: book search errors, and the
+        // entity fan-out records the failure instead of crashing or blanking.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT)
+                .fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithTag(SearchTags.ENTITY_FAILURE)
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        // Entity failure notice is present (books error state may accompany it).
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(SearchTags.ENTITY_FAILURE)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+}

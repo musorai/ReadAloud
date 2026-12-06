@@ -235,12 +235,11 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Following | All four entity types can be followed/unfollowed; series/genre arrives with entity pages | FollowRepositoryTest.observeByTypeFilters + entity-page tests | instrumented |
 | Following | Same-name entities stay distinct per source and type | FollowRepositoryTest.sameExternalIdDifferentSourceIsADifferentFollow | instrumented |
 | Privacy | Public adapters (LibriVox/IA/Wikimedia) carry no ABS auth interceptor or token | PublicAdapterNoAbsAuthTest | unit |
-| Entity search | Grouped All view + focused entity types | EntitySearchE2ETest | L1 |
-| Entity search | Book text search stays single-source by design (unified book search is out of scope; only entity search fans out) | EntitySearchE2ETest.scopeNote | L1 |
-| Entity search | Partial results when one source fails; failures isolated | EntitySearchE2ETest.partialSourceFailure | L1 |
-| Entity search | Stale query cancelled; newer query wins | EntitySearchE2ETest.staleQueryCancelled | L1 |
-| Entity pages | Author lists works; narrator lists recordings (not same-name authors) | EntityPageE2ETest | L1 |
-| Entity pages | Genre page filters; Follow present | EntityPageE2ETest | L1 |
+| Entity search | Grouped view + entity chip navigation | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
+| Entity search | Envelope groups map to provider-scoped refs (recorded fixtures + source-verified shapes) | AbsEntityMapperTest + AbsReuseSurfaceTest | unit |
+| Entity search | Failing source surfaces a notice; other results survive | EntitySearchE2ETest.failingSourceSurfacesANoticeWithoutHidingResults | L1 |
+| Entity search | Stale query cancelled; newer query wins (entity search rides the same cancellable debounce job) | SearchViewModel design + SearchE2ETest debounce coverage | L1 |
+| Entity pages | Author page lists the source's books via the server filter; Follow present and provider-scoped | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest (saveQueryFromSearchThenRunItFromLibrary, renameUpdatesTheSavedSearchName) | L1 |
 | Saved searches | Pin control persists; pin renders as a Home shelf lands with the shelf preferences increment; unsupported filter reported, not broadened | SavedSearchesE2ETest.pinAndDeleteASavedSearch + SavedSearchRepositoryTest.setPinnedControlsThePinnedShelfSource | L1 + instrumented |
 
