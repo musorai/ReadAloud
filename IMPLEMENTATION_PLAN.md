@@ -42,8 +42,25 @@ discovery phases). Status:
   suppression, explicit reversible skip with snackbar undo). Deferred with
   reasons in docs/e2e-testing.md: preferred-language edition selection,
   offline shelf caching, progress-denominator labelling.
-- **Phases 15, 16: NOT STARTED.** Recommendations/updates and enrichment
-  remain, each with its migration, repositories, screens, and E2E tests.
+- **Phase 15: DONE (core)** - pure RecommendationEngine (grounded reasons
+  from follows/languages, provider-scoped matching, suppression of
+  current/completed/dismissed, workKey-vs-recording dedupe with no
+  title/author merge, diversity caps) + the Recommended lane with
+  "Not interested" dismiss and snackbar undo. Your Updates: migration 6->7
+  (update_events, deterministic ids), UpdateScanner (first-scan flood
+  suppression via baseline, post-baseline emission, idempotent rescans),
+  12h WorkManager scan scheduled from Application, and the in-app feed
+  (reasons, mark-all-seen, dismiss, tap-to-open). Deferred: digest opt-in
+  and per-type notification controls; New From Your Favourites shelf.
+- **Phase 16: Task 16.1 DONE** - opt-in enrichment (default off; no request
+  while disabled), Open Library lookup with exact-match linking, ambiguous
+  matches unlinked, provenance-cached results, query privacy (title/author
+  only), migration 7->8. Tasks 16.2 (workKey linkage) and 16.3 (detail UI)
+  remain, marked pending in the matrix.
+- **Phase 11 remaining deferrals:** shelf show/hide/reorder preferences and
+  See-all destinations (the Phase 15 full default order note applies).
+- **Checkpoint 2026-12-06 (late, second):** full instrumented suite 139/139
+  green; unit 126 green; branch pushed. Optional remainder: 14.4 Wikimedia.
 
 Checkpoint 2026-12-06 (late): unit suite 104 green; full instrumented suite
 112 tests with the single known load flake (playPauseAndSpeed, green in
