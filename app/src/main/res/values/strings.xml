@@ -160,4 +160,14 @@
     <string name="library_server_badge_copying">Copying to server</string>
     <string name="library_server_badge_copied">On your server</string>
     <string name="library_server_badge_failed">Copy failed - tap to retry</string>
+    <string name="following_title">Following</string>
+    <string name="following_empty">You are not following anything yet</string>
+    <string name="following_unfollow">Unfollow</string>
+    <string name="following_type_authors">Authors</string>
+    <string name="following_type_series">Series</string>
+    <string name="following_type_narrators">Narrators</string>
+    <string name="following_type_genres">Genres</string>
+    <string name="library_following">Following</string>
+    <string name="detail_follow">Follow</string>
+    <string name="detail_unfollow">Unfollow</string>
 </resources>

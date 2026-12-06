@@ -160,4 +160,14 @@
     <string name="library_server_badge_copying">Копируется на сервер</string>
     <string name="library_server_badge_copied">На вашем сервере</string>
     <string name="library_server_badge_failed">Ошибка копирования - нажмите для повтора</string>
+    <string name="following_title">Подписки</string>
+    <string name="following_empty">Пока нет подписок</string>
+    <string name="following_unfollow">Отписаться</string>
+    <string name="following_type_authors">Авторы</string>
+    <string name="following_type_series">Серии</string>
+    <string name="following_type_narrators">Чтецы</string>
+    <string name="following_type_genres">Жанры</string>
+    <string name="library_following">Подписки</string>
+    <string name="detail_follow">Подписаться</string>
+    <string name="detail_unfollow">Отписаться</string>
 </resources>

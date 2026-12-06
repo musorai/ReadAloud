@@ -40,6 +40,7 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
+import org.readaloud.app.ui.screens.following.FollowingScreen
 import org.readaloud.app.ui.screens.home.HomeScreen
 import org.readaloud.app.ui.screens.library.LibraryScreen
 import org.readaloud.app.ui.screens.miniplayer.MiniPlayer
@@ -78,7 +79,8 @@ fun ReadAloudApp(
     val isPlayer = currentRoute == Screen.Player.route
     val isSettings = currentRoute == Screen.Settings.route
     val isDetail = currentRoute == Screen.BookDetail.route
-    val showBottomBar = !isPlayer && !isSettings
+    val isFollowing = currentRoute == Screen.Following.route
+    val showBottomBar = !isPlayer && !isSettings && !isFollowing
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -139,13 +141,14 @@ fun ReadAloudApp(
                                     Screen.Search.route -> stringResource(R.string.nav_search)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
+                                    Screen.Following.route -> stringResource(R.string.following_title)
                                     else -> stringResource(R.string.app_name)
                                 }
                             )
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings) {
+                        if (isDetail || isSettings || isFollowing) {
                             IconButton(
                                 onClick = { navController.popBackStack() },
                                 modifier = Modifier.testTag("nav.back"),
@@ -253,10 +256,14 @@ fun ReadAloudApp(
             composable(Screen.Library.route) {
                 LibraryScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onFollowingClick = { navController.navigate(Screen.Following.route) },
                 )
             }
             composable(Screen.Settings.route) {
                 SettingsScreen()
+            }
+            composable(Screen.Following.route) {
+                FollowingScreen(onBack = { navController.popBackStack() })
             }
             composable(
                 route = Screen.BookDetail.route,

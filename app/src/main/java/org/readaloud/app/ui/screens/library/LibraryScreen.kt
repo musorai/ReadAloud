@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ object LibraryTags {
     const val CHAPTER_LABEL = "library.chapterLabel"
     const val DOWNLOAD_BADGE = "library.downloadBadge"
     const val SERVER_BADGE = "library.serverBadge"
+    const val FOLLOWING = "library.following"
 }
 
 /**
@@ -64,24 +66,38 @@ object LibraryTags {
 @Composable
 fun LibraryScreen(
     onBookClick: (Book) -> Unit,
+    onFollowingClick: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selectedTab) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text(stringResource(R.string.library_tab_all)) },
-                modifier = Modifier.testTag(LibraryTags.TAB_ALL),
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text(stringResource(R.string.library_tab_downloaded)) },
-                modifier = Modifier.testTag(LibraryTags.TAB_DOWNLOADED),
-            )
+        // Phase 12: Following entry sits beside the tabs; it manages followed
+        // authors/series/narrators/genres (pushed screen, own back arrow).
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TabRow(
+                selectedTabIndex = selectedTab,
+                modifier = Modifier.weight(1f),
+            ) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = { Text(stringResource(R.string.library_tab_all)) },
+                    modifier = Modifier.testTag(LibraryTags.TAB_ALL),
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = { Text(stringResource(R.string.library_tab_downloaded)) },
+                    modifier = Modifier.testTag(LibraryTags.TAB_DOWNLOADED),
+                )
+            }
+            TextButton(
+                onClick = onFollowingClick,
+                modifier = Modifier.testTag(LibraryTags.FOLLOWING),
+            ) {
+                Text(stringResource(R.string.library_following))
+            }
         }
 
         if (selectedTab == 0) {

@@ -39,6 +39,8 @@ data class BookDetailUiState(
     val showDestinationSheet: Boolean = false,
     /** Copy state of this book on the server, null when never copied. */
     val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
+    /** Followed entities for this book's provider, keyed "TYPE" (AUTHOR/NARRATOR). */
+    val followedKinds: Set<String> = emptySet(),
 )
 
 @HiltViewModel
@@ -49,6 +51,7 @@ class BookDetailViewModel @Inject constructor(
     private val chapterDao: ChapterDao,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
+    private val followRepository: org.readaloud.app.domain.repository.FollowRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -87,7 +90,54 @@ class BookDetailViewModel @Inject constructor(
                 _uiState.update { it.copy(copyStatus = copies.firstOrNull { c -> c.bookKey == bookKey }?.status) }
             }
         }
+        // Phase 12: which follow kinds (author/narrator of this book) are active.
+        viewModelScope.launch {
+            followRepository.observeFollows().collect { follows ->
+                _uiState.update {
+                    it.copy(
+                        followedKinds = follows
+                            .filter { f -> f.source == source && f.type in FOLLOWABLE_KINDS }
+                            .map { it.type.name }
+                            .toSet(),
+                    )
+                }
+            }
+        }
     }
+
+    private companion object {
+        val FOLLOWABLE_KINDS = setOf(
+            org.readaloud.app.domain.model.FollowEntityType.AUTHOR,
+            org.readaloud.app.domain.model.FollowEntityType.NARRATOR,
+        )
+    }
+
+    /**
+     * Toggle the follow for this book's author or narrator. The external id is
+     * the display name within this provider: provider-scoped, so no cross-source
+     * merge is possible. Entity pages (later phases) replace provisional name
+     * keys with provider ids where the catalogue exposes them.
+     */
+    fun toggleFollow(kind: org.readaloud.app.domain.model.FollowEntityType) {
+        val book = _uiState.value.details?.book ?: return
+        val displayName = when (kind) {
+            org.readaloud.app.domain.model.FollowEntityType.AUTHOR -> book.author
+            org.readaloud.app.domain.model.FollowEntityType.NARRATOR -> book.narrator ?: return
+            else -> return
+        }
+        if (displayName.isBlank()) return
+        val followed = kind.name in _uiState.value.followedKinds
+        viewModelScope.launch {
+            if (followed) {
+                followRepository.unfollow(kind, source, displayName)
+            } else {
+                followRepository.follow(kind, source, displayName, displayName)
+            }
+        }
+    }
+
+    fun isFollowed(kind: org.readaloud.app.domain.model.FollowEntityType): Boolean =
+        kind.name in _uiState.value.followedKinds
 
     private val bookKey: String get() = "${source.name}:$bookId"
 

@@ -315,7 +315,7 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
 }
 
 class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepository {
-    private val follows = MutableStateFlow<List<org.readaloud.app.domain.model.Follow>>(emptyList())
+    val follows = MutableStateFlow<List<org.readaloud.app.domain.model.Follow>>(emptyList())
 
     override fun observeFollows(): Flow<List<org.readaloud.app.domain.model.Follow>> = follows
 

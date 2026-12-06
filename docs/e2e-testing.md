@@ -228,9 +228,12 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Area | Control / behaviour | Test | Level |
 |---|---|---|---|
 | Following | Follow/unfollow persists; management view in Library | FollowingE2ETest | L1 |
-| Following | All four entity types (author, series, narrator, genre) can be followed/unfollowed and persist | FollowingE2ETest.allEntityTypes | L1 |
-| Following | Same-name entities stay distinct (provider-scoped identity) | FollowingE2ETest.sameNameDistinct | L1 |
-| Following | Unfollow keeps books/history/downloads | FollowingE2ETest.unfollowKeepsData | L1 |
+| Following | Repository contract: idempotent re-follow, provider-scoped identity, per-type observation | FollowRepositoryTest | instrumented |
+| Following | Empty state when nothing followed | FollowingE2ETest.followingEmptyStateShowsWhenNothingFollowed | L1 |
+| Following | Toggling the author star off in detail removes the follow | FollowingE2ETest.togglingAuthorOffInDetailRemovesTheFollow | L1 |
+| Saved searches | Repository contract: save/rerun/edit/delete/pin; corrupted query skipped | SavedSearchRepositoryTest | instrumented |
+| Following | All four entity types can be followed/unfollowed; series/genre arrives with entity pages | FollowRepositoryTest.observeByTypeFilters + entity-page tests | instrumented |
+| Following | Same-name entities stay distinct per source and type | FollowRepositoryTest.sameExternalIdDifferentSourceIsADifferentFollow | instrumented |
 | Privacy | Public adapters (LibriVox/IA/Wikimedia) carry no ABS auth interceptor or token | PublicAdapterNoAbsAuthTest | unit |
 | Entity search | Grouped All view + focused entity types | EntitySearchE2ETest | L1 |
 | Entity search | Book text search stays single-source by design (unified book search is out of scope; only entity search fans out) | EntitySearchE2ETest.scopeNote | L1 |

@@ -15,6 +15,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,6 +53,8 @@ object BookDetailTags {
     const val ERROR = "detail.error"
     const val FALLBACK = "detail.fallback"
     const val COPY_SERVER = "detail.copyServer"
+    const val FOLLOW_AUTHOR = "detail.followAuthor"
+    const val FOLLOW_NARRATOR = "detail.followNarrator"
 }
 
 @Composable
@@ -137,10 +141,46 @@ fun BookDetailScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     modifier = Modifier.testTag(BookDetailTags.TITLE),
                                 )
-                                Text(
-                                    text = book.author,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = book.author,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    // Phase 12: follow the author (provider-scoped).
+                                    FollowToggle(
+                                        isFollowed = viewModel.isFollowed(
+                                            org.readaloud.app.domain.model.FollowEntityType.AUTHOR,
+                                        ),
+                                        onClick = {
+                                            viewModel.toggleFollow(
+                                                org.readaloud.app.domain.model.FollowEntityType.AUTHOR,
+                                            )
+                                        },
+                                        testTag = BookDetailTags.FOLLOW_AUTHOR,
+                                    )
+                                }
+                                book.narrator?.let { narrator ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = narrator,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        FollowToggle(
+                                            isFollowed = viewModel.isFollowed(
+                                                org.readaloud.app.domain.model.FollowEntityType.NARRATOR,
+                                            ),
+                                            onClick = {
+                                                viewModel.toggleFollow(
+                                                    org.readaloud.app.domain.model.FollowEntityType.NARRATOR,
+                                                )
+                                            },
+                                            testTag = BookDetailTags.FOLLOW_NARRATOR,
+                                        )
+                                    }
+                                }
                                 book.genre?.let { genre ->
                                     Text(
                                         text = genre,
@@ -255,6 +295,27 @@ fun BookDetailScreen(
                 )
             }
         }
+    }
+}
+
+/** Phase 12: star toggle used for author and narrator follows. */
+@Composable
+private fun FollowToggle(
+    isFollowed: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag),
+    ) {
+        Icon(
+            imageVector = if (isFollowed) Icons.Filled.Star else Icons.Outlined.StarBorder,
+            contentDescription = stringResource(
+                if (isFollowed) R.string.detail_unfollow else R.string.detail_follow,
+            ),
+            tint = if (isFollowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
