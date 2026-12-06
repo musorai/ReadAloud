@@ -57,6 +57,7 @@ object BookDetailTags {
     const val FOLLOW_AUTHOR = "detail.followAuthor"
     const val FOLLOW_NARRATOR = "detail.followNarrator"
     const val SERIES = "detail.series"
+    const val ENRICHMENT = "detail.enrichment"
 }
 
 @Composable
@@ -291,6 +292,36 @@ fun BookDetailScreen(
                                 text = html.toAnnotatedString(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(top = 16.dp),
+                            )
+                        }
+
+                        // Phase 16: enrichment with provenance, shown only when
+                        // the opt-in setting produced a record. An ambiguous
+                        // match says so; nothing is linked on a guess.
+                        state.enrichment?.let { record ->
+                            Text(
+                                text = when {
+                                    record.confidence == org.readaloud.app.domain.model.EnrichmentConfidence.EXACT &&
+                                        record.workKey != null &&
+                                        record.firstPublishYear != null -> stringResource(
+                                        R.string.detail_enrichment_work,
+                                        record.workKey,
+                                        record.firstPublishYear,
+                                        record.source,
+                                    )
+                                    record.confidence == org.readaloud.app.domain.model.EnrichmentConfidence.EXACT && record.workKey != null ->
+                                        stringResource(
+                                            R.string.detail_enrichment_work_no_year,
+                                            record.workKey,
+                                            record.source,
+                                        )
+                                    else -> stringResource(R.string.detail_enrichment_ambiguous)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .testTag(BookDetailTags.ENRICHMENT),
                             )
                         }
 

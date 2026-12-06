@@ -210,4 +210,9 @@
     <string name="updates_mark_all">Отметить все прочитанными</string>
     <string name="updates_dismiss">Скрыть</string>
     <string name="library_updates">Обновления</string>
+    <string name="settings_enrichment">Обогащение метаданных</string>
+    <string name="settings_enrichment_summary">По умолчанию выключено. При включении название книги и автор запрашиваются в Open Library для связи с произведением; больше ничего не отправляется.</string>
+    <string name="detail_enrichment_work">Произведение %1$s · впервые опубликовано %2$d · источник %3$s</string>
+    <string name="detail_enrichment_work_no_year">Произведение %1$s · источник %2$s</string>
+    <string name="detail_enrichment_ambiguous">Точного совпадения не найдено (Open Library); связь не создана</string>
 </resources>

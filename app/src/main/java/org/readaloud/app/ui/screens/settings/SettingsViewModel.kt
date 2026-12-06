@@ -90,4 +90,8 @@ class SettingsViewModel @Inject constructor(
     fun onAutoCleanup(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoCleanup(enabled) }
     }
+
+    fun onEnrichment(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setEnrichmentEnabled(enabled) }
+    }
 }

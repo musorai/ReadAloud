@@ -495,3 +495,28 @@ class FakeUpdateRepository : org.readaloud.app.domain.repository.UpdateRepositor
         events.value = emptyList()
     }
 }
+
+class FakeEnrichmentRepository : org.readaloud.app.domain.repository.EnrichmentRepository {
+    val records = MutableStateFlow<Map<String, org.readaloud.app.domain.model.EnrichmentRecord>>(emptyMap())
+    val lookupCalls = mutableListOf<String>()
+
+    override fun observeFor(bookKey: String): Flow<org.readaloud.app.domain.model.EnrichmentRecord?> =
+        records.map { it[bookKey] }
+
+    override suspend fun lookup(
+        book: Book,
+    ): org.readaloud.app.domain.model.EnrichmentRecord? {
+        val bookKey = "${book.source.name}:${book.id}"
+        lookupCalls.add(bookKey)
+        return records.value[bookKey]
+    }
+
+    fun seed(record: org.readaloud.app.domain.model.EnrichmentRecord) {
+        records.update { it + (record.bookKey to record) }
+    }
+
+    fun resetAll() {
+        records.value = emptyMap()
+        lookupCalls.clear()
+    }
+}

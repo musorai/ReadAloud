@@ -57,6 +57,7 @@ object SettingsTags {
     const val LANGUAGE_OPTION = "settings.language"
     const val LANGUAGE_CLEAR = "settings.languageClear"
     const val NARRATION_OPTION = "settings.narration"
+    const val ENRICHMENT = "settings.enrichment"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -224,6 +225,29 @@ fun SettingsScreen(
                 checked = settings.autoCleanup,
                 onCheckedChange = viewModel::onAutoCleanup,
                 modifier = Modifier.testTag(SettingsTags.AUTO_CLEANUP),
+            )
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+        // Phase 16: opt-in metadata enrichment. Off by default; the summary
+        // states exactly what leaves the device when it is on.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_enrichment), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    text = stringResource(R.string.settings_enrichment_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.enrichmentEnabled,
+                onCheckedChange = viewModel::onEnrichment,
+                modifier = Modifier.testTag(SettingsTags.ENRICHMENT),
             )
         }
 

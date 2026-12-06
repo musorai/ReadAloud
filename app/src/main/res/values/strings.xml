@@ -210,4 +210,9 @@
     <string name="updates_mark_all">Mark all as seen</string>
     <string name="updates_dismiss">Dismiss</string>
     <string name="library_updates">Updates</string>
+    <string name="settings_enrichment">Metadata enrichment</string>
+    <string name="settings_enrichment_summary">Off by default. When on, book title and author are queried against Open Library to link the work; nothing else leaves the device.</string>
+    <string name="detail_enrichment_work">Work %1$s · first published %2$d · via %3$s</string>
+    <string name="detail_enrichment_work_no_year">Work %1$s · via %2$s</string>
+    <string name="detail_enrichment_ambiguous">No exact work match found (Open Library); nothing linked</string>
 </resources>

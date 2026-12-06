@@ -41,6 +41,8 @@ data class BookDetailUiState(
     val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
     /** Followed entities for this book's provider, keyed "TYPE" (AUTHOR/NARRATOR). */
     val followedKinds: Set<String> = emptySet(),
+    /** Opt-in enrichment result with provenance; null when off/absent/failed. */
+    val enrichment: org.readaloud.app.domain.model.EnrichmentRecord? = null,
 )
 
 @HiltViewModel
@@ -52,6 +54,8 @@ class BookDetailViewModel @Inject constructor(
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
     private val followRepository: org.readaloud.app.domain.repository.FollowRepository,
+    private val enrichmentRepository: org.readaloud.app.domain.repository.EnrichmentRepository,
+    private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -243,6 +247,7 @@ class BookDetailViewModel @Inject constructor(
                             resumePosition = position,
                         )
                     }
+                    lookupEnrichment(details.book)
                 }
                 .onFailure { e ->
                     // akniga failure ladder: offer the browser fallback when the
@@ -265,6 +270,30 @@ class BookDetailViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Phase 16 (Tasks 16.2/16.3): opt-in enrichment lookup on detail open.
+     * The setting gates the call (the repository gates it too); an exact match
+     * writes the stable workKey back to the cached book so recommendations can
+     * dedupe alternate recordings. Original metadata is never overwritten and
+     * failures are silent (the line simply stays hidden).
+     */
+    private fun lookupEnrichment(book: org.readaloud.app.domain.model.Book) {
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            if (!settings.enrichmentEnabled) return@launch
+            val record = runCatching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
+            record.workKey?.let { workKey ->
+                runCatching {
+                    val cached = bookDao.getById(book.id, book.source.name)
+                    if (cached != null && cached.workKey != workKey) {
+                        bookDao.upsert(cached.copy(workKey = workKey))
+                    }
+                }
+            }
+            _uiState.update { it.copy(enrichment = record) }
         }
     }
 

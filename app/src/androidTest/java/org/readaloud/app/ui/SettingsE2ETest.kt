@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -132,6 +133,23 @@ class SettingsE2ETest {
         composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             !FakeHolder.settingsRepository.state.value.autoCleanup
+        }
+    }
+
+    @Test
+    fun enrichmentTogglePersists() {
+        // Default off; the toggle persists both directions.
+        org.junit.Assert.assertFalse(FakeHolder.settingsRepository.state.value.enrichmentEnabled)
+        goToSettings()
+        // The enrichment row sits below the fold in the scrolling column.
+        composeRule.onNodeWithTag(SettingsTags.ENRICHMENT).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.ENRICHMENT).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.enrichmentEnabled
+        }
+        composeRule.onNodeWithTag(SettingsTags.ENRICHMENT).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            !FakeHolder.settingsRepository.state.value.enrichmentEnabled
         }
     }
 }

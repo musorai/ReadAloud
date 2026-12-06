@@ -76,6 +76,11 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideEnrichmentRepository(): org.readaloud.app.domain.repository.EnrichmentRepository =
+        FakeHolder.enrichmentRepository
+
+    @Provides
+    @Singleton
     fun provideSeriesRepository(
         database: org.readaloud.app.data.local.db.ReadAloudDatabase,
     ): org.readaloud.app.domain.repository.SeriesRepository =
@@ -124,12 +129,14 @@ object FakeHolder {
     val savedSearchRepository = FakeSavedSearchRepository()
     val entitySearchRepository = FakeEntitySearchRepository()
     val updateRepository = FakeUpdateRepository()
+    val enrichmentRepository = FakeEnrichmentRepository()
 
     fun reset() {
         followRepository.resetAll()
         savedSearchRepository.resetAll()
         entitySearchRepository.resetAll()
         updateRepository.resetAll()
+        enrichmentRepository.resetAll()
         bookRepository.run {
             books.clear()
             books.addAll(org.readaloud.app.testing.fakeBooks)

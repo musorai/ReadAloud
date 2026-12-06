@@ -312,7 +312,9 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Enrichment | Ambiguous matches stay unlinked and are cached; failures never cached | EnrichmentRepositoryTest (ambiguous + failure tests) | instrumented |
 | Enrichment | Query carries only bibliographic data (title, author); no private ids | EnrichmentRepositoryTest.queryCarriesOnlyBibliographicData | instrumented |
 | Enrichment | Migration walk validates the enrichment table | Migration2To3Test (1->8) | instrumented |
-| Enrichment | workKey linkage into recommendations; detail UI with provenance | planned (Tasks 16.2/16.3) | pending |
+| Enrichment | Detail line follows the opt-in gate: hidden while off, shows the linked work with provenance when on | BookDetailE2ETest.enrichmentLineFollowsTheOptInGate | L1 |
+| Enrichment | Settings toggle persists both directions | SettingsE2ETest.enrichmentTogglePersists | L1 |
+| Enrichment | Exact-match workKey writes back to the cached book so recommendation dedupe sees it (engine dedupe unit-tested) | BookDetailViewModel write-back + RecommendationEngineTest.workKeyDedupes | unit + code contract |
 
 **Phase 16 - Metadata enrichment (opt-in):**
 

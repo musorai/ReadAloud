@@ -12,7 +12,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 import org.readaloud.app.MainActivity
+import org.readaloud.app.domain.model.EnrichmentConfidence
+import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
@@ -112,5 +115,30 @@ class BookDetailE2ETest {
         // Fake download repository records nothing for book downloads (no-op);
         // assert the button state path did not crash and UI remains valid
         composeRule.onNodeWithTag(BookDetailTags.DOWNLOAD_ALL).assertExists()
+    }
+
+    @Test
+    fun enrichmentLineFollowsTheOptInGate() {
+        FakeHolder.enrichmentRepository.seed(
+            EnrichmentRecord(
+                bookKey = "LIBRIVOX:book1",
+                workKey = "OL40762735W",
+                title = "Test Book One",
+                firstPublishYear = 1915,
+                source = "openlibrary",
+                confidence = EnrichmentConfidence.EXACT,
+                verifiedAt = System.currentTimeMillis(),
+            ),
+        )
+        // Off by default: the line stays hidden even with a record present.
+        openFirstBook()
+        composeRule.onNodeWithTag(BookDetailTags.ENRICHMENT).assertDoesNotExist()
+
+        // Turning the opt-in on shows the linked work on the next open.
+        runBlocking { FakeHolder.settingsRepository.setEnrichmentEnabled(true) }
+        composeRule.onNodeWithTag("nav.back").performClick()
+        openFirstBook()
+        composeRule.awaitTag(BookDetailTags.ENRICHMENT)
+        composeRule.onNodeWithText("Work OL40762735W · first published 1915 · via openlibrary").assertExists()
     }
 }
