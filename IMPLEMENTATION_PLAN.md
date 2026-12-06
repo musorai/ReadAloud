@@ -1038,6 +1038,12 @@ Per-task acceptance criteria in Phases 0-6 remain manual on-device checklists du
 4. **Archive.org availability for audio.** LibriVox audio lives on Archive.org, which occasionally rate-limits or has slow edges, and individual files can move or disappear. The 64kb MP3 variant is smaller and faster; it is the streaming default. URL re-resolution on repeated failure (Tasks 3.4, 5.5) handles moved files.
 5. **akniga.org robots.txt conflict.** The `/ajax/` endpoints are disallowed for all user-agents. Accepted for personal use with minimal volume and no redistribution (see Phase 5 policy note). Phase 5 is droppable without affecting the rest of the app.
 6. **Scope creep.** Sleep timer, widgets, sharing, and playlists are explicitly out of scope (DESIGN.md "Future Enhancements"). Revisit only after 1.0 ships.
+7. **Default-source refresh after a Settings change.** During Phase 9 smoke
+   testing, Home's new-releases feed kept showing the previous source's items
+   after the preferred source was switched to Audiobookshelf within the same
+   session (the search VM resolves its default once per creation by design).
+   Verify in the next iteration whether the Home VM's settings collection
+   re-loads in a live session; if not, key the load on the resolved source.
 
 ## Estimated Effort
 
