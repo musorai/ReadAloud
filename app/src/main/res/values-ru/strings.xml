@@ -205,4 +205,9 @@
     <string name="rec_reason_genre">Жанр из подписок</string>
     <string name="rec_reason_series">Серия из подписок</string>
     <string name="rec_reason_language">На вашем языке</string>
+    <string name="updates_title">Обновления</string>
+    <string name="updates_empty">Нет обновлений</string>
+    <string name="updates_mark_all">Отметить все прочитанными</string>
+    <string name="updates_dismiss">Скрыть</string>
+    <string name="library_updates">Обновления</string>
 </resources>

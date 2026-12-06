@@ -291,15 +291,16 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 
 | Area | Control / behaviour | Test | Level |
 |---|---|---|---|
-| Engine | Reasons match fixture signals; no invented popularity | RecommendationEngineTest | unit |
-| Engine | No repeat of current/completed; alternate editions discoverable | RecommendationEngineTest | unit |
-| Engine | Language eligibility; feedback suppression with undo/reset | RecommendationEngineTest | unit |
-| Shelves | Recommended / New From Your Favourites render with reasons + diversity | RecommendationShelfE2ETest | L1 |
-| Updates | First catalogue scan does not flood; idempotent refresh | UpdatesE2ETest | L1 |
-| Updates | Combined reasons; dismiss/mark-read; digest opt-in | UpdatesE2ETest | L1 |
-| Updates | Per-update-type notification controls; in-app feed works with permission denied | UpdatesE2ETest.notificationControlsAndDenialSafe | L1 |
-| Updates | Disconnected private source never fetched via public services | UpdatesE2ETest.privateDataIsolation | L1 |
-| Engine | No title/author merge when workKey is null (recording-id-only suppression) | RecommendationEngineTest.noTitleAuthorMerge | unit |
+| Engine | Reasons match fixture signals; priority order; no invented popularity | RecommendationEngineTest (9 unit tests) | unit |
+| Engine | No repeat of current/completed/dismissed; workKey dedupe; no title/author merge when workKey is null | RecommendationEngineTest | unit |
+| Engine | Language eligibility (match/unknown/mismatch); provider-scoped follows | RecommendationEngineTest | unit |
+| Shelves | Recommended lane renders from real signals with grounded reasons; cold start shows no lane | RecommendationShelfE2ETest | L1 |
+| Shelves | "Not interested" dismisses and persists; snackbar undo restores; history untouched | RecommendationShelfE2ETest.notInterestedDismissesAndUndoRestores | L1 |
+| Updates | First catalogue scan records the baseline and emits nothing; later scans emit only post-baseline matches | UpdateScannerTest (5 tests) | instrumented |
+| Updates | Rescans are idempotent; seen/dismissed state never resets | UpdateScannerTest.rescanIsIdempotentAndKeepsSeenState | instrumented |
+| Updates | Feed rows carry grounded reasons; dismiss hides; mark-all clears unseen; tap opens the book | UpdatesE2ETest (3 tests) | L1 |
+| Updates | Migration 1->7 walk validates against the exported schema (update_events included) | Migration2To3Test | instrumented |
+| Updates | Digest opt-in, per-type notification controls, disconnected-private-source isolation | planned (in-app feed ships first and works with notifications off; the scan reaches the server only through its own client when configured) | pending |
 
 **Phase 16 - Metadata enrichment (opt-in):**
 

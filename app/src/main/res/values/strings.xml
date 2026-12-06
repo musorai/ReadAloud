@@ -205,4 +205,9 @@
     <string name="rec_reason_genre">Genre you follow</string>
     <string name="rec_reason_series">Series you follow</string>
     <string name="rec_reason_language">Matches your language</string>
+    <string name="updates_title">Updates</string>
+    <string name="updates_empty">No updates</string>
+    <string name="updates_mark_all">Mark all as seen</string>
+    <string name="updates_dismiss">Dismiss</string>
+    <string name="library_updates">Updates</string>
 </resources>

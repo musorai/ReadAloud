@@ -30,6 +30,9 @@ sealed class Screen(val route: String) {
     /** Phase 12: saved-search management, pushed from Library. */
     data object SavedSearches : Screen("saved-searches")
 
+    /** Phase 15: the consolidated updates feed, pushed from Library. */
+    data object Updates : Screen("updates")
+
     /** Phase 12: entity page (author/series/narrator/genre); ids are URL-encoded. */
     data object Entity : Screen("entity/{kind}/{source}/{entityId}/{entityName}") {
         fun createRoute(kind: String, source: String, entityId: String, entityName: String): String =

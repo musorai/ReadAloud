@@ -53,6 +53,7 @@ import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.series.SeriesDetailScreen
 import org.readaloud.app.ui.screens.settings.SettingsScreen
+import org.readaloud.app.ui.screens.updates.UpdatesScreen
 
 /**
  * App shell (Phase 8 redesign).
@@ -84,7 +85,8 @@ fun ReadAloudApp(
     val isDetail = currentRoute == Screen.BookDetail.route
     val isFollowing = currentRoute == Screen.Following.route
     val isSavedSearches = currentRoute == Screen.SavedSearches.route
-    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches
+    val isUpdates = currentRoute == Screen.Updates.route
+    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches && !isUpdates
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -148,13 +150,14 @@ fun ReadAloudApp(
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.Following.route -> stringResource(R.string.following_title)
                                     Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
+                                    Screen.Updates.route -> stringResource(R.string.updates_title)
                                     else -> stringResource(R.string.app_name)
                                 }
                             )
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings || isFollowing || isSavedSearches ||
+                        if (isDetail || isSettings || isFollowing || isSavedSearches || isUpdates ||
                             currentRoute == Screen.Entity.route
                         ) {
                             IconButton(
@@ -290,6 +293,7 @@ fun ReadAloudApp(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFollowingClick = { navController.navigate(Screen.Following.route) },
                     onSavedSearchesClick = { navController.navigate(Screen.SavedSearches.route) },
+                    onUpdatesClick = { navController.navigate(Screen.Updates.route) },
                 )
             }
             composable(Screen.Settings.route) {
@@ -297,6 +301,11 @@ fun ReadAloudApp(
             }
             composable(Screen.Following.route) {
                 FollowingScreen(onBack = { navController.popBackStack() })
+            }
+            composable(Screen.Updates.route) {
+                UpdatesScreen(
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                )
             }
             composable(
                 route = Screen.SeriesDetail.route,
