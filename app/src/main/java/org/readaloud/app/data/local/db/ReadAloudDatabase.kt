@@ -4,6 +4,8 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.db.dao.FollowDao
+import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
@@ -34,6 +36,8 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun playbackPositionDao(): PlaybackPositionDao
     abstract fun searchCacheDao(): SearchCacheDao
     abstract fun serverCopyDao(): ServerCopyDao
+    abstract fun followDao(): FollowDao
+    abstract fun savedSearchDao(): SavedSearchDao
 
     companion object {
         const val NAME = "readaloud.db"

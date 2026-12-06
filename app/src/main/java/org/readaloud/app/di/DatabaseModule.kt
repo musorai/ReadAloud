@@ -14,6 +14,8 @@ import javax.inject.Singleton
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.db.dao.FollowDao
+import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
@@ -107,4 +109,10 @@ object DatabaseModule {
     @Provides
     fun provideServerCopyDao(database: ReadAloudDatabase): ServerCopyDao =
         database.serverCopyDao()
+
+    @Provides
+    fun provideFollowDao(database: ReadAloudDatabase): FollowDao = database.followDao()
+
+    @Provides
+    fun provideSavedSearchDao(database: ReadAloudDatabase): SavedSearchDao = database.savedSearchDao()
 }

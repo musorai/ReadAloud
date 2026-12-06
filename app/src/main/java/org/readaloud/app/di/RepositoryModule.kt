@@ -39,6 +39,18 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.RoomServerCopyRepository,
     ): org.readaloud.app.domain.repository.ServerCopyRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindFollowRepository(
+        impl: org.readaloud.app.data.repository.RoomFollowRepository,
+    ): org.readaloud.app.domain.repository.FollowRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSavedSearchRepository(
+        impl: org.readaloud.app.data.repository.RoomSavedSearchRepository,
+    ): org.readaloud.app.domain.repository.SavedSearchRepository
+
     companion object {
         @Provides
         @Singleton
