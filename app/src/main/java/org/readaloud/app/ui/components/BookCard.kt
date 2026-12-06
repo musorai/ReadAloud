@@ -39,6 +39,7 @@ fun BookCard(
     item: ShelfItem,
     onClick: () -> Unit,
     onResume: (() -> Unit)? = null,
+    onSkip: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     testTag: String? = null,
 ) {
@@ -109,6 +110,17 @@ fun BookCard(
                         ),
                     ) {
                         Text(text = stringResource(R.string.home_resume))
+                    }
+                }
+                // Phase 13: explicit, reversible skip for the series lane.
+                if (onSkip != null) {
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.testTag(
+                            if (testTag != null) "$testTag.skip" else "bookCard.skip",
+                        ),
+                    ) {
+                        Text(text = stringResource(R.string.home_skip_series))
                     }
                 }
             }

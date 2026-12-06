@@ -257,7 +257,11 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Series detail | Mark-read-elsewhere issues no ABS write (local-only state) | planned (work state is local-only by construction) | pending |
 | Series detail | Progress denominator shown only when scope/completeness clear | planned | pending |
 | Series | Cross-source series merging is out of scope until a trusted identifier exists (provider-scoped follows stay separate) | SeriesRepositoryTest.scopeNote | unit |
-| Series | Shelf renders from cache when offline | SeriesOfflineE2ETest | L1 |
+| Continue Your Series | One eligible next instalment per followed series; finished/read-elsewhere instalments skipped; completeness never invented | ContinueSeriesE2ETest.followedSeriesShowsNextUnfinishedInstalment + ContinueSeriesPlannerTest | L1 + unit |
+| Continue Your Series | Series the listener is inside is suppressed (current book among known instalments) | ContinueSeriesE2ETest.currentBookSuppressesItsSeriesLane | L1 |
+| Continue Your Series | Skip is explicit and reversible (snackbar undo restores the row); partial knowledge and same-name series rules | ContinueSeriesE2ETest.skipHidesTheRowAndUndoRestoresIt + ContinueSeriesPlannerTest | L1 + unit |
+| Continue Your Series | Preferred-language edition selection without transferring offsets | planned (planner takes the provider's order as delivered) | pending |
+| Series | Shelf renders from cache when offline | planned (lane fetches through the server filter; offline caching deferred) | pending |
 | Continue Your Series | One next instalment per active series; suppressed while playing | ContinueSeriesE2ETest | L1 |
 | Continue Your Series | Missing vs next-available distinct; explicit reversible skip | ContinueSeriesE2ETest (fixtures: missing 4th, partial knowledge, multi-narration, active listening, same-name series) | L1 |
 

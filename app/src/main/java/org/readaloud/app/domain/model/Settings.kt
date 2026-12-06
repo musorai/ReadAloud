@@ -56,6 +56,12 @@ data class AppSettings(
      */
     val preferredLanguages: List<String> = emptyList(),
     val narrationPreference: NarrationPreference = NarrationPreference.ANY,
+    /**
+     * Series the listener explicitly skipped on the Continue Your Series shelf
+     * (plan Task 13.4). Skipping hides the lane row; it is reversible and never
+     * touches follows, books, or playback state.
+     */
+    val skippedSeriesIds: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

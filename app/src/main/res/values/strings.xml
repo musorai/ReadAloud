@@ -192,4 +192,8 @@
     <string name="series_finished">Finished</string>
     <string name="series_read_elsewhere_on">Read elsewhere - tap to undo</string>
     <string name="series_read_elsewhere_off">Mark as read elsewhere</string>
+    <string name="home_continue_series">Continue your series</string>
+    <string name="home_skip_series">Skip</string>
+    <string name="home_skipped_series">Series skipped</string>
+    <string name="home_skip_undo">Undo</string>
 </resources>

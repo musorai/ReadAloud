@@ -23,5 +23,6 @@ interface SettingsRepository {
     suspend fun setDownloadDestination(destination: DownloadDestination)
     suspend fun setRememberDownloadDestination(remember: Boolean)
     suspend fun setPreferredLanguages(languages: List<String>)
+    suspend fun setSkippedSeriesIds(ids: List<String>)
     suspend fun setNarrationPreference(preference: NarrationPreference)
 }

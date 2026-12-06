@@ -51,6 +51,11 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
                 ?.let { runCatching { NarrationPreference.valueOf(it) }.getOrNull() }
                 ?: NarrationPreference.ANY,
+            skippedSeriesIds = prefs[KEY_SKIPPED_SERIES]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
         )
     }
 
@@ -110,6 +115,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_NARRATION_PREFERENCE] = preference.name }
     }
 
+    override suspend fun setSkippedSeriesIds(ids: List<String>) {
+        dataStore.edit { it[KEY_SKIPPED_SERIES] = ids.joinToString(",") }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -125,5 +134,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_REMEMBER_DESTINATION = booleanPreferencesKey("remember_destination")
         val KEY_PREFERRED_LANGUAGES = stringPreferencesKey("preferred_languages")
         val KEY_NARRATION_PREFERENCE = stringPreferencesKey("narration_preference")
+        val KEY_SKIPPED_SERIES = stringPreferencesKey("skipped_series")
     }
 }

@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -18,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,6 +38,7 @@ import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.ui.components.BookCard
+import kotlinx.coroutines.launch
 
 object HomeTags {
     const val EMPTY = "home.empty"
@@ -40,6 +47,7 @@ object HomeTags {
     const val SHELF_LOADING = "home.shelfLoading"
     const val SHELF_RETRY = "home.shelfRetry"
     const val CARD = "home.card"
+    const val SNACKBAR = "home.snackbar"
 }
 
 /**
@@ -59,25 +67,64 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val skippedMessage = stringResource(R.string.home_skipped_series)
+    val undoLabel = stringResource(R.string.home_skip_undo)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(vertical = 8.dp),
-    ) {
-        if (state.shelves.isEmpty()) {
-            item(key = "coldstart") {
-                ColdStartDiscovery(onBrowseClick = onBrowseClick)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(vertical = 8.dp),
+            ) {
+                if (state.shelves.isEmpty()) {
+                    item(key = "coldstart") {
+                        ColdStartDiscovery(onBrowseClick = onBrowseClick)
+                    }
+                } else {
+                    items(state.shelves, key = { it.key }) { shelf ->
+                        ShelfLane(
+                            shelf = shelf,
+                            continueItems = state.continueItems,
+                            onBookClick = onBookClick,
+                            onResumeBook = onResumeBook,
+                            onRetry = if (shelf.type == ShelfType.CONTINUE_SERIES) {
+                                viewModel::onRetrySeriesLane
+                            } else {
+                                viewModel::onRetryNewReleases
+                            },
+                            onSkipItem = if (shelf.type == ShelfType.CONTINUE_SERIES) {
+                                { item ->
+                                    val seriesId = item.seriesId
+                                    if (seriesId != null) {
+                                        viewModel.skipSeries(seriesId)
+                                        scope.launch {
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = skippedMessage,
+                                                actionLabel = undoLabel,
+                                            )
+                                            // Reversible by construction: the undo
+                                            // action restores the row immediately.
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                viewModel.undoSkipSeries(seriesId)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
-        } else {
-            items(state.shelves, key = { it.key }) { shelf ->
-                ShelfLane(
-                    shelf = shelf,
-                    continueItems = state.continueItems,
-                    onBookClick = onBookClick,
-                    onResumeBook = onResumeBook,
-                    onRetry = viewModel::onRetryNewReleases,
-                )
-            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.testTag(HomeTags.SNACKBAR),
+            )
         }
     }
 }
@@ -89,6 +136,7 @@ private fun ShelfLane(
     onBookClick: (Book) -> Unit,
     onResumeBook: (ContinueItem) -> Unit,
     onRetry: () -> Unit,
+    onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         Text(
@@ -146,6 +194,11 @@ private fun ShelfLane(
                         } else {
                             null
                         },
+                        onSkip = if (onSkipItem != null && item.seriesId != null) {
+                            { onSkipItem(item) }
+                        } else {
+                            null
+                        },
                         testTag = cardTag,
                     )
                 }
@@ -196,7 +249,7 @@ private fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.CONTINUE_LISTENING -> R.string.home_continue_listening
     ShelfType.RECENTLY_AVAILABLE -> R.string.home_new_releases
     // Lanes that arrive with their phases keep a stable fallback title.
-    ShelfType.CONTINUE_SERIES -> R.string.home_continue_listening
+    ShelfType.CONTINUE_SERIES -> R.string.home_continue_series
     ShelfType.NEW_FROM_FAVOURITES -> R.string.home_new_releases
     ShelfType.RECOMMENDED -> R.string.home_new_releases
     ShelfType.NEW_IN_FAVOURITE_GENRES -> R.string.home_new_releases

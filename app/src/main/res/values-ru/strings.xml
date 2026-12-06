@@ -192,4 +192,8 @@
     <string name="series_finished">Прослушано</string>
     <string name="series_read_elsewhere_on">Прочитано вне приложения - нажмите, чтобы отменить</string>
     <string name="series_read_elsewhere_off">Отметить прочитанным вне приложения</string>
+    <string name="home_continue_series">Продолжить серю</string>
+    <string name="home_skip_series">Пропустить</string>
+    <string name="home_skipped_series">Серия пропущена</string>
+    <string name="home_skip_undo">Отменить</string>
 </resources>

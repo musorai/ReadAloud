@@ -35,6 +35,8 @@ data class ShelfItem(
     val isResume: Boolean = false,
     val reasonLabel: String? = null,
     val seriesLabel: String? = null,
+    /** Provider-scoped series identity for lanes that act per series (skip). */
+    val seriesId: String? = null,
 )
 
 /**

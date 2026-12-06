@@ -19,6 +19,10 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.ContinueSeriesPlanner
+import org.readaloud.app.domain.model.EntityPageKind
+import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfItem
@@ -26,7 +30,10 @@ import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.service.PlaybackService
 import java.util.Locale
@@ -45,6 +52,9 @@ class HomeViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val playbackRepository: PlaybackRepository,
     private val settingsRepository: SettingsRepository,
+    private val followRepository: FollowRepository,
+    private val seriesRepository: SeriesRepository,
+    private val entitySearchRepository: EntitySearchRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -65,6 +75,10 @@ class HomeViewModel @Inject constructor(
          *  newReleases; the hero card is gone and the mini-player is the control
          *  surface for the current book. */
         val shelves: List<Shelf> = emptyList(),
+        /** Continue Your Series lane (Phase 13): planned next instalments. */
+        val continueSeries: List<ContinueSeriesPlanner.Planned> = emptyList(),
+        val continueSeriesLoading: Boolean = false,
+        val continueSeriesError: Boolean = false,
     )
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -92,7 +106,94 @@ class HomeViewModel @Inject constructor(
                 loadNewReleases(settings.preferredSource)
             }
         }
+        // Phase 13: the Continue Your Series lane follows the followed-series set;
+        // each rebuild fetches the provider's own ordered instalments and plans
+        // the next eligible one. The lane carries independent state so a failing
+        // series fetch never hides the other lanes.
+        viewModelScope.launch {
+            followRepository.observeFollows().collect { follows ->
+                lastSeriesFollows = follows.filter {
+                    it.type == FollowEntityType.SERIES && entitySearchRepository.supports(it.source)
+                }
+                rebuildSeriesLane()
+            }
+        }
         connectController()
+    }
+
+    private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+
+    /** Rebuilds the series lane from the current follows and local state. */
+    private suspend fun rebuildSeriesLane() {
+        val follows = lastSeriesFollows
+        if (follows.isEmpty()) {
+            _uiState.update {
+                it.copy(continueSeries = emptyList(), continueSeriesLoading = false, continueSeriesError = false)
+            }
+            recomputeShelves()
+            return
+        }
+        _uiState.update { it.copy(continueSeriesLoading = true) }
+        recomputeShelves()
+        val candidates = follows.mapNotNull { follow ->
+            runCatching {
+                val books = entitySearchRepository.booksFor(
+                    EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
+                )
+                if (books.isEmpty()) null
+                else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
+            }.getOrNull()
+        }
+        val finished = playbackRepository.observeContinueListening(includeFinished = true).first()
+            .filter { it.isFinished }
+            .map { ContinueSeriesPlanner.bookKey(it.book) }
+            .toSet()
+        // Work-level marks keyed per recording map back to book identity; work-key
+        // based marks stay on the series page (no book identity to map here).
+        val readElsewhere = seriesRepository.observeWorkStates().first()
+            .mapNotNull { state ->
+                state.workKey
+                    .takeIf { it.startsWith("rec:") }
+                    ?.removePrefix("rec:")
+            }
+            .toSet()
+        val currentKey = playbackRepository.getMostRecentPosition()
+            ?.let { "${it.bookSource.name}:${it.bookId}" }
+        val skipped = settingsRepository.settings.first().skippedSeriesIds.toSet()
+        val planned = ContinueSeriesPlanner.plan(
+            candidates = candidates,
+            finishedKeys = finished,
+            readElsewhereKeys = readElsewhere,
+            currentBookKey = currentKey,
+            skippedSeriesIds = skipped,
+        )
+        _uiState.update {
+            it.copy(
+                continueSeries = planned,
+                continueSeriesLoading = false,
+                continueSeriesError = candidates.isEmpty(),
+            )
+        }
+        recomputeShelves()
+    }
+
+    /** Explicit, reversible skip: hides the series row until un-skipped. */
+    fun skipSeries(seriesId: String) {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().skippedSeriesIds
+            if (seriesId !in current) {
+                settingsRepository.setSkippedSeriesIds(current + seriesId)
+            }
+            rebuildSeriesLane()
+        }
+    }
+
+    fun undoSkipSeries(seriesId: String) {
+        viewModelScope.launch {
+            val current = settingsRepository.settings.first().skippedSeriesIds
+            settingsRepository.setSkippedSeriesIds(current - seriesId)
+            rebuildSeriesLane()
+        }
     }
 
     private suspend fun refreshHero(latest: PlaybackPosition?) {
@@ -219,6 +320,25 @@ class HomeViewModel @Inject constructor(
                         ),
                     )
                 }
+                if (s.continueSeries.isNotEmpty() || s.continueSeriesLoading || s.continueSeriesError) {
+                    add(
+                        Shelf(
+                            type = ShelfType.CONTINUE_SERIES,
+                            items = s.continueSeries.map { planned ->
+                                ShelfItem(
+                                    book = planned.book,
+                                    seriesLabel = planned.seriesName,
+                                    seriesId = planned.seriesId,
+                                )
+                            },
+                            state = when {
+                                s.continueSeries.isNotEmpty() -> ShelfState.SUCCESS
+                                s.continueSeriesError -> ShelfState.ERROR
+                                else -> ShelfState.LOADING
+                            },
+                        ),
+                    )
+                }
             }
             s.copy(shelves = shelves)
         }
@@ -228,6 +348,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             loadNewReleases(settingsRepository.settings.first().preferredSource)
         }
+    }
+
+    fun onRetrySeriesLane() {
+        viewModelScope.launch { rebuildSeriesLane() }
     }
 
     // --- Hero controls ---
