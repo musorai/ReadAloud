@@ -17,6 +17,7 @@
     <string name="home_continue_listening">Continue listening</string>
     <string name="home_new_releases">New releases</string>
     <string name="home_resume">Resume</string>
+    <string name="home_see_all">See all</string>
     <string name="home_chapter_of">Chapter %1$d of %2$d</string>
 
     <!-- Search screen -->

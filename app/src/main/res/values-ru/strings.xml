@@ -17,6 +17,7 @@
     <string name="home_continue_listening">Продолжить прослушивание</string>
     <string name="home_new_releases">Новинки</string>
     <string name="home_resume">Продолжить</string>
+    <string name="home_see_all">Все</string>
     <string name="home_chapter_of">Глава %1$d из %2$d</string>
 
     <!-- Search screen -->

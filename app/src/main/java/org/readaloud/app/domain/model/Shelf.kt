@@ -1,0 +1,53 @@
+package org.readaloud.app.domain.model
+
+/**
+ * A Home shelf (lane) in the shelf-based Home redesign (product doc section 3,
+ * plan Phase 11). All audiobook shelves share one cover-first book card; the
+ * shelf carries only the data the card needs, and per-lane state so one failed
+ * remote lane never hides personal lanes.
+ */
+enum class ShelfType {
+    CONTINUE_LISTENING,
+    CONTINUE_SERIES,
+    NEW_FROM_FAVOURITES,
+    RECOMMENDED,
+    NEW_IN_FAVOURITE_GENRES,
+    RECENTLY_AVAILABLE,
+    EXPLORE_GENRES,
+    SAVED_SEARCH,
+    ;
+
+    /** Stable string-resource key for the lane title; resolved in the UI. */
+    val titleKey: String get() = "shelf.${name.lowercase()}"
+}
+
+enum class ShelfState { LOADING, SUCCESS, EMPTY, ERROR }
+
+/**
+ * One card in a shelf. A [Book] plus optional shelf-specific decoration:
+ * progress (Continue Listening), an explicit resume flag, a recommendation
+ * reason, or a series sequence label. Decorations are additive; the base card
+ * is shared with non-personal shelves.
+ */
+data class ShelfItem(
+    val book: Book,
+    val progressFraction: Float? = null,
+    val isResume: Boolean = false,
+    val reasonLabel: String? = null,
+    val seriesLabel: String? = null,
+)
+
+/**
+ * A rendered lane. [seeAllTitleKey] non-null means a larger list can be opened;
+ * null hides "See all" (product doc section 3.4). [savedSearchId] is set for
+ * SAVED_SEARCH shelves so the lane can rerun its query.
+ */
+data class Shelf(
+    val type: ShelfType,
+    val items: List<ShelfItem>,
+    val state: ShelfState = ShelfState.LOADING,
+    val seeAll: Boolean = false,
+    val savedSearchId: String? = null,
+) {
+    val key: String get() = if (savedSearchId != null) "$type:$savedSearchId" else type.name
+}
