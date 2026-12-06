@@ -247,8 +247,8 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 
 | Area | Control / behaviour | Test | Level |
 |---|---|---|---|
-| Series | Membership order; fractional/unknown positions preserved | SeriesRepositoryTest | unit |
-| Series | Multi-series membership; no invented completeness | SeriesRepositoryTest | unit |
+| Series | Membership order; fractional/unknown positions preserved; replace swaps membership; delete removes rows | SeriesRepositoryTest | instrumented |
+| Series | Multi-series membership; same id on different sources stays distinct; work-state read mark is reversible without progress | SeriesRepositoryTest | instrumented |
 | ABS | Series response maps to local model (corrected fixture) | AbsSeriesMappingTest + SeriesAbsE2ETest | unit + L1 |
 | Series detail | Order, completion status, Find Book for missing instalment | SeriesDetailE2ETest | L1 |
 | Series detail | Mark-read-elsewhere reversible; no playback progress fabricated | SeriesDetailE2ETest | L1 |

@@ -6,6 +6,8 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
+import org.readaloud.app.data.local.db.dao.SeriesDao
+import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
@@ -13,6 +15,9 @@ import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.FollowEntity
 import org.readaloud.app.data.local.db.entity.SavedSearchEntity
+import org.readaloud.app.data.local.db.entity.SeriesBookEntity
+import org.readaloud.app.data.local.db.entity.SeriesEntity
+import org.readaloud.app.data.local.db.entity.WorkStateEntity
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
 import org.readaloud.app.data.local.db.entity.ServerCopyEntity
@@ -26,8 +31,11 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         ServerCopyEntity::class,
         FollowEntity::class,
         SavedSearchEntity::class,
+        SeriesEntity::class,
+        SeriesBookEntity::class,
+        WorkStateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
@@ -38,6 +46,8 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun serverCopyDao(): ServerCopyDao
     abstract fun followDao(): FollowDao
     abstract fun savedSearchDao(): SavedSearchDao
+    abstract fun seriesDao(): SeriesDao
+    abstract fun workStateDao(): WorkStateDao
 
     companion object {
         const val NAME = "readaloud.db"

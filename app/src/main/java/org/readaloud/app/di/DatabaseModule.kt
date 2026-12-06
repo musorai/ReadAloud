@@ -16,6 +16,8 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
+import org.readaloud.app.data.local.db.dao.SeriesDao
+import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
@@ -85,11 +87,39 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Phase 13: series tracking and work states. Additive new tables only;
+     * nothing existing is touched. Index name matches Room's generated
+     * `index_<table>_<cols>` convention so schema validation passes.
+     */
+    val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `series` (`id` TEXT NOT NULL, `source` TEXT NOT NULL, " +
+                    "`external_id` TEXT NOT NULL, `name` TEXT NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX `index_series_source_external_id` ON `series` " +
+                    "(`source`,`external_id`)",
+            )
+            db.execSQL(
+                "CREATE TABLE `series_books` (`series_id` TEXT NOT NULL, `book_source` TEXT NOT NULL, " +
+                    "`book_id` TEXT NOT NULL, `position` TEXT, `order_index` INTEGER NOT NULL, " +
+                    "`added_at` INTEGER NOT NULL, PRIMARY KEY(`series_id`,`book_source`,`book_id`))",
+            )
+            db.execSQL(
+                "CREATE TABLE `work_states` (`work_key` TEXT NOT NULL, `read_elsewhere` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`work_key`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -115,4 +145,10 @@ object DatabaseModule {
 
     @Provides
     fun provideSavedSearchDao(database: ReadAloudDatabase): SavedSearchDao = database.savedSearchDao()
+
+    @Provides
+    fun provideSeriesDao(database: ReadAloudDatabase): SeriesDao = database.seriesDao()
+
+    @Provides
+    fun provideWorkStateDao(database: ReadAloudDatabase): WorkStateDao = database.workStateDao()
 }

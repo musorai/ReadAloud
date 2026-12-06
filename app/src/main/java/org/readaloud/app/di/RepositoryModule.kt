@@ -57,6 +57,12 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.EntitySearchRepositoryImpl,
     ): org.readaloud.app.domain.repository.EntitySearchRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindSeriesRepository(
+        impl: org.readaloud.app.data.repository.RoomSeriesRepository,
+    ): org.readaloud.app.domain.repository.SeriesRepository
+
     companion object {
         @Provides
         @Singleton
