@@ -277,6 +277,9 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Manifest | Valid entries load; unverified excluded; per-action eligibility | EligibilityManifestTest | unit |
 | Manifest | LibriVox mirror detection; derivative files excluded | EligibilityManifestTest | unit |
 | IA | Search, details, chapters, language filter uses native 639-2 (MockWebServer) | InternetArchiveE2ETest | L1 |
+| IA | Audio-type chips in query mode: podcast filter sends the subject marker; audiobooks merge tagged-first then untagged, duplication-free (MockWebServer) | InternetArchiveE2ETest.podcastChipFiltersWithThePodcastMarker + audiobooksChipMergesTaggedFirstThenUntaggedAudio | L1 |
+| IA | Tagged/rest clause shapes (collections + self-tags; De Morgan exclusions) | InternetArchiveQueryTest | unit |
+| Search | Query-mode load-more paginates the search itself (feed pages no longer append to results) | SearchE2ETest regression + SearchViewModel.search(page, append) | L1 |
 | IA | Audio format filter; mirror dedup; m4b/tier selection | InternetArchiveE2ETest + mapper unit tests | L1 + unit |
 | IA | Multi-file chapter resolution against a fixture | InternetArchiveE2ETest.multiFileChapters | L1 |
 | IA | Real playback (302 redirect, range, tier selection) via media session, or manual register row with reason | InternetArchivePlaybackL2Test or manual register | L2 / manual |

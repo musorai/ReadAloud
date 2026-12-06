@@ -982,6 +982,17 @@ fixture source.
   UI.
 - New enum names need a compile check (the toolchain previously mis-resolved
   `AUDIOBOOKSHELF`); keep the lenient `fromStored`.
+- **Audio-type chips (owner decision 2026-12-06):** IA query mode offers
+  All audio / Audiobooks / Podcasts. IA's metadata classifies audio only
+  approximately (podcasts carry a reliable subject marker; audiobooks are
+  identifiable via known collections - librivoxaudio, folksoundomy_audiobooks -
+  or self-tagging; most items carry no marker), so Audiobooks is a ranking
+  preference, not a hard filter: tagged hits come first and untagged audio
+  follows, served by a duplication-free merged pagination (the tagged/rest
+  split is an exact set difference, verified live: 20 + 381 = 401 for one
+  term). Podcasts filter on IA's subject marker. Query-mode pagination also
+  got its first real implementation: load-more used to append feed pages to
+  search results; it now paginates the search itself.
 - **Scope decision 2026-12-06 (owner):** the Internet Archive source was expanded
   from the `librivoxaudio`-only manifest entry to ALL archive.org collections
   (wildcard `*` entry, manifest v2), after being shown that most items carry

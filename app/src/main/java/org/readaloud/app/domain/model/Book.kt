@@ -101,10 +101,33 @@ data class BookDetails(
  * [genre] when set triggers a genre browse query (verified-working genre names only -
  * see plan Phase 2). When null, [query] is a text search (title/author prefix merge).
  */
+/**
+ * Internet Archive audio-type preference (owner decision 2026-12-06).
+ *
+ * IA's metadata classifies audio only approximately: podcasts carry a
+ * reliable subject marker, audiobooks are identifiable through known
+ * collections or self-tagging, and most items carry no marker at all.
+ * [AUDIOBOOKS] is therefore a ranking preference, not a hard filter:
+ * tagged audiobooks come first, untagged audio follows.
+ */
+enum class IaAudioType {
+    ALL,
+    AUDIOBOOKS,
+    PODCASTS,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): IaAudioType =
+            entries.firstOrNull { it.name == value } ?: ALL
+    }
+}
+
 data class SearchQuery(
     val query: String,
     val source: BookSource,
     val genre: String? = null,
     val page: Int = 0,
     val pageSize: Int = 20,
+    /** IA only; other sources ignore it. */
+    val audioType: IaAudioType = IaAudioType.ALL,
 )

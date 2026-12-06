@@ -233,4 +233,7 @@
         <item quantity="many">%1$d новых обновлений</item>
         <item quantity="other">%1$d обновлений</item>
     </plurals>
+    <string name="search_audio_type_all">Всё аудио</string>
+    <string name="search_audio_type_audiobooks">Аудиокниги</string>
+    <string name="search_audio_type_podcasts">Подкасты</string>
 </resources>

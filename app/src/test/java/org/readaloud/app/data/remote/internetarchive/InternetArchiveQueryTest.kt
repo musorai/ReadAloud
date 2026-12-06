@@ -72,4 +72,44 @@ class InternetArchiveQueryTest {
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "  kafka  ", emptyList())
         assertTrue(q.startsWith("(title:(kafka)"))
     }
+
+    @Test
+    fun podcastClauseIsTheSubjectMarker() {
+        val q = InternetArchiveQuery.buildWithExtras(
+            listOf("librivoxaudio", "*"), "hobbit", null,
+            listOf(InternetArchiveQuery.podcastClause()),
+        )
+        assertEquals(
+            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio AND subject:(podcast)",
+            q,
+        )
+    }
+
+    @Test
+    fun taggedAudiobookClauseCoversCollectionsAndSelfTags() {
+        val clause = InternetArchiveQuery.audiobookTaggedClause()
+        assertEquals(
+            "(collection:(librivoxaudio OR folksoundomy_audiobooks) OR subject:(audiobooks OR audiobook))",
+            clause,
+        )
+    }
+
+    @Test
+    fun restExclusionsNegateExactlyTheTaggedSignal() {
+        // The exclusions are the De Morgan complement of the tagged clause's
+        // positive signals, which is what makes the merged list duplication-free.
+        val exclusions = InternetArchiveQuery.audiobookRestExclusions()
+        assertEquals(
+            listOf("-collection:librivoxaudio", "-collection:folksoundomy_audiobooks",
+                "-subject:audiobooks", "-subject:audiobook"),
+            exclusions,
+        )
+        val q = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, exclusions)
+        assertEquals(
+            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio" +
+                " -collection:librivoxaudio -collection:folksoundomy_audiobooks" +
+                " -subject:audiobooks -subject:audiobook",
+            q,
+        )
+    }
 }

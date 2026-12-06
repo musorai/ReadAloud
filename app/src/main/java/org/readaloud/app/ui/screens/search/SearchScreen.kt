@@ -65,6 +65,8 @@ object SearchTags {
     const val ENTITY_SECTION = "search.entitySection"
     const val ENTITY_CHIP = "search.entityChip"
     const val ENTITY_FAILURE = "search.entityFailure"
+    const val AUDIO_TYPE_CHIP_BAR = "search.audioTypeChipBar"
+    const val AUDIO_TYPE_CHIP = "search.audioTypeChip"
 }
 
 /**
@@ -111,6 +113,29 @@ fun SearchScreen(
                         onClick = { viewModel.onGenreToggled(value) },
                         label = { Text(label, maxLines = 1) },
                         modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                    )
+                }
+            }
+        }
+
+        // IA audio-type chips (owner decision 2026-12-06): query mode only,
+        // because the preference shapes the search, not the browse feed.
+        // "Audiobooks" ranks tagged audiobooks first and appends untagged
+        // audio; IA's metadata classifies most items only approximately.
+        if (state.source == BookSource.INTERNET_ARCHIVE && state.query.isNotBlank()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SearchTags.AUDIO_TYPE_CHIP_BAR),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(org.readaloud.app.domain.model.IaAudioType.entries.toList()) { type ->
+                    FilterChip(
+                        selected = state.iaAudioType == type,
+                        onClick = { viewModel.onIaAudioTypeSelected(type) },
+                        label = { Text(stringResource(type.labelRes()), maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
                     )
                 }
             }
@@ -358,4 +383,10 @@ private fun EntityChipRow(
             }
         }
     }
+}
+
+private fun org.readaloud.app.domain.model.IaAudioType.labelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.IaAudioType.ALL -> R.string.search_audio_type_all
+    org.readaloud.app.domain.model.IaAudioType.AUDIOBOOKS -> R.string.search_audio_type_audiobooks
+    org.readaloud.app.domain.model.IaAudioType.PODCASTS -> R.string.search_audio_type_podcasts
 }

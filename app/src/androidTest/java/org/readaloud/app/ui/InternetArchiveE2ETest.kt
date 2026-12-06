@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,16 +31,20 @@ import org.readaloud.app.data.remote.internetarchive.InternetArchiveApi
 import org.readaloud.app.data.repository.InternetArchiveBookRepository
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.awaitTag
+import org.junit.Assert.assertEquals
 import org.readaloud.app.ui.screens.search.SearchTags
 import androidx.room.Room
 import retrofit2.Retrofit
 
 /**
- * E2E: the Internet Archive source (Phase 14). The repository is built locally
- * against MockWebServer (the manifest is read from the real app assets, which
- * approve the librivoxaudio collection), wired in as the fake router's IA
- * delegate. Verifies the source is browsable and that the language preference is
- * sent to IA as its native ISO 639-2 code, not the normalised tag.
+ * E2E: the Internet Archive source (Phase 14, scope widened 2026-12-06). The
+ * repository is built locally against MockWebServer (the manifest is read from
+ * the real app assets, which now approve ALL collections plus the documented
+ * LibriVox subset), wired in as the fake router's IA delegate. Verifies the
+ * source is browsable, the language preference is sent as IA's native ISO
+ * 639-2 code, and the audio-type chips behave: podcasts filter on IA's
+ * subject marker, audiobooks merge tagged-first with untagged audio after.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -62,6 +67,9 @@ class InternetArchiveE2ETest {
             """{"identifier":"ia_book_2","title":"Die Verwandlung","creator":"Franz Kafka","language":"deu","year":1915}""" +
             "]}}"
 
+    /** Every q the UI has sent, for clause assertions. */
+    private val capturedQueries = mutableListOf<String>()
+
     private val alwaysOnline = object : NetworkMonitor {
         override val isOnline = flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
@@ -75,8 +83,10 @@ class InternetArchiveE2ETest {
         // A dispatcher is robust against how many browse requests the UI fires; a
         // single enqueued response let a late request hang the list (the ABS lesson).
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
-                MockResponse().setBody(iaSearchBody).setHeader("Content-Type", "application/json")
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                capturedQueries.add(request.requestUrl?.queryParameter("q").orEmpty())
+                return MockResponse().setBody(iaSearchBody).setHeader("Content-Type", "application/json")
+            }
         }
         server.start()
     }
@@ -157,5 +167,97 @@ class InternetArchiveE2ETest {
         val q = request.requestUrl?.queryParameter("q").orEmpty()
         assertTrue("query should carry IA's native language code, got: $q", q.contains("language:ger"))
         assertTrue("query must not carry the normalised tag as a language code, got: $q", !q.contains("language:de "))
+    }
+    // --- Audio-type chips (owner decision 2026-12-06) ---
+
+    private fun selectIaSource() {
+        FakeHolder.bookRepository.iaDelegate = iaRepo()
+        goToSearch()
+        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE").performClick()
+    }
+
+    private fun searchFor(query: String) {
+        composeRule.awaitTag(SearchTags.OPEN)
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput(query)
+    }
+
+    private fun iaDoc(identifier: String, title: String) =
+        "{\"identifier\":\"$identifier\",\"title\":\"$title\",\"creator\":\"Author\",\"language\":\"eng\",\"year\":2001}"
+
+    @Test
+    fun podcastChipFiltersWithThePodcastMarker() {
+        selectIaSource()
+        searchFor("hobbit")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The chips only compose in query mode.
+        composeRule.awaitTag("${SearchTags.AUDIO_TYPE_CHIP}.PODCASTS")
+        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.PODCASTS").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            capturedQueries.any { it.contains("subject:(podcast)") }
+        }
+    }
+
+    @Test
+    fun audiobooksChipMergesTaggedFirstThenUntaggedAudio() {
+        // Tagged set: exactly 1 item. Rest: 2 items. Merged page 0 must render
+        // [tagged, rest1, rest2] - tagged first, no duplicates (the tagged/rest
+        // split is an exact set difference, verified live against IA).
+        val countBody = """{"response":{"numFound":1,"start":0,"docs":[]}}"""
+        val taggedBody = """{"response":{"numFound":1,"start":0,"docs":[${iaDoc("ia_tagged_1", "Tagged Audiobook")}]}}"""
+        val restBody = """{"response":{"numFound":381,"start":0,"docs":[${iaDoc("ia_rest_1", "Rest One")},${iaDoc("ia_rest_2", "Rest Two")}]}}"""
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val q = request.requestUrl?.queryParameter("q").orEmpty()
+                val rows = request.requestUrl?.queryParameter("rows").orEmpty()
+                capturedQueries.add(q)
+                val body = when {
+                    q.contains("-collection:") -> restBody
+                    q.contains("subject:(audiobooks") && rows == "1" -> countBody
+                    q.contains("subject:(audiobooks") -> taggedBody
+                    else -> iaSearchBody
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+        selectIaSource()
+        searchFor("hobbit")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.awaitTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS")
+        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS").performClick()
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_rest_1")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        // Order: the tagged item renders above the untagged ones.
+        val taggedTop = composeRule
+            .onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
+            .fetchSemanticsNode().boundsInRoot.top
+        val restTop = composeRule
+            .onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_rest_1")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue("tagged audiobooks must render first", taggedTop < restTop)
+        // No duplicates: the tagged item appears exactly once.
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
+                .fetchSemanticsNodes().size,
+        )
+        // The merge issued the rest query (exclusion clauses).
+        assertTrue(capturedQueries.any { it.contains("-collection:") })
     }
 }

@@ -231,4 +231,7 @@
         <item quantity="one">%1$d new update</item>
         <item quantity="other">%1$d new updates</item>
     </plurals>
+    <string name="search_audio_type_all">All audio</string>
+    <string name="search_audio_type_audiobooks">Audiobooks</string>
+    <string name="search_audio_type_podcasts">Podcasts</string>
 </resources>

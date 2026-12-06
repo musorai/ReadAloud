@@ -55,6 +55,13 @@ data class SearchUiState(
     /** A server URL is configured; the dropdown offers the server source only then. */
     val serverConfigured: Boolean = false,
     /**
+     * Internet Archive audio-type preference (owner decision 2026-12-06).
+     * AUDIOBOOKS ranks tagged audiobooks first and appends untagged audio;
+     * PODCASTS filters to IA's podcast subject marker. Query-mode only.
+     */
+    val iaAudioType: org.readaloud.app.domain.model.IaAudioType =
+        org.readaloud.app.domain.model.IaAudioType.ALL,
+    /**
      * Entity-grouped results for the active text query (Phase 12), null when the
      * source has no entity search or the query is not a text search. Failures are
      * carried per source; a failing source never blanks the others.
@@ -303,9 +310,27 @@ class SearchViewModel @Inject constructor(
     fun onSourceSelected(source: BookSource) {
         if (_uiState.value.source == source) return
         sourceInitialized = true // manual choice wins over settings resolution
-        // Genre chips are LibriVox-specific; clear any genre selection on switch
-        _uiState.update { it.copy(source = source, activeGenres = emptySet()) }
+        // Genre chips are LibriVox-specific; clear any genre selection on switch.
+        // The IA audio-type filter resets too: it belongs to the IA source.
+        _uiState.update {
+            it.copy(
+                source = source,
+                activeGenres = emptySet(),
+                iaAudioType = org.readaloud.app.domain.model.IaAudioType.ALL,
+            )
+        }
         retry()
+    }
+
+    /** IA type chips: re-run the active text query with the new preference. */
+    fun onIaAudioTypeSelected(type: org.readaloud.app.domain.model.IaAudioType) {
+        if (_uiState.value.iaAudioType == type) return
+        searchJob?.cancel()
+        _uiState.update { it.copy(iaAudioType = type) }
+        val state = _uiState.value
+        if (state.query.isNotBlank() && state.activeGenres.isEmpty()) {
+            searchJob = viewModelScope.launch { search(state.query) }
+        }
     }
 
     fun loadMore() {
@@ -317,6 +342,10 @@ class SearchViewModel @Inject constructor(
             val page = currentPage + 1
             if (genres.isNotEmpty()) {
                 searchGenres(genres.toList(), page = page, append = true)
+            } else if (state.query.isNotBlank()) {
+                // Query mode: paginate the search itself (the feed used to be
+                // appended to search results here).
+                search(state.query, page = page)
             } else {
                 // Idle browse: append the next feed page
                 _uiState.update { it.copy(isLoadingMore = true) }
@@ -412,31 +441,61 @@ class SearchViewModel @Inject constructor(
         currentPage = page
     }
 
-    private suspend fun search(query: String) {
-        _uiState.update {
-            it.copy(
-                status = SearchStatus.Loading,
-                errorKind = null,
-                books = emptyList(),
-                activeGenres = emptySet(),
-                entityResults = null,
-            )
-        }
-        val source = _uiState.value.source
-        runCatching {
-            bookRepository.search(SearchQuery(query = query, source = source))
-        }.onSuccess { books ->
+    /**
+     * Text search. [page] > 0 appends the next page (query-mode pagination;
+     * the load-more path used to append feed pages to search results here).
+     */
+    private suspend fun search(query: String, page: Int = 0) {
+        val append = page > 0
+        if (!append) {
             _uiState.update {
                 it.copy(
-                    status = SearchStatus.Success,
-                    books = books,
-                    canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
+                    status = SearchStatus.Loading,
+                    errorKind = null,
+                    books = emptyList(),
+                    activeGenres = emptySet(),
+                    entityResults = null,
                 )
             }
-            currentPage = 0
-        }.onFailure { e ->
-            _uiState.update { it.copy(status = SearchStatus.Error, errorKind = errorKindOf(e)) }
+        } else {
+            _uiState.update { it.copy(isLoadingMore = true) }
         }
+        val state = _uiState.value
+        val source = state.source
+        runCatching {
+            bookRepository.search(
+                SearchQuery(
+                    query = query,
+                    source = source,
+                    page = page,
+                    audioType = state.iaAudioType,
+                ),
+            )
+        }.onSuccess { books ->
+            _uiState.update {
+                val merged = if (append) {
+                    (it.books + books).distinctBy { b -> SearchUiState.bookmarkKey(b) }
+                } else {
+                    books
+                }
+                it.copy(
+                    status = SearchStatus.Success,
+                    books = merged,
+                    canLoadMore = books.size >= SearchUiState.PAGE_SIZE,
+                    isLoadingMore = false,
+                )
+            }
+            currentPage = page
+        }.onFailure { e ->
+            _uiState.update {
+                it.copy(
+                    status = SearchStatus.Error,
+                    errorKind = errorKindOf(e),
+                    isLoadingMore = false,
+                )
+            }
+        }
+        if (append) return
         // Entity search rides the same cancellable job: a newer query (debounce
         // or source switch) cancels this one, so the newest query always wins.
         if (entitySearchRepository.supports(source)) {

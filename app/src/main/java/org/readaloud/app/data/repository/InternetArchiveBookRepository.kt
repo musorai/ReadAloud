@@ -22,6 +22,8 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Eligibility
 import org.readaloud.app.domain.model.EligibilityManifest
+import org.readaloud.app.domain.model.IaAudioType
+import org.readaloud.app.data.remote.internetarchive.dto.IADoc
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.SettingsRepository
@@ -56,6 +58,9 @@ class InternetArchiveBookRepository @Inject constructor(
         Eligibility.playableCollections(manifest, BookSource.INTERNET_ARCHIVE).map { it.id }
     }
 
+    /** (term|language) -> tagged hit count for the audiobooks-first merge. */
+    private var taggedCountCache: Pair<String, Int>? = null
+
     private fun loadManifest(): EligibilityManifest = runCatching {
         context.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
             json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
@@ -64,23 +69,122 @@ class InternetArchiveBookRepository @Inject constructor(
 
     override suspend fun search(query: SearchQuery): List<Book> {
         require(query.source == BookSource.INTERNET_ARCHIVE) {
-            "InternetArchiveBookRepository cannot search ${query.source}"
+            "InternetArchiveBookRepository cannot search " + query.source
         }
         val collections = approvedCollections
         if (collections.isEmpty() || !networkMonitor.isCurrentlyOnline()) return emptyList()
-        val q = InternetArchiveQuery.build(
-            collections,
-            query.query.trim(),
+        val langClause = InternetArchiveQuery.languageClause(
             settingsRepository.settings.first().preferredLanguages,
         )
-        val response = api.advancedSearch(
+        val term = query.query.trim().ifEmpty { null }
+        val baseSort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList()
+        return when (query.audioType) {
+            IaAudioType.ALL ->
+                fetchDocs(
+                    InternetArchiveQuery.build(collections, term, langClause),
+                    query.page, query.pageSize, baseSort,
+                ).map { it.toBook() }
+
+            IaAudioType.PODCASTS ->
+                fetchDocs(
+                    InternetArchiveQuery.buildWithExtras(
+                        collections, term, langClause, listOf(InternetArchiveQuery.podcastClause()),
+                    ),
+                    query.page, query.pageSize, baseSort,
+                ).map { it.toBook() }
+
+            // Tagged audiobooks first, untagged audio after (owner decision
+            // 2026-12-06): the tagged/rest split is an exact set difference,
+            // so the merged list never repeats an item.
+            IaAudioType.AUDIOBOOKS ->
+                searchAudiobooksFirst(collections, term, langClause, query.page, query.pageSize)
+        }
+    }
+
+    /** One page fetch; IA advancedsearch is 1-based. */
+    private suspend fun fetchDocs(
+        q: String,
+        page: Int,
+        rows: Int,
+        sort: List<String>,
+    ): List<IADoc> =
+        api.advancedSearch(
             query = q,
             fields = SEARCH_FIELDS,
-            rows = query.pageSize,
-            page = query.page + 1, // IA advancedsearch is 1-based
-            sort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList(),
-        )
-        return response.response.docs.map { it.toBook() }
+            rows = rows,
+            page = page + 1,
+            sort = sort,
+        ).response.docs
+
+    /**
+     * Merged "audiobooks first" pagination. The concatenated list is
+     * tagged[0..T) + rest[0..R); a requested window [page*P, page*P+P) is
+     * served by at most two fetches: the aligned tagged page (trimmed at T)
+     * and the rest page at its own constant misalignment (trimmed at the
+     * front). T is fetched once per term+language and cached; a failed count
+     * degrades to rest-only rather than duplicating tagged items.
+     */
+    private suspend fun searchAudiobooksFirst(
+        collections: List<String>,
+        term: String?,
+        langClause: String?,
+        page: Int,
+        pageSize: Int,
+    ): List<Book> {
+        val offset = page * pageSize
+        val cacheKey = term.orEmpty() + "|" + langClause
+        val taggedClause = listOf(InternetArchiveQuery.audiobookTaggedClause())
+        val taggedTotal = runCatching {
+            val cached = taggedCountCache?.takeIf { it.first == cacheKey }?.second
+            if (cached != null) {
+                cached
+            } else {
+                api.advancedSearch(
+                    query = InternetArchiveQuery.buildWithExtras(
+                        collections, term, langClause, taggedClause,
+                    ),
+                    fields = SEARCH_FIELDS,
+                    rows = 1,
+                    page = 1,
+                ).response.numFound.also { taggedCountCache = cacheKey to it }
+            }
+        }.getOrDefault(0)
+
+        val taggedTo = minOf(offset + pageSize, taggedTotal)
+        val taggedBooks = if (taggedTo > offset) {
+            runCatching {
+                fetchDocs(
+                    InternetArchiveQuery.buildWithExtras(
+                        collections, term, langClause, taggedClause,
+                    ),
+                    page, pageSize, emptyList(),
+                )
+            }.getOrDefault(emptyList())
+                .take(taggedTo - offset)
+                .map { it.toBook() }
+        } else {
+            emptyList()
+        }
+
+        val need = pageSize - taggedBooks.size
+        if (need <= 0) return taggedBooks
+
+        val restOffset = maxOf(0, offset - taggedTotal)
+        val slack = restOffset % pageSize
+        val restBooks = runCatching {
+            fetchDocs(
+                InternetArchiveQuery.buildWithExtras(
+                    collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
+                ),
+                restOffset / pageSize,
+                need + slack,
+                emptyList(),
+            )
+        }.getOrDefault(emptyList())
+            .drop(slack)
+            .take(need)
+            .map { it.toBook() }
+        return taggedBooks + restBooks
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {

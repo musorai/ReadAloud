@@ -62,4 +62,49 @@ object InternetArchiveQuery {
     /** Convenience: term + collections + preferred languages in one call. */
     fun build(collections: List<String>, term: String?, preferredLanguages: List<String>): String =
         build(collections, term, languageClause(preferredLanguages))
+
+    // --- Audio-type clauses (owner decision 2026-12-06) ---
+    //
+    // IA classifies audio approximately: podcasts carry a subject marker;
+    // audiobooks are identifiable via known collections or self-tagging; most
+    // items carry no marker. The tagged/rest split below is exact set
+    // difference (verified live 2026-12-06: 20 tagged + 381 rest = 401 total
+    // for one term), which is what makes "tagged first, then the rest"
+    // duplication-free.
+
+    /** Collections treated as audiobook shelves (curated, discoverable). */
+    val AUDIOBOOK_COLLECTIONS: List<String> = listOf("librivoxaudio", "folksoundomy_audiobooks")
+
+    /** Positive clause: items identified as audiobooks. */
+    fun audiobookTaggedClause(): String =
+        "(collection:(${AUDIOBOOK_COLLECTIONS.joinToString(" OR ")}) OR " +
+            "subject:(audiobooks OR audiobook))"
+
+    /** Negative clauses: items NOT identified as audiobooks (Solr exclusions). */
+    fun audiobookRestExclusions(): List<String> =
+        AUDIOBOOK_COLLECTIONS.map { "-collection:$it" } +
+            listOf("-subject:audiobooks", "-subject:audiobook")
+
+    /** Positive clause: items identified as podcasts. */
+    fun podcastClause(): String = "subject:(podcast)"
+
+    /**
+     * [extras] are ANDed after the mediatype clause: the podcast clause, the
+     * tagged clause, or the rest exclusions (each negation clause appended
+     * separately, since Solr negation applies per clause).
+     */
+    fun buildWithExtras(
+        collections: List<String>,
+        term: String?,
+        langClause: String?,
+        extras: List<String>,
+    ): String {
+        val base = build(collections, term, langClause)
+        // Positive clauses AND explicitly; Solr negations ("-" prefixed) ride
+        // the implicit AND as space-separated exclusions - the syntax verified
+        // live 2026-12-06 ("mediatype:audio -collection:x" -> exact set minus).
+        return extras.fold(base) { acc, extra ->
+            if (extra.startsWith("-")) "$acc $extra" else "$acc AND $extra"
+        }
+    }
 }
