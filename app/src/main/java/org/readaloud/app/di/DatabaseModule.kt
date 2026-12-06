@@ -59,11 +59,35 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Phase 12: following and saved searches. Additive new tables only; nothing
+     * existing is touched. The unique index enforces provider-scoped follow
+     * identity (type + source + external_id). Index name matches Room's
+     * generated `index_<table>_<cols>` convention so schema validation passes.
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `follows` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `source` TEXT NOT NULL, " +
+                    "`external_id` TEXT NOT NULL, `display_name` TEXT NOT NULL, `followed_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX `index_follows_type_source_external_id` ON `follows` " +
+                    "(`type`,`source`,`external_id`)",
+            )
+            db.execSQL(
+                "CREATE TABLE `saved_searches` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `query_json` TEXT NOT NULL, " +
+                    "`pinned_to_home` INTEGER NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides

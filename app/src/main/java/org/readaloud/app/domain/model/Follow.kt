@@ -1,0 +1,34 @@
+package org.readaloud.app.domain.model
+
+/**
+ * The entity kinds a listener can follow (product doc section 4.3). Following is
+ * explicit user intent, kept separate from inferred affinity, bookmarks, and
+ * playback progress; unfollowing deletes no books, history, or downloads.
+ */
+enum class FollowEntityType {
+    AUTHOR,
+    SERIES,
+    NARRATOR,
+    GENRE,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): FollowEntityType? =
+            entries.firstOrNull { it.name == value }
+    }
+}
+
+/**
+ * A followed entity. Identity is provider-scoped ([source] + [externalId]) so two
+ * same-name authors on different sources never falsely merge (product doc section
+ * 4.3); a cross-provider identity is only established through a trusted identifier
+ * or enrichment, never a name match.
+ */
+data class Follow(
+    val id: String,
+    val type: FollowEntityType,
+    val source: BookSource,
+    val externalId: String,
+    val displayName: String,
+    val followedAt: Long,
+)

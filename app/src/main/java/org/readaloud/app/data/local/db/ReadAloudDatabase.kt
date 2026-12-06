@@ -9,6 +9,8 @@ import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
+import org.readaloud.app.data.local.db.entity.FollowEntity
+import org.readaloud.app.data.local.db.entity.SavedSearchEntity
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
 import org.readaloud.app.data.local.db.entity.ServerCopyEntity
@@ -20,8 +22,10 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         PlaybackPositionEntity::class,
         SearchCacheEntity::class,
         ServerCopyEntity::class,
+        FollowEntity::class,
+        SavedSearchEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
