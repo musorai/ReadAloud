@@ -88,6 +88,99 @@ data class AknigaBook(
 )
 ```
 
+## Audiobookshelf Integration (designed 2026-12-06, not yet implemented)
+
+The user's own Audiobookshelf server plays a dual role: a third content source
+(browse, search, stream) and a copy destination for books from public sources.
+API facts below were verified against https://api.audiobookshelf.org on
+2026-12-06; re-probe before implementation since the server evolves.
+
+### Settled UX decisions
+
+1. **Per-download destination sheet.** With a server connected, tapping Download
+   on a public-source book opens a bottom sheet: Save to device / Copy to server /
+   Both, plus a "remember my choice" checkbox. A remembered choice becomes the
+   default and is changeable in Settings.
+2. **Full source.** The server joins the source dropdown like LibriVox/akniga:
+   paginated item browse (default order: recently added), search field works
+   against the server, tapping a book streams it.
+3. **Library badges, no new section.** The Library keeps its sections; books that
+   are on the server (copied or played) get a small server badge on their rows.
+4. **Server books cache to device.** Their detail screen offers Download, which
+   stores the audio under the existing cache management for offline playback.
+5. **Copy from anywhere.** Any book not yet on the server (public source or
+   already downloaded) gets a "Copy to server" action on its detail screen.
+
+### Connection and auth
+
+- Settings grows an Audiobookshelf section: server URL, username, password,
+  Connect / Disconnect, connection status. One server per install.
+- `POST /login` returns a JWT; token + URL live in DataStore. On a 401 the client
+  re-logs-in once silently; a second 401 prompts the user to re-auth.
+- Uploads require a server user with upload permission. A 403 is surfaced as
+  "the server user lacks upload permission", not a generic failure.
+
+### API surface used
+
+- `POST /login` for the JWT.
+- `GET /api/libraries` - libraries each with a `folders[]` (id + fullPath); the
+  upload target folder comes from here, no separate folder endpoint exists.
+- `GET /api/libraries/:id/items?limit&page&sort=...` for browse; the response
+  envelope carries `results/total/limit/page`. Default sort: `addedAt` desc.
+- `GET /api/libraries/:id/search?q=` for the search field.
+- `GET /api/items/:id` (tracks + chapters) and `GET /api/items/:id/cover`.
+- Audio streams from the item's media endpoint with the Bearer header attached
+  via an ExoPlayer RequestTransformer (the server does not take the token in
+  the query string).
+- Progress: `GET/POST /api/me/progress/...` and `GET /api/me/items-in-progress`
+  for server-side resume.
+- `POST /api/upload` multipart form: `title`, `author`, `library`, `folder` plus
+  the audio files and cover (keys for files are ignored). The server arranges the
+  item under `<folder>/<author>/<title>`. 403 without upload permission; 500 when
+  the target directory already exists, which is treated as "already on server"
+  after a re-lookup.
+
+### Architecture changes
+
+- `BookSource` gains `AUDIOBOOKSHELF`; the source dropdown lists it only when a
+  server is configured.
+- A dedicated `AbsClient` (Retrofit) with an auth interceptor handling token
+  refresh; `AudiobookshelfRepository` implements browse/search/details/covers.
+- Playback uses the local cache file when present, otherwise the stream.
+  Progress is reported to the server on pause/exit and seeded from the server
+  when the book is opened; when both exist the later position wins.
+- Room gains `server_copies(bookKey PK, itemId, status, copiedAt)` where status
+  is copying / copied / failed. This drives the Library badge and the copy
+  retry action.
+- Settings gains: absUrl, absUser, absToken, absLibraryId, absFolderId,
+  downloadDestination (DEVICE / SERVER / BOTH), rememberDownloadDestination.
+
+### Copy-to-server flow
+
+1. Resolve the book's audio files: public sources use the existing downloaders
+   into a staging directory; already-downloaded books reuse the cached files.
+2. A one-time WorkManager worker uploads multipart (progress notification,
+   survives app exit).
+3. On success record `server_copies`; delete staging unless the destination was
+   Both. On failure keep the row as `failed` with a retry action.
+4. Failure modes surfaced distinctly: 403 permission, 404 missing library/folder,
+   network errors.
+
+### Non-goals for the first iteration
+
+Multiple servers, background auto-mirroring, server-side library/folder
+management, genre chips for the server source (list + search only), podcast
+libraries.
+
+### Verification plan
+
+- Unit: destination-default logic, progress merge, multipart body construction,
+  token refresh (MockWebServer).
+- Instrumented: destination sheet flows, badge rendering, copy-failure states
+  against fakes.
+- Manual register: live-server round trip (browse, play, copy, cache) before the
+  release that ships it.
+
 ## App Architecture
 
 ### Module Structure
