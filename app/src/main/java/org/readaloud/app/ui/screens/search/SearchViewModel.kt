@@ -161,6 +161,8 @@ class SearchViewModel @Inject constructor(
                         org.readaloud.app.domain.model.SourcePreference.ABS_SERVER ->
                             if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER
                             else if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
+                        org.readaloud.app.domain.model.SourcePreference.INTERNET_ARCHIVE ->
+                            BookSource.INTERNET_ARCHIVE
                         org.readaloud.app.domain.model.SourcePreference.AUTO ->
                             if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
                     }

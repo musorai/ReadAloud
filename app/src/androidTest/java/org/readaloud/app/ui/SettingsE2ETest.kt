@@ -49,6 +49,8 @@ class SettingsE2ETest {
     fun allControlsRender() {
         goToSettings()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Auto").assertExists()
+        // Internet Archive is a first-class default source, not an afterthought.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Internet Archive").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
@@ -63,6 +65,12 @@ class SettingsE2ETest {
             FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.AKNINGA
         }
         assertEquals(SourcePreference.AKNINGA, FakeHolder.settingsRepository.state.value.preferredSource)
+        // The Internet Archive option selects and persists like the others.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Internet Archive").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.INTERNET_ARCHIVE
+        }
+        assertEquals(SourcePreference.INTERNET_ARCHIVE, FakeHolder.settingsRepository.state.value.preferredSource)
     }
 
     @Test
@@ -130,6 +138,8 @@ class SettingsE2ETest {
     @Test
     fun autoCleanupTogglePersists() {
         goToSettings()
+        // The settings column keeps growing; scroll the switch into view.
+        composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).performScrollTo()
         composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             !FakeHolder.settingsRepository.state.value.autoCleanup

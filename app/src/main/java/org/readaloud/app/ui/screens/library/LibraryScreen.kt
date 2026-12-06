@@ -76,43 +76,45 @@ fun LibraryScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Phase 12: Following entry sits beside the tabs; it manages followed
-        // authors/series/narrators/genres (pushed screen, own back arrow).
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TabRow(
-                selectedTabIndex = selectedTab,
-                modifier = Modifier.weight(1f),
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text(stringResource(R.string.library_tab_all)) },
-                    modifier = Modifier.testTag(LibraryTags.TAB_ALL),
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text(stringResource(R.string.library_tab_downloaded)) },
-                    modifier = Modifier.testTag(LibraryTags.TAB_DOWNLOADED),
-                )
-            }
+        // Tabs get the full width: sharing one row with the entry buttons
+        // squeezed "Downloaded" into multiple lines.
+        TabRow(selectedTabIndex = selectedTab) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text(stringResource(R.string.library_tab_all), maxLines = 1) },
+                modifier = Modifier.testTag(LibraryTags.TAB_ALL),
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text(stringResource(R.string.library_tab_downloaded), maxLines = 1) },
+                modifier = Modifier.testTag(LibraryTags.TAB_DOWNLOADED),
+            )
+        }
+        // Phase 12 entries on their own row (pushed screens with own back
+        // arrows); labels stay single-line in every locale.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
             TextButton(
                 onClick = onFollowingClick,
                 modifier = Modifier.testTag(LibraryTags.FOLLOWING),
             ) {
-                Text(stringResource(R.string.library_following))
+                Text(stringResource(R.string.library_following), maxLines = 1)
             }
             TextButton(
                 onClick = onSavedSearchesClick,
                 modifier = Modifier.testTag(LibraryTags.SAVED_SEARCHES),
             ) {
-                Text(stringResource(R.string.library_saved))
+                Text(stringResource(R.string.library_saved), maxLines = 1)
             }
             TextButton(
                 onClick = onUpdatesClick,
                 modifier = Modifier.testTag(LibraryTags.UPDATES),
             ) {
-                Text(stringResource(R.string.library_updates))
+                Text(stringResource(R.string.library_updates), maxLines = 1)
             }
         }
 

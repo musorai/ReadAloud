@@ -259,6 +259,7 @@ class HomeViewModel @Inject constructor(
             SourcePreference.AKNINGA -> BookSource.AKNINGA
             SourcePreference.ABS_SERVER ->
                 if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
+            SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
             SourcePreference.AUTO -> autoResolved
         }
     }
@@ -409,6 +410,7 @@ class HomeViewModel @Inject constructor(
             // Server feed only when configured; otherwise the AUTO rule applies.
             SourcePreference.ABS_SERVER ->
                 if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
+            SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
             SourcePreference.AUTO -> autoResolved
         }
         loadExploreGenres(source)

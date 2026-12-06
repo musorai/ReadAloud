@@ -104,7 +104,10 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SectionLabel(stringResource(R.string.settings_default_source))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // FlowRow, not a fixed Row: long labels ("Audiobookshelf") keep their
+        // natural width and wrap to a second line instead of breaking into
+        // three lines inside a squeezed chip.
+        ChipRow {
             SourcePreferenceOption(
                 stringResource(R.string.settings_source_auto),
                 settings.preferredSource == SourcePreference.AUTO,
@@ -121,6 +124,10 @@ fun SettingsScreen(
                 stringResource(R.string.search_source_abs),
                 settings.preferredSource == SourcePreference.ABS_SERVER,
             ) { viewModel.onPreferredSource(SourcePreference.ABS_SERVER) }
+            SourcePreferenceOption(
+                stringResource(R.string.search_source_internet_archive),
+                settings.preferredSource == SourcePreference.INTERNET_ARCHIVE,
+            ) { viewModel.onPreferredSource(SourcePreference.INTERNET_ARCHIVE) }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -305,6 +312,7 @@ private fun SectionLabel(text: String) {
 private fun ChipRow(content: @Composable () -> Unit) {
     androidx.compose.foundation.layout.FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         content()
     }

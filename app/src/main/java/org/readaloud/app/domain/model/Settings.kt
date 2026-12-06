@@ -8,6 +8,7 @@ enum class SourcePreference {
     // See BookSource comment: the literal AUDIOBOOKSHELF mis-resolves as an enum
     // member in this toolchain; ABS_SERVER compiles. User-facing name unchanged.
     ABS_SERVER,
+    INTERNET_ARCHIVE,
 }
 
 /** Where a whole-book download goes when the user has not chosen per download. */

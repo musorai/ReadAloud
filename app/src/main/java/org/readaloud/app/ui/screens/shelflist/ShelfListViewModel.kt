@@ -51,6 +51,7 @@ class ShelfListViewModel @Inject constructor(
                 SourcePreference.AKNINGA -> BookSource.AKNINGA
                 SourcePreference.ABS_SERVER ->
                     if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else auto
+                SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
                 SourcePreference.AUTO -> auto
             }
             loadPage(append = false)
