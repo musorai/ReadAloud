@@ -61,6 +61,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
+            enrichmentEnabled = prefs[KEY_ENRICHMENT_ENABLED] ?: false,
         )
     }
 
@@ -128,6 +129,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_DISMISSED_RECS] = keys.joinToString(",") }
     }
 
+    override suspend fun setEnrichmentEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_ENRICHMENT_ENABLED] = enabled }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
@@ -145,5 +150,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_NARRATION_PREFERENCE = stringPreferencesKey("narration_preference")
         val KEY_SKIPPED_SERIES = stringPreferencesKey("skipped_series")
         val KEY_DISMISSED_RECS = stringPreferencesKey("dismissed_recommendations")
+        val KEY_ENRICHMENT_ENABLED = booleanPreferencesKey("enrichment_enabled")
     }
 }

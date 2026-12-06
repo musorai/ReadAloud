@@ -25,5 +25,6 @@ interface SettingsRepository {
     suspend fun setPreferredLanguages(languages: List<String>)
     suspend fun setSkippedSeriesIds(ids: List<String>)
     suspend fun setDismissedRecommendations(keys: List<String>)
+    suspend fun setEnrichmentEnabled(enabled: Boolean)
     suspend fun setNarrationPreference(preference: NarrationPreference)
 }

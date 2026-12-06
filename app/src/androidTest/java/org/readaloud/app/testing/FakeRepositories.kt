@@ -297,6 +297,10 @@ class FakeSettingsRepository : SettingsRepository {
     override suspend fun setDismissedRecommendations(keys: List<String>) {
         state.update { it.copy(dismissedRecommendations = keys) }
     }
+
+    override suspend fun setEnrichmentEnabled(enabled: Boolean) {
+        state.update { it.copy(enrichmentEnabled = enabled) }
+    }
 }
 
 class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyRepository {

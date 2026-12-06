@@ -7,6 +7,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.SeriesDao
+import org.readaloud.app.data.local.db.dao.EnrichmentDao
 import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
@@ -18,6 +19,7 @@ import org.readaloud.app.data.local.db.entity.FollowEntity
 import org.readaloud.app.data.local.db.entity.SavedSearchEntity
 import org.readaloud.app.data.local.db.entity.SeriesBookEntity
 import org.readaloud.app.data.local.db.entity.SeriesEntity
+import org.readaloud.app.data.local.db.entity.EnrichmentEntity
 import org.readaloud.app.data.local.db.entity.UpdateEventEntity
 import org.readaloud.app.data.local.db.entity.WorkStateEntity
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
@@ -37,8 +39,9 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         SeriesBookEntity::class,
         WorkStateEntity::class,
         UpdateEventEntity::class,
+        EnrichmentEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
@@ -52,6 +55,7 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun seriesDao(): SeriesDao
     abstract fun workStateDao(): WorkStateDao
     abstract fun updateEventDao(): UpdateEventDao
+    abstract fun enrichmentDao(): EnrichmentDao
 
     companion object {
         const val NAME = "readaloud.db"

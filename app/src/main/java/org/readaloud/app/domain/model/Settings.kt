@@ -68,6 +68,12 @@ data class AppSettings(
      * moment of dismissal; it never touches playback history (plan Task 15.2).
      */
     val dismissedRecommendations: List<String> = emptyList(),
+    /**
+     * Opt-in metadata enrichment (plan Task 16.1). Default off: with it off no
+     * enrichment request ever leaves the device. When on, only the
+     * bibliographic query (title, author) is sent to the provider.
+     */
+    val enrichmentEnabled: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

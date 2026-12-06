@@ -22,6 +22,7 @@ object NetworkModule {
 
     private const val LIBRIVOX_BASE_URL = "https://librivox.org/api/feed/"
     private const val INTERNET_ARCHIVE_BASE_URL = "https://archive.org/"
+    private const val OPEN_LIBRARY_BASE_URL = "https://openlibrary.org/"
     private const val USER_AGENT = "ReadAloud/0.1 (personal audiobook app)"
 
     @Provides
@@ -58,6 +59,17 @@ object NetworkModule {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(LibriVoxApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideOpenLibraryApi(client: OkHttpClient, json: Json):
+        org.readaloud.app.data.remote.enrichment.OpenLibraryApi =
+        Retrofit.Builder()
+            .baseUrl(OPEN_LIBRARY_BASE_URL)
+            .client(client) // shared client carries the descriptive User-Agent + 429/5xx retry
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(org.readaloud.app.data.remote.enrichment.OpenLibraryApi::class.java)
 
     @Provides
     @Singleton

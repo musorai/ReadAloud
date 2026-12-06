@@ -17,6 +17,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.SeriesDao
+import org.readaloud.app.data.local.db.dao.EnrichmentDao
 import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
@@ -144,11 +145,26 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Phase 16: enrichment cache with provenance. Additive new table only;
+     * nothing existing is touched.
+     */
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `enrichment` (`book_key` TEXT NOT NULL, `work_key` TEXT, " +
+                    "`title` TEXT, `first_publish_year` INTEGER, `source` TEXT NOT NULL, " +
+                    "`confidence` TEXT NOT NULL, `verified_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`book_key`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .build()
 
     @Provides
@@ -183,4 +199,7 @@ object DatabaseModule {
 
     @Provides
     fun provideUpdateEventDao(database: ReadAloudDatabase): UpdateEventDao = database.updateEventDao()
+
+    @Provides
+    fun provideEnrichmentDao(database: ReadAloudDatabase): EnrichmentDao = database.enrichmentDao()
 }

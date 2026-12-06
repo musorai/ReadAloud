@@ -300,7 +300,19 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Updates | Rescans are idempotent; seen/dismissed state never resets | UpdateScannerTest.rescanIsIdempotentAndKeepsSeenState | instrumented |
 | Updates | Feed rows carry grounded reasons; dismiss hides; mark-all clears unseen; tap opens the book | UpdatesE2ETest (3 tests) | L1 |
 | Updates | Migration 1->7 walk validates against the exported schema (update_events included) | Migration2To3Test | instrumented |
-| Updates | Digest opt-in, per-type notification controls, disconnected-private-source isolation | planned (in-app feed ships first and works with notifications off; the scan reaches the server only through its own client when configured) | pending |
+| Updates | Digest opt-in, per-type notification controls | planned (the in-app feed ships first and works with notifications off) | pending |
+| Updates | Disconnected private source never fetched via public services | UpdateScanner reaches the server only through its own client when configured (code contract); UpdatesE2ETest covers the feed UI | L1 |
+
+**Phase 16 - Enrichment (opt-in):**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Enrichment | Opt-in gating: default off means no request ever leaves the device | EnrichmentRepositoryTest.disabledByDefaultMakesNoRequest | instrumented |
+| Enrichment | Exact normalized-title match links the work identity with provenance (source, confidence, verifiedAt) | EnrichmentRepositoryTest.enabledExactMatchLinksTheWorkWithProvenance | instrumented |
+| Enrichment | Ambiguous matches stay unlinked and are cached; failures never cached | EnrichmentRepositoryTest (ambiguous + failure tests) | instrumented |
+| Enrichment | Query carries only bibliographic data (title, author); no private ids | EnrichmentRepositoryTest.queryCarriesOnlyBibliographicData | instrumented |
+| Enrichment | Migration walk validates the enrichment table | Migration2To3Test (1->8) | instrumented |
+| Enrichment | workKey linkage into recommendations; detail UI with provenance | planned (Tasks 16.2/16.3) | pending |
 
 **Phase 16 - Metadata enrichment (opt-in):**
 

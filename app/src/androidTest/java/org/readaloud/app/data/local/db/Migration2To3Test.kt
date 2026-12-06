@@ -19,14 +19,14 @@ import org.readaloud.app.domain.model.NarrationType
 /**
  * Migration safety (plan Task 10.3 / risk 11, extended for Phases 12-13): a v1
  * database (real installs may still be at v1) is created, seeded with user data,
- * then migrated through the full 1->2->3->4->5->6->7 path. Asserts bookmarks and
+ * then migrated through the full 1->2->3->4->5->6->7->8 path. Asserts bookmarks and
  * playback positions survive, server_copies (created by 1->2) is present, the
  * Phase 10 discovery columns are readable and writable, the Phase 12 follows /
  * saved_searches tables exist, and the Phase 13 series / series_books /
  * work_states tables exist, and the Phase 13 books.series_id column
- * exists, and the Phase 15 update_events table exists.
- * runMigrationsAndValidate checks the post-migration
- * schema against the exported 7.json, so any migration/entity mismatch fails
+ * exists, the Phase 15 update_events table exists, and the Phase 16
+ * enrichment table exists. runMigrationsAndValidate checks the post-migration
+ * schema against the exported 8.json, so any migration/entity mismatch fails
  * here rather than at runtime.
  */
 @RunWith(AndroidJUnit4::class)
@@ -61,10 +61,10 @@ class Migration2To3Test {
         dbV1.close()
 
         // 2. Migrate v1 -> v5 (the full path; real installs may be at v1),
-        //    validating against the exported 7.json (includes series/work_states).
+        //    validating against the exported 8.json (includes series/work_states).
         helper.runMigrationsAndValidate(
             TEST_DB,
-            7,
+            8,
             true,
             DatabaseModule.MIGRATION_1_2,
             DatabaseModule.MIGRATION_2_3,
@@ -72,6 +72,7 @@ class Migration2To3Test {
             DatabaseModule.MIGRATION_4_5,
             DatabaseModule.MIGRATION_5_6,
             DatabaseModule.MIGRATION_6_7,
+            DatabaseModule.MIGRATION_7_8,
         )
 
         // 3. Open the migrated database and assert the data survived.
@@ -83,6 +84,7 @@ class Migration2To3Test {
                 DatabaseModule.MIGRATION_4_5,
                 DatabaseModule.MIGRATION_5_6,
                 DatabaseModule.MIGRATION_6_7,
+                DatabaseModule.MIGRATION_7_8,
             )
             .build()
         try {
