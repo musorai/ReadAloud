@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.home
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ object HomeTags {
     const val SNACKBAR = "home.snackbar"
     const val GENRE_LANE = "home.genreLane"
     const val GENRE_CHIP = "home.genreChip"
+    const val SEE_ALL = "home.seeAll"
 }
 
 /**
@@ -69,6 +71,7 @@ fun HomeScreen(
     onOpenPlayer: (bookId: String, source: String) -> Unit,
     onBrowseClick: () -> Unit,
     onGenreClick: (source: org.readaloud.app.domain.model.BookSource, genre: String) -> Unit = { _, _ -> },
+    onSeeAll: (shelfType: ShelfType) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -97,6 +100,7 @@ fun HomeScreen(
                             continueItems = state.continueItems,
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
+                            onSeeAll = onSeeAll,
                             onRetry = when (shelf.type) {
                                 ShelfType.CONTINUE_SERIES -> viewModel::onRetrySeriesLane
                                 ShelfType.SAVED_SEARCH -> {
@@ -177,18 +181,33 @@ private fun ShelfLane(
     onResumeBook: (ContinueItem) -> Unit,
     onRetry: () -> Unit,
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
+    onSeeAll: (ShelfType) -> Unit = {},
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
         // so several pinned shelves never collide in tests or semantics.
         val tagSuffix = shelf.savedSearchId?.let { ".$it" }.orEmpty()
-        Text(
-            text = shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}$tagSuffix"),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier
+                    .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                    .weight(1f)
+                    .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}$tagSuffix"),
+            )
+            // "See all" opens the lane's full list (paginated feeds only).
+            if (shelf.seeAll) {
+                TextButton(
+                    onClick = { onSeeAll(shelf.type) },
+                    modifier = Modifier
+                        .padding(end = 8.dp)
+                        .testTag("${HomeTags.SEE_ALL}.${shelf.type.name}"),
+                ) {
+                    Text(stringResource(R.string.home_see_all))
+                }
+            }
+        }
         when (shelf.state) {
             ShelfState.LOADING -> Box(
                 modifier = Modifier

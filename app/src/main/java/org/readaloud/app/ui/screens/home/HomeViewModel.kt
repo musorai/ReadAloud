@@ -498,6 +498,9 @@ class HomeViewModel @Inject constructor(
                             type = ShelfType.RECENTLY_AVAILABLE,
                             items = s.newReleases.map { ShelfItem(book = it) },
                             state = recentState,
+                            // The feed is paginated; the lane shows a bounded
+                            // page, so it is the one lane with a See all target.
+                            seeAll = true,
                         ),
                     )
                 }

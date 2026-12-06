@@ -211,7 +211,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Home | Lanes render with one shared BookCard; consistent across personal/public | HomeShelvesE2ETest.sharedCardAcrossLanes | L1 |
 | Home | Per-lane error isolation (a failed remote lane keeps personal lanes) | HomeShelvesE2ETest.laneErrorIsolation | L1 |
 | Home | Resume from card starts at saved position | HomeShelvesE2ETest.resumeFromCard | L1 |
-| Home | See-all opens the larger list with lane context | HomeShelvesE2ETest.seeAllNavigation | L1 |
+| Home | See-all opens the lane's full list (paginated feeds) and rows open the book; non-paginated lanes offer no See all | ShelfListE2ETest (2 tests) | L1 |
 | Home | Cold start omits personal shelves, shows discovery | HomeShelvesE2ETest.coldStart | L1 |
 | Home | Offline usable; cached content retained during refresh | HomeShelvesE2ETest.offlineUsable | L1 |
 | Home | Completion updates shelf membership without manual refresh | HomeShelvesE2ETest.completionUpdatesShelf | L1 |

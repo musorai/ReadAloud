@@ -49,6 +49,7 @@ import org.readaloud.app.ui.screens.miniplayer.MiniPlayerViewModel
 import org.readaloud.app.ui.screens.player.PlayerScreen
 import org.readaloud.app.ui.screens.savedsearches.SavedSearchesScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
+import org.readaloud.app.ui.screens.shelflist.ShelfListScreen
 import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.series.SeriesDetailScreen
@@ -158,7 +159,8 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isSettings || isFollowing || isSavedSearches || isUpdates ||
-                            currentRoute == Screen.Entity.route
+                            currentRoute == Screen.Entity.route ||
+                            currentRoute == Screen.ShelfList.route
                         ) {
                             IconButton(
                                 onClick = { navController.popBackStack() },
@@ -256,6 +258,9 @@ fun ReadAloudApp(
                         navController.navigate(Screen.Player.createRoute(bookId, source))
                     },
                     onBrowseClick = { onTabSelected(Screen.Search.route) },
+                    onSeeAll = { shelfType ->
+                        navController.navigate(Screen.ShelfList.createRoute(shelfType.name))
+                    },
                     onGenreClick = { source, genre ->
                         if (org.readaloud.app.domain.model.SourceCapabilityRegistry
                                 .of(source).supportsEntitySearch
@@ -306,6 +311,12 @@ fun ReadAloudApp(
                 UpdatesScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                 )
+            }
+            composable(
+                route = Screen.ShelfList.route,
+                arguments = listOf(navArgument("shelfType") { type = NavType.StringType }),
+            ) {
+                ShelfListScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
             }
             composable(
                 route = Screen.SeriesDetail.route,
