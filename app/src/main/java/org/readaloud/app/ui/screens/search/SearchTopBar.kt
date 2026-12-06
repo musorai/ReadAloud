@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -53,6 +55,7 @@ fun SearchTopBar(
     onBrowseSortSelected: (BrowseSort) -> Unit,
     onConsumeSearchFocus: () -> Boolean,
     onOpenSettings: () -> Unit,
+    onSaveSearch: (String) -> Unit = {},
 ) {
     TopAppBar(
         title = {
@@ -159,6 +162,51 @@ fun SearchTopBar(
                     Icon(
                         Icons.Filled.Search,
                         contentDescription = stringResource(R.string.search_open),
+                    )
+                }
+            }
+            // Phase 12: save the active query while the search field is open.
+            if (state.searchVisible && state.query.isNotBlank()) {
+                var showSaveDialog by remember { mutableStateOf(false) }
+                var saveName by remember { mutableStateOf("") }
+                LaunchedEffect(state.query) { saveName = state.query }
+                IconButton(
+                    onClick = { showSaveDialog = true },
+                    modifier = Modifier.testTag(SearchTags.SAVE),
+                ) {
+                    Icon(
+                        Icons.Filled.BookmarkAdd,
+                        contentDescription = stringResource(R.string.search_save),
+                    )
+                }
+                if (showSaveDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSaveDialog = false },
+                        title = { Text(stringResource(R.string.search_save_title)) },
+                        text = {
+                            TextField(
+                                value = saveName,
+                                onValueChange = { saveName = it },
+                                singleLine = true,
+                                modifier = Modifier.testTag(SearchTags.SAVE_NAME_FIELD),
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    showSaveDialog = false
+                                    if (saveName.isNotBlank()) onSaveSearch(saveName.trim())
+                                },
+                                modifier = Modifier.testTag(SearchTags.SAVE_CONFIRM),
+                            ) {
+                                Text(stringResource(R.string.search_save_confirm))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showSaveDialog = false }) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        },
                     )
                 }
             }

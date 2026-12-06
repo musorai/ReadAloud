@@ -170,4 +170,17 @@
     <string name="library_following">Following</string>
     <string name="detail_follow">Follow</string>
     <string name="detail_unfollow">Unfollow</string>
+    <string name="search_save">Save search</string>
+    <string name="search_save_title">Save this search</string>
+    <string name="search_save_confirm">Save</string>
+    <string name="library_saved">Saved</string>
+    <string name="saved_searches_title">Saved searches</string>
+    <string name="saved_searches_empty">No saved searches yet</string>
+    <string name="saved_search_run">Run search</string>
+    <string name="saved_search_pin">Pin to Home</string>
+    <string name="saved_search_unpin">Unpin from Home</string>
+    <string name="saved_search_rename">Rename</string>
+    <string name="saved_search_rename_title">Rename saved search</string>
+    <string name="saved_search_delete">Delete</string>
+    <string name="common_ok">OK</string>
 </resources>

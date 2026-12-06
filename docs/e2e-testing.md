@@ -241,8 +241,8 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Entity search | Stale query cancelled; newer query wins | EntitySearchE2ETest.staleQueryCancelled | L1 |
 | Entity pages | Author lists works; narrator lists recordings (not same-name authors) | EntityPageE2ETest | L1 |
 | Entity pages | Genre page filters; Follow present | EntityPageE2ETest | L1 |
-| Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest | L1 |
-| Saved searches | Pin as Home shelf; unsupported filter reported, not broadened | SavedSearchesE2ETest | L1 |
+| Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest (saveQueryFromSearchThenRunItFromLibrary, renameUpdatesTheSavedSearchName) | L1 |
+| Saved searches | Pin control persists; pin renders as a Home shelf lands with the shelf preferences increment; unsupported filter reported, not broadened | SavedSearchesE2ETest.pinAndDeleteASavedSearch + SavedSearchRepositoryTest.setPinnedControlsThePinnedShelfSource | L1 + instrumented |
 
 **Phase 13 - Series:**
 

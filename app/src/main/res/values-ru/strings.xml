@@ -170,4 +170,17 @@
     <string name="library_following">Подписки</string>
     <string name="detail_follow">Подписаться</string>
     <string name="detail_unfollow">Отписаться</string>
+    <string name="search_save">Сохранить поиск</string>
+    <string name="search_save_title">Сохранить этот поиск</string>
+    <string name="search_save_confirm">Сохранить</string>
+    <string name="library_saved">Сохранённые</string>
+    <string name="saved_searches_title">Сохранённые поиски</string>
+    <string name="saved_searches_empty">Сохранённых поисков пока нет</string>
+    <string name="saved_search_run">Выполнить поиск</string>
+    <string name="saved_search_pin">Закрепить на главном</string>
+    <string name="saved_search_unpin">Открепить с главного</string>
+    <string name="saved_search_rename">Переименовать</string>
+    <string name="saved_search_rename_title">Переименовать сохранённый поиск</string>
+    <string name="saved_search_delete">Удалить</string>
+    <string name="common_ok">ОК</string>
 </resources>

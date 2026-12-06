@@ -125,6 +125,7 @@ val AKNINGA_SECTIONS = listOf(
 class SearchViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val savedSearchRepository: org.readaloud.app.domain.repository.SavedSearchRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -240,6 +241,41 @@ class SearchViewModel @Inject constructor(
             } else {
                 searchGenres(updated.toList(), page = 0, append = false)
             }
+        }
+    }
+
+    /**
+     * Phase 12: save the active query (text, source, genres, sort) as a saved
+     * search. The saved search stores the query, never a frozen result list.
+     */
+    fun saveCurrentSearch(name: String) {
+        val state = _uiState.value
+        if (state.query.isBlank()) return
+        viewModelScope.launch {
+            savedSearchRepository.save(
+                name = name,
+                query = org.readaloud.app.domain.model.SavedSearchQuery(
+                    text = state.query.trim(),
+                    entityType = org.readaloud.app.domain.model.EntityType.BOOKS,
+                    source = state.source,
+                    genres = state.activeGenres.toList(),
+                    sort = state.browseSort,
+                ),
+            )
+        }
+    }
+
+    /** Rerun a saved query: apply its source and text, then search. */
+    fun onRerunSavedQuery(query: org.readaloud.app.domain.model.SavedSearchQuery) {
+        _uiState.update { it.copy(searchVisible = true) }
+        if (query.source != null && query.source != _uiState.value.source) {
+            sourceInitialized = true
+            _uiState.update { it.copy(source = query.source) }
+        }
+        if (query.text.isNotBlank()) {
+            onQueryChanged(query.text)
+        } else {
+            onSearchSubmitted()
         }
     }
 

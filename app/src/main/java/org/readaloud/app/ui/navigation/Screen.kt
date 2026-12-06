@@ -27,6 +27,9 @@ sealed class Screen(val route: String) {
     /** Phase 12: follow management, pushed from Library. */
     data object Following : Screen("following")
 
+    /** Phase 12: saved-search management, pushed from Library. */
+    data object SavedSearches : Screen("saved-searches")
+
     companion object {
         /** Bottom-bar tab routes, in display order. */
         val TABS = listOf(Home, Search, Library)

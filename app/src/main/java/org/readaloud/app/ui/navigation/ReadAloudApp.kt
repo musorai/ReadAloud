@@ -46,6 +46,7 @@ import org.readaloud.app.ui.screens.library.LibraryScreen
 import org.readaloud.app.ui.screens.miniplayer.MiniPlayer
 import org.readaloud.app.ui.screens.miniplayer.MiniPlayerViewModel
 import org.readaloud.app.ui.screens.player.PlayerScreen
+import org.readaloud.app.ui.screens.savedsearches.SavedSearchesScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
 import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
@@ -80,7 +81,8 @@ fun ReadAloudApp(
     val isSettings = currentRoute == Screen.Settings.route
     val isDetail = currentRoute == Screen.BookDetail.route
     val isFollowing = currentRoute == Screen.Following.route
-    val showBottomBar = !isPlayer && !isSettings && !isFollowing
+    val isSavedSearches = currentRoute == Screen.SavedSearches.route
+    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -125,6 +127,7 @@ fun ReadAloudApp(
                                 popUpTo(Screen.Settings.route) { inclusive = false }
                             }
                         },
+                        onSaveSearch = searchViewModel::saveCurrentSearch,
                     )
                 }
                 else -> TopAppBar(
@@ -142,13 +145,14 @@ fun ReadAloudApp(
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.Following.route -> stringResource(R.string.following_title)
+                                    Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
                                     else -> stringResource(R.string.app_name)
                                 }
                             )
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings || isFollowing) {
+                        if (isDetail || isSettings || isFollowing || isSavedSearches) {
                             IconButton(
                                 onClick = { navController.popBackStack() },
                                 modifier = Modifier.testTag("nav.back"),
@@ -257,6 +261,7 @@ fun ReadAloudApp(
                 LibraryScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFollowingClick = { navController.navigate(Screen.Following.route) },
+                    onSavedSearchesClick = { navController.navigate(Screen.SavedSearches.route) },
                 )
             }
             composable(Screen.Settings.route) {
@@ -264,6 +269,14 @@ fun ReadAloudApp(
             }
             composable(Screen.Following.route) {
                 FollowingScreen(onBack = { navController.popBackStack() })
+            }
+            composable(Screen.SavedSearches.route) {
+                SavedSearchesScreen(
+                    onRerun = { query ->
+                        searchViewModel.onRerunSavedQuery(query)
+                        onTabSelected(Screen.Search.route)
+                    },
+                )
             }
             composable(
                 route = Screen.BookDetail.route,

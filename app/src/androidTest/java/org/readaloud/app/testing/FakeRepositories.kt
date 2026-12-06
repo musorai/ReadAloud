@@ -367,7 +367,7 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
 }
 
 class FakeSavedSearchRepository : org.readaloud.app.domain.repository.SavedSearchRepository {
-    private val searches = MutableStateFlow<List<org.readaloud.app.domain.model.SavedSearch>>(emptyList())
+    val searches = MutableStateFlow<List<org.readaloud.app.domain.model.SavedSearch>>(emptyList())
     private var idCounter = 0
 
     override fun observeSavedSearches(): Flow<List<org.readaloud.app.domain.model.SavedSearch>> = searches

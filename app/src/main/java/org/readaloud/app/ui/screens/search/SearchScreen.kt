@@ -57,6 +57,9 @@ object SearchTags {
     const val RESULT_ROW = "search.resultRow"
     const val BOOKMARK_TOGGLE = "search.bookmarkToggle"
     const val RETRY = "search.retry"
+    const val SAVE = "search.saveButton"
+    const val SAVE_NAME_FIELD = "search.saveNameField"
+    const val SAVE_CONFIRM = "search.saveConfirm"
     const val ERROR_TEXT = "search.errorText"
     const val EMPTY_TEXT = "search.emptyText"
 }

@@ -57,6 +57,7 @@ object LibraryTags {
     const val DOWNLOAD_BADGE = "library.downloadBadge"
     const val SERVER_BADGE = "library.serverBadge"
     const val FOLLOWING = "library.following"
+    const val SAVED_SEARCHES = "library.savedSearches"
 }
 
 /**
@@ -67,6 +68,7 @@ object LibraryTags {
 fun LibraryScreen(
     onBookClick: (Book) -> Unit,
     onFollowingClick: () -> Unit = {},
+    onSavedSearchesClick: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -97,6 +99,12 @@ fun LibraryScreen(
                 modifier = Modifier.testTag(LibraryTags.FOLLOWING),
             ) {
                 Text(stringResource(R.string.library_following))
+            }
+            TextButton(
+                onClick = onSavedSearchesClick,
+                modifier = Modifier.testTag(LibraryTags.SAVED_SEARCHES),
+            ) {
+                Text(stringResource(R.string.library_saved))
             }
         }
 
