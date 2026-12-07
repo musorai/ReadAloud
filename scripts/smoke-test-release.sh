@@ -5,9 +5,10 @@
 # Compose testTags). Emulator locale is en-US -> English strings.
 #
 # Usage: scripts/smoke-test-release.sh
-# Exit status: the number of FAILED checks (0 = green, capped at 255);
-#              2 when the run could not start (no APK, adb install failed,
-#              target refused - see below).
+# Exit status: the number of FAILED checks (0 = green, capped at 124);
+#              125 when the run could not start (no APK, adb install failed,
+#              target refused - see below). The refusal code is kept apart so
+#              "refused" never reads as "two checks failed".
 #
 # Safety (review remediation plan F0.7): the script wipes the app's data
 # (`pm clear`) and drives the UI, so it refuses to run unless the target is an
@@ -26,9 +27,14 @@ DEVICE_DUMP=/sdcard/smoke.xml
 PASS=0
 FAIL=0
 
+# A refusal ("the run cannot start") exits 125; FAILED checks are counted and
+# their number is the exit status, capped at 124 so it can never collide with
+# the refusal code.
+REFUSAL=125
+
 refuse() { # refuse <reason>: the run cannot start; nothing has been touched
   echo "REFUSED: $1" >&2
-  exit 2
+  exit "$REFUSAL"
 }
 
 [ -x "$ADB" ] || refuse "adb not found at $ADB"
@@ -134,7 +140,8 @@ echo "=== Installing release APK ==="
 # `set -euo pipefail` in a subshell: `pipefail` stops `tail` from hiding a
 # failed `adb install` (exit code 1 on INSTALL_FAILED_*), `set -e` ends the
 # subshell there, and the exit code is checked. A failed install or a failed
-# data wipe ends the run with exit 2 instead of driving a stale or absent app.
+# data wipe refuses the run (exit 125) instead of driving a stale or absent
+# app.
 #
 # The subshell is a STANDALONE command on purpose. Inside an `if ! ( ... )` or
 # an `||` list bash runs it with errexit ignored, `set -e` inside has no
@@ -514,5 +521,6 @@ if [ "$FAIL" = "0" ]; then
 else
   echo "RELEASE SMOKE TEST FAILED"
 fi
-# Exit with the failure count (0 = green). Shell exit codes stop at 255.
-if [ "$FAIL" -le 255 ]; then exit "$FAIL"; else exit 255; fi
+# Exit with the failure count (0 = green), capped at 124 - below the refusal
+# code 125 - so a refusal is never misread as a check count.
+if [ "$FAIL" -le 124 ]; then exit "$FAIL"; else exit 124; fi
