@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -124,8 +125,6 @@ fun ReadAloudApp(
                         onQueryChanged = searchViewModel::onQueryChanged,
                         onSearchOpened = searchViewModel::onSearchOpened,
                         onSearchClosed = searchViewModel::closeSearch,
-                        onSourceSelected = searchViewModel::onSourceSelected,
-                        onBrowseSortSelected = searchViewModel::onBrowseSortSelected,
                         onConsumeSearchFocus = searchViewModel::consumeSearchFocus,
                         onOpenSettings = {
                             navController.navigate(Screen.Settings.route) {
@@ -146,7 +145,7 @@ fun ReadAloudApp(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 when (currentRoute) {
-                                    Screen.Search.route -> stringResource(R.string.nav_search)
+                                    Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.Following.route -> stringResource(R.string.following_title)
@@ -214,7 +213,7 @@ fun ReadAloudApp(
                     NavigationBar {
                         val tabMeta = mapOf(
                             Screen.Home to (Icons.Filled.Home to R.string.nav_home),
-                            Screen.Search to (Icons.Filled.Search to R.string.nav_search),
+                            Screen.Search to (Icons.Filled.Explore to R.string.nav_discover),
                             Screen.Library to (Icons.Filled.Star to R.string.nav_library),
                         )
                         Screen.TABS.forEach { screen ->
@@ -286,6 +285,11 @@ fun ReadAloudApp(
                 SearchScreen(
                     viewModel = searchViewModel,
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onManageSources = {
+                        navController.navigate(Screen.Settings.route) {
+                            popUpTo(Screen.Settings.route) { inclusive = false }
+                        }
+                    },
                     onEntityClick = { ref ->
                         navController.navigate(
                             Screen.Entity.createRoute(ref.kind.name, ref.source.name, ref.id, ref.name),
@@ -331,11 +335,9 @@ fun ReadAloudApp(
                 SeriesDetailScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFindBook = { volume ->
-                        // Explicit, labelled search for the missing instalment;
-                        // the query is the series name plus the number.
-                        val src = runCatching { BookSource.valueOf(sourceName) }
-                            .getOrDefault(BookSource.ABS_SERVER)
-                        searchViewModel.onSourceSelected(src)
+                        // Explicit, labelled unified search for the missing
+                        // instalment: the query is the series name plus the
+                        // number, across all enabled sources (design 6).
                         searchViewModel.onQueryChanged("$seriesName $volume")
                         onTabSelected(Screen.Search.route)
                     },

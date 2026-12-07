@@ -3,7 +3,9 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -18,6 +20,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.testing.awaitTagGone
@@ -53,6 +56,7 @@ class SearchE2ETest {
         composeRule.awaitTag(SearchTags.OPEN)
     }
 
+
     private fun openSearchField() {
         composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
         composeRule.awaitTag(SearchTags.FIELD)
@@ -77,25 +81,44 @@ class SearchE2ETest {
     }
 
     @Test
-    fun sourceMenuSwitchesSource() {
+    fun sourceFacetDialogTogglesAndResets() {
+        // The mandatory source dropdown is retired (unified catalogue design
+        // 4.1): the optional source facet is a chip + dialog, visible and
+        // resettable, and scopes transiently without touching settings.
         goToSearch()
-        openSearchField()
-        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
+        composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).performClick()
+        composeRule.awaitTag(SearchTags.SOURCE_DIALOG)
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
+        composeRule.onNodeWithTag("${SearchTags.SOURCE_TOGGLE}.AKNINGA").performClick()
+        // Three sources are enabled by default (the unconfigured server is not
+        // eligible); unchecking one narrows the transient scope to two.
         composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.lastSearchQuery?.source ==
-                org.readaloud.app.domain.model.BookSource.LIBRIVOX
+            composeRule.onAllNodesWithText("2 sources").fetchSemanticsNodes().isNotEmpty()
         }
-        // The source dropdown lives in the closed-state title slot; closing the
-        // field returns to browse mode, then the menu switches source.
-        composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.AKNINGA").performClick()
-        composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
+        composeRule.onNodeWithTag(SearchTags.SOURCE_RESET).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("All sources").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun zeroSourcesShowsManageSourcesNotice() {
+        // Design 4.3: with no eligible source, the screen explains instead of
+        // querying or spinning forever.
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            // Only the server source is "enabled", and it is not configured,
+            // so nothing is discovery-eligible.
+            enabledSources = listOf("ABS_SERVER"),
+        )
+        goToSearch()
+        composeRule.awaitTag(SearchTags.NO_SOURCES)
     }
 
     @Test
     fun bookmarkTogglePersists() {
         goToSearch()
+        // The federated browse loads asynchronously; wait for a row first.
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.BOOKMARK_TOGGLE}.LIBRIVOX.book1").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             "LIBRIVOX:book1" in FakeHolder.bookRepository.bookmarked
@@ -137,44 +160,19 @@ class SearchE2ETest {
     }
 
     @Test
-    fun genreBarShowsAknigaSectionsWithOriginalLabels() {
+    fun genreBarShowsFederatedUnionWithOriginalLabels() {
+        // The chip bar is the union across enabled sources (design 5.1):
+        // LibriVox genres and akniga sections coexist; a section routes only
+        // to the source whose vocabulary carries it.
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.AKNINGA").performClick()
-        composeRule.awaitTag("${SearchTags.GENRE_CHIP}.fantasy")
+        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(12)
         composeRule.onNodeWithText("Фантастика, фэнтези").assertExists()
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertDoesNotExist()
         composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.fantasy").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.bookRepository.searchQueries.any {
                 it.genre == "fantasy" && it.source == org.readaloud.app.domain.model.BookSource.AKNINGA
             }
         }
-    }
-
-    @Test
-    fun sortMenuSelectsAndPersists() {
-        goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SORT).performClick()
-        composeRule.onNodeWithTag("${SearchTags.SORT_ITEM}.TITLE").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.settingsRepository.state.value.browseSort ==
-                org.readaloud.app.domain.model.BrowseSort.TITLE
-        }
-        // Reopening the menu shows the check mark on the selected key
-        composeRule.onNodeWithTag(SearchTags.SORT).performClick()
-        composeRule.onNodeWithTag("${SearchTags.SORT_ITEM}.TITLE").assertExists()
-    }
-
-    @Test
-    fun sortIconHiddenWhileQueryActive() {
-        goToSearch()
-        openSearchField()
-        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.lastSearchQuery?.query == "Test"
-        }
-        composeRule.onNodeWithTag(SearchTags.SORT).assertDoesNotExist()
     }
 
     @Test

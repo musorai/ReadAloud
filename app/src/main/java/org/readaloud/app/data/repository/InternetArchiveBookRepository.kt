@@ -73,9 +73,11 @@ class InternetArchiveBookRepository @Inject constructor(
         }
         val collections = approvedCollections
         if (collections.isEmpty() || !networkMonitor.isCurrentlyOnline()) return emptyList()
-        val langClause = InternetArchiveQuery.languageClause(
-            settingsRepository.settings.first().preferredLanguages,
-        )
+        // Language facet: the query override wins over the stored preference
+        // (null override = settings default; empty override = all languages).
+        val langOverride = query.languageOverride
+            ?: settingsRepository.settings.first().preferredLanguages
+        val langClause = InternetArchiveQuery.languageClause(langOverride)
         val term = query.query.trim().ifEmpty { null }
         val baseSort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList()
         return when (query.audioType) {

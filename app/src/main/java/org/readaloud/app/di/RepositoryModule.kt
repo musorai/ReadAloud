@@ -27,6 +27,12 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindDiscoveryRepository(
+        impl: org.readaloud.app.data.repository.UnifiedDiscoveryRepository,
+    ): org.readaloud.app.domain.repository.DiscoveryRepository
+
+    @Binds
+    @Singleton
     abstract fun bindPlaybackRepository(impl: RoomPlaybackRepository): PlaybackRepository
 
     @Binds

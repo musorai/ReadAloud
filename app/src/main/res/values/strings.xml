@@ -237,4 +237,26 @@
     <string name="settings_source_connected">My library · Connected</string>
     <string name="settings_source_not_configured">Not configured - set the server URL below</string>
     <string name="search_no_sources">No audiobook sources enabled</string>
+    <string name="nav_discover">Discover</string>
+    <string name="discover_focus_all">All</string>
+    <string name="discover_focus_books">Books</string>
+    <string name="discover_focus_authors">Authors</string>
+    <string name="discover_focus_series">Series</string>
+    <string name="discover_focus_narrators">Narrators</string>
+    <string name="discover_focus_genres">Genres</string>
+    <string name="discover_filter_sources">Sources</string>
+    <string name="discover_filter_sources_all">All sources</string>
+    <string name="discover_filter_sources_n">%1$d sources</string>
+    <string name="discover_filter_languages">Languages</string>
+    <string name="discover_languages_preferred">Preferred</string>
+    <string name="discover_languages_all">All languages</string>
+    <string name="discover_partial">%1$d of %2$d sources searched · %3$s unavailable</string>
+    <string name="discover_scope_note">This search is scoped to disabled or unconfigured sources.</string>
+    <string name="discover_manage_sources">Manage sources</string>
+    <string name="discover_genre_coverage">Genre filtering applies only to sources that support it.</string>
+    <string name="discover_source_dialog_title">Search sources</string>
+    <string name="discover_language_dialog_title">Languages</string>
+    <string name="discover_reset">Reset</string>
+    <string name="discover_done">Done</string>
+    <string name="discover_ia_coverage">Audiobook/podcast classification is approximate: tagged items rank first, untagged audio follows.</string>
 </resources>

@@ -43,14 +43,16 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.search.SearchTags
 import retrofit2.Retrofit
 import androidx.room.Room
 
 /**
- * E2E: the Audiobookshelf source in search (Phase 9 Task 9.2): dropdown
- * visibility is gated on configuration, browse renders server items, the chip
- * bar is hidden, and a dead server surfaces the error state.
+ * E2E: the Audiobookshelf source in the unified catalogue (design 4.1/7):
+ * an unconfigured server is not discovery-eligible, a configured server is
+ * federated like any other enabled source (tests isolate it by enabling only
+ * it), browse renders server items, and a dead server surfaces the error.
  *
  * The ABS client stack is built locally against MockWebServer (no Hilt
  * injection in the test class); the app under test still runs on the fake
@@ -124,32 +126,32 @@ class SearchAbsE2ETest {
     }
 
     @Test
-    fun dropdownHidesServerWhenUnconfigured() {
+    fun sourceDialogHidesUnconfiguredServer() {
+        // Design 4.1: discovery eligibility needs a configured server; the
+        // source facet dialog only offers eligible sources.
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
+        composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).performClick()
+        composeRule.awaitTag(SearchTags.SOURCE_DIALOG)
         assertFalse(
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
+            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_TOGGLE}.ABS_SERVER")
                 .fetchSemanticsNodes().isNotEmpty(),
         )
     }
 
     @Test
     fun configuredSourceBrowsesServerAndHidesChips() {
+        // Isolating the server source through enablement (design 4.1): with
+        // only ABS enabled, the federated browse queries the server alone.
+        // The delegate is wired first: the enablement change re-runs the
+        // browse immediately, and it must reach the MockWebServer repository.
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
         )
-        FakeHolder.bookRepository.absDelegate = configuredRepo()
         seedCannedItems()
         goToSearch()
-        // Select the server source the way a user does: the dropdown offers it
-        // once configured, and the manual choice wins over settings resolution.
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
         val settled = runCatching {
             composeRule.waitUntil(timeoutMillis = 8000) {
                 composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li1")
@@ -178,6 +180,7 @@ class SearchAbsE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
         )
         FakeHolder.bookRepository.absDelegate = configuredRepo()
         // A path-based dispatcher is robust against how many browse/search requests
@@ -196,12 +199,6 @@ class SearchAbsE2ETest {
             }
         }
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
         // Browse renders from the items envelope.
         composeRule.onNodeWithText("Server Browse Book").assertExists()
 
@@ -219,23 +216,20 @@ class SearchAbsE2ETest {
 
     @Test
     fun deadServerSurfacesErrorState() {
+        // Delegate first: the enablement change re-runs the browse through the
+        // real ABS repository, and the server is already dead by then.
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
             // Unified catalogue: discovery scope, not a default-source choice.
             enabledSources = listOf("ABS_SERVER"),
         )
-        FakeHolder.bookRepository.absDelegate = configuredRepo()
-        goToSearch()
-        // No enqueued response and the server is shut down before the source
-        // switch: the browse request fails into the error state.
         server.shutdown()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
+        goToSearch()
+        // No enqueued response and the server is dead: the federated browse
+        // fails into the error state (the only enabled source failed, so this
+        // is an error, not zero matches).
         composeRule.waitUntil(timeoutMillis = 5000) {
             composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -246,7 +240,7 @@ class SearchAbsE2ETest {
     private fun goToSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag(SearchTags.SOURCE_MENU)
+            composeRule.onAllNodesWithTag(SearchTags.OPEN)
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }

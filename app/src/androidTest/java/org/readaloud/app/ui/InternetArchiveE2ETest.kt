@@ -121,23 +121,23 @@ class InternetArchiveE2ETest {
     private fun goToSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag(SearchTags.SOURCE_MENU)
+            composeRule.onAllNodesWithTag(SearchTags.OPEN)
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
 
     @Test
-    fun internetArchiveSourceIsAlwaysOfferedAndBrowses() {
-        // IA needs no configuration (unlike the server source), so it is in the
-        // dropdown even with an empty settings state.
-        goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+    fun internetArchiveIsFederatedAndBrowses() {
+        // Unified catalogue: IA needs no configuration and is offered like any
+        // enabled source; isolating it through enablement keeps the federated
+        // browse deterministic (the other sources serve fake data).
+        // Delegate first: the enablement change re-runs the browse, and it
+        // must already reach the MockWebServer-backed repository.
         FakeHolder.bookRepository.iaDelegate = iaRepo()
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE").performClick()
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            enabledSources = listOf("INTERNET_ARCHIVE"),
+        )
+        goToSearch()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
                 .fetchSemanticsNodes().isNotEmpty() ||
@@ -150,15 +150,12 @@ class InternetArchiveE2ETest {
     fun languagePreferenceIsSentToIAAsIso6392() {
         // The user's preferred tag "de" must become IA's native "ger" in the query,
         // never the normalised tag (plan risk F1 / DESIGN.md language filtering).
-        FakeHolder.settingsRepository.state.value = AppSettings(preferredLanguages = listOf("de"))
         FakeHolder.bookRepository.iaDelegate = iaRepo()
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            preferredLanguages = listOf("de"),
+            enabledSources = listOf("INTERNET_ARCHIVE"),
+        )
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
                 .fetchSemanticsNodes().isNotEmpty()
@@ -171,14 +168,15 @@ class InternetArchiveE2ETest {
     // --- Audio-type chips (owner decision 2026-12-06) ---
 
     private fun selectIaSource() {
+        // Federated isolation (design 4.1): enabling only IA makes it the sole
+        // source the unified query composes; no source dropdown is involved.
+        // Delegate first: the enablement change re-runs the browse, and it
+        // must already reach the MockWebServer-backed repository.
         FakeHolder.bookRepository.iaDelegate = iaRepo()
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            enabledSources = listOf("INTERNET_ARCHIVE"),
+        )
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.INTERNET_ARCHIVE").performClick()
     }
 
     private fun searchFor(query: String) {

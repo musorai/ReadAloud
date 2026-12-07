@@ -4,16 +4,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,14 +31,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import org.readaloud.app.R
-import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.BrowseSort
 
 /**
- * Top bar of the Search route. Compact by design: the query field lives in the
- * title slot only while open (top-bar morph), the source switcher is a dropdown
- * next to the title, and sort / search-open / settings are trailing actions.
- * No standalone rows above the list.
+ * Top bar of the Discover route. Compact by design: the query field lives in
+ * the title slot only while open (top-bar morph); the idle title is the
+ * destination label. The mandatory source dropdown is retired (unified
+ * catalogue design 4.1): discovery composes the enabled sources, and the
+ * optional source facet lives in the filter chip row below. Sort moves to the
+ * filter sheet (design 5.3).
  */
 @Composable
 fun SearchTopBar(
@@ -51,8 +46,6 @@ fun SearchTopBar(
     onQueryChanged: (String) -> Unit,
     onSearchOpened: () -> Unit,
     onSearchClosed: () -> Unit,
-    onSourceSelected: (BookSource) -> Unit,
-    onBrowseSortSelected: (BrowseSort) -> Unit,
     onConsumeSearchFocus: () -> Boolean,
     onOpenSettings: () -> Unit,
     onSaveSearch: (String) -> Unit = {},
@@ -93,68 +86,11 @@ fun SearchTopBar(
                     },
                 )
             } else {
-                var sourceMenu by remember { mutableStateOf(false) }
-                TextButton(
-                    onClick = { sourceMenu = true },
-                    modifier = Modifier.testTag(SearchTags.SOURCE_MENU),
-                ) {
-                    Text(stringResource(sourceLabelRes(state.source)))
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                }
-                DropdownMenu(
-                    expanded = sourceMenu,
-                    onDismissRequest = { sourceMenu = false },
-                ) {
-                    // Only enabled sources are offered (unified catalogue
-                    // design 4.1); an unconfigured server is not eligible.
-                    state.enabledSources
-                        .forEach { source ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(sourceLabelRes(source))) },
-                            modifier = Modifier.testTag("${SearchTags.SOURCE_MENU_ITEM}.${source.name}"),
-                            leadingIcon = {
-                                MenuMark(selected = source == state.source)
-                            },
-                            onClick = {
-                                sourceMenu = false
-                                onSourceSelected(source)
-                            },
-                        )
-                    }
-                }
+                Text(stringResource(R.string.nav_discover))
             }
         },
         actions = {
             if (!state.searchVisible) {
-                // Sort only shapes browse lists; text queries keep relevance order
-                if (state.query.isBlank()) {
-                    var sortMenu by remember { mutableStateOf(false) }
-                    IconButton(
-                        onClick = { sortMenu = true },
-                        modifier = Modifier.testTag(SearchTags.SORT),
-                    ) {
-                        Icon(
-                            Icons.Filled.Sort,
-                            contentDescription = stringResource(R.string.search_sort),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = sortMenu,
-                        onDismissRequest = { sortMenu = false },
-                    ) {
-                        BrowseSort.entries.forEach { sort ->
-                            DropdownMenuItem(
-                                text = { Text(stringResource(sort.labelRes())) },
-                                modifier = Modifier.testTag("${SearchTags.SORT_ITEM}.${sort.name}"),
-                                leadingIcon = { MenuMark(selected = sort == state.browseSort) },
-                                onClick = {
-                                    sortMenu = false
-                                    onBrowseSortSelected(sort)
-                                },
-                            )
-                        }
-                    }
-                }
                 IconButton(
                     onClick = onSearchOpened,
                     modifier = Modifier.testTag(SearchTags.OPEN),
@@ -221,26 +157,4 @@ fun SearchTopBar(
             }
         },
     )
-}
-
-@Composable
-private fun MenuMark(selected: Boolean) {
-    if (selected) {
-        Icon(Icons.Filled.Check, contentDescription = null)
-    } else {
-        Spacer(Modifier.size(24.dp))
-    }
-}
-
-private fun sourceLabelRes(source: BookSource): Int = when (source) {
-    BookSource.AKNINGA -> R.string.search_source_akniga
-    BookSource.ABS_SERVER -> R.string.search_source_abs
-    BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
-    else -> R.string.search_source_librivox
-}
-
-private fun BrowseSort.labelRes(): Int = when (this) {
-    BrowseSort.NEWEST -> R.string.search_sort_newest
-    BrowseSort.TITLE -> R.string.search_sort_title
-    BrowseSort.AUTHOR -> R.string.search_sort_author
 }

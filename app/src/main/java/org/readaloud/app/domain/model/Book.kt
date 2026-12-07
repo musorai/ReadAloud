@@ -130,4 +130,11 @@ data class SearchQuery(
     val pageSize: Int = 20,
     /** IA only; other sources ignore it. */
     val audioType: IaAudioType = IaAudioType.ALL,
+    /**
+     * Language facet override (unified catalogue design 5.3): null = the
+     * source default (preferred listening languages); empty = all languages;
+     * non-empty = these normalised tags. IA enforces natively (639-2); other
+     * sources post-filter locally where their metadata is reliable.
+     */
+    val languageOverride: List<String>? = null,
 )

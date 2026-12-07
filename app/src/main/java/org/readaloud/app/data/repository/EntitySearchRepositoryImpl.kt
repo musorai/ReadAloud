@@ -85,6 +85,10 @@ class EntitySearchRepositoryImpl @Inject constructor(
 
     override suspend fun genreSuggestions(source: BookSource): List<String> = when (source) {
         BookSource.LIBRIVOX -> org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+        // The site's own section slugs are its filter vocabulary; the federated
+        // genre mode routes a section only to sources that carry it.
+        BookSource.AKNINGA ->
+            org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.first }
         BookSource.ABS_SERVER -> {
             val libraryId = effectiveLibraryId() ?: return emptyList()
             runCatching { client.filterData(libraryId).genres }.getOrDefault(emptyList())

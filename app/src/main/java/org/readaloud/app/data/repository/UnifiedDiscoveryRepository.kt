@@ -1,0 +1,291 @@
+package org.readaloud.app.data.repository
+
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryFocus
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryResults
+import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.DiscoverySort
+import org.readaloud.app.domain.model.EntityRef
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourceOutcome
+import org.readaloud.app.domain.model.SourceStatus
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+
+/**
+ * The unified catalogue boundary (unified catalogue design section 7): one
+ * query composes every enabled source with bounded concurrency, then merges
+ * deterministically. Rules honoured here:
+ *
+ * - Scope: the facet intersects with enablement; a scope that intersects to
+ *   nothing is explained (scopeNote), never silently broadened (design 7.1).
+ * - Merge: round-robin interleave of the per-source pages in each source's
+ *   native order; no cross-source score comparison (design 7.2).
+ * - Dedupe: workKey when known, else "source:recordingId".
+ * - Isolation: per-source timeout/failure becomes a SourceOutcome; successful
+ *   sources survive (design 7.3).
+ * - Genre honesty: a source without the selected genre in its own vocabulary
+ *   is reported UNSUPPORTED for the query, never silently unfiltered
+ *   (design 5.3).
+ * - Language honesty: IA enforces natively via the 639-2 clause; other sources
+ *   post-filter locally, keeping unknown-language books (never guessed).
+ */
+@Singleton
+class UnifiedDiscoveryRepository @Inject constructor(
+    private val bookRepository: BookRepository,
+    private val entitySearchRepository: EntitySearchRepository,
+    private val settingsRepository: SettingsRepository,
+    private val networkMonitor: NetworkMonitor,
+) : DiscoveryRepository {
+
+    override suspend fun enabledSources(): List<BookSource> =
+        DiscoveryScope.enabledSources(settingsRepository.settings.first())
+
+    override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
+        val settings = settingsRepository.settings.first()
+        val enabled = DiscoveryScope.enabledSources(settings)
+        val scoped = if (query.sources.isEmpty()) {
+            enabled
+        } else {
+            enabled.filter { it in query.sources }
+        }
+        if (query.sources.isNotEmpty() && scoped.isEmpty()) {
+            // Design 7.1: explain, with a way to manage sources; never fall back.
+            return DiscoveryResults(
+                outcomes = query.sources.map {
+                    SourceOutcome(it, SourceStatus.UNSUPPORTED, "disabled-or-unconfigured")
+                },
+                scopeNote = "disabled-or-unconfigured",
+            )
+        }
+        if (scoped.isEmpty()) {
+            // Zero enabled sources: the screen shows the manage-sources CTA.
+            return DiscoveryResults()
+        }
+
+        val fetches = coroutineScope {
+            scoped.map { source ->
+                async { fetchSource(source, query, settings) }
+            }.awaitAll()
+        }
+
+        // Round-robin interleave keeps every source's page visible early and
+        // starves none; dedupe preserves the first (highest-ranked) copy.
+        val merged = mutableListOf<Book>()
+        val seen = mutableSetOf<String>()
+        val maxLength = fetches.maxOfOrNull { it.books.size } ?: 0
+        for (i in 0 until maxLength) {
+            for (fetch in fetches) {
+                val book = fetch.books.getOrNull(i) ?: continue
+                val dedupeKey = book.workKey?.takeIf { it.isNotBlank() }
+                    ?: "${book.source.name}:${book.id}"
+                if (seen.add(dedupeKey)) merged.add(book)
+            }
+        }
+
+        val sorted = when (query.sort) {
+            DiscoverySort.TITLE -> merged.sortedBy { it.title.lowercase() }
+            DiscoverySort.AUTHOR -> merged.sortedBy { it.author.lowercase() }
+            else -> merged // RELEVANCE and the rest keep the merge order
+        }
+
+        val entityRefs = fetches.flatMap { it.entityRefs }
+        val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
+        return DiscoveryResults(
+            books = sorted,
+            authors = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.AUTHOR }
+                .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
+            series = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.SERIES }
+                .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
+            narrators = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.NARRATOR }
+                .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
+            genres = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.GENRE }
+                .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
+            outcomes = fetches.map { it.outcome },
+            entityFailures = fetches.flatMap { it.entityFailures },
+            hasMore = if (textMode) {
+                fetches.any { it.fullPage }
+            } else {
+                fetches.any { it.books.isNotEmpty() }
+            },
+            cached = !networkMonitor.isCurrentlyOnline(),
+            coverageNote = coverageNote(fetches, query),
+        )
+    }
+
+    /** One source's slice of the fan-out: books, entity refs, outcome. */
+    private class SourceFetch(
+        val books: List<Book>,
+        val entityRefs: List<EntityRef>,
+        val entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure>,
+        val outcome: SourceOutcome,
+        val fullPage: Boolean,
+    )
+
+    private suspend fun fetchSource(
+        source: BookSource,
+        query: DiscoveryQuery,
+        settings: AppSettings,
+    ): SourceFetch {
+        val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
+            SourceFetch(emptyList(), emptyList(), emptyList(), SourceOutcome(source, status, detail), false)
+        }
+        val fetched = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
+            runCatching { doFetch(source, query, settings) }
+        }
+        return fetched?.fold(
+            onSuccess = { it },
+            onFailure = { failed(SourceStatus.FAILED, it.message ?: "Search failed") },
+        ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
+    }
+
+    private suspend fun doFetch(
+        source: BookSource,
+        query: DiscoveryQuery,
+        settings: AppSettings,
+    ): SourceFetch {
+        // Genre mode: only sources whose own vocabulary contains a selected
+        // genre can enforce it; others are reported, never silently unfiltered.
+        if (query.genres.isNotEmpty() && query.text.isBlank()) {
+            val vocabulary = runCatching { entitySearchRepository.genreSuggestions(source) }
+                .getOrDefault(emptyList())
+            val enforced = query.genres.filter { g ->
+                vocabulary.any { it.equals(g, ignoreCase = true) }
+            }
+            if (enforced.isEmpty()) {
+                return SourceFetch(
+                    emptyList(), emptyList(), emptyList(),
+                    SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"), false,
+                )
+            }
+            val books = mutableListOf<Book>()
+            val seen = mutableSetOf<String>()
+            var fullPage = false
+            for (genre in enforced) {
+                val page = bookRepository.search(
+                    SearchQuery(
+                        query = "",
+                        source = source,
+                        genre = genre,
+                        page = query.page,
+                        pageSize = query.pageSize,
+                        languageOverride = languageOverride(query),
+                    ),
+                )
+                fullPage = fullPage || page.size >= query.pageSize
+                for (book in page) {
+                    if (seen.add("${book.source.name}:${book.id}")) books.add(book)
+                }
+            }
+            return SourceFetch(
+                books = postFilterLanguage(books, query),
+                entityRefs = emptyList(),
+                entityFailures = emptyList(),
+                outcome = SourceOutcome(source, SourceStatus.OK),
+                fullPage = fullPage,
+            )
+        }
+
+        val text = query.text.trim()
+        val books = if (text.isEmpty()) {
+            // Idle browse: the merged feed, each source on its own cursor.
+            bookRepository.getNewReleases(source, page = query.page)
+        } else {
+            bookRepository.search(
+                SearchQuery(
+                    query = text,
+                    source = source,
+                    page = query.page,
+                    pageSize = query.pageSize,
+                    audioType = if (source == BookSource.INTERNET_ARCHIVE) query.iaAudioType
+                    else org.readaloud.app.domain.model.IaAudioType.ALL,
+                    languageOverride = languageOverride(query),
+                ),
+            )
+        }
+        val filtered = if (source == BookSource.INTERNET_ARCHIVE) {
+            // IA enforces language natively (639-2 clause); no local post-filter.
+            books
+        } else {
+            postFilterLanguage(books, query)
+        }
+
+        // Entity fan-out rides the text query for sources that support it.
+        var entityRefs: List<EntityRef> = emptyList()
+        var entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure> = emptyList()
+        if (text.isNotEmpty() && query.focus != DiscoveryFocus.BOOKS &&
+            entitySearchRepository.supports(source)
+        ) {
+            val entities = runCatching { entitySearchRepository.search(text, source) }.getOrNull()
+            if (entities != null && !entities.isEmpty) {
+                entityRefs = entities.authors + entities.series + entities.narrators + entities.genres
+            } else if (entities == null) {
+                entityFailures = listOf(
+                    org.readaloud.app.domain.model.EntitySearchFailure(
+                        source,
+                        "Entity search failed",
+                    ),
+                )
+            } else {
+                entityFailures = entities.failures
+            }
+        }
+
+        return SourceFetch(
+            books = filtered,
+            entityRefs = entityRefs,
+            entityFailures = entityFailures,
+            outcome = SourceOutcome(source, SourceStatus.OK),
+            fullPage = books.size >= query.pageSize,
+        )
+    }
+
+    /**
+     * Local language post-filter for sources without a native filter: matching
+     * books stay, unknown-language books stay (explicit, never guessed), and
+     * known mismatches drop (design 5.3 "unknown explicit").
+     */
+    private fun postFilterLanguage(books: List<Book>, query: DiscoveryQuery): List<Book> {
+        if (query.languagesAll) return books
+        val override = query.languages
+        if (override.isEmpty()) return books
+        return books.filter { book ->
+            val language = book.language
+            language.isNullOrBlank() || language in override
+        }
+    }
+
+    private fun languageOverride(query: DiscoveryQuery): List<String>? =
+        if (query.languagesAll) emptyList()
+        else if (query.languages.isNotEmpty()) query.languages
+        else null // null = each source's stored preference default
+
+    /** Honest coverage line when a facet cannot be enforced everywhere. */
+    private fun coverageNote(fetches: List<SourceFetch>, query: DiscoveryQuery): String? {
+        if (query.genres.isNotEmpty() && query.text.isBlank() &&
+            fetches.any { it.outcome.status == SourceStatus.UNSUPPORTED &&
+                it.outcome.detail == "genre-unsupported" }
+        ) {
+            return "genre-coverage"
+        }
+        return null
+    }
+
+    private companion object {
+        const val SOURCE_TIMEOUT_MS = 8_000L
+        const val ENTITY_GROUP_CAP = 20
+    }
+}

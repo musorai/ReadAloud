@@ -239,4 +239,26 @@
     <string name="settings_source_connected">Моя библиотека · Подключено</string>
     <string name="settings_source_not_configured">Не настроен - укажите URL сервера ниже</string>
     <string name="search_no_sources">Не включено ни одного источника</string>
+    <string name="nav_discover">Обзор</string>
+    <string name="discover_focus_all">Все</string>
+    <string name="discover_focus_books">Книги</string>
+    <string name="discover_focus_authors">Авторы</string>
+    <string name="discover_focus_series">Серии</string>
+    <string name="discover_focus_narrators">Чтецы</string>
+    <string name="discover_focus_genres">Жанры</string>
+    <string name="discover_filter_sources">Источники</string>
+    <string name="discover_filter_sources_all">Все источники</string>
+    <string name="discover_filter_sources_n">Источников: %1$d</string>
+    <string name="discover_filter_languages">Языки</string>
+    <string name="discover_languages_preferred">Предпочтительные</string>
+    <string name="discover_languages_all">Все языки</string>
+    <string name="discover_partial">Просмотрено %1$d из %2$d источников · недоступно: %3$s</string>
+    <string name="discover_scope_note">Поиск ограничен отключёнными или не настроенными источниками.</string>
+    <string name="discover_manage_sources">Управление источниками</string>
+    <string name="discover_genre_coverage">Фильтр по жанру применяется только к источникам, которые его поддерживают.</string>
+    <string name="discover_source_dialog_title">Источники поиска</string>
+    <string name="discover_language_dialog_title">Языки</string>
+    <string name="discover_reset">Сбросить</string>
+    <string name="discover_done">Готово</string>
+    <string name="discover_ia_coverage">Классификация аудио/подкастов приблизительная: сначала отмеченные, затем остальное аудио.</string>
 </resources>

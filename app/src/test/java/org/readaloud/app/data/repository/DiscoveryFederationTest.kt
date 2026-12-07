@@ -1,0 +1,250 @@
+package org.readaloud.app.data.repository
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.EntityPageKind
+import org.readaloud.app.domain.model.EntityRef
+import org.readaloud.app.domain.model.EntitySearchResults
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourceStatus
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.data.local.prefs.SettingsRepositoryImpl
+
+/**
+ * Unified catalogue federation rules (UNIFIED_DISCOVER_DESIGN.md 7), tested
+ * without a UI: deterministic merge order, dedupe, scope explanation, genre
+ * routing honesty and entity fan-out.
+ */
+class DiscoveryFederationTest {
+
+    // --- stubs ---
+
+    private class StubBookRepository : BookRepository {
+        val searchCalls = mutableListOf<SearchQuery>()
+        val browseCalls = mutableListOf<BookSource>()
+        var searchResults: Map<BookSource, List<Book>> = emptyMap()
+        var browseResults: Map<BookSource, List<Book>> = emptyMap()
+        var throwOnSources: Set<BookSource> = emptySet()
+
+        override suspend fun search(query: SearchQuery): List<Book> {
+            if (query.source in throwOnSources) throw java.io.IOException("boom")
+            searchCalls.add(query)
+            return searchResults[query.source] ?: emptyList()
+        }
+
+        override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+            throw UnsupportedOperationException()
+
+        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+            if (source in throwOnSources) throw java.io.IOException("boom")
+            browseCalls.add(source)
+            return browseResults[source] ?: emptyList()
+        }
+
+        override fun getBookmarks(): Flow<List<Book>> = flowOf(emptyList())
+        override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {}
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = null
+    }
+
+    private class StubEntityRepository : EntitySearchRepository {
+        var supported: Set<BookSource> = emptySet()
+        var results: EntitySearchResults = EntitySearchResults()
+        var vocabulary: Map<BookSource, List<String>> = emptyMap()
+
+        override fun supports(source: BookSource): Boolean = source in supported
+        override suspend fun search(query: String, source: BookSource): EntitySearchResults = results
+        override suspend fun booksFor(target: org.readaloud.app.domain.model.EntityRefTarget): List<Book> =
+            emptyList()
+
+        override suspend fun genreSuggestions(source: BookSource): List<String> =
+            vocabulary[source] ?: emptyList()
+    }
+
+    private val onlineMonitor = object : NetworkMonitor {
+        override val isOnline = flowOf(true)
+        override fun isCurrentlyOnline(): Boolean = true
+        override fun isOnWifi(): Boolean = true
+    }
+
+    private fun newRepo(
+        books: StubBookRepository = StubBookRepository(),
+        entities: StubEntityRepository = StubEntityRepository(),
+        settings: AppSettings = AppSettings(),
+    ): Pair<UnifiedDiscoveryRepository, StubBookRepository> {
+        val unified = UnifiedDiscoveryRepository(
+            books, entities, SettingsRepositoryImpl(newDataStore(settings)), onlineMonitor,
+        )
+        return unified to books
+    }
+
+    private fun newDataStore(settings: AppSettings):
+        androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+        val state = MutableStateFlow(buildInitial(settings))
+        return object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
+            override val data: Flow<androidx.datastore.preferences.core.Preferences> = state
+            override suspend fun updateData(
+                block: suspend (androidx.datastore.preferences.core.Preferences) -> androidx.datastore.preferences.core.Preferences,
+            ): androidx.datastore.preferences.core.Preferences {
+                val next = block(state.value)
+                state.value = next
+                return next
+            }
+        }
+    }
+
+    private fun buildInitial(settings: AppSettings): androidx.datastore.preferences.core.Preferences {
+        // Only the fields the federation consults matter here.
+        val prefs = androidx.datastore.preferences.core.mutablePreferencesOf(
+            androidx.datastore.preferences.core.stringPreferencesKey("abs_url") to settings.absUrl,
+            androidx.datastore.preferences.core.stringPreferencesKey("enabled_sources") to
+                settings.enabledSources.joinToString(","),
+            androidx.datastore.preferences.core.stringPreferencesKey("preferred_languages") to
+                settings.preferredLanguages.joinToString(","),
+        )
+        return prefs
+    }
+
+    private fun book(id: String, source: BookSource, workKey: String? = null) = Book(
+        id = id, source = source, title = "Title $id", author = "Author", workKey = workKey,
+    )
+
+    // --- tests ---
+
+    @Test
+    fun mergeInterleavesPerSourcePagesDeterministically() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX), book("b", BookSource.LIBRIVOX), book("c", BookSource.LIBRIVOX)),
+            BookSource.INTERNET_ARCHIVE to listOf(book("x", BookSource.INTERNET_ARCHIVE), book("y", BookSource.INTERNET_ARCHIVE)),
+        )
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(
+            listOf("a", "x", "b", "y", "c"),
+            results.books.map { it.id },
+        )
+        assertEquals(
+            setOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA),
+            results.outcomes.map { it.source }.toSet(),
+        )
+        assertTrue(results.outcomes.all { it.status == SourceStatus.OK })
+    }
+
+    @Test
+    fun dedupeUsesWorkKeyWhenKnownElseRecordingId() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX, workKey = "WK1")),
+            BookSource.INTERNET_ARCHIVE to listOf(book("mirror", BookSource.INTERNET_ARCHIVE, workKey = "WK1")),
+        )
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(1, results.books.size)
+        assertEquals("a", results.books[0].id)
+    }
+
+    @Test
+    fun scopeToDisabledSourceIsExplainedNotBroadened() = runTest {
+        val (discovery, books) = newRepo(settings = AppSettings(enabledSources = listOf("LIBRIVOX")))
+        val results = discovery.search(DiscoveryQuery(text = "t", sources = listOf(BookSource.INTERNET_ARCHIVE)))
+        assertEquals("disabled-or-unconfigured", results.scopeNote)
+        assertTrue(results.books.isEmpty())
+        assertTrue(books.searchCalls.isEmpty())
+    }
+
+    @Test
+    fun zeroEnabledSourcesQueryNothing() = runTest {
+        // Only the unconfigured server is "enabled": nothing is eligible.
+        val (discovery, books) = newRepo(settings = AppSettings(enabledSources = listOf("ABS_SERVER")))
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertNull(results.scopeNote)
+        assertTrue(results.books.isEmpty())
+        assertTrue(books.searchCalls.isEmpty())
+        assertTrue(books.browseCalls.isEmpty())
+    }
+
+    @Test
+    fun browseMergesFeedsAcrossEnabledSources() = runTest {
+        val (discovery, books) = newRepo()
+        books.browseResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("f1", BookSource.LIBRIVOX)),
+            BookSource.INTERNET_ARCHIVE to listOf(book("f2", BookSource.INTERNET_ARCHIVE)),
+        )
+        val results = discovery.search(DiscoveryQuery())
+        assertEquals(listOf("f1", "f2"), results.books.map { it.id })
+        assertTrue(results.hasMore)
+    }
+
+    @Test
+    fun genreRoutesOnlyToSourcesWhoseVocabularyCarriesIt() = runTest {
+        val entities = StubEntityRepository()
+        val (discovery, books) = repoWithVocab(entities)
+        discovery.search(DiscoveryQuery(genres = listOf("fantasy")))
+        // "fantasy" is an akniga section: only akniga is queried, the rest is
+        // reported unsupported (never silently unfiltered).
+        assertEquals(listOf(BookSource.AKNINGA), books.searchCalls.map { it.source })
+        assertEquals("fantasy", books.searchCalls[0].genre)
+    }
+
+    private fun repoWithVocab(entities: StubEntityRepository): Pair<UnifiedDiscoveryRepository, StubBookRepository> {
+        val books = StubBookRepository()
+        entities.vocabulary = mapOf(
+            BookSource.LIBRIVOX to listOf("Drama"),
+            BookSource.AKNINGA to listOf("fantasy"),
+        )
+        val unified = UnifiedDiscoveryRepository(
+            books, entities,
+            SettingsRepositoryImpl(newDataStore(AppSettings())), onlineMonitor,
+        )
+        return unified to books
+    }
+
+    @Test
+    fun genreModeReportsCoverageNoteWhenSomeSourcesCannotFilter() = runTest {
+        val entities = StubEntityRepository()
+        entities.vocabulary = mapOf(BookSource.AKNINGA to listOf("fantasy"))
+        val (discovery, books) = repoWithVocab(entities)
+        val results = discovery.search(DiscoveryQuery(genres = listOf("fantasy")))
+        assertEquals("genre-coverage", results.coverageNote)
+        val unsupported = results.outcomes.filter {
+            it.status == SourceStatus.UNSUPPORTED && it.detail == "genre-unsupported"
+        }
+        assertEquals(
+            setOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE),
+            unsupported.map { it.source }.toSet(),
+        )
+        assertTrue(books.searchCalls.all { it.genre == "fantasy" })
+    }
+
+    @Test
+    fun entityFanoutMergesRefsFromSupportingSources() = runTest {
+        val entities = StubEntityRepository()
+        entities.supported = setOf(BookSource.ABS_SERVER)
+        entities.results = EntitySearchResults(
+            authors = listOf(
+                EntityRef(EntityPageKind.AUTHOR, BookSource.ABS_SERVER, "abs-a1", "Some Author", 3),
+            ),
+        )
+        val books = StubBookRepository()
+        val unified = UnifiedDiscoveryRepository(
+            books, entities,
+            SettingsRepositoryImpl(newDataStore(AppSettings(absUrl = "http://abs.example"))),
+            onlineMonitor,
+        )
+        val results = unified.search(DiscoveryQuery(text = "author"))
+        assertEquals(1, results.authors.size)
+        assertEquals("Some Author", results.authors[0].name)
+    }
+}

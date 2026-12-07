@@ -87,6 +87,24 @@ class FakeBookRepository : BookRepository {
      */
     var iaDelegate: BookRepository? = null
 
+    /**
+     * Per-source federation support (unified catalogue U2): when set, search
+     * returns these lists per source (missing source = empty list).
+     */
+    var perSourceSearch: Map<BookSource, List<Book>>? = null
+
+    /** Same for the idle browse feed. */
+    var perSourceBrowse: Map<BookSource, List<Book>>? = null
+
+    /** Sources whose search throws: partial-failure isolation tests. */
+    var throwOnSources: Set<BookSource> = emptySet()
+
+    fun resetFederation() {
+        perSourceSearch = null
+        perSourceBrowse = null
+        throwOnSources = emptySet()
+    }
+
     override suspend fun search(query: SearchQuery): List<Book> {
         if (query.source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.search(query) }
@@ -96,6 +114,8 @@ class FakeBookRepository : BookRepository {
         }
         searchQueries.add(query)
         lastSearchQuery = query
+        if (query.source in throwOnSources) throw java.io.IOException("source failed")
+        perSourceSearch?.let { return it[query.source] ?: emptyList() }
         throwOnSearch?.let { throw it }
         return if (query.query.isBlank()) books else books.filter {
             it.title.contains(query.query, ignoreCase = true) || it.author.contains(query.query, ignoreCase = true)
@@ -123,6 +143,7 @@ class FakeBookRepository : BookRepository {
         if (source == BookSource.INTERNET_ARCHIVE) {
             iaDelegate?.let { return it.getNewReleases(source, page) }
         }
+        perSourceBrowse?.let { return it[source] ?: emptyList() }
         // Simulate feed exhaustion: page 0 has content, later pages are empty
         return if (page == 0) books else emptyList()
     }
@@ -422,10 +443,12 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
 
     override suspend fun genreSuggestions(source: BookSource): List<String> =
         delegate?.genreSuggestions(source)
-            ?: if (source == BookSource.LIBRIVOX) {
-                org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
-            } else {
-                emptyList()
+            ?: when (source) {
+                BookSource.LIBRIVOX ->
+                    org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+                BookSource.AKNINGA ->
+                    org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.first }
+                else -> emptyList()
             }
 
     fun resetAll() {

@@ -1,0 +1,133 @@
+package org.readaloud.app.domain.model
+
+/**
+ * Unified catalogue discovery models (UNIFIED_DISCOVER_DESIGN.md sections
+ * 5-7). One logical catalogue boundary composes the enabled sources; the
+ * models below carry the common query intent and the honest merged result
+ * state (per-source outcomes, partial coverage, scope notes).
+ */
+
+/** Result grouping the user focused on; type tabs narrow results, not providers. */
+enum class DiscoveryFocus {
+    ALL,
+    BOOKS,
+    AUTHORS,
+    SERIES,
+    NARRATORS,
+    GENRES,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): DiscoveryFocus =
+            entries.firstOrNull { it.name == value } ?: ALL
+    }
+}
+
+/**
+ * Availability-first mode (design 5.4). AVAILABLE shows recordings known from
+ * enabled sources; EXPANDED adds metadata-only works from the external
+ * bibliographic service (wired in U5; the query carries it from now on).
+ */
+enum class DiscoveryMode {
+    AVAILABLE,
+    EXPANDED,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): DiscoveryMode =
+            entries.firstOrNull { it.name == value } ?: AVAILABLE
+    }
+}
+
+/** Ordering intents; relevance stays the provider-native order, never compared across sources. */
+enum class DiscoverySort {
+    RELEVANCE,
+    TITLE,
+    AUTHOR,
+    DURATION,
+    RECENT,
+    RELEASE,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): DiscoverySort =
+            entries.firstOrNull { it.name == value } ?: RELEVANCE
+    }
+}
+
+/** Per-source outcome of one federated query; failures never blank other sources. */
+enum class SourceStatus {
+    OK,
+    FAILED,
+    OFFLINE,
+    TIMED_OUT,
+    UNSUPPORTED,
+    ;
+}
+
+data class SourceOutcome(
+    val source: BookSource,
+    val status: SourceStatus,
+    /** Honest detail for the coverage line ("unavailable", "timed out", ...). */
+    val detail: String? = null,
+)
+
+/**
+ * The common query intent (design 7.1): text, focus, facets, sort, pagination
+ * and source scope in one shape. [sources] empty means "all enabled"; a
+ * non-empty scope intersects with enablement, and a query scoped to a
+ * disabled source is explained, never silently broadened.
+ */
+data class DiscoveryQuery(
+    val text: String = "",
+    val focus: DiscoveryFocus = DiscoveryFocus.ALL,
+    /** Facet scope; empty = all enabled sources. */
+    val sources: List<BookSource> = emptyList(),
+    /** Normalised language tags; empty = the UI default (preferred languages). */
+    val languages: List<String> = emptyList(),
+    /** True overrides language filtering entirely ("All languages"). */
+    val languagesAll: Boolean = false,
+    val genres: List<String> = emptyList(),
+    val narration: NarrationType? = null,
+    val mode: DiscoveryMode = DiscoveryMode.AVAILABLE,
+    val sort: DiscoverySort = DiscoverySort.RELEVANCE,
+    val page: Int = 0,
+    val pageSize: Int = 20,
+    /** IA-only audio-type preference (owner decision 2026-12-06). */
+    val iaAudioType: IaAudioType = IaAudioType.ALL,
+)
+
+/**
+ * Merged, deduplicated results with per-source provenance. [books] keep their
+ * own source identity; entity hits stay provider-scoped (no cross-source
+ * identity merging without verification, design 6).
+ */
+data class DiscoveryResults(
+    val books: List<Book> = emptyList(),
+    val authors: List<EntityRef> = emptyList(),
+    val series: List<EntityRef> = emptyList(),
+    val narrators: List<EntityRef> = emptyList(),
+    val genres: List<EntityRef> = emptyList(),
+    val outcomes: List<SourceOutcome> = emptyList(),
+    /** Entity fan-out failures; book results survive them (existing isolation). */
+    val entityFailures: List<EntitySearchFailure> = emptyList(),
+    val hasMore: Boolean = false,
+    /** Results served from cache (offline); never labelled confirmed live. */
+    val cached: Boolean = false,
+    /** Set when the requested scope intersected to nothing (disabled sources). */
+    val scopeNote: String? = null,
+    /** Coverage note when a facet cannot be enforced everywhere (design 5.3). */
+    val coverageNote: String? = null,
+) {
+    val searched: List<SourceOutcome> get() = outcomes.filter { it.status == SourceStatus.OK }
+    val partial: Boolean get() = outcomes.any { it.status != SourceStatus.OK }
+    val allFailed: Boolean get() = outcomes.isNotEmpty() && searched.isEmpty() && scopeNote == null
+
+    fun entityResults(): EntitySearchResults = EntitySearchResults(
+        authors = authors,
+        series = series,
+        narrators = narrators,
+        genres = genres,
+        failures = entityFailures,
+    )
+}

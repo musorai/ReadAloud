@@ -32,6 +32,25 @@ object FakeRepositoryModule {
     @Singleton
     fun provideBookRepository(): BookRepository = FakeHolder.bookRepository
 
+    /**
+     * The unified catalogue runs REAL in E2E tests over the fake graph: the
+     * fake book repository's per-source maps (resetFederation) drive merge,
+     * partial-failure and scope scenarios without a delegate slot.
+     */
+    @Provides
+    @Singleton
+    fun provideDiscoveryRepository(): org.readaloud.app.domain.repository.DiscoveryRepository =
+        org.readaloud.app.data.repository.UnifiedDiscoveryRepository(
+            FakeHolder.bookRepository,
+            FakeHolder.entitySearchRepository,
+            FakeHolder.settingsRepository,
+            object : NetworkMonitor {
+                override val isOnline: Flow<Boolean> = flowOf(true)
+                override fun isCurrentlyOnline(): Boolean = true
+                override fun isOnWifi(): Boolean = true
+            },
+        )
+
     @Provides
     @Singleton
     fun providePlaybackRepository(): PlaybackRepository = FakeHolder.playbackRepository
@@ -138,6 +157,7 @@ object FakeHolder {
         updateRepository.resetAll()
         enrichmentRepository.resetAll()
         bookRepository.run {
+            resetFederation()
             books.clear()
             books.addAll(org.readaloud.app.testing.fakeBooks)
             bookmarked.clear()
