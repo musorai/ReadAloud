@@ -859,6 +859,10 @@ class SearchViewModel @Inject constructor(
             if (BookSource.AKNINGA in sources) {
                 options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
             }
+            if (BookSource.KNIGAVUHE in sources) {
+                // Static vocabulary (finding 13): slug tokens, site labels.
+                options += org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES
+            }
             if (BookSource.ABS_SERVER in sources) {
                 options += runCatching {
                     entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER)

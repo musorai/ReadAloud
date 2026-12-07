@@ -122,7 +122,17 @@ class SeriesAbsE2ETest {
             RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
         )
         FakeHolder.entitySearchRepository.delegate =
-            EntitySearchRepositoryImpl(client, manager, FakeHolder.settingsRepository)
+            EntitySearchRepositoryImpl(
+                client, manager, FakeHolder.settingsRepository,
+                // The Knigavuhe branch never fires in these ABS tests; the
+                // handler exists only to satisfy the dispatch constructor.
+                org.readaloud.app.data.repository.KnigavuheEntityHandler(
+                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
+                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                    ),
+                ),
+            )
     }
 
     /**

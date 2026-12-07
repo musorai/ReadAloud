@@ -277,7 +277,7 @@ private fun ShelfLane(
 
 @Composable
 private fun ExploreGenresLane(
-    genres: List<String>,
+    genres: List<Pair<String, String>>,
     loading: Boolean,
     onGenreClick: (String) -> Unit,
 ) {
@@ -304,11 +304,13 @@ private fun ExploreGenresLane(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(genres) { genre ->
+            items(genres) { (token, label) ->
                 AssistChip(
-                    onClick = { onGenreClick(genre) },
-                    label = { Text(genre, maxLines = 1) },
-                    modifier = Modifier.testTag("${HomeTags.GENRE_CHIP}.$genre"),
+                    onClick = { onGenreClick(token) },
+                    label = { Text(label, maxLines = 1) },
+                    // The tag carries the TOKEN: tests and dedupe address the
+                    // routing value, the chip shows the label.
+                    modifier = Modifier.testTag("${HomeTags.GENRE_CHIP}.$token"),
                 )
             }
         }

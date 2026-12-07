@@ -432,18 +432,36 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
     var delegate: org.readaloud.app.domain.repository.EntitySearchRepository? = null
     var supportedSources: Set<BookSource> = setOf(BookSource.ABS_SERVER)
 
-    override fun supports(source: BookSource): Boolean =
-        delegate?.supports(source) ?: (source in supportedSources)
+    /**
+     * Knigavuhe slot (K2): tests wire the REAL handler (over MockWebServer
+     * fixtures) so the card-derived refs and listing pages run end to end.
+     */
+    var knigavuheHandler: org.readaloud.app.data.repository.KnigavuheEntityHandler? = null
+
+    override fun supports(source: BookSource): Boolean {
+        if (source == BookSource.KNIGAVUHE) return knigavuheHandler != null
+        return delegate?.supports(source) ?: (source in supportedSources)
+    }
 
     override suspend fun search(
         query: String,
         source: BookSource,
-    ): org.readaloud.app.domain.model.EntitySearchResults =
-        delegate?.search(query, source) ?: org.readaloud.app.domain.model.EntitySearchResults()
+    ): org.readaloud.app.domain.model.EntitySearchResults {
+        if (source == BookSource.KNIGAVUHE) {
+            return knigavuheHandler?.search(query)
+                ?: org.readaloud.app.domain.model.EntitySearchResults()
+        }
+        return delegate?.search(query, source) ?: org.readaloud.app.domain.model.EntitySearchResults()
+    }
 
     override suspend fun booksFor(
         target: org.readaloud.app.domain.model.EntityRefTarget,
-    ): List<Book> = delegate?.booksFor(target) ?: emptyList()
+    ): List<Book> {
+        if (target.source == BookSource.KNIGAVUHE) {
+            return knigavuheHandler?.booksFor(target) ?: emptyList()
+        }
+        return delegate?.booksFor(target) ?: emptyList()
+    }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> =
         delegate?.genreSuggestions(source)
@@ -452,11 +470,15 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
                     org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
                 BookSource.AKNINGA ->
                     org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.first }
+                // Knigavuhe static vocabulary (K2): slug tokens.
+                BookSource.KNIGAVUHE ->
+                    org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES.map { it.first }
                 else -> emptyList()
             }
 
     fun resetAll() {
         delegate = null
+        knigavuheHandler = null
         supportedSources = setOf(BookSource.ABS_SERVER)
     }
 }

@@ -234,6 +234,38 @@ class DiscoveryFederationTest {
         assertEquals("fantasy", books.searchCalls[0].genre)
     }
 
+    @Test
+    fun knigavuheGenreSlugRoutesOnlyToKnigavuhe() = runTest {
+        // K2 genre routing (finding 13): the slug is the canonical token; a
+        // genre only Knigavuhe carries routes to it alone, the rest report
+        // unsupported with the coverage note (never silently unfiltered).
+        val entities = StubEntityRepository()
+        entities.vocabulary = mapOf(
+            BookSource.KNIGAVUHE to listOf("fantastika", "klassika"),
+        )
+        val books = StubBookRepository()
+        val unified = UnifiedDiscoveryRepository(
+            books, entities,
+            SettingsRepositoryImpl(newDataStore(
+                AppSettings(enabledSources = listOf(
+                    "LIBRIVOX", "INTERNET_ARCHIVE", "KNIGAVUHE",
+                )),
+            )),
+            onlineMonitor, StubPlaybackRepository(),
+        )
+        val results = unified.search(DiscoveryQuery(genres = listOf("fantastika")))
+        assertEquals(listOf(BookSource.KNIGAVUHE), books.searchCalls.map { it.source })
+        assertEquals("fantastika", books.searchCalls[0].genre)
+        assertEquals("genre-coverage", results.coverageNote)
+        val unsupported = results.outcomes.filter {
+            it.status == SourceStatus.UNSUPPORTED && it.detail == "genre-unsupported"
+        }
+        assertEquals(
+            setOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE),
+            unsupported.map { it.source }.toSet(),
+        )
+    }
+
     private fun repoWithVocab(entities: StubEntityRepository): Pair<UnifiedDiscoveryRepository, StubBookRepository> {
         val books = StubBookRepository()
         entities.vocabulary = mapOf(

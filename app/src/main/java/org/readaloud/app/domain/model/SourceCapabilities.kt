@@ -87,10 +87,9 @@ object SourceCapabilityRegistry {
             supportsAuthorBrowse = true, // /author/<slug>/ pages
             supportsNarratorBrowse = true, // /reader/<slug>/ pages
             supportsGenreBrowse = true, // /genre/<slug>/ pages + /genres/ index
-            // Declared false until K2 lands the entity dispatch refactor:
-            // flipping it earlier would route Knigavuhe entity queries through
-            // the ABS code path (review finding 7).
-            supportsEntitySearch = false,
+            // K2: the per-source entity dispatch landed (KnigavuheEntityHandler);
+            // refs are card-derived with slug identities (finding 22).
+            supportsEntitySearch = true,
             supportsDownload = true, // per-chapter CDN MP3s, range requests verified 2026-12-07
             supportsCopyToServer = true, // MP3 files through the existing copy flow (K4 verifies)
             licenseNote = "knigavuhe.org (Книга в Ухе); personal use, minimal " +

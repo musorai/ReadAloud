@@ -31,6 +31,12 @@ data class KnigavuheSearchResult(
     val hasStatsBlock: Boolean,
     /** /paid/book/ href: the Litres-backed category, never playable here. */
     val paid: Boolean,
+    /** Entity slugs for card-derived refs (K2): /author/<slug>, /reader/<slug>, /genre/<slug>. */
+    val authorSlug: String? = null,
+    val narratorSlug: String? = null,
+    val genreSlug: String? = null,
+    /** bookitem_serie_index label on series pages ("1.", "4.1."); null elsewhere. */
+    val serieIndexLabel: String? = null,
 )
 
 /** One BookPlayer track (verified against fixtures 2026-12-07). */
@@ -159,6 +165,16 @@ class KnigavuheScraper internal constructor(
             parseBookPage(httpClient.fetchHtml(url, referer = baseUrl), url)
         }
 
+    /**
+     * Series page as full cards (K2): entity pages map them to books with the
+     * verbatim position labels (bookitem_serie_index).
+     */
+    suspend fun seriesCards(slug: String): List<KnigavuheSearchResult> =
+        withContext(Dispatchers.IO) {
+            val url = "$baseUrl/series/$slug/"
+            parseSearchCards(httpClient.fetchHtml(url))
+        }
+
     suspend fun series(slug: String): List<KnigavuheSerieItem> =
         withContext(Dispatchers.IO) {
             val url = "$baseUrl/series/$slug/"
@@ -201,6 +217,14 @@ class KnigavuheScraper internal constructor(
         val durationText = card.selectFirst("span.bookitem_meta_time")?.text()?.trim()
         val description = card.selectFirst("div.bookitem_about")?.text()?.trim()?.ifBlank { null }
         val hasStats = card.selectFirst("span.bookitem_icon.-views") != null
+        val authorSlug = card.selectFirst("span.bookitem_author a[href^=/author/]")
+            ?.attr("href")?.trim('/')?.substringAfterLast('/')?.ifBlank { null }
+        val narratorSlug = card.selectFirst("span.single_reader a[href^=/reader/]")
+            ?.attr("href")?.trim('/')?.substringAfterLast('/')?.ifBlank { null }
+        val genreSlug = card.selectFirst("div.bookitem_genre a[href^=/genre/]")
+            ?.attr("href")?.trim('/')?.substringAfterLast('/')?.ifBlank { null }
+        val serieIndexLabel = card.selectFirst("span.bookitem_serie_index")
+            ?.text()?.trim()?.ifBlank { null }
         return KnigavuheSearchResult(
             bookId = slug,
             url = "$baseUrl$href",
@@ -215,6 +239,10 @@ class KnigavuheScraper internal constructor(
             description = description,
             hasStatsBlock = hasStats,
             paid = paid,
+            authorSlug = authorSlug,
+            narratorSlug = narratorSlug,
+            genreSlug = genreSlug,
+            serieIndexLabel = serieIndexLabel,
         )
     }
 

@@ -23,11 +23,18 @@ import org.readaloud.app.domain.repository.SettingsRepository
  * through the server's items filter (filter=authors.<id> & friends). A failing
  * source is recorded in [EntitySearchResults.failures]; other sources survive.
  */
+/**
+ * Per-source entity dispatch (review finding 7): the ABS behaviour stays
+ * here; Knigavuhe routes through [KnigavuheEntityHandler]. A source's
+ * queries never reach another source's code path - the dispatch is explicit,
+ * not capability-driven guesswork.
+ */
 @Singleton
 class EntitySearchRepositoryImpl @Inject constructor(
     private val client: AbsClient,
     private val connectionManager: AbsConnectionManager,
     private val settingsRepository: SettingsRepository,
+    private val knigavuheHandler: KnigavuheEntityHandler,
 ) : EntitySearchRepository {
 
     override fun supports(source: BookSource): Boolean =
@@ -35,6 +42,16 @@ class EntitySearchRepositoryImpl @Inject constructor(
 
     override suspend fun search(query: String, source: BookSource): EntitySearchResults {
         if (!supports(source)) return EntitySearchResults()
+        if (source == BookSource.KNIGAVUHE) {
+            return runCatching { knigavuheHandler.search(query) }.fold(
+                onSuccess = { it },
+                onFailure = {
+                    EntitySearchResults(
+                        failures = listOf(EntitySearchFailure(source, it.message ?: "Search failed")),
+                    )
+                },
+            )
+        }
         return runCatching {
             val libraryId = effectiveLibraryId() ?: return EntitySearchResults(
                 failures = listOf(EntitySearchFailure(source, "No library selected")),
@@ -48,6 +65,9 @@ class EntitySearchRepositoryImpl @Inject constructor(
 
     override suspend fun booksFor(target: EntityRefTarget): List<Book> {
         if (!supports(target.source)) return emptyList()
+        if (target.source == BookSource.KNIGAVUHE) {
+            return runCatching { knigavuheHandler.booksFor(target) }.getOrDefault(emptyList())
+        }
         val filter = when (target.kind) {
             // The server filter uses the dot syntax; names are URL-encoded with
             // the whole filter value (AbsClient.items).
@@ -93,11 +113,11 @@ class EntitySearchRepositoryImpl @Inject constructor(
             val libraryId = effectiveLibraryId() ?: return emptyList()
             runCatching { client.filterData(libraryId).genres }.getOrDefault(emptyList())
         }
-        // Knigavuhe: the static vocabulary lands with the K2 genre routing;
-        // until then the explicit branch keeps the gap visible (review finding
-        // 4: an implicit else would silently report every genre unsupported
-        // without the omission being recorded here).
-        BookSource.KNIGAVUHE -> emptyList()
+        // Knigavuhe: the static vocabulary (review finding 13). The SLUG is
+        // the canonical routing token across lane, chips, vocabulary and
+        // query; routing stays string-exact (one token form everywhere).
+        BookSource.KNIGAVUHE ->
+            org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES.map { it.first }
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
     }

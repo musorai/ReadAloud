@@ -101,7 +101,17 @@ class ContinueSeriesE2ETest {
             client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         FakeHolder.entitySearchRepository.delegate =
-            EntitySearchRepositoryImpl(client, manager, FakeHolder.settingsRepository)
+            EntitySearchRepositoryImpl(
+                client, manager, FakeHolder.settingsRepository,
+                // The Knigavuhe branch never fires in these ABS tests; the
+                // handler exists only to satisfy the dispatch constructor.
+                org.readaloud.app.data.repository.KnigavuheEntityHandler(
+                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
+                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                    ),
+                ),
+            )
         // The series filter serves instalments 1..3; volume 2 is the next one
         // to plan once volume 1 is finished.
         server.dispatcher = object : Dispatcher() {

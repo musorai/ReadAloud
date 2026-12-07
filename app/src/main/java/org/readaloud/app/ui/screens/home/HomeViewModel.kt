@@ -84,8 +84,16 @@ class HomeViewModel @Inject constructor(
         val continueSeries: List<ContinueSeriesPlanner.Planned> = emptyList(),
         val continueSeriesLoading: Boolean = false,
         val continueSeriesError: Boolean = false,
-        /** Explore Genres lane (Phase 11): the federated genre vocabulary union. */
-        val exploreGenres: List<String> = emptyList(),
+        /**
+         * Explore Genres lane (Phase 11): the federated genre vocabulary union
+         * as (token, label) pairs. The TOKEN is the canonical routing value
+         * (akniga/Knigavuhe slugs, LibriVox/ABS display names); the LABEL is
+         * what the chip shows (review finding 13: one token form across lane,
+         * chips, vocabulary and query - this also fixes the pre-existing
+         * akniga mismatch where the lane sent labels against a slug
+         * vocabulary).
+         */
+        val exploreGenres: List<Pair<String, String>> = emptyList(),
         val exploreLoading: Boolean = false,
         /** Pinned saved searches rendered as Home shelves (Phase 12 completion). */
         val pinnedShelves: List<PinnedShelfState> = emptyList(),
@@ -479,20 +487,28 @@ class HomeViewModel @Inject constructor(
         }
         lastExploreSources = sources
         _uiState.update { it.copy(exploreLoading = true) }
-        val options = mutableListOf<String>()
+        val options = mutableListOf<Pair<String, String>>()
         if (BookSource.LIBRIVOX in sources) {
             options += org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+                .map { it to it }
         }
         if (BookSource.AKNINGA in sources) {
-            options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.second }
+            // Token = the section slug (the routing vocabulary); label = the
+            // site's own name.
+            options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
+        }
+        if (BookSource.KNIGAVUHE in sources) {
+            // Static vocabulary (finding 13): token = slug, label = site name.
+            options += org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES
         }
         if (BookSource.ABS_SERVER in sources) {
             options += runCatching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
                 .getOrDefault(emptyList())
+                .map { it to it }
         }
         _uiState.update {
             it.copy(
-                exploreGenres = options.distinctBy { g -> g.lowercase() },
+                exploreGenres = options.distinctBy { (token, _) -> token.lowercase() },
                 exploreLoading = false,
             )
         }
