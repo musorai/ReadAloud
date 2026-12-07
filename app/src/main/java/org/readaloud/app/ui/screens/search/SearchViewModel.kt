@@ -783,7 +783,14 @@ class SearchViewModel @Inject constructor(
                     status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
                     errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
                     books = merged,
-                    outcomes = results.outcomes,
+                    // Append pages merge outcomes: a source whose books are
+                    // already on screen is never reported unavailable by a
+                    // later page's failure (mergePageOutcomes).
+                    outcomes = if (append) {
+                        org.readaloud.app.domain.model.mergePageOutcomes(s.outcomes, results.outcomes)
+                    } else {
+                        results.outcomes
+                    },
                     scopeNote = results.scopeNote,
                     coverageNote = results.coverageNote,
                     entityResults = if (query.text.isNotBlank()) results.entityResults() else null,

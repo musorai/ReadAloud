@@ -236,6 +236,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Entity pages | The author page exposes the series the provider attributes to its books | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Find Book | Find Book runs the unified search; the no-match state offers expanded discovery (never automatic) | Existing series Find Book tests + ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
 | Offline | Cached discovery is marked, never labelled confirmed live | DiscoveryFederationTest.offlineResultsAreMarkedCached | unit |
+| Pagination honesty | A later page's failure never marks a source unavailable while its books are on screen: outcomes merge across pages | UnifiedSearchE2ETest.laterPageFailureNeverMarksASucceededSourceUnavailable, DiscoveryOutcomeMergeTest | L1 + unit |
 
 **Knigavuhe provider (KNIGAVUHE_PROVIDER_DESIGN.md, v0.2.0):**
 

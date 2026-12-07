@@ -110,6 +110,39 @@ data class SourceOutcome(
 )
 
 /**
+ * Merges one page's outcomes into the outcomes accumulated so far (the
+ * paginated/append load path).
+ *
+ * A source that succeeded on ANY loaded page counts as searched: its books
+ * are on screen, so the coverage banner must never claim it unavailable
+ * (the contradiction reported from the field: "Internet Archive unavailable"
+ * beside Internet Archive results). A failure is reported only for sources
+ * that never succeeded across the loaded pages; the newest failure detail
+ * wins among failures.
+ */
+fun mergePageOutcomes(
+    previous: List<SourceOutcome>,
+    page: List<SourceOutcome>,
+): List<SourceOutcome> {
+    val result = previous.toMutableList()
+    for (outcome in page) {
+        val idx = result.indexOfFirst { it.source == outcome.source }
+        if (idx == -1) {
+            result.add(outcome)
+        } else {
+            val existing = result[idx]
+            result[idx] = when {
+                existing.status == SourceStatus.OK -> existing
+                outcome.status == SourceStatus.OK ->
+                    SourceOutcome(outcome.source, SourceStatus.OK, null)
+                else -> outcome
+            }
+        }
+    }
+    return result
+}
+
+/**
  * The common query intent (design 7.1): text, focus, facets, sort, pagination
  * and source scope in one shape. [sources] empty means "all enabled"; a
  * non-empty scope intersects with enablement, and a query scoped to a

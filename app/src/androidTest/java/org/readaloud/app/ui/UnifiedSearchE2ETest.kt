@@ -1,10 +1,13 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -103,6 +106,87 @@ class UnifiedSearchE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.awaitTag(SearchTags.PARTIAL_BANNER)
+    }
+
+    @Test
+    fun laterPageFailureNeverMarksASucceededSourceUnavailable() {
+        // The field-reported contradiction: page 0 succeeds everywhere (the
+        // Internet Archive books are on screen), a LATER page fails on IA.
+        // The coverage banner must not claim "Internet Archive unavailable"
+        // beside Internet Archive results: outcomes merge across pages, and
+        // a source that contributed books is never reported unavailable.
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to (1..20).map {
+                Book(id = "lv$it", source = BookSource.LIBRIVOX, title = "LibriVox $it", author = "A")
+            },
+            BookSource.INTERNET_ARCHIVE to (1..20).map {
+                Book(id = "ia$it", source = BookSource.INTERNET_ARCHIVE, title = "Archive $it", author = "B")
+            },
+        )
+        // IA fails from page 1 on; the other sources exhaust after page 0.
+        FakeHolder.bookRepository.throwOnSourcesFromPage = mapOf(BookSource.INTERNET_ARCHIVE to 1)
+        FakeHolder.bookRepository.searchEmptyFromPage = 1
+
+        goToDiscover()
+        search("test")
+        // Page 0: both providers' books are on screen, no banner.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia1")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.lv1")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithTag(SearchTags.PARTIAL_BANNER)
+            .fetchSemanticsNodes().isEmpty()
+            .let { org.junit.Assert.assertTrue("page 0 complete: no banner", it) }
+
+        // Page-0 Internet Archive books are on screen BEFORE the append:
+        // survival across the merge is asserted here, where the rows are
+        // composed (scrolling back after a long list is flaky in tests).
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia1").assertExists()
+
+        // Scroll the list until the load-more indicator composes and fires
+        // the append (the 10-row preview pushes it below the fold).
+        repeat(8) {
+            if (FakeHolder.bookRepository.searchQueries.any {
+                    it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
+                }
+            ) return@repeat
+            // Finger moves up: the list content scrolls down (append fires).
+            composeRule.dragList(from = 500f, to = -500f)
+            Thread.sleep(600)
+        }
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            FakeHolder.bookRepository.searchQueries.any {
+                it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
+            }
+        }
+        // Let the merged state settle (the fake fails instantly).
+        Thread.sleep(1000)
+        composeRule.onAllNodesWithTag(SearchTags.PARTIAL_BANNER)
+            .fetchSemanticsNodes().isEmpty()
+            .let {
+                org.junit.Assert.assertTrue(
+                    "a succeeded source is never reported unavailable", it,
+                )
+            }
+    }
+
+    /**
+     * One tracked drag across the list, from center.y+from to center.y+to in
+     * steps (a single jump loses tracking; intermediate points keep it).
+     */
+    private fun ComposeContentTestRule.dragList(from: Float, to: Float) {
+        onRoot().performTouchInput {
+            val x = center.x
+            val y0 = center.y + from
+            val y1 = center.y + to
+            down(androidx.compose.ui.geometry.Offset(x, y0))
+            moveTo(androidx.compose.ui.geometry.Offset(x, y0 + (y1 - y0) * 0.33f))
+            moveTo(androidx.compose.ui.geometry.Offset(x, y0 + (y1 - y0) * 0.66f))
+            moveTo(androidx.compose.ui.geometry.Offset(x, y1))
+            up()
+        }
     }
 
     @Test

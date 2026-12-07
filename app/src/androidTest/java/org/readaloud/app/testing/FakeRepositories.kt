@@ -99,10 +99,22 @@ class FakeBookRepository : BookRepository {
     /** Sources whose search throws: partial-failure isolation tests. */
     var throwOnSources: Set<BookSource> = emptySet()
 
+    /**
+     * Sources whose search throws FROM a page onward: later-page failure
+     * tests (the outcome-merge regression: a source that succeeded on an
+     * earlier page must never be reported unavailable).
+     */
+    var throwOnSourcesFromPage: Map<BookSource, Int> = emptyMap()
+
+    /** All sources return empty from this page (feed exhaustion after page 1). */
+    var searchEmptyFromPage: Int? = null
+
     fun resetFederation() {
         perSourceSearch = null
         perSourceBrowse = null
         throwOnSources = emptySet()
+        throwOnSourcesFromPage = emptyMap()
+        searchEmptyFromPage = null
     }
 
     override suspend fun search(query: SearchQuery): List<Book> {
@@ -115,6 +127,12 @@ class FakeBookRepository : BookRepository {
         searchQueries.add(query)
         lastSearchQuery = query
         if (query.source in throwOnSources) throw java.io.IOException("source failed")
+        val failFrom = throwOnSourcesFromPage[query.source]
+        if (failFrom != null && query.page >= failFrom) {
+            throw java.io.IOException("source failed on page ${query.page}")
+        }
+        val emptyFrom = searchEmptyFromPage
+        if (emptyFrom != null && query.page >= emptyFrom) return emptyList()
         perSourceSearch?.let { return it[query.source] ?: emptyList() }
         throwOnSearch?.let { throw it }
         return if (query.query.isBlank()) books else books.filter {
