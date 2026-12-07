@@ -204,6 +204,22 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | LibriVox | Language surfaced on results; client-side language filter operates in the UI | LibriVoxMapperTest (fixture) + SearchE2ETest language filter row | unit + L1 | foundation |
 | ABS | Shared MockWebServer harness parses recorded personalized/series/filterdata/search fixtures (no FakeAbsServer class exists) | AbsHarnessTest | unit | foundation |
 
+**Unified catalogue & Discover (UNIFIED_DISCOVER_DESIGN.md rev 2):**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Sources | Per-source discovery enablement; unconfigured server never eligible; empty list = all enabled (lenient migration) | SettingsE2ETest, DiscoveryScopeTest | L1 + unit |
+| Sources | Enabling/disabling re-runs discovery; zero eligible sources shows a manage-sources notice, not a spinner | SearchE2ETest.zeroSourcesShowsManageSourcesNotice | L1 |
+| Federation | One query merges enabled sources deterministically (round-robin, workKey-then-recording dedupe); per-source outcomes | DiscoveryFederationTest, UnifiedSearchE2ETest.oneQueryMergesResultsFromTwoProviders | unit + L1 |
+| Federation | Failing source isolated with a coverage banner; all-failed is an error, not zero matches | UnifiedSearchE2ETest (2 tests) | L1 |
+| Scope | A query scoped to disabled sources is explained with a manage-sources action, never broadened | DiscoveryFederationTest.scopeToDisabledSourceIsExplainedNotBroadened | unit |
+| Search | No mandatory source choice; optional source facet scopes transiently and resets | SearchE2ETest.sourceFacetDialogTogglesAndResets | L1 |
+| Search | Type tabs narrow results without re-querying | UnifiedSearchE2ETest.typeTabsNarrowResultsWithoutReQuerying | L1 |
+| Genres | Federated vocabulary union; a genre routes only to sources whose vocabulary carries it, others report unsupported with a coverage note | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels, DiscoveryFederationTest.genreRoutes* | L1 + unit |
+| Facets | Filter sheet: sort/narration/duration/listening; unknowns never folded in; local coverage stated; Clear restores | SearchE2ETest.filterSheetAppliesFacetsAndClears, DiscoveryFederationTest | L1 + unit |
+| Autocomplete | Recent queries record on submit/close, bounded and clearable | SearchE2ETest.recentQueriesRecordOnSubmitAndClear | L1 |
+| IA audio types | Podcast marker query; audiobooks-first merge duplication-free (kept from 0.0.17) | InternetArchiveE2ETest | L1 |
+
 **Phase 11 - Home shelves:**
 
 | Area | Control / behaviour | Test | Level |
