@@ -145,14 +145,18 @@ class RoomPlaybackRepositoryTest {
         )
         repository.savePosition(position(updatedAt = 100L))
         repository.savePosition(position(bookId = "b2", chapterId = "c2", updatedAt = 200L))
-        repository.removeFromContinue("b1", BookSource.LIBRIVOX)
-        kotlinx.coroutines.delay(5)
-        repository.removeFromContinue("b2", BookSource.LIBRIVOX)
+        // Distinct removal timestamps via the DAO directly: removeFromContinue
+        // stamps System.currentTimeMillis(), and runTest's delay is virtual
+        // time - two calls could land in the same real millisecond and the
+        // ORDER BY removed_at DESC tie would make the order assertion flaky.
+        database.playbackPositionDao().markRemoved("b1", BookSource.LIBRIVOX.name, 1000L)
+        database.playbackPositionDao().markRemoved("b2", BookSource.LIBRIVOX.name, 2000L)
 
         val trashed = repository.observeTrashed().first { it.size == 2 }
         assertEquals(2, trashed.size)
         // Most recently removed first.
         assertEquals("b2", trashed[0].bookId)
+        assertEquals(2000L, trashed[0].removedAt)
 
         val trashedItems = repository.observeTrashedContinue().first { it.size == 2 }
         // The SAME join as the continue list: titles and live progress.

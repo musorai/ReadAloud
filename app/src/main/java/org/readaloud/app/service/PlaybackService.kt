@@ -55,6 +55,8 @@ class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var playbackRepository: PlaybackRepository
 
+    @Inject lateinit var playbackSessionHolder: PlaybackSessionHolder
+
     @Inject @AbsQualified
     lateinit var absOkHttpClient: OkHttpClient
 
@@ -114,6 +116,7 @@ class PlaybackService : MediaSessionService() {
 
             ACTION_STOP -> {
                 mediaSession?.player?.stop()
+                playbackSessionHolder.clear()
                 stopSelf()
             }
         }
@@ -124,6 +127,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         mediaSession?.player?.let { saveCurrentPosition(it, force = true) }
+        playbackSessionHolder.clear()
         positionSaveJob?.cancel()
         serviceScope.cancel()
         mediaSession?.run {
@@ -206,6 +210,15 @@ class PlaybackService : MediaSessionService() {
                 player.seekTo(startIndex, if (startPosition >= 0) startPosition else 0L)
                 player.prepare()
                 player.playWhenReady = true
+
+                // Continue-listing removal design 4.4/4.5, wired at the single
+                // play-start choke point so playback from ANY surface (search,
+                // library, trash detail) restores. Both hooks fire only AFTER
+                // the queue is successfully set up: a book with empty chapters
+                // or a failed queue build restores nothing and holds no session
+                // (the early exits above return before this point).
+                playbackSessionHolder.set(bookId, source)
+                playbackRepository.restoreFromContinue(bookId, source)
             } catch (e: Exception) {
                 // Queue could not be loaded; nothing sensible to play
                 stopSelf()

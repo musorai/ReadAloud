@@ -222,7 +222,20 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun savePosition(position: PlaybackPosition) {
         saveCalls.add(position)
-        seedPosition(position)
+        // Behavioral modeling of the R0 preservation upsert: merge the position
+        // fields into the existing entry and PRESERVE removedAt when the incoming
+        // value is null (position saves never write the mark). Without this an
+        // E2E would assert the fake's naivety, not the invariant.
+        positionsState.update { current ->
+            val k = key(position)
+            val existing = current[k]
+            val merged = if (existing != null && position.removedAt == null) {
+                position.copy(removedAt = existing.removedAt)
+            } else {
+                position
+            }
+            current + (k to merged)
+        }
     }
 
     override suspend fun clearPosition(bookId: String, source: BookSource) {
@@ -236,7 +249,12 @@ class FakePlaybackRepository : PlaybackRepository {
         positionsState.map { it.values.toList() }
 
     override fun observeContinueListening(includeFinished: Boolean): Flow<List<ContinueItem>> =
-        continueItems
+        // Behavioral modeling: finished items are excluded by default, matching
+        // the real repository (R1). Seeded lists carry isFinished as the tests
+        // set it; the series planner/detail collectors pass includeFinished = true.
+        continueItems.map { items ->
+            if (includeFinished) items else items.filter { !it.isFinished }
+        }
 
     // --- Continue-listing removal & trash (R0 compile split; behavior lives
     // in the state below - seeds carry removedAt through positionsState). ---

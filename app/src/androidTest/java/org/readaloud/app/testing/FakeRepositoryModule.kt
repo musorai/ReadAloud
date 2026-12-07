@@ -70,6 +70,11 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun providePlaybackSessionHolder(): org.readaloud.app.service.PlaybackSessionHolder =
+        FakeHolder.playbackSessionHolder
+
+    @Provides
+    @Singleton
     fun provideDownloadRepository(): DownloadRepository = FakeHolder.downloadRepository
 
     @Provides
@@ -165,6 +170,16 @@ object FakeHolder {
     val expandedDiscoveryRepository = FakeExpandedDiscoveryRepository()
     val trackedWorkRepository = FakeTrackedWorkRepository()
 
+    /**
+     * The session holder is pinned to ONE process-wide instance for the test
+     * graph: Hilt creates a test component per test method, while
+     * PlaybackService outlives a single test and was injected under the
+     * component of the test that first started it. A global instance keeps
+     * the service and every test on one holder (the fakes already share
+     * state this way). Cleared on [reset] for isolation between classes.
+     */
+    val playbackSessionHolder = org.readaloud.app.service.PlaybackSessionHolder()
+
     fun reset() {
         followRepository.resetAll()
         savedSearchRepository.resetAll()
@@ -188,6 +203,7 @@ object FakeHolder {
             absDelegate = null
             iaDelegate = null
         }
+        playbackSessionHolder.clear()
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         serverCopyRepository.resetAll()
         playbackRepository.resetAll()

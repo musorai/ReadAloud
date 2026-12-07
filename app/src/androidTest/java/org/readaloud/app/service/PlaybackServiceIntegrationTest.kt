@@ -13,7 +13,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -23,6 +27,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -57,6 +62,12 @@ class PlaybackServiceIntegrationTest {
     private lateinit var context: Context
     private lateinit var controller: MediaController
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /**
+     * The REAL session holder (a @Singleton in the test graph, same instance
+     * the service uses): the R1 routes assert its lifecycle directly.
+     */
+    @Inject lateinit var sessionHolder: PlaybackSessionHolder
 
     @Before
     fun setup() {
@@ -285,6 +296,131 @@ class PlaybackServiceIntegrationTest {
             Thread.sleep(500)
             val position = onMain { controller.currentPosition }
             assertTrue("expected position >= 1000ms, was $position", position >= 1000)
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
+     * R1 route (plan review finding 6): play-start restore at the single
+     * choke point (design 4.4 bullet 1). A removed book played from ANY
+     * surface is restored - here proven through the real service - and the
+     * session holder is set when the queue is successfully built.
+     */
+    @Test
+    fun playStartRestoresARemovedBook() {
+        val repo = FakeHolder.playbackRepository
+        runBlocking {
+            repo.seedPosition(
+                PlaybackPosition("playbook", BookSource.LIBRIVOX, "playbook-ch1", 1500, System.currentTimeMillis()),
+            )
+            repo.removeFromContinue("playbook", BookSource.LIBRIVOX)
+        }
+        val trashedBefore = runBlocking { repo.observeTrashed().first { it.isNotEmpty() } }
+        assertTrue(trashedBefore.any { it.bookId == "playbook" })
+        // Start from a clean holder so the assertion below proves loadAndPlay
+        // set it (the service may still run from an earlier test).
+        sessionHolder.clear()
+
+        startService()
+        controller = connectController()
+        try {
+            waitUntil { controller.mediaItemCount > 0 }
+            // The restore fired once the queue was set up: the book is out of
+            // the trash with its position intact.
+            waitUntil(timeoutMs = 10_000) {
+                runBlocking { repo.getPosition("playbook", BookSource.LIBRIVOX)?.removedAt } == null
+            }
+            assertTrue(repo.restoreCalls.contains("LIBRIVOX:playbook"))
+            assertEquals(
+                PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX),
+                sessionHolder.current.value,
+            )
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
+     * R1 route (design 4.4 bullet 3): removing the book that is playing right
+     * now does not stop the session; the book sits in the trash with its
+     * position still updating (live progress), and the saves that follow the
+     * removal preserve the removal mark (the R0 invariant, modeled by the
+     * fake's merge). Also proves the holder is set in loadAndPlay.
+     */
+    @Test
+    fun removeWhilePlayingKeepsSessionAndSavesPreserveTheMark() {
+        val repo = FakeHolder.playbackRepository
+        val fileA = File(context.filesDir, "test-audio/test-a.mp3").absolutePath
+        val fileB = File(context.filesDir, "test-audio/test-b.mp3").absolutePath
+        // A longer queue (6 chapters over the two ~3s files) so the assertions
+        // below never race the audio ending: the 2-chapter default queue gives
+        // only ~6s of budget, which the connect/save latencies can exhaust.
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+            chapters = (1..6).map { i ->
+                Chapter(
+                    id = "playbook-ch$i", "playbook", BookSource.LIBRIVOX, i, "Chapter $i",
+                    "file://" + (if (i % 2 == 1) fileA else fileB), 3000,
+                )
+            },
+        )
+        sessionHolder.clear()
+        startService()
+        // The holder wait proves the loadAndPlay wiring: after clear(), only
+        // THIS test's loadAndPlay can set the holder. (The test graph pins the
+        // holder to FakeHolder's global instance - see FakeRepositoryModule -
+        // so the test and the long-lived service share ONE holder even though
+        // Hilt creates a test component per test method.)
+        waitUntil(timeoutMs = 15_000) {
+            sessionHolder.current.value ==
+                PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX)
+        }
+        controller = connectController()
+        try {
+            waitUntil { controller.mediaItemCount > 0 }
+            onMain {
+                controller.prepare()
+                controller.play()
+            }
+            waitUntil { controller.isPlaying }
+
+            // Wait for the first save so the position row exists to be removed.
+            waitUntil(timeoutMs = 15_000) { repo.saveCalls.isNotEmpty() }
+            val savedBeforeRemoval = runBlocking {
+                val stored = repo.getPosition("playbook", BookSource.LIBRIVOX)
+                assertNotNull(stored)
+                repo.removeFromContinue("playbook", BookSource.LIBRIVOX)
+                stored!!
+            }
+            val savesAtRemoval = repo.saveCalls.size
+
+            // The session continues: the queue is intact and playback runs on.
+            assertEquals(6, onMain { controller.mediaItemCount })
+            assertTrue("removal must not stop playback", onMain { controller.isPlaying })
+            // Removal does not touch the session identity.
+            assertEquals(
+                PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX),
+                sessionHolder.current.value,
+            )
+
+            // A save after the removal (periodic or transition/ended): the mark
+            // survives and the row keeps being updated - live progress in the
+            // trash (every save stamps a fresh updatedAt).
+            waitUntil(timeoutMs = 15_000) { repo.saveCalls.size > savesAtRemoval }
+            val stored = runBlocking {
+                val after = repo.getPosition("playbook", BookSource.LIBRIVOX)
+                assertNotNull(after)
+                assertNotNull("the save preserved the removal mark", after!!.removedAt)
+                after
+            }
+            assertTrue(
+                "the trash progress is live: expected updatedAt > ${savedBeforeRemoval.updatedAt}," +
+                    " was ${stored.updatedAt}",
+                stored.updatedAt > savedBeforeRemoval.updatedAt,
+            )
+            val trashed = runBlocking { repo.observeTrashed().first { it.isNotEmpty() } }
+            assertTrue(trashed.any { it.bookId == "playbook" && it.removedAt != null })
         } finally {
             releaseController()
         }
