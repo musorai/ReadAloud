@@ -49,6 +49,7 @@ object FakeRepositoryModule {
                 override fun isCurrentlyOnline(): Boolean = true
                 override fun isOnWifi(): Boolean = true
             },
+            FakeHolder.playbackRepository,
         )
 
     @Provides

@@ -2,6 +2,7 @@ package org.readaloud.app.ui.screens.search
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -88,6 +89,18 @@ object SearchTags {
     const val MANAGE_SOURCES = "search.manageSources"
     const val COVERAGE_NOTE = "search.coverageNote"
     const val SEE_ALL_BOOKS = "search.seeAllBooks"
+    const val FILTER_ADVANCED = "search.filterAdvanced"
+    const val FILTER_SHEET = "search.filterSheet"
+    const val SORT_CHIP = "search.sortChip"
+    const val NARRATION_CHIP = "search.narrationChip"
+    const val DURATION_CHIP = "search.durationChip"
+    const val LISTENING_CHIP = "search.listeningChip"
+    const val SHELF_GENRE_CHIP = "search.sheetGenreChip"
+    const val CLEAR_FACETS = "search.clearFacets"
+    const val SHELF_DONE = "search.sheetDone"
+    const val RECENT_BAR = "search.recentBar"
+    const val RECENT_ITEM = "search.recentItem"
+    const val RECENT_CLEAR = "search.recentClear"
 }
 
 /**
@@ -153,6 +166,34 @@ fun SearchScreen(
                         label = { Text(stringResource(type.labelRes()), maxLines = 1) },
                         modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
                     )
+                }
+            }
+        }
+
+        // Recent queries (autocomplete v1: local, bounded, clearable).
+        if (state.searchVisible && state.query.isBlank() && state.recentQueries.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(SearchTags.RECENT_BAR),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.recentQueries) { recent ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { viewModel.onRecentQueryPicked(recent) },
+                        label = { Text(recent, maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.RECENT_ITEM}.$recent"),
+                    )
+                }
+                item {
+                    TextButton(
+                        onClick = viewModel::onClearRecentQueries,
+                        modifier = Modifier.testTag(SearchTags.RECENT_CLEAR),
+                    ) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             }
         }
@@ -505,6 +546,8 @@ internal fun sourceLabelRes(source: BookSource): Int = when (source) {
 private fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
     var showSources by remember { mutableStateOf(false) }
     var showLanguages by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    val facetCount = state.activeFacetCount()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -546,6 +589,30 @@ private fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
             },
             modifier = Modifier.testTag(SearchTags.FILTER_LANGUAGES),
         )
+        // Advanced facets + sort live in the sheet; the chip carries the count
+        // so active filters are always visible (design 5.3).
+        FilterChip(
+            selected = facetCount > 0,
+            onClick = { showFilterSheet = true },
+            label = {
+                Text(
+                    text = if (facetCount > 0) {
+                        stringResource(R.string.discover_filters_n, facetCount)
+                    } else {
+                        stringResource(R.string.discover_filters)
+                    },
+                    maxLines = 1,
+                )
+            },
+            modifier = Modifier.testTag(SearchTags.FILTER_ADVANCED),
+        )
+    }
+    if (showFilterSheet) {
+        FilterSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showFilterSheet = false },
+        )
     }
     if (showSources) {
         SourceScopeDialog(state = state, viewModel = viewModel, onDismiss = { showSources = false })
@@ -553,6 +620,161 @@ private fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
     if (showLanguages) {
         LanguageFacetDialog(state = state, viewModel = viewModel, onDismiss = { showLanguages = false })
     }
+}
+
+/**
+ * Filter sheet (design 5.3): sort, narration, duration and listening-status
+ * facets plus the genre vocabulary. OR within a facet, AND across facets;
+ * unknown values stay explicit; Clear/Reset is one action.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterSheet(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(SearchTags.FILTER_SHEET),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+        ) {
+            SheetSection(R.string.discover_sort)
+            ChipWrapRow {
+                org.readaloud.app.domain.model.DiscoverySort.entries.forEach { sort ->
+                    FilterChip(
+                        selected = state.sortFacet == sort,
+                        onClick = { viewModel.onSortFacetChanged(sort) },
+                        label = { Text(stringResource(sort.facetLabelRes()), maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.SORT_CHIP}.${sort.name}"),
+                    )
+                }
+            }
+            SheetSection(R.string.discover_narration_facet)
+            ChipWrapRow {
+                FilterChip(
+                    selected = state.narrationFacet == null,
+                    onClick = { viewModel.onNarrationFacetChanged(null) },
+                    label = { Text(stringResource(R.string.discover_narration_any)) },
+                    modifier = Modifier.testTag("${SearchTags.NARRATION_CHIP}.any"),
+                )
+                FilterChip(
+                    selected = state.narrationFacet == org.readaloud.app.domain.model.NarrationType.HUMAN,
+                    onClick = {
+                        viewModel.onNarrationFacetChanged(
+                            org.readaloud.app.domain.model.NarrationType.HUMAN,
+                        )
+                    },
+                    label = { Text(stringResource(R.string.discover_narration_human)) },
+                    modifier = Modifier.testTag("${SearchTags.NARRATION_CHIP}.human"),
+                )
+            }
+            SheetSection(R.string.discover_duration_facet)
+            ChipWrapRow {
+                org.readaloud.app.domain.model.DurationFacet.entries.forEach { facet ->
+                    FilterChip(
+                        selected = state.durationFacet == facet,
+                        onClick = { viewModel.onDurationFacetChanged(facet) },
+                        label = { Text(stringResource(facet.labelRes()), maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.DURATION_CHIP}.${facet.name}"),
+                    )
+                }
+            }
+            SheetSection(R.string.discover_listening_facet)
+            ChipWrapRow {
+                org.readaloud.app.domain.model.ListeningFacet.entries.forEach { facet ->
+                    FilterChip(
+                        selected = state.listeningFacet == facet,
+                        onClick = { viewModel.onListeningFacetChanged(facet) },
+                        label = { Text(stringResource(facet.labelRes()), maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.LISTENING_CHIP}.${facet.name}"),
+                    )
+                }
+            }
+            if (state.genreOptions.isNotEmpty()) {
+                SheetSection(R.string.discover_focus_genres)
+                ChipWrapRow {
+                    state.genreOptions.forEach { (value, label) ->
+                        FilterChip(
+                            selected = value in state.activeGenres,
+                            onClick = { viewModel.onGenreToggled(value) },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("${SearchTags.SHELF_GENRE_CHIP}.$value"),
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(
+                    onClick = viewModel::onClearFacets,
+                    modifier = Modifier.testTag(SearchTags.CLEAR_FACETS),
+                ) {
+                    Text(stringResource(R.string.discover_clear_all))
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag(SearchTags.SHELF_DONE),
+                ) {
+                    Text(stringResource(R.string.discover_done))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetSection(titleRes: Int) {
+    Text(
+        text = stringResource(titleRes),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+    )
+}
+
+/** Flowing chip rows keep every facet reachable without horizontal scrolls. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChipWrapRow(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        content()
+    }
+}
+
+private fun org.readaloud.app.domain.model.DiscoverySort.facetLabelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.DiscoverySort.RELEVANCE -> R.string.discover_sort_relevance
+    org.readaloud.app.domain.model.DiscoverySort.TITLE -> R.string.discover_sort_title
+    org.readaloud.app.domain.model.DiscoverySort.AUTHOR -> R.string.discover_sort_author
+    org.readaloud.app.domain.model.DiscoverySort.DURATION -> R.string.discover_sort_duration
+    org.readaloud.app.domain.model.DiscoverySort.RECENT -> R.string.discover_sort_recent
+    org.readaloud.app.domain.model.DiscoverySort.RELEASE -> R.string.discover_sort_release
+}
+
+private fun org.readaloud.app.domain.model.DurationFacet.labelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.DurationFacet.ANY -> R.string.discover_duration_any
+    org.readaloud.app.domain.model.DurationFacet.SHORT -> R.string.discover_duration_short
+    org.readaloud.app.domain.model.DurationFacet.MEDIUM -> R.string.discover_duration_medium
+    org.readaloud.app.domain.model.DurationFacet.LONG -> R.string.discover_duration_long
+    org.readaloud.app.domain.model.DurationFacet.UNKNOWN -> R.string.discover_duration_unknown
+}
+
+private fun org.readaloud.app.domain.model.ListeningFacet.labelRes(): Int = when (this) {
+    org.readaloud.app.domain.model.ListeningFacet.ANY -> R.string.discover_listening_any
+    org.readaloud.app.domain.model.ListeningFacet.NOT_STARTED -> R.string.discover_listening_not_started
+    org.readaloud.app.domain.model.ListeningFacet.IN_PROGRESS -> R.string.discover_listening_in_progress
+    org.readaloud.app.domain.model.ListeningFacet.COMPLETED -> R.string.discover_listening_completed
 }
 
 @Composable
@@ -737,7 +959,7 @@ private fun FederatedBanner(
             it.status == org.readaloud.app.domain.model.SourceStatus.OFFLINE
     }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
-    if (failures.isEmpty() && !genreCoverage) return
+    if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -749,6 +971,14 @@ private fun FederatedBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag(SearchTags.COVERAGE_NOTE),
+            )
+        }
+        if (state.localFacetCoverage) {
+            Text(
+                text = stringResource(R.string.discover_local_coverage),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.local"),
             )
         }
         if (failures.isNotEmpty()) {

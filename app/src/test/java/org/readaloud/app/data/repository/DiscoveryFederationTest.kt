@@ -74,6 +74,40 @@ class DiscoveryFederationTest {
             vocabulary[source] ?: emptyList()
     }
 
+    private class StubPlaybackRepository : org.readaloud.app.domain.repository.PlaybackRepository {
+        var positions: List<org.readaloud.app.domain.model.PlaybackPosition> = emptyList()
+        var continueItems: List<org.readaloud.app.domain.model.ContinueItem> = emptyList()
+
+        override fun observePosition(
+            bookId: String,
+            source: BookSource,
+        ): Flow<org.readaloud.app.domain.model.PlaybackPosition?> =
+            flowOf(positions.firstOrNull { it.bookId == bookId && it.bookSource == source })
+
+        override suspend fun getPosition(
+            bookId: String,
+            source: BookSource,
+        ): org.readaloud.app.domain.model.PlaybackPosition? =
+            positions.firstOrNull { it.bookId == bookId && it.bookSource == source }
+
+        override suspend fun savePosition(position: org.readaloud.app.domain.model.PlaybackPosition) {}
+        override suspend fun clearPosition(
+            bookId: String,
+            source: BookSource,
+        ) {}
+
+        override suspend fun getMostRecentPosition():
+            org.readaloud.app.domain.model.PlaybackPosition? = positions.maxByOrNull { it.updatedAt }
+
+        override fun observeAllPositions():
+            Flow<List<org.readaloud.app.domain.model.PlaybackPosition>> = flowOf(positions)
+
+        override fun observeContinueListening(
+            includeFinished: Boolean,
+        ): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
+            flowOf(if (includeFinished) continueItems else continueItems.filter { !it.isFinished })
+    }
+
     private val onlineMonitor = object : NetworkMonitor {
         override val isOnline = flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
@@ -84,9 +118,11 @@ class DiscoveryFederationTest {
         books: StubBookRepository = StubBookRepository(),
         entities: StubEntityRepository = StubEntityRepository(),
         settings: AppSettings = AppSettings(),
+        playback: StubPlaybackRepository = StubPlaybackRepository(),
     ): Pair<UnifiedDiscoveryRepository, StubBookRepository> {
         val unified = UnifiedDiscoveryRepository(
-            books, entities, SettingsRepositoryImpl(newDataStore(settings)), onlineMonitor,
+            books, entities, SettingsRepositoryImpl(newDataStore(settings)),
+            onlineMonitor, playback,
         )
         return unified to books
     }
@@ -206,7 +242,8 @@ class DiscoveryFederationTest {
         )
         val unified = UnifiedDiscoveryRepository(
             books, entities,
-            SettingsRepositoryImpl(newDataStore(AppSettings())), onlineMonitor,
+            SettingsRepositoryImpl(newDataStore(AppSettings())),
+            onlineMonitor, StubPlaybackRepository(),
         )
         return unified to books
     }
@@ -229,6 +266,98 @@ class DiscoveryFederationTest {
     }
 
     @Test
+    fun narrationFacetExcludesSyntheticAndKeepsUnknown() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("human", BookSource.LIBRIVOX).copy(narrationType = org.readaloud.app.domain.model.NarrationType.HUMAN),
+                book("synth", BookSource.LIBRIVOX).copy(narrationType = org.readaloud.app.domain.model.NarrationType.SYNTHETIC),
+                book("unknown", BookSource.LIBRIVOX),
+            ),
+        )
+        val results = discovery.search(
+            DiscoveryQuery(text = "t", narration = org.readaloud.app.domain.model.NarrationType.HUMAN),
+        )
+        assertEquals(listOf("human", "unknown"), results.books.map { it.id })
+        assertTrue(results.localFacetCoverage)
+    }
+
+    @Test
+    fun durationFacetRangesNeverFoldUnknownIn() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("short", BookSource.LIBRIVOX).copy(durationMs = 60 * 60 * 1000L),
+                book("medium", BookSource.LIBRIVOX).copy(durationMs = 5L * 60 * 60 * 1000L),
+                book("long", BookSource.LIBRIVOX).copy(durationMs = 30L * 60 * 60 * 1000L),
+                book("null", BookSource.LIBRIVOX),
+            ),
+        )
+        val short = discovery.search(DiscoveryQuery(text = "t", duration = org.readaloud.app.domain.model.DurationFacet.SHORT))
+        assertEquals(listOf("short"), short.books.map { it.id })
+        val unknown = discovery.search(DiscoveryQuery(text = "t", duration = org.readaloud.app.domain.model.DurationFacet.UNKNOWN))
+        assertEquals(listOf("null"), unknown.books.map { it.id })
+    }
+
+    @Test
+    fun listeningFacetUsesLocalPlaybackState() = runTest {
+        val playback = StubPlaybackRepository()
+        val (discovery, books) = newRepo(playback = playback)
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("a", BookSource.LIBRIVOX),
+                book("b", BookSource.LIBRIVOX),
+                book("c", BookSource.LIBRIVOX),
+            ),
+        )
+        playback.positions = listOf(
+            org.readaloud.app.domain.model.PlaybackPosition(
+                bookId = "a", bookSource = BookSource.LIBRIVOX, chapterId = "a-ch1",
+                positionMs = 1000, updatedAt = 1,
+            ),
+            org.readaloud.app.domain.model.PlaybackPosition(
+                bookId = "b", bookSource = BookSource.LIBRIVOX, chapterId = "b-ch1",
+                positionMs = 2000, updatedAt = 2,
+            ),
+        )
+        playback.continueItems = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = book("b", BookSource.LIBRIVOX),
+                position = org.readaloud.app.domain.model.PlaybackPosition(
+                    bookId = "b", bookSource = BookSource.LIBRIVOX, chapterId = "b-ch1",
+                    positionMs = 2000, updatedAt = 2,
+                ),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        fun ids(facet: org.readaloud.app.domain.model.ListeningFacet) = kotlinx.coroutines.runBlocking {
+            discovery.search(DiscoveryQuery(text = "t", listening = facet)).books.map { it.id }
+        }
+        // a = in progress, b = completed, c = not started; the facets partition.
+        assertEquals(listOf("c"), ids(org.readaloud.app.domain.model.ListeningFacet.NOT_STARTED))
+        assertEquals(listOf("a"), ids(org.readaloud.app.domain.model.ListeningFacet.IN_PROGRESS))
+        assertEquals(listOf("b"), ids(org.readaloud.app.domain.model.ListeningFacet.COMPLETED))
+    }
+
+    @Test
+    fun sortsPlaceUnknownAfterKnownConsistently() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("noDur", BookSource.LIBRIVOX),
+                book("hasDur", BookSource.LIBRIVOX).copy(durationMs = 3600_000L),
+            ),
+        )
+        val byDuration = discovery.search(
+            DiscoveryQuery(text = "t", sort = org.readaloud.app.domain.model.DiscoverySort.DURATION),
+        )
+        assertEquals(listOf("hasDur", "noDur"), byDuration.books.map { it.id })
+    }
+
+    @Test
     fun entityFanoutMergesRefsFromSupportingSources() = runTest {
         val entities = StubEntityRepository()
         entities.supported = setOf(BookSource.ABS_SERVER)
@@ -241,7 +370,7 @@ class DiscoveryFederationTest {
         val unified = UnifiedDiscoveryRepository(
             books, entities,
             SettingsRepositoryImpl(newDataStore(AppSettings(absUrl = "http://abs.example"))),
-            onlineMonitor,
+            onlineMonitor, StubPlaybackRepository(),
         )
         val results = unified.search(DiscoveryQuery(text = "author"))
         assertEquals(1, results.authors.size)

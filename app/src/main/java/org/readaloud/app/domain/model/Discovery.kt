@@ -39,6 +39,43 @@ enum class DiscoveryMode {
     }
 }
 
+/**
+ * Duration ranges for the filter sheet (design 5.3). Applied locally on the
+ * merged results (sources cannot all enforce it), with unknown durations kept
+ * separate - never folded into a range.
+ */
+enum class DurationFacet {
+    ANY,
+    SHORT,   // under 2 hours
+    MEDIUM,  // 2 to 10 hours
+    LONG,    // over 10 hours
+    UNKNOWN, // duration not stated by the source
+    ;
+
+    companion object {
+        fun fromStored(value: String?): DurationFacet =
+            entries.firstOrNull { it.name == value } ?: ANY
+    }
+}
+
+/**
+ * Listening status at the recording level (design 5.3): derived from local
+ * playback state only. Work-level semantics would need verified work identity,
+ * which does not exist without enrichment - not invented here.
+ */
+enum class ListeningFacet {
+    ANY,
+    NOT_STARTED,
+    IN_PROGRESS,
+    COMPLETED,
+    ;
+
+    companion object {
+        fun fromStored(value: String?): ListeningFacet =
+            entries.firstOrNull { it.name == value } ?: ANY
+    }
+}
+
 /** Ordering intents; relevance stays the provider-native order, never compared across sources. */
 enum class DiscoverySort {
     RELEVANCE,
@@ -88,7 +125,14 @@ data class DiscoveryQuery(
     /** True overrides language filtering entirely ("All languages"). */
     val languagesAll: Boolean = false,
     val genres: List<String> = emptyList(),
+    /**
+     * Narration facet: HUMAN excludes synthetic recordings and KEEPS unknown
+     * (explicit, never silently treated as human - the existing product-doc
+     * rule); null/ANY keeps everything with labels.
+     */
     val narration: NarrationType? = null,
+    val duration: DurationFacet = DurationFacet.ANY,
+    val listening: ListeningFacet = ListeningFacet.ANY,
     val mode: DiscoveryMode = DiscoveryMode.AVAILABLE,
     val sort: DiscoverySort = DiscoverySort.RELEVANCE,
     val page: Int = 0,
@@ -118,6 +162,8 @@ data class DiscoveryResults(
     val scopeNote: String? = null,
     /** Coverage note when a facet cannot be enforced everywhere (design 5.3). */
     val coverageNote: String? = null,
+    /** Local facets (narration/duration/listening) filtered the merged page. */
+    val localFacetCoverage: Boolean = false,
 ) {
     val searched: List<SourceOutcome> get() = outcomes.filter { it.status == SourceStatus.OK }
     val partial: Boolean get() = outcomes.any { it.status != SourceStatus.OK }

@@ -16,6 +16,9 @@ import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySort
+import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.ListeningFacet
+import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourceOutcome
@@ -23,6 +26,7 @@ import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 
 /**
@@ -49,6 +53,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
     private val entitySearchRepository: EntitySearchRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
+    private val playbackRepository: PlaybackRepository,
 ) : DiscoveryRepository {
 
     override suspend fun enabledSources(): List<BookSource> =
@@ -96,10 +101,24 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
         }
 
+        // Local facets filter the merged page (sources cannot all enforce
+        // them); the coverage flag tells the UI results are page-local.
+        val localActive = query.narration == NarrationType.HUMAN ||
+            query.duration != DurationFacet.ANY ||
+            query.listening != ListeningFacet.ANY
+        val filtered = applyLocalFacets(merged, query)
+        // Sorting: unknown values place consistently AFTER known ones, never
+        // invented (design 5.3).
         val sorted = when (query.sort) {
-            DiscoverySort.TITLE -> merged.sortedBy { it.title.lowercase() }
-            DiscoverySort.AUTHOR -> merged.sortedBy { it.author.lowercase() }
-            else -> merged // RELEVANCE and the rest keep the merge order
+            DiscoverySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+            DiscoverySort.AUTHOR -> filtered.sortedBy { it.author.lowercase() }
+            DiscoverySort.DURATION ->
+                filtered.sortedWith(compareBy({ it.durationMs == null }, { it.durationMs ?: 0L }))
+            DiscoverySort.RECENT ->
+                filtered.sortedWith(compareBy({ it.addedAt == null }, { -(it.addedAt ?: 0L) }))
+            DiscoverySort.RELEASE ->
+                filtered.sortedWith(compareBy({ it.releaseDate == null }, { -(it.releaseDate ?: 0L) }))
+            else -> filtered // RELEVANCE keeps the merge order
         }
 
         val entityRefs = fetches.flatMap { it.entityRefs }
@@ -123,7 +142,50 @@ class UnifiedDiscoveryRepository @Inject constructor(
             },
             cached = !networkMonitor.isCurrentlyOnline(),
             coverageNote = coverageNote(fetches, query),
+            localFacetCoverage = localActive,
         )
+    }
+
+    /**
+     * Local facet filtering on the merged page (design 5.3): narration keeps
+     * unknown explicit, duration ranges never fold unknowns in, and listening
+     * status is recording-level local state.
+     */
+    private suspend fun applyLocalFacets(books: List<Book>, query: DiscoveryQuery): List<Book> {
+        var result = books
+        if (query.narration == NarrationType.HUMAN) {
+            result = result.filter { it.narrationType != NarrationType.SYNTHETIC }
+        }
+        when (query.duration) {
+            DurationFacet.SHORT ->
+                result = result.filter { it.durationMs != null && it.durationMs!! < SHORT_MS }
+            DurationFacet.MEDIUM ->
+                result = result.filter {
+                    it.durationMs != null && it.durationMs!! in MEDIUM_RANGE
+                }
+            DurationFacet.LONG ->
+                result = result.filter { it.durationMs != null && it.durationMs!! > LONG_MS }
+            DurationFacet.UNKNOWN -> result = result.filter { it.durationMs == null }
+            DurationFacet.ANY -> Unit
+        }
+        if (query.listening != ListeningFacet.ANY) {
+            val started = playbackRepository.observeAllPositions().first()
+                .map { "${it.bookSource.name}:${it.bookId}" }.toSet()
+            val finished = playbackRepository.observeContinueListening(includeFinished = true).first()
+                .filter { it.isFinished }
+                .map { "${it.book.source.name}:${it.book.id}" }
+                .toSet()
+            result = result.filter { book ->
+                val key = book.source.name + ":" + book.id
+                when (query.listening) {
+                    ListeningFacet.NOT_STARTED -> key !in started
+                    ListeningFacet.IN_PROGRESS -> key in started && key !in finished
+                    ListeningFacet.COMPLETED -> key in finished
+                    ListeningFacet.ANY -> true
+                }
+            }
+        }
+        return result
     }
 
     /** One source's slice of the fan-out: books, entity refs, outcome. */
@@ -287,5 +349,8 @@ class UnifiedDiscoveryRepository @Inject constructor(
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
         const val ENTITY_GROUP_CAP = 20
+        const val SHORT_MS = 2L * 60 * 60 * 1000
+        const val LONG_MS = 10L * 60 * 60 * 1000
+        val MEDIUM_RANGE = SHORT_MS..LONG_MS
     }
 }

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -172,6 +174,80 @@ class SearchE2ETest {
             FakeHolder.bookRepository.searchQueries.any {
                 it.genre == "fantasy" && it.source == org.readaloud.app.domain.model.BookSource.AKNINGA
             }
+        }
+    }
+
+    @Test
+    fun filterSheetAppliesFacetsAndClears() {
+        // Design 5.3: facets combine (AND across, OR within); local facets
+        // carry an honest coverage note; Clear is one action.
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            org.readaloud.app.domain.model.BookSource.LIBRIVOX to listOf(
+                org.readaloud.app.domain.model.Book(
+                    id = "s1", source = org.readaloud.app.domain.model.BookSource.LIBRIVOX,
+                    title = "Short One", author = "A", durationMs = 3_600_000L,
+                ),
+                org.readaloud.app.domain.model.Book(
+                    id = "m1", source = org.readaloud.app.domain.model.BookSource.LIBRIVOX,
+                    title = "Medium One", author = "A", durationMs = 18_000_000L,
+                ),
+            ),
+        )
+        goToSearch()
+        openSearchField()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("test")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.s1")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.m1")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The facet row stays reachable with the query active; no close needed.
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.DURATION_CHIP}.SHORT").performScrollTo()
+        composeRule.onNodeWithTag("${SearchTags.DURATION_CHIP}.SHORT").performClick()
+        // The medium book drops out; the short one stays; coverage is stated.
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.m1")
+                .fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.s1").assertExists()
+        composeRule.onNodeWithTag("${SearchTags.COVERAGE_NOTE}.local").assertExists()
+        // Clear lives below the fold in the scrolling sheet.
+        composeRule.onNodeWithTag(SearchTags.CLEAR_FACETS).performScrollTo()
+        composeRule.onNodeWithTag(SearchTags.CLEAR_FACETS).performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.m1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performClick()
+    }
+
+    @Test
+    fun recentQueriesRecordOnSubmitAndClear() {
+        // Autocomplete v1 (design 5.2): recents are local, bounded and
+        // clearable; they show while the field is open and blank.
+        goToSearch()
+        openSearchField()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.lastSearchQuery?.query == "Test Book"
+        }
+        // Submitting via the IME action records the query; closing the field
+        // records it too, so the E2E drives the close button.
+        composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.RECENT_BAR)
+        composeRule.onNodeWithTag("${SearchTags.RECENT_ITEM}.Test Book").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.bookRepository.lastSearchQuery?.query == "Test Book"
+        }
+        // Clearing recents hides the bar.
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.RECENT_CLEAR).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(SearchTags.RECENT_BAR).fetchSemanticsNodes().isEmpty()
         }
     }
 

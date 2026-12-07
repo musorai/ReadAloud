@@ -49,6 +49,7 @@ fun SearchTopBar(
     onConsumeSearchFocus: () -> Boolean,
     onOpenSettings: () -> Unit,
     onSaveSearch: (String) -> Unit = {},
+    onSearchSubmitted: () -> Unit = {},
 ) {
     TopAppBar(
         title = {
@@ -65,6 +66,11 @@ fun SearchTopBar(
                         .focusRequester(focusRequester)
                         .testTag(SearchTags.FIELD),
                     singleLine = true,
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onDone = { onSearchSubmitted() },
+                        onSearch = { onSearchSubmitted() },
+                        onGo = { onSearchSubmitted() },
+                    ),
                     placeholder = { Text(stringResource(R.string.search_hint)) },
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,

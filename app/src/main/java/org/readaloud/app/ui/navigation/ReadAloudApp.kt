@@ -132,6 +132,7 @@ fun ReadAloudApp(
                             }
                         },
                         onSaveSearch = searchViewModel::saveCurrentSearch,
+                        onSearchSubmitted = searchViewModel::onSearchSubmitted,
                     )
                 }
                 else -> TopAppBar(

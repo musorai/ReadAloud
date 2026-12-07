@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.SearchQuery
@@ -96,7 +97,32 @@ data class SearchUiState(
         org.readaloud.app.domain.model.DiscoveryFocus.ALL,
     /** Browse vocabulary union across the enabled sources (genre chips). */
     val genreOptions: List<Pair<String, String>> = emptyList(),
+    /** Local facets filtered the merged page (design 5.3 coverage honesty). */
+    val localFacetCoverage: Boolean = false,
+    /** Filter-sheet facets (design 5.3); defaults mean "no filter". */
+    val durationFacet: org.readaloud.app.domain.model.DurationFacet =
+        org.readaloud.app.domain.model.DurationFacet.ANY,
+    val listeningFacet: org.readaloud.app.domain.model.ListeningFacet =
+        org.readaloud.app.domain.model.ListeningFacet.ANY,
+    /** HUMAN excludes synthetic and keeps unknown; null keeps everything. */
+    val narrationFacet: NarrationType? = null,
+    val sortFacet: org.readaloud.app.domain.model.DiscoverySort =
+        org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
+    /** Recent queries: local, bounded, clearable (design 5.2 autocomplete v1). */
+    val recentQueries: List<String> = emptyList(),
 ) {
+    /** Count of non-default facets for the Filters chip summary. */
+    fun activeFacetCount(): Int {
+        var n = 0
+        if (languageMode != LanguageFacetMode.PREFERRED) n++
+        if (sourceScope.isNotEmpty()) n++
+        if (activeGenres.isNotEmpty()) n++
+        if (durationFacet != org.readaloud.app.domain.model.DurationFacet.ANY) n++
+        if (listeningFacet != org.readaloud.app.domain.model.ListeningFacet.ANY) n++
+        if (narrationFacet != null) n++
+        if (sortFacet != org.readaloud.app.domain.model.DiscoverySort.RELEVANCE) n++
+        return n
+    }
     fun isBookmarked(book: Book) = bookmarkKey(book) in bookmarkedKeys
 
     /**
@@ -108,7 +134,12 @@ data class SearchUiState(
      * Display order. Federated browse merges per-source feeds; the persisted
      * browse sort applies to the merged list (text queries keep merge order).
      */
-    fun displayBooks(): List<Book> = sortedBrowse(books, browseSort, query.isBlank())
+    fun displayBooks(): List<Book> =
+        if (sortFacet == org.readaloud.app.domain.model.DiscoverySort.RELEVANCE) {
+            sortedBrowse(books, browseSort, query.isBlank())
+        } else {
+            books
+        }
 
     companion object {
         const val PAGE_SIZE = 20
@@ -220,6 +251,8 @@ class SearchViewModel @Inject constructor(
     /** Closes the field and returns to the unfiltered browse list. */
     fun closeSearch() {
         searchJob?.cancel()
+        // Closing keeps the active query as a recent (autocomplete v1).
+        recordRecentQuery(_uiState.value.query)
         _uiState.update {
             it.copy(searchVisible = false, query = "", activeGenres = emptySet(), entityResults = null)
         }
@@ -248,6 +281,7 @@ class SearchViewModel @Inject constructor(
     fun onSearchSubmitted() {
         searchJob?.cancel()
         val query = _uiState.value.query.trim()
+        recordRecentQuery(query)
         viewModelScope.launch {
             if (query.isBlank()) {
                 loadNewReleases()
@@ -367,6 +401,67 @@ class SearchViewModel @Inject constructor(
         _uiState.update { it.copy(focus = focus) }
     }
 
+    // --- Filter sheet facets (design 5.3) ---
+
+    fun onDurationFacetChanged(facet: org.readaloud.app.domain.model.DurationFacet) {
+        if (_uiState.value.durationFacet == facet) return
+        _uiState.update { it.copy(durationFacet = facet) }
+        retry()
+    }
+
+    fun onListeningFacetChanged(facet: org.readaloud.app.domain.model.ListeningFacet) {
+        if (_uiState.value.listeningFacet == facet) return
+        _uiState.update { it.copy(listeningFacet = facet) }
+        retry()
+    }
+
+    /** HUMAN excludes synthetic and keeps unknown explicit; null keeps all. */
+    fun onNarrationFacetChanged(narration: NarrationType?) {
+        if (_uiState.value.narrationFacet == narration) return
+        _uiState.update { it.copy(narrationFacet = narration) }
+        retry()
+    }
+
+    fun onSortFacetChanged(sort: org.readaloud.app.domain.model.DiscoverySort) {
+        if (_uiState.value.sortFacet == sort) return
+        _uiState.update { it.copy(sortFacet = sort) }
+        retry()
+    }
+
+    fun onClearFacets() {
+        _uiState.update {
+            it.copy(
+                languageMode = LanguageFacetMode.PREFERRED,
+                languageSelected = emptyList(),
+                sourceScope = emptyList(),
+                durationFacet = org.readaloud.app.domain.model.DurationFacet.ANY,
+                listeningFacet = org.readaloud.app.domain.model.ListeningFacet.ANY,
+                narrationFacet = null,
+                sortFacet = org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
+            )
+        }
+        retry()
+    }
+
+    // --- Recent queries (autocomplete v1: local, bounded, clearable) ---
+
+    private fun recordRecentQuery(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        _uiState.update { s ->
+            val updated = (listOf(trimmed) + s.recentQueries.filterNot { it == trimmed }).take(RECENT_LIMIT)
+            s.copy(recentQueries = updated)
+        }
+    }
+
+    fun onRecentQueryPicked(text: String) {
+        onQueryChanged(text)
+    }
+
+    fun onClearRecentQueries() {
+        _uiState.update { it.copy(recentQueries = emptyList()) }
+    }
+
     /** IA type chips: re-run the active text query with the new preference. */
     fun onIaAudioTypeSelected(type: org.readaloud.app.domain.model.IaAudioType) {
         if (_uiState.value.iaAudioType == type) return
@@ -468,6 +563,7 @@ class SearchViewModel @Inject constructor(
                     outcomes = emptyList(),
                     scopeNote = null,
                     coverageNote = null,
+                    localFacetCoverage = false,
                 )
             }
         }
@@ -489,6 +585,7 @@ class SearchViewModel @Inject constructor(
                     scopeNote = results.scopeNote,
                     coverageNote = results.coverageNote,
                     entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
+                    localFacetCoverage = results.localFacetCoverage,
                     canLoadMore = results.hasMore,
                     isLoadingMore = false,
                 )
@@ -528,6 +625,10 @@ class SearchViewModel @Inject constructor(
             languages = languages,
             languagesAll = s.languageMode == LanguageFacetMode.ALL,
             genres = genres,
+            narration = s.narrationFacet,
+            duration = s.durationFacet,
+            listening = s.listeningFacet,
+            sort = s.sortFacet,
             pageSize = SearchUiState.PAGE_SIZE,
             iaAudioType = s.iaAudioType,
         )
@@ -566,5 +667,6 @@ class SearchViewModel @Inject constructor(
 
     private companion object {
         const val DEBOUNCE_MS = 300L
+        const val RECENT_LIMIT = 8
     }
 }
