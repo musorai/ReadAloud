@@ -323,6 +323,10 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(enrichmentEnabled = enabled) }
     }
 
+    override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
+        state.update { it.copy(expansionDisclosureAccepted = accepted) }
+    }
+
     override suspend fun setShelfHidden(types: List<String>) {
         state.update { it.copy(hiddenShelves = types) }
     }
@@ -561,5 +565,46 @@ class FakeEnrichmentRepository : org.readaloud.app.domain.repository.EnrichmentR
     fun resetAll() {
         records.value = emptyMap()
         lookupCalls.clear()
+    }
+}
+
+/**
+ * Fake expanded discovery (unified catalogue U5): the test drives the
+ * metadata-only works, the failure state and the personal-scope block
+ * directly; [calls] records the consent flag each expansion ran with.
+ */
+class FakeExpandedDiscoveryRepository :
+    org.readaloud.app.domain.repository.ExpandedDiscoveryRepository {
+
+    var works: List<org.readaloud.app.domain.model.MetadataWork> = emptyList()
+    var failed: Boolean = false
+    var scopeBlocked: Boolean = false
+    var throwOnCall: Exception? = null
+    val calls = mutableListOf<Triple<
+        org.readaloud.app.domain.model.DiscoveryQuery,
+        org.readaloud.app.domain.model.DiscoveryResults,
+        Boolean,
+    >>()
+
+    fun resetAll() {
+        works = emptyList()
+        failed = false
+        scopeBlocked = false
+        throwOnCall = null
+        calls.clear()
+    }
+
+    override suspend fun expand(
+        query: org.readaloud.app.domain.model.DiscoveryQuery,
+        available: org.readaloud.app.domain.model.DiscoveryResults,
+        confirmedPrivateScope: Boolean,
+    ): org.readaloud.app.domain.model.ExpandedDiscoveryResults {
+        calls.add(Triple(query, available, confirmedPrivateScope))
+        throwOnCall?.let { throw it }
+        return org.readaloud.app.domain.model.ExpandedDiscoveryResults(
+            works = works,
+            failed = failed,
+            scopeBlocked = scopeBlocked,
+        )
     }
 }

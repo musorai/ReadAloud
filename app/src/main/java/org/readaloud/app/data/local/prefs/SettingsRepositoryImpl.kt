@@ -67,6 +67,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
             enrichmentEnabled = prefs[KEY_ENRICHMENT_ENABLED] ?: false,
+            expansionDisclosureAccepted = prefs[KEY_EXPANSION_DISCLOSURE] ?: false,
             hiddenShelves = prefs[KEY_HIDDEN_SHELVES]
                 ?.split(',')
                 ?.map { it.trim() }
@@ -157,6 +158,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_ENRICHMENT_ENABLED] = enabled }
     }
 
+    override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
+        dataStore.edit { it[KEY_EXPANSION_DISCLOSURE] = accepted }
+    }
+
     override suspend fun setShelfHidden(types: List<String>) {
         dataStore.edit { it[KEY_HIDDEN_SHELVES] = types.joinToString(",") }
     }
@@ -196,6 +201,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_SKIPPED_SERIES = stringPreferencesKey("skipped_series")
         val KEY_DISMISSED_RECS = stringPreferencesKey("dismissed_recommendations")
         val KEY_ENRICHMENT_ENABLED = booleanPreferencesKey("enrichment_enabled")
+        val KEY_EXPANSION_DISCLOSURE = booleanPreferencesKey("expansion_disclosure_accepted")
         val KEY_HIDDEN_SHELVES = stringPreferencesKey("hidden_shelves")
         val KEY_SHELF_ORDER = stringPreferencesKey("shelf_order")
         val KEY_UPDATE_NOTIFICATIONS = booleanPreferencesKey("update_notifications")

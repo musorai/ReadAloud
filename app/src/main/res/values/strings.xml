@@ -284,4 +284,25 @@
     <string name="discover_listening_completed">Completed</string>
     <string name="discover_clear_all">Clear all</string>
     <string name="discover_local_coverage">Some filters apply locally to the loaded results.</string>
+    <string name="discover_mode_available">Available audiobooks</string>
+    <string name="discover_mode_expanded">Expanded discovery</string>
+    <string name="discover_expand_action">Expand discovery</string>
+    <string name="discover_expanded_section">More results - metadata only</string>
+    <string name="discover_expanded_failed">Metadata service unavailable - showing available recordings only.</string>
+    <string name="discover_expanded_work_none">No recording found in your enabled sources</string>
+    <string name="discover_expanded_work_unknown">Availability unknown - check incomplete</string>
+    <string name="discover_expanded_zero_sources">No audio sources are enabled, so recording availability cannot be checked.</string>
+    <string name="discover_disclosure_title">Expanded discovery</string>
+    <string name="discover_disclosure_body">Expanded discovery searches a public bibliographic service (Open Library) for works without a known recording. Only your search text is sent - never your Audiobookshelf address, credentials, library data or listening history. Every expansion is your explicit choice.</string>
+    <string name="discover_disclosure_accept">Continue</string>
+    <string name="discover_private_confirm_title">Personal scope</string>
+    <string name="discover_private_confirm_body">Your current source scope is personal. Expanding discovery sends your search text to a public bibliographic service. Continue?</string>
+    <string name="work_first_published">First published %1$d</string>
+    <string name="work_provenance">Metadata: %1$s</string>
+    <string name="work_no_play">This work has no known available recording, so no play or download actions are offered.</string>
+    <string name="work_available_in_sources">A recording is available in your enabled sources.</string>
+    <string name="work_none_in_sources">No recording found in your enabled sources.</string>
+    <string name="work_availability_unknown">Availability unknown - check incomplete.</string>
+    <string name="work_check_availability">Check availability</string>
+    <string name="work_find_audiobook">Find audiobook</string>
 </resources>

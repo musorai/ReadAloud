@@ -286,4 +286,25 @@
     <string name="discover_listening_completed">Прослушано</string>
     <string name="discover_clear_all">Очистить всё</string>
     <string name="discover_local_coverage">Некоторые фильтры применяются локально к загруженным результатам.</string>
+    <string name="discover_mode_available">Доступные аудиокниги</string>
+    <string name="discover_mode_expanded">Расширенный поиск</string>
+    <string name="discover_expand_action">Расширить поиск</string>
+    <string name="discover_expanded_section">Другие результаты - только метаданные</string>
+    <string name="discover_expanded_failed">Сервис метаданных недоступен - показаны только доступные записи.</string>
+    <string name="discover_expanded_work_none">В включённых источниках запись не найдена</string>
+    <string name="discover_expanded_work_unknown">Доступность неизвестна - проверка не завершена</string>
+    <string name="discover_expanded_zero_sources">Источники аудио не включены, поэтому доступность записи проверить невозможно.</string>
+    <string name="discover_disclosure_title">Расширенный поиск</string>
+    <string name="discover_disclosure_body">Расширенный поиск ищет в публичном библиографическом сервисе (Open Library) произведения без известной записи. Отправляется только текст вашего запроса - адрес, учётные данные, данные библиотеки и история прослушивания Audiobookshelf никогда не передаются. Каждое расширение - ваш явный выбор.</string>
+    <string name="discover_disclosure_accept">Продолжить</string>
+    <string name="discover_private_confirm_title">Личный источник</string>
+    <string name="discover_private_confirm_body">Текущая область поиска - личный источник. Расширение поиска отправит текст запроса в публичный библиографический сервис. Продолжить?</string>
+    <string name="work_first_published">Впервые опубликовано %1$d</string>
+    <string name="work_provenance">Метаданные: %1$s</string>
+    <string name="work_no_play">У этого произведения нет известной доступной записи, поэтому действия воспроизведения или загрузки недоступны.</string>
+    <string name="work_available_in_sources">В включённых источниках есть доступная запись.</string>
+    <string name="work_none_in_sources">В включённых источниках запись не найдена.</string>
+    <string name="work_availability_unknown">Доступность неизвестна - проверка не завершена.</string>
+    <string name="work_check_availability">Проверить доступность</string>
+    <string name="work_find_audiobook">Найти аудиокнигу</string>
 </resources>

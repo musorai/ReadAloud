@@ -224,6 +224,12 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Home | The Recently Available feed is federated (one browse query merges the enabled sources); enablement/server changes re-run it | HomeE2ETest.recentlyAvailableFeedIsFederated | L1 |
 | Updates | The scan scope follows source enablement; a disabled source is never scanned | UpdateScannerTest.disabledSourceIsNeverScanned | L2 |
 | Shelf list | The See-all list is the federated browse feed; paging follows the repository's hasMore | ShelfListE2ETest | L1 |
+| Expanded discovery | The first expansion shows the one-time disclosure; later expansions do not repeat it; one action back removes metadata-only results | ExpandedDiscoveryE2ETest.firstExpandedUseShowsDisclosureOnce | L1 |
+| Expanded discovery | The no-match state offers the expand action; it is never taken automatically | ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
+| Expanded discovery privacy | A personal-only scope is confirmed before anything leaves; dismissing keeps available-only results | ExpandedDiscoveryE2ETest.personalScopeRequiresExplicitConfirmation, ExpandedDiscoveryTest (unit: scopeBlocked, request carries the query text only) | L1 + unit |
+| Expanded discovery | A metadata-service failure retains the recording results with a partial-coverage note | ExpandedDiscoveryE2ETest.metadataFailureRetainsRecordingResults | L1 |
+| Expanded discovery | Verified title matches stay with their recordings; availability is three-state (found / none in sources / check incomplete); failures are never cached; results are bounded | ExpandedDiscoveryTest | unit |
+| Work page | The metadata-only work page carries no playback affordances; Check availability and Find audiobook are explicit | ExpandedDiscoveryE2ETest.workPageCarriesNoPlaybackAffordances | L1 |
 
 **Phase 11 - Home shelves:**
 

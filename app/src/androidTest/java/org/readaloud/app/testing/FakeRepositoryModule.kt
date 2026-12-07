@@ -54,6 +54,12 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideExpandedDiscoveryRepository():
+        org.readaloud.app.domain.repository.ExpandedDiscoveryRepository =
+        FakeHolder.expandedDiscoveryRepository
+
+    @Provides
+    @Singleton
     fun providePlaybackRepository(): PlaybackRepository = FakeHolder.playbackRepository
 
     @Provides
@@ -150,6 +156,7 @@ object FakeHolder {
     val entitySearchRepository = FakeEntitySearchRepository()
     val updateRepository = FakeUpdateRepository()
     val enrichmentRepository = FakeEnrichmentRepository()
+    val expandedDiscoveryRepository = FakeExpandedDiscoveryRepository()
 
     fun reset() {
         followRepository.resetAll()
@@ -157,6 +164,7 @@ object FakeHolder {
         entitySearchRepository.resetAll()
         updateRepository.resetAll()
         enrichmentRepository.resetAll()
+        expandedDiscoveryRepository.resetAll()
         bookRepository.run {
             resetFederation()
             books.clear()

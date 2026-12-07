@@ -54,6 +54,7 @@ import org.readaloud.app.ui.screens.shelflist.ShelfListScreen
 import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.series.SeriesDetailScreen
+import org.readaloud.app.ui.screens.work.WorkScreen
 import org.readaloud.app.ui.screens.settings.SettingsScreen
 import org.readaloud.app.ui.screens.updates.UpdatesScreen
 
@@ -274,6 +275,17 @@ fun ReadAloudApp(
                 SearchScreen(
                     viewModel = searchViewModel,
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onWorkClick = { work ->
+                        navController.navigate(
+                            Screen.Work.createRoute(
+                                work.workKey,
+                                work.title,
+                                work.author,
+                                work.firstPublishYear,
+                                work.provider,
+                            ),
+                        )
+                    },
                     onManageSources = {
                         navController.navigate(Screen.Settings.route) {
                             popUpTo(Screen.Settings.route) { inclusive = false }
@@ -342,6 +354,25 @@ fun ReadAloudApp(
                 ),
             ) {
                 EntityScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
+            }
+            composable(
+                route = Screen.Work.route,
+                arguments = listOf(
+                    navArgument("workKey") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType },
+                    navArgument("author") { type = NavType.StringType },
+                    navArgument("year") { type = NavType.StringType },
+                    navArgument("provider") { type = NavType.StringType },
+                ),
+            ) {
+                // The metadata-only work page (design 5.4): Find audiobook is
+                // an explicit, labelled unified search across enabled sources.
+                WorkScreen(
+                    onFindBook = { title ->
+                        searchViewModel.onQueryChanged(title)
+                        onTabSelected(Screen.Search.route)
+                    },
+                )
             }
             composable(Screen.SavedSearches.route) {
                 SavedSearchesScreen(

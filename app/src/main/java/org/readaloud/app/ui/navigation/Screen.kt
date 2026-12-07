@@ -46,6 +46,26 @@ sealed class Screen(val route: String) {
                 java.net.URLEncoder.encode(entityName, "UTF-8")
     }
 
+    /**
+     * Expanded discovery (unified catalogue design 5.4): a metadata-only work
+     * page. No play/resume/download/copy/narrator/duration/progress affordances
+     * exist here unless a real recording supports them (U6 tracking aside).
+     */
+    data object Work : Screen("work/{workKey}/{title}/{author}/{year}/{provider}") {
+        fun createRoute(
+            workKey: String,
+            title: String,
+            author: String?,
+            year: Int?,
+            provider: String,
+        ): String = "work/" +
+            java.net.URLEncoder.encode(workKey, "UTF-8") + "/" +
+            java.net.URLEncoder.encode(title, "UTF-8") + "/" +
+            java.net.URLEncoder.encode(author.orEmpty(), "UTF-8") + "/" +
+            (year?.toString().orEmpty()) + "/" +
+            java.net.URLEncoder.encode(provider, "UTF-8")
+    }
+
     /** Phase 13: series detail; ids are URL-encoded. */
     data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}") {
         fun createRoute(source: String, seriesId: String, seriesName: String): String =

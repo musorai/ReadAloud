@@ -113,6 +113,10 @@ class SavedSearchRepositoryTest {
         assertEquals(org.readaloud.app.domain.model.NarrationType.HUMAN, q.narrationType)
         assertEquals(listOf("de", "en"), q.languages)
         assertEquals("TITLE", q.discoverySort)
+        // Design 8: the mode persists with the rest of the semantics.
+        assertEquals(
+            org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE, q.discoveryMode,
+        )
     }
 
     @Test

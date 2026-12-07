@@ -110,6 +110,22 @@ data class SearchUiState(
         org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
     /** Recent queries: local, bounded, clearable (design 5.2 autocomplete v1). */
     val recentQueries: List<String> = emptyList(),
+    /**
+     * Discovery mode (design 5.4): AVAILABLE (default, availability-first) or
+     * EXPANDED (explicit user action only - never automatic, including on
+     * source failure). Switching back removes the metadata-only results.
+     */
+    val discoveryMode: org.readaloud.app.domain.model.DiscoveryMode =
+        org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+    /** Metadata-only works for the expanded query, in a distinct section. */
+    val expandedWorks: List<org.readaloud.app.domain.model.MetadataWork> = emptyList(),
+    val expandedLoading: Boolean = false,
+    /** The external metadata service failed; recording results are retained. */
+    val expandedFailed: Boolean = false,
+    /** One-time disclosure dialog on first expanded use (per-query consent). */
+    val showExpansionDisclosure: Boolean = false,
+    /** Personal-only scope: confirm before the query leaves for a public service. */
+    val showPrivateScopeConfirm: Boolean = false,
 ) {
     /** Count of non-default facets for the Filters chip summary. */
     fun activeFacetCount(): Int {
@@ -173,6 +189,8 @@ class SearchViewModel @Inject constructor(
     private val savedSearchRepository: org.readaloud.app.domain.repository.SavedSearchRepository,
     private val entitySearchRepository: org.readaloud.app.domain.repository.EntitySearchRepository,
     private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
+    private val expandedDiscoveryRepository:
+        org.readaloud.app.domain.repository.ExpandedDiscoveryRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -345,7 +363,7 @@ class SearchViewModel @Inject constructor(
                     sort = state.browseSort,
                     // The saved search stores the effective query semantics
                     // (design 8): mode, facets, language and sort.
-                    discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                    discoveryMode = state.discoveryMode,
                     durationFacet = state.durationFacet,
                     listeningFacet = state.listeningFacet,
                     languages = if (state.languageMode == LanguageFacetMode.SELECTED) {
@@ -381,6 +399,13 @@ class SearchViewModel @Inject constructor(
             it.copy(
                 searchVisible = true,
                 sourceScope = query.source?.let { s -> listOf(s) } ?: emptyList(),
+                // Design 8: the saved search restores its discovery mode.
+                // Legacy saves decode to AVAILABLE; an expanded save reruns
+                // expanded (the repository still gates a personal-only scope
+                // behind an explicit confirmation).
+                discoveryMode = query.discoveryMode,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
                 durationFacet = query.durationFacet,
                 listeningFacet = query.listeningFacet,
                 narrationFacet = query.narrationType,
@@ -540,6 +565,128 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Discovery mode selection (design 5.4). EXPANDED is consent-gated:
+     * the one-time disclosure dialog on first use, and an explicit scope
+     * confirmation when the current scope is personal-only. AVAILABLE always
+     * returns with one action and keeps the query and facets.
+     */
+    fun onDiscoveryModeSelected(mode: org.readaloud.app.domain.model.DiscoveryMode) {
+        if (mode == _uiState.value.discoveryMode) return
+        if (mode == org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE) {
+            // One action back: metadata-only results are removed; the query,
+            // facets and recording results are untouched.
+            _uiState.update { it.copy(discoveryMode = mode, expandedWorks = emptyList(), expandedFailed = false) }
+            return
+        }
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            if (!settings.expansionDisclosureAccepted) {
+                // First expanded use: the one-time disclosure (per-query
+                // consent stays per-query - this dialog informs, it does not
+                // pre-authorise future expansions).
+                _uiState.update { it.copy(showExpansionDisclosure = true) }
+                return@launch
+            }
+            if (isPersonalOnlyScope()) {
+                // Design 5.4: a personal-only query must not silently become
+                // a public bibliographic search; confirm the scope expansion.
+                _uiState.update { it.copy(showPrivateScopeConfirm = true) }
+                return@launch
+            }
+            runExpansion(confirmedPrivateScope = false)
+        }
+    }
+
+    /** Accepts the one-time disclosure and proceeds with the expansion. */
+    fun onExpansionDisclosureAccept() {
+        _uiState.update { it.copy(showExpansionDisclosure = false) }
+        viewModelScope.launch {
+            settingsRepository.setExpansionDisclosureAccepted(true)
+            if (isPersonalOnlyScope()) {
+                _uiState.update { it.copy(showPrivateScopeConfirm = true) }
+            } else {
+                runExpansion(confirmedPrivateScope = false)
+            }
+        }
+    }
+
+    /** Dismisses the disclosure: the mode stays AVAILABLE (no expansion). */
+    fun onExpansionDisclosureDismiss() {
+        _uiState.update {
+            it.copy(
+                showExpansionDisclosure = false,
+                discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+            )
+        }
+    }
+
+    /** Confirms the personal-scope expansion: the query may leave externally. */
+    fun onPrivateScopeConfirm() {
+        _uiState.update { it.copy(showPrivateScopeConfirm = false) }
+        viewModelScope.launch { runExpansion(confirmedPrivateScope = true) }
+    }
+
+    fun onPrivateScopeDismiss() {
+        _uiState.update {
+            it.copy(
+                showPrivateScopeConfirm = false,
+                discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+            )
+        }
+    }
+
+    /** True when the effective scope contains only the personal server. */
+    private suspend fun isPersonalOnlyScope(): Boolean {
+        val s = _uiState.value
+        val enabled = org.readaloud.app.domain.model.DiscoveryScope
+            .enabledSources(settingsRepository.settings.first())
+        val scope = if (s.sourceScope.isEmpty()) enabled else enabled.filter { it in s.sourceScope }
+        return scope.isNotEmpty() && scope.all { it == BookSource.ABS_SERVER }
+    }
+
+    /**
+     * Runs the expanded query against the external metadata service with the
+     * current recording results: verified title matches belong with their
+     * recordings, and the outcome decides "none in your sources" versus
+     * "check incomplete". A failure never blanks the recording results.
+     */
+    private suspend fun runExpansion(confirmedPrivateScope: Boolean) {
+        val s = _uiState.value
+        if (s.query.isBlank()) return
+        _uiState.update { it.copy(discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.EXPANDED, expandedLoading = true) }
+        val available = org.readaloud.app.domain.model.DiscoveryResults(
+            books = s.books,
+            outcomes = s.outcomes,
+        )
+        val query = baseQuery(text = s.query)
+        val result = runCatching {
+            expandedDiscoveryRepository.expand(query, available, confirmedPrivateScope)
+        }.getOrNull()
+        if (result == null) {
+            // External failure: recording results stay; partial-coverage note.
+            _uiState.update {
+                it.copy(expandedLoading = false, expandedFailed = true)
+            }
+            return
+        }
+        if (result.scopeBlocked) {
+            // The repository refuses a personal-only scope without explicit
+            // expansion: confirm first (never silently external).
+            _uiState.update {
+                it.copy(expandedLoading = false, showPrivateScopeConfirm = true)
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                expandedLoading = false,
+                expandedFailed = result.failed,
+                expandedWorks = result.works,
+            )
+        }
+    }
+
     fun retry() {
         val state = _uiState.value
         searchJob?.cancel()
@@ -614,6 +761,8 @@ class SearchViewModel @Inject constructor(
                     scopeNote = null,
                     coverageNote = null,
                     localFacetCoverage = false,
+                    expandedWorks = emptyList(),
+                    expandedFailed = false,
                 )
             }
         }
@@ -641,6 +790,13 @@ class SearchViewModel @Inject constructor(
                 )
             }
             currentPage = page
+            // An already-expanded query refreshes its metadata-only section
+            // with the fresh results; expansion itself is never automatic.
+            if (!append && _uiState.value.discoveryMode ==
+                org.readaloud.app.domain.model.DiscoveryMode.EXPANDED
+            ) {
+                runExpansion(confirmedPrivateScope = false)
+            }
         }.onFailure { e ->
             _uiState.update {
                 it.copy(

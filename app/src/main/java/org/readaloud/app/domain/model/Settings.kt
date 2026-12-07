@@ -81,6 +81,13 @@ data class AppSettings(
      */
     val enrichmentEnabled: Boolean = false,
     /**
+     * Expanded discovery disclosure (unified catalogue design 5.4, owner
+     * decision 2026-12-07: per-query consent). The one-time disclosure is
+     * shown on the first expanded use; the flag records that the listener
+     * has seen it. Every expansion remains a deliberate per-query action.
+     */
+    val expansionDisclosureAccepted: Boolean = false,
+    /**
      * Shelf preferences (plan Task 11.x, completed with the Phase 15 default
      * order): hidden shelf type names and an explicit order of type names.
      * Empty order means the default order. Hiding a shelf never deletes its

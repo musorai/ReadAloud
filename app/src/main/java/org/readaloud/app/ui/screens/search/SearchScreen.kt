@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.ui.components.BookCover
@@ -99,6 +100,18 @@ object SearchTags {
     const val RECENT_BAR = "search.recentBar"
     const val RECENT_ITEM = "search.recentItem"
     const val RECENT_CLEAR = "search.recentClear"
+    const val EXPAND_MODE_BAR = "search.expandModeBar"
+    const val EXPAND_MODE_CHIP = "search.expandModeChip"
+    const val EXPAND_ACTION = "search.expandAction"
+    const val EXPANDED_SECTION = "search.expandedSection"
+    const val EXPANDED_WORK = "search.expandedWork"
+    const val EXPANDED_FAILURE = "search.expandedFailure"
+    const val DISCLOSURE_DIALOG = "search.disclosureDialog"
+    const val DISCLOSURE_ACCEPT = "search.disclosureAccept"
+    const val DISCLOSURE_DISMISS = "search.disclosureDismiss"
+    const val PRIVATE_DIALOG = "search.privateDialog"
+    const val PRIVATE_ACCEPT = "search.privateAccept"
+    const val PRIVATE_DISMISS = "search.privateDismiss"
 }
 
 /**
@@ -111,6 +124,7 @@ fun SearchScreen(
     viewModel: SearchViewModel,
     onBookClick: (Book) -> Unit,
     onEntityClick: (org.readaloud.app.domain.model.EntityRef) -> Unit = {},
+    onWorkClick: (org.readaloud.app.domain.model.MetadataWork) -> Unit = {},
     onManageSources: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -208,6 +222,41 @@ fun SearchScreen(
             )
         }
 
+        // Discovery mode header (design 5.4): availability-first by default;
+        // expanded discovery is an explicit choice, never automatic.
+        if (state.query.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(SearchTags.EXPAND_MODE_BAR),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.discoveryMode ==
+                        org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                    onClick = {
+                        viewModel.onDiscoveryModeSelected(
+                            org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                        )
+                    },
+                    label = { Text(stringResource(R.string.discover_mode_available), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE"),
+                )
+                FilterChip(
+                    selected = state.discoveryMode ==
+                        org.readaloud.app.domain.model.DiscoveryMode.EXPANDED,
+                    onClick = {
+                        viewModel.onDiscoveryModeSelected(
+                            org.readaloud.app.domain.model.DiscoveryMode.EXPANDED,
+                        )
+                    },
+                    label = { Text(stringResource(R.string.discover_mode_expanded), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
+                )
+            }
+        }
+
         // Federated coverage: partial results, scope explanations and facet
         // coverage notes (design 5.3/7.3). Empty never masquerades as complete.
         FederatedBanner(
@@ -287,16 +336,43 @@ fun SearchScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier
                                 .align(Alignment.Center)
+                                .zIndex(1f)
                                 .testTag(SearchTags.NO_SOURCES),
                         )
                     } else if (state.books.isEmpty() && state.status == SearchStatus.Success) {
-                        Text(
-                            text = stringResource(R.string.search_no_results),
-                            style = MaterialTheme.typography.bodyMedium,
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .testTag(SearchTags.EMPTY_TEXT),
-                        )
+                                // Above the (empty) results list so the expand
+                                // action receives the tap.
+                                .zIndex(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.search_no_results),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.testTag(SearchTags.EMPTY_TEXT),
+                            )
+                            if (state.discoveryMode ==
+                                org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE
+                            ) {
+                                // No-match guidance (design 5.4): the expand
+                                // action is readily discoverable here; it is
+                                // never taken automatically.
+                                TextButton(
+                                    onClick = {
+                                        viewModel.onDiscoveryModeSelected(
+                                            org.readaloud.app.domain.model.DiscoveryMode.EXPANDED,
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .padding(top = 8.dp)
+                                        .testTag(SearchTags.EXPAND_ACTION),
+                                ) {
+                                    Text(stringResource(R.string.discover_expand_action))
+                                }
+                            }
+                        }
                     }
                     LazyColumn(
                         state = listState,
@@ -339,6 +415,57 @@ fun SearchScreen(
                                 }
                             }
                         }
+
+                        // Expanded discovery (design 5.4): available matches
+                        // stay first; metadata-only works live in a distinct
+                        // labelled section and are never presented as playable.
+                        if (state.discoveryMode ==
+                            org.readaloud.app.domain.model.DiscoveryMode.EXPANDED
+                        ) {
+                            if (state.expandedFailed) {
+                                item(key = "expanded_failure") {
+                                    Text(
+                                        text = stringResource(R.string.discover_expanded_failed),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                                            .testTag(SearchTags.EXPANDED_FAILURE),
+                                    )
+                                }
+                            }
+                            if (state.zeroSourcesEnabled) {
+                                item(key = "expanded_zero_sources") {
+                                    Text(
+                                        text = stringResource(R.string.discover_expanded_zero_sources),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            if (state.expandedWorks.isNotEmpty()) {
+                                item(key = "expanded_section_header") {
+                                    Text(
+                                        text = stringResource(R.string.discover_expanded_section),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                            .testTag(SearchTags.EXPANDED_SECTION),
+                                    )
+                                }
+                                items(
+                                    items = state.expandedWorks,
+                                    key = { "meta:${it.workKey}" },
+                                ) { work ->
+                                    MetadataWorkRow(
+                                        work = work,
+                                        onClick = { onWorkClick(work) },
+                                    )
+                                }
+                            }
+                        }
                         if (state.canLoadMore) {
                             item(key = "load_more") {
                                 LaunchedEffect(Unit) { viewModel.loadMore() }
@@ -357,6 +484,8 @@ fun SearchScreen(
             }
         }
     }
+
+    ExpansionDialogs(state = state, viewModel = viewModel)
 }
 
 @Composable
@@ -1005,5 +1134,119 @@ private fun FederatedBanner(
                 }
             }
         }
+    }
+}
+
+/**
+ * One metadata-only work in the expanded section (design 5.4): identity,
+ * provenance and the honest availability label. No playback affordances.
+ */
+@Composable
+private fun MetadataWorkRow(
+    work: org.readaloud.app.domain.model.MetadataWork,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("${SearchTags.EXPANDED_WORK}.${work.workKey}")
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = work.title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val subtitle = buildString {
+            if (!work.author.isNullOrBlank()) append(work.author)
+            work.firstPublishYear?.let { year ->
+                if (isNotEmpty()) append(" · ")
+                append(year)
+            }
+        }
+        if (subtitle.isNotEmpty()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = stringResource(
+                when (work.availability) {
+                    org.readaloud.app.domain.model.MetadataAvailability.FOUND_IN_SOURCES ->
+                        R.string.discover_expanded_work_none
+                    org.readaloud.app.domain.model.MetadataAvailability.NONE_IN_SOURCES ->
+                        R.string.discover_expanded_work_none
+                    org.readaloud.app.domain.model.MetadataAvailability.UNKNOWN ->
+                        R.string.discover_expanded_work_unknown
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Expanded discovery consent dialogs (design 5.4, owner decision 2026-12-07:
+ * per-query consent): the one-time disclosure on first use, and the explicit
+ * scope confirmation when the current scope is personal-only. Dismissing
+ * either keeps the listener on available-only results.
+ */
+@Composable
+private fun ExpansionDialogs(state: SearchUiState, viewModel: SearchViewModel) {
+    if (state.showExpansionDisclosure) {
+        AlertDialog(
+            onDismissRequest = viewModel::onExpansionDisclosureDismiss,
+            title = { Text(stringResource(R.string.discover_disclosure_title)) },
+            text = { Text(stringResource(R.string.discover_disclosure_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::onExpansionDisclosureAccept,
+                    modifier = Modifier.testTag(SearchTags.DISCLOSURE_ACCEPT),
+                ) {
+                    Text(stringResource(R.string.discover_disclosure_accept))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::onExpansionDisclosureDismiss,
+                    modifier = Modifier.testTag(SearchTags.DISCLOSURE_DISMISS),
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+            modifier = Modifier.testTag(SearchTags.DISCLOSURE_DIALOG),
+        )
+    }
+    if (state.showPrivateScopeConfirm) {
+        AlertDialog(
+            onDismissRequest = viewModel::onPrivateScopeDismiss,
+            title = { Text(stringResource(R.string.discover_private_confirm_title)) },
+            text = { Text(stringResource(R.string.discover_private_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = viewModel::onPrivateScopeConfirm,
+                    modifier = Modifier.testTag(SearchTags.PRIVATE_ACCEPT),
+                ) {
+                    Text(stringResource(R.string.discover_expand_action))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::onPrivateScopeDismiss,
+                    modifier = Modifier.testTag(SearchTags.PRIVATE_DISMISS),
+                ) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+            modifier = Modifier.testTag(SearchTags.PRIVATE_DIALOG),
+        )
     }
 }

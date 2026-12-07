@@ -26,6 +26,7 @@ interface SettingsRepository {
     suspend fun setSkippedSeriesIds(ids: List<String>)
     suspend fun setDismissedRecommendations(keys: List<String>)
     suspend fun setEnrichmentEnabled(enabled: Boolean)
+    suspend fun setExpansionDisclosureAccepted(accepted: Boolean)
     suspend fun setShelfHidden(types: List<String>)
     suspend fun setShelfOrder(types: List<String>)
     suspend fun setUpdateNotificationsEnabled(enabled: Boolean)
