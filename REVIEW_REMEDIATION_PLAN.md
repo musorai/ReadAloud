@@ -155,8 +155,10 @@ after F7 because both rework the series planner and `HomeViewModel` (B30).
 
 Every task lands with its tests. Each phase ends with the local checks from
 `docs/e2e-testing.md` green (unit suite, `lintDebug`,
-`assembleDebugAndroidTest`, `scripts/check-runcatching.sh`, and the affected
-instrumented classes), then a phase commit.
+`assembleDebugAndroidTest`, `scripts/check-runcatching.sh`, and the
+instrumented classes the phase touches), then a phase commit. The full
+instrumented suite runs only before a release: F1.8 (0.3.1) and F10.3 (owner
+decision, 7 December 2026).
 
 ## 2. Phases
 
@@ -285,7 +287,7 @@ instrumented classes), then a phase commit.
      searches, update events, enrichment, tracked works).
 8. **Hotfix 0.3.1 (D1, A29, B9).** Version bump; release notes (the C1 fix,
    bookmarks lost earlier cannot be recovered, how to clear orphaned files);
-   full unit suite and the affected instrumented classes; smoke script on
+   full unit suite and the full instrumented suite; smoke script on
    the release APK; `apksigner verify --print-certs` digest equal to
    0.3.0's; tag; merge to `main`.
 
