@@ -181,4 +181,19 @@ class LibraryViewModel @Inject constructor(
             bookRepository.setBookmarked(book, false)
         }
     }
+
+    /**
+     * Continue-listing removal (design 2.1): the book leaves the continue
+     * membership with its saved position parked in the trash. A row that keeps
+     * another membership (bookmark/download) stays listed; a continue-only row
+     * leaves the list. The caller shows the undo snackbar.
+     */
+    fun removeFromContinue(book: Book) {
+        viewModelScope.launch { playbackRepository.removeFromContinue(book.id, book.source) }
+    }
+
+    /** Snackbar undo of [removeFromContinue]: clears the removal mark. */
+    fun undoRemoval(book: Book) {
+        viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
+    }
 }

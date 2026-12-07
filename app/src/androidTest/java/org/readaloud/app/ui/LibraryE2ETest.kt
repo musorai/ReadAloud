@@ -1,8 +1,13 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -174,6 +179,99 @@ class LibraryE2ETest {
         goToLibrary()
         composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").assertDoesNotExist()
         composeRule.onNodeWithTag(LibraryTags.EMPTY).assertExists()
+    }
+
+    /** Multi-point horizontal drag: a single moveTo loses gesture tracking. */
+    private fun androidx.compose.ui.test.TouchInjectionScope.swipeRowRight() {
+        down(center)
+        repeat(6) { i ->
+            moveTo(center + Offset(x = width.toFloat() * (i + 1) / 8f, y = 0f))
+        }
+        up()
+    }
+
+    @Test
+    fun swipeRemovesContinueRowAndUndoRestores() {
+        // Design 2.1: right-swipe is the canonical removal gesture; the undo
+        // snackbar restores the row with its position intact.
+        seedPosition(book1)
+        goToLibrary()
+        val rowTag = "${LibraryTags.ROW}.LIBRIVOX.book1"
+        composeRule.onNodeWithTag(rowTag).assertExists()
+
+        composeRule.onNodeWithTag(rowTag).performTouchInput { swipeRowRight() }
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Undo: the row returns (the continue membership is back).
+        composeRule.onNodeWithTag(LibraryTags.SNACKBAR).assertExists()
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun longPressRemovesRowInAllTab() {
+        // Decision 7: the long-press menu mirrors Home (accessible removal).
+        seedPosition(book1)
+        goToLibrary()
+        val rowTag = "${LibraryTags.ROW}.LIBRIVOX.book1"
+        composeRule.onNodeWithTag(rowTag)
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithTag("$rowTag.removeMenu").assertExists()
+        composeRule.onNodeWithTag("$rowTag.removeMenu").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun rowsWithoutActivePositionDoNotReact() {
+        // A bookmark-only row has no continue membership to lose: no swipe
+        // wrapper, no menu, and the gesture changes nothing.
+        seedBookmark(book1)
+        goToLibrary()
+        val rowTag = "${LibraryTags.ROW}.LIBRIVOX.book1"
+        composeRule.onNodeWithTag(rowTag).assertExists()
+        composeRule.onNodeWithTag(rowTag).performTouchInput { swipeRowRight() }
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(rowTag).assertExists()
+        composeRule.onAllNodesWithTag("$rowTag.removeMenu")
+            .fetchSemanticsNodes().isEmpty().let {
+                check(it) { "a bookmark-only row must not offer removal" }
+            }
+    }
+
+    @Test
+    fun downloadedTabRowStaysAfterRemoval() {
+        // Design 2.1/4.2: the Downloaded-tab row keeps its membership (the
+        // download remains); only the continue membership goes, and the row
+        // stops offering removal once its position is removed.
+        seedDownload(book1)
+        seedPosition(book1)
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        val rowTag = "${DownloadsTags.ROW}.LIBRIVOX.book1"
+        composeRule.onNodeWithTag(rowTag).assertExists()
+
+        composeRule.onNodeWithTag(rowTag)
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithTag("$rowTag.removeMenu").assertExists()
+        composeRule.onNodeWithTag("$rowTag.removeMenu").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        // The row stays listed but no longer offers removal.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(rowTag).assertExists()
+        composeRule.onAllNodesWithTag("$rowTag.removeMenu")
+            .fetchSemanticsNodes().isEmpty().let {
+                check(it) { "a removed+downloaded row must not offer re-removal" }
+            }
     }
 
     @Test

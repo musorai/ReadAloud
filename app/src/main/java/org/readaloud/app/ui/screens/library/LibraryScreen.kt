@@ -1,6 +1,8 @@
 package org.readaloud.app.ui.screens.library
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +17,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
@@ -28,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,11 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.ui.screens.downloads.DownloadsScreen
 
 object LibraryTags {
+    const val SNACKBAR = "library.snackbar"
     const val ROW = "library.row"
     const val REMOVE = "library.remove"
     const val TAB_ALL = "library.tabAll"
@@ -74,7 +88,14 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // Continue-listing removal (design 2.1): LibraryScreen and DownloadsScreen
+    // gain the SnackbarHost for the undo snackbar (neither had one).
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val removedMessage = stringResource(R.string.home_removed)
+    val undoLabel = stringResource(R.string.home_skip_undo)
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
         // Tabs get the full width: sharing one row with the entry buttons
         // squeezed "Downloaded" into multiple lines.
@@ -145,6 +166,27 @@ fun LibraryScreen(
                             onClick = { onBookClick(row.book) },
                             onRemoveBookmark = { viewModel.removeBookmark(row.book) },
                             onRetryServer = { viewModel.retryCopyFor(row.key) },
+                            // Design 2.1: swipe-to-dismiss + long-press menu on
+                            // rows with an ACTIVE saved position only (after
+                            // the R2 filtering, position != null means active).
+                            // Undo semantics: standard Compose replacement -
+                            // only the most recent removal is snackbar-undoable.
+                            onRemove = if (row.position != null) {
+                                {
+                                    viewModel.removeFromContinue(row.book)
+                                    scope.launch {
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = removedMessage,
+                                            actionLabel = undoLabel,
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            viewModel.undoRemoval(row.book)
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -223,6 +265,11 @@ fun LibraryScreen(
             }
         }
     }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.testTag(LibraryTags.SNACKBAR),
+        )
+    }
 }
 
 /**
@@ -266,15 +313,31 @@ private fun LibraryRowItem(
     onClick: () -> Unit,
     onRemoveBookmark: () -> Unit,
     onRetryServer: () -> Unit,
+    onRemove: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("${LibraryTags.ROW}.${row.book.source.name}.${row.book.id}")
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    var removeMenuVisible by remember { mutableStateOf(false) }
+    val removeLabel = stringResource(R.string.home_remove_from_continue)
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .then(
+            if (onRemove != null) {
+                // Decision 7: the long-press menu mirrors Home; swipe stays
+                // the fast path. Row click (navigation) is untouched.
+                Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { removeMenuVisible = true },
+                )
+            } else {
+                Modifier.clickable(onClick = onClick)
+            },
+        )
+        .testTag("${LibraryTags.ROW}.${row.book.source.name}.${row.book.id}")
+        .padding(horizontal = 16.dp, vertical = 8.dp)
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = rowModifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         AsyncImage(
             model = row.book.coverUrl,
             contentDescription = null,
@@ -340,16 +403,66 @@ private fun LibraryRowItem(
             }
             ServerBadge(row = row, onRetry = onRetryServer)
         }
-        if (row.isBookmarked) {
-            IconButton(
-                onClick = onRemoveBookmark,
-                modifier = Modifier.testTag("${LibraryTags.REMOVE}.${row.book.id}"),
-            ) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = stringResource(R.string.library_remove_bookmark),
-                )
+            if (row.isBookmarked) {
+                IconButton(
+                    onClick = onRemoveBookmark,
+                    modifier = Modifier.testTag("${LibraryTags.REMOVE}.${row.book.id}"),
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.library_remove_bookmark),
+                    )
+                }
             }
         }
+    }
+    if (onRemove == null) {
+        rowContent()
+    } else {
+        // Design 2.1: standard swipe-to-dismiss (either horizontal direction;
+        // right-swipe is the canonical one, no custom direction gating).
+        val dismissState = rememberSwipeToDismissBoxState()
+        SwipeToDismissBox(
+            state = dismissState,
+            backgroundContent = { SwipeRemoveBackground() },
+            onDismiss = { onRemove() },
+        ) {
+            rowContent()
+        }
+    }
+    if (onRemove != null) {
+        DropdownMenu(
+            expanded = removeMenuVisible,
+            onDismissRequest = { removeMenuVisible = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(removeLabel) },
+                modifier = Modifier.testTag(
+                    "${LibraryTags.ROW}.${row.book.source.name}.${row.book.id}.removeMenu",
+                ),
+                onClick = {
+                    removeMenuVisible = false
+                    onRemove()
+                },
+            )
+        }
+    }
+}
+
+/** The swipe-to-dismiss reveal: a delete affordance behind the row. */
+@Composable
+private fun SwipeRemoveBackground() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.errorContainer),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(
+            Icons.Filled.Delete,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(end = 24.dp),
+        )
     }
 }

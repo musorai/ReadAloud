@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
 import javax.inject.Inject
 
 data class DownloadsUiState(
@@ -25,18 +26,33 @@ data class DownloadRow(
     val totalChapters: Int,
     val sizeBytes: Long,
     val isPinned: Boolean,
+    /**
+     * Continue-listing removal (design 2.1/4.2): the row offers removal only
+     * while it carries an ACTIVE saved position. The join FILTERS removedAt,
+     * so a removed+downloaded row does not offer re-removal.
+     */
+    val hasActivePosition: Boolean = false,
 )
 
 @HiltViewModel
 class DownloadsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
+    private val playbackRepository: PlaybackRepository,
 ) : ViewModel() {
 
     val uiState: StateFlow<DownloadsUiState> =
         combine(
             downloadRepository.getDownloadedBooks(),
             downloadRepository.getCacheStats(),
-        ) { books, stats ->
+            playbackRepository.observeAllPositions(),
+        ) { books, stats, positions ->
+            // Design 4.2: the position join is a LIST-SURFACE join - it filters
+            // removed positions, so a removed+downloaded row stops offering
+            // removal while the download itself keeps it listed.
+            val activeKeys = positions
+                .filter { it.removedAt == null }
+                .map { "${it.bookSource.name}:${it.bookId}" }
+                .toSet()
             DownloadsUiState(
                 items = books.map {
                     DownloadRow(
@@ -45,12 +61,24 @@ class DownloadsViewModel @Inject constructor(
                         totalChapters = it.totalChapters,
                         sizeBytes = it.sizeBytes,
                         isPinned = it.isPinned,
+                        hasActivePosition =
+                            "${it.book.source.name}:${it.book.id}" in activeKeys,
                     )
                 },
                 usedBytes = stats.usedBytes,
                 limitBytes = stats.limitBytes,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadsUiState())
+
+    /** Continue-listing removal (design 2.1): named op + snackbar undo. */
+    fun removeFromContinue(book: Book) {
+        viewModelScope.launch { playbackRepository.removeFromContinue(book.id, book.source) }
+    }
+
+    /** Snackbar undo of [removeFromContinue]: clears the removal mark. */
+    fun undoRemoval(book: Book) {
+        viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
+    }
 
     fun onDelete(book: Book) {
         viewModelScope.launch {

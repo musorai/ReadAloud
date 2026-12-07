@@ -1,5 +1,8 @@
 package org.readaloud.app.ui.screens.downloads
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +17,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,12 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import java.util.Locale
 
 // Test tags follow the Phase 7 convention: screen.control
 object DownloadsTags {
+    const val SNACKBAR = "downloads.snackbar"
     const val ROW = "downloads.row"
     const val DELETE = "downloads.delete"
     const val PIN = "downloads.pin"
@@ -51,7 +67,13 @@ fun DownloadsScreen(
     viewModel: DownloadsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Continue-listing removal (design 2.1): the undo snackbar host.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val removedMessage = stringResource(R.string.home_removed)
+    val undoLabel = stringResource(R.string.home_skip_undo)
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
         // Storage usage header
         Text(
@@ -90,10 +112,35 @@ fun DownloadsScreen(
                         onClick = { onBookClick(row.book) },
                         onDelete = { viewModel.onDelete(row.book) },
                         onTogglePin = { viewModel.onTogglePin(row.book, !row.isPinned) },
+                        // Design 2.1/4.2: removal offered only while the row
+                        // carries an ACTIVE position (the VM join filters
+                        // removedAt). The row stays listed after removal - the
+                        // download remains - only the continue membership goes.
+                        onRemove = if (row.hasActivePosition) {
+                            {
+                                viewModel.removeFromContinue(row.book)
+                                scope.launch {
+                                    val result = snackbarHostState.showSnackbar(
+                                        message = removedMessage,
+                                        actionLabel = undoLabel,
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        viewModel.undoRemoval(row.book)
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
         }
+    }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.testTag(DownloadsTags.SNACKBAR),
+        )
     }
 }
 
@@ -103,14 +150,29 @@ private fun DownloadRowItem(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
+    onRemove: (() -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("${DownloadsTags.ROW}.${row.book.source.name}.${row.book.id}")
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    var removeMenuVisible by remember { mutableStateOf(false) }
+    val removeLabel = stringResource(R.string.home_remove_from_continue)
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .then(
+            if (onRemove != null) {
+                Modifier.combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { removeMenuVisible = true },
+                )
+            } else {
+                Modifier.clickable(onClick = onClick)
+            },
+        )
+        .testTag("${DownloadsTags.ROW}.${row.book.source.name}.${row.book.id}")
+        .padding(horizontal = 16.dp, vertical = 8.dp)
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = rowModifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         AsyncImage(
             model = row.book.coverUrl,
             contentDescription = null,
@@ -163,18 +225,66 @@ private fun DownloadRowItem(
                 }
             }
         }
-        IconButton(onClick = onTogglePin, modifier = Modifier.testTag("${DownloadsTags.PIN}.${row.book.id}")) {
-            Icon(
-                imageVector = Icons.Filled.Lock,
-                contentDescription = stringResource(
-                    if (row.isPinned) R.string.downloads_unpin else R.string.downloads_pin
+            IconButton(onClick = onTogglePin, modifier = Modifier.testTag("${DownloadsTags.PIN}.${row.book.id}")) {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = stringResource(
+                        if (row.isPinned) R.string.downloads_unpin else R.string.downloads_pin
+                    ),
+                    tint = if (row.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.testTag("${DownloadsTags.DELETE}.${row.book.id}")) {
+                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.downloads_delete))
+            }
+        }
+    }
+    if (onRemove == null) {
+        rowContent()
+    } else {
+        val dismissState = rememberSwipeToDismissBoxState()
+        SwipeToDismissBox(
+            state = dismissState,
+            backgroundContent = { SwipeRemoveBackground() },
+            onDismiss = { onRemove() },
+        ) {
+            rowContent()
+        }
+    }
+    if (onRemove != null) {
+        DropdownMenu(
+            expanded = removeMenuVisible,
+            onDismissRequest = { removeMenuVisible = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(removeLabel) },
+                modifier = Modifier.testTag(
+                    "${DownloadsTags.ROW}.${row.book.source.name}.${row.book.id}.removeMenu",
                 ),
-                tint = if (row.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = {
+                    removeMenuVisible = false
+                    onRemove()
+                },
             )
         }
-        IconButton(onClick = onDelete, modifier = Modifier.testTag("${DownloadsTags.DELETE}.${row.book.id}")) {
-            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.downloads_delete))
-        }
+    }
+}
+
+/** The swipe-to-dismiss reveal: a delete affordance behind the row. */
+@Composable
+private fun SwipeRemoveBackground() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.errorContainer),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(
+            Icons.Filled.Delete,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(end = 24.dp),
+        )
     }
 }
 
