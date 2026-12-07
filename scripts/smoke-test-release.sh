@@ -254,15 +254,20 @@ if curl -s -o /dev/null http://localhost:13378/; then
   type_into "Server URL" "http://10.0.2.2:13378"
   type_into "Username" "root" back
   type_into "Password" "testpass123" back
-  # Dismiss the keyboard (it covers Connect) before tapping.
+  # Dismiss the keyboard (it covers Connect) before tapping. Settings grew
+  # (source enablement, notification controls): scroll Connect into view.
   $ADB shell input keyevent KEYCODE_BACK; sleep 1
-  dump /tmp/s15.xml
+  scroll_until_found "Connect" /tmp/s15.xml 5
   C=$(coords_of /tmp/s15.xml 'text="Connect"'); tap_coords "$C"; sleep 4
-  scroll_until_found "Connected to" /tmp/s16.xml 5
+  scroll_until_found "Connected to" /tmp/s16.xml 10
   check "abs: connected" "Connected to" /tmp/s16.xml
   # The default-source chip is retired (unified catalogue): a configured
   # server joins the discovery scope automatically. Prove it through the
   # source facet dialog on Discover, which lists eligible sources only.
+  # Settings hides the bottom bar: go back to a tab screen first.
+  dump /tmp/s16.xml
+  C=$(coords_of /tmp/s16.xml 'content-desc="Back"')
+  if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; fi
   scroll_to_top
   sleep 1
   dump /tmp/s16.xml

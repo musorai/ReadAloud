@@ -2,7 +2,7 @@
 
 **Date:** 7 December 2026
 **Design:** `../UNIFIED_DISCOVER_DESIGN.md` (revision 2, availability-first confirmed)
-**Status:** U1-U6 implemented; U7 in progress (acceptance walk done, docs reconciled, release pending)
+**Status:** COMPLETE - U1-U7 implemented on feat/unified-discover; released as v0.1.0
 **Branch pattern (owner decision 2026-12-07):** all phases land on one branch with per-phase commits; a single release at the end
 
 ## 0. Confirmed decisions and review assumptions
