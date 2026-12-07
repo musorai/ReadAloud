@@ -2,6 +2,7 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,9 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.search.SearchTags
+
+/** Upper bound of drags the load-more test issues before it fails on its own wait. */
+private const val MAX_DRAGS = 8
 
 /**
  * E2E: the unified catalogue federation (unified catalogue design 7): one
@@ -145,24 +149,29 @@ class UnifiedSearchE2ETest {
         // composed (scrolling back after a long list is flaky in tests).
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia1").assertExists()
 
-        // Scroll the list until the load-more indicator composes and fires
-        // the append (the 10-row preview pushes it below the fold).
-        repeat(8) {
-            if (FakeHolder.bookRepository.searchQueries.any {
-                    it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
-                }
-            ) return@repeat
+        // Scroll the list until the append fires (the 10-row preview pushes
+        // the load-more trigger below the fold). After every drag the test
+        // waits on the concrete outcome - the page-1 query reaching the fake
+        // - and drags again only if that did not happen.
+        fun pageOneRequested() = FakeHolder.bookRepository.searchQueries.any {
+            it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
+        }
+        var drags = 0
+        while (!pageOneRequested() && drags < MAX_DRAGS) {
             // Finger moves up: the list content scrolls down (append fires).
             composeRule.dragList(from = 500f, to = -500f)
-            Thread.sleep(600)
+            drags++
+            eventually(timeoutMillis = 1500) { pageOneRequested() }
         }
+        composeRule.waitUntil(timeoutMillis = 8000) { pageOneRequested() }
+        // The append is APPLIED once the view model withdraws the load-more
+        // offer: page 1 is empty on LibriVox and fails on Internet Archive,
+        // so no source reports a full page. The banner is decided in the same
+        // state update; waitForIdle then flushes the recomposition.
         composeRule.waitUntil(timeoutMillis = 8000) {
-            FakeHolder.bookRepository.searchQueries.any {
-                it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
-            }
+            !composeRule.activity.searchViewModel.uiState.value.canLoadMore
         }
-        // Let the merged state settle (the fake fails instantly).
-        Thread.sleep(1000)
+        composeRule.waitForIdle()
         composeRule.onAllNodesWithTag(SearchTags.PARTIAL_BANNER)
             .fetchSemanticsNodes().isEmpty()
             .let {
@@ -170,6 +179,14 @@ class UnifiedSearchE2ETest {
                     "a succeeded source is never reported unavailable", it,
                 )
             }
+    }
+
+    /** True when [condition] holds within [timeoutMillis]; false on a quiet timeout. */
+    private fun eventually(timeoutMillis: Long, condition: () -> Boolean): Boolean = try {
+        composeRule.waitUntil(timeoutMillis, condition)
+        true
+    } catch (e: ComposeTimeoutException) {
+        false
     }
 
     /**

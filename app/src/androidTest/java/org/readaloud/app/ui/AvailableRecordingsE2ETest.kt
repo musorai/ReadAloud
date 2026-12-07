@@ -142,8 +142,17 @@ class AvailableRecordingsE2ETest {
         }
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
+        // A missing section proves nothing until the pipeline that would show
+        // it has run. Its last observable step is the enrichment consult for
+        // the alternate recording (the title search has been issued and the
+        // candidate is being checked); the state update follows on the same
+        // thread, and waitForIdle flushes the recomposition. A fixed 2 s sleep
+        // asserted too early under load and wasted the time otherwise.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            FakeHolder.bookRepository.searchQueries.any { it.query == lvBook.title } &&
+                FakeHolder.enrichmentRepository.observeForCalls.contains("INTERNET_ARCHIVE:ia1")
+        }
         composeRule.waitForIdle()
-        Thread.sleep(2000)
         composeRule.onAllNodesWithTag(BookDetailTags.AVAILABLE_RECORDINGS)
             .fetchSemanticsNodes().isEmpty().let {
                 org.junit.Assert.assertTrue("unverified title must not group", it)

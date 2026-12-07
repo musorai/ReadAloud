@@ -184,7 +184,7 @@ after F7 because both rework the series planner and `HomeViewModel` (B30).
 
 Every task lands with its tests. Each phase ends with the local checks from
 `docs/e2e-testing.md` green (unit suite, `lintDebug`,
-`assembleDebugAndroidTest`, `scripts/check-runcatching.sh`, and the
+`assembleDebugAndroidTest`, and the
 instrumented classes the phase touches), then a phase commit. The full
 instrumented suite runs only before a release: F1.8 (0.3.1) and F10.3 (owner
 decision, 7 December 2026).
@@ -224,8 +224,10 @@ decision, 7 December 2026).
    errors. `suspend fun Call.await(): Response` on `enqueue` +
    `suspendCancellableCoroutine` + `invokeOnCancellation { cancel() }`, with
    MockWebServer tests proving cancellation aborts the socket.
-   `scripts/check-runcatching.sh` fails on a raw `runCatching` in `data/`,
-   `ui/` and `service/` outside an allowlist that reaches zero in F7.1.
+   The `runCatching` gate script was dropped on 7 December 2026 (four
+   parallel lanes would conflict on its shared allowlist): lanes convert the
+   calls in the files they touch and F7.1 greps
+   for the rest.
 5. **Flaky playback test (T6).** In `PlaybackServiceIntegrationTest`, wait
    for the media id of the queue under test (never `mediaItemCount > 0`)
    and for `playWhenReady` to settle before `pause()`.
@@ -692,7 +694,7 @@ decision, 7 December 2026).
    state, controller connection and 500 ms polling from `HomeViewModel`
    (M17; prerequisite for F7.11's JVM tests). Existing tests pass unchanged.
 1. **Cancellation sweep (H16).** Every remaining raw `runCatching` becomes
-   `catching`; the F0.4 allowlist reaches zero. Results carry the query
+   `catching`; a final grep finds none left. Results carry the query
    token they belong to; stale results are dropped.
 2. **Search session (M32, M33).** One `launchSearch {}` owns the job;
    load-more uses the query and page of the results on screen. Per-source

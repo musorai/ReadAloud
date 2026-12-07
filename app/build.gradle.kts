@@ -44,6 +44,10 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Launcher label (AndroidManifest.xml: android:label="${appLabel}").
+        // The debug build type overrides it with @string/app_name_debug.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     buildTypes {
@@ -60,6 +64,13 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            // Review remediation plan F0.3 (T5): a debug install must never
+            // share its data directory, launcher entry or WorkManager database
+            // with the release app. The namespace (R class, class names) is
+            // unchanged; only the application id becomes
+            // org.readaloud.app.debug and the launcher label differs.
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "@string/app_name_debug"
         }
     }
 
@@ -82,6 +93,12 @@ android {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
         }
+    }
+
+    lint {
+        // Review remediation plan F0.2: lint is a gate. New findings are fixed,
+        // never baselined (there is no lint-baseline.xml).
+        abortOnError = true
     }
 }
 
@@ -160,6 +177,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

@@ -706,8 +706,13 @@ class FakeEnrichmentRepository : org.readaloud.app.domain.repository.EnrichmentR
     val records = MutableStateFlow<Map<String, org.readaloud.app.domain.model.EnrichmentRecord>>(emptyMap())
     val lookupCalls = mutableListOf<String>()
 
-    override fun observeFor(bookKey: String): Flow<org.readaloud.app.domain.model.EnrichmentRecord?> =
-        records.map { it[bookKey] }
+    /** Every key read through [observeFor]: the alternate-recording filter on the detail screen. */
+    val observeForCalls = mutableListOf<String>()
+
+    override fun observeFor(bookKey: String): Flow<org.readaloud.app.domain.model.EnrichmentRecord?> {
+        observeForCalls.add(bookKey)
+        return records.map { it[bookKey] }
+    }
 
     override suspend fun lookup(
         book: Book,
@@ -724,6 +729,7 @@ class FakeEnrichmentRepository : org.readaloud.app.domain.repository.EnrichmentR
     fun resetAll() {
         records.value = emptyMap()
         lookupCalls.clear()
+        observeForCalls.clear()
     }
 }
 

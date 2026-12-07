@@ -3,7 +3,7 @@
 ## How to run
 
 ```bash
-# Unit tests (JVM, fast, always in CI)
+# Unit tests (JVM, fast)
 ./gradlew testDebugUnitTest
 
 # Instrumented tests (DAO + E2E + playback integration; needs a device/emulator)
@@ -14,7 +14,11 @@
 ```
 
 The instrumented suite runs under `HiltTestRunner`, which swaps in
-`HiltTestApplication` so `@TestInstallIn` fake modules are active.
+`HiltTestApplication` so `@TestInstallIn` fake modules are active. It installs
+as `org.readaloud.app.debug` (debug builds carry the `.debug` application id
+suffix and the launcher label "ReadAloud Debug"), so a test run never shares
+data with an installed release app. `adb` commands that name the package must
+use `org.readaloud.app.debug` for debug builds.
 
 ## Test architecture
 
@@ -23,7 +27,28 @@ The instrumented suite runs under `HiltTestRunner`, which swaps in
     `FakeHolder`. Every test resets them in `@Before` via `FakeHolder.reset()`.
 - **Module replacement:** `FakeRepositoryModule` (@TestInstallIn) replaces
   `RepositoryModule` + `SettingsModule` and provides the fakes plus an
-  always-online `NetworkMonitor`.
+  always-online `NetworkMonitor`. `FakePersistenceModule` (@TestInstallIn)
+  replaces `DatabaseModule` + `UpdatesModule`: the test graph runs on ONE
+  in-memory Room database and an in-memory updates DataStore, both pinned on
+  `FakeHolder` (Hilt builds a component per test method; `PlaybackService`
+  outlives tests) and emptied in `FakeHolder.reset()`. The Hilt graph never
+  opens the app's database file; `Migration2To3Test` builds its own file on
+  purpose, to run the real migrations.
+- **Workers:** tests that run a `@HiltWorker` or reach `WorkManager` use
+  `WorkManagerTestRule` (`testing/WorkManagerTestRule.kt`), which initializes
+  `WorkManagerTestInitHelper` with the injected `HiltWorkerFactory` and a
+  `SynchronousExecutor`. Each use starts from an empty in-memory work queue,
+  and outside a rule's test there is no WorkManager (`getInstance` throws,
+  as it does in any test without the rule). The executor makes the
+  *scheduling* synchronous, not the worker: a `CoroutineWorker` still runs
+  `doWork()` on `Dispatchers.Default`, and `getWorkInfoById(id).get()` returns
+  the state at that moment. Wait with `awaitFinishedWork(id)`.
+- **Waiting:** wait for a concrete condition (`composeRule.waitUntil { ... }`,
+  `awaitTag`, a recorded fake call), never `Thread.sleep`. An absence check is
+  meaningful only after the pipeline that would show the element has reached
+  its last observable step. For the playback service, that observable step of
+  a start request is its `restoreFromContinue` call (the last statement of
+  `loadAndPlay`); see `PlaybackServiceIntegrationTest.startQueue`.
 - **Test tags:** every interactive control carries a `testTag` following the
   `screen.control` convention (`search.field`, `player.playPause`,
   `detail.chapterRow.{id}`, ...). Tag constants live next to each screen
@@ -443,12 +468,20 @@ the snackbar undo replacement (only the most recent removal is snackbar-undoable
 earlier removals are recoverable from the trash) and the swipe-to-dismiss
 threshold.
 
-## CI
+## Local checks (no CI)
 
-The unit suite runs on every push (JVM only). The instrumented suite needs an
-emulator; on GitHub Actions use the Gradle managed-devices plugin or a
-`reactivecircus/android-emulator` action. Live-API suites ( LibriVox fixture
-re-recording, akniga token flow) are tagged manual and run before releases:
+There is no CI: the project has a single contributor and every check runs
+locally before a commit:
+
+| Check | Command | What it proves |
+|---|---|---|
+| Unit tests | `./gradlew testDebugUnitTest` | the JVM unit suite passes |
+| Lint | `./gradlew lintDebug` | zero lint errors (there is no lint baseline) |
+| Compile instrumented tests | `./gradlew assembleDebugAndroidTest` | the instrumented sources compile against the current DAOs and APIs |
+| Instrumented suite | `./gradlew connectedDebugAndroidTest` | DAO, E2E and playback tests pass on an emulator; run before a commit that touches UI, database or playback code |
+
+Live-API suites (LibriVox fixture re-recording, akniga token flow) are tagged
+manual and run before releases:
 
 ```bash
 # Re-record LibriVox fixtures when the API shape is suspected to have changed

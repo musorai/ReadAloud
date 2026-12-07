@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ReadAloud</string>
+    <!-- Launcher label of debug builds only (applicationIdSuffix ".debug"), so a
+         debug install is told apart from the release app on the same device. -->
+    <string name="app_name_debug">ReadAloud Debug</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>

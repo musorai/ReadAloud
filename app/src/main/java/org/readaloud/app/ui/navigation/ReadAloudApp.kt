@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.navigation
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -105,7 +106,14 @@ fun ReadAloudApp(
         navController.navigate(Screen.BookDetail.createRoute(bookId, source))
     }
 
+    @SuppressLint("RestrictedApi") // NavController.currentBackStack: see the note below.
     fun onTabSelected(tabRoute: String) {
+        // `currentBackStack` is restricted to the androidx.navigation library
+        // group (lint RestrictedApi). The tab logic above needs the WHOLE back
+        // stack (every tab route on it and the order they are in); the public
+        // API only exposes the current entry. The behaviour-neutral replacement
+        // belongs to plan F7.10 together with navigation tests, so the use is
+        // suppressed here rather than rewritten in the safety-net phase.
         val routes = navController.currentBackStack.value.map { it.destination.route.orEmpty() }
         if (routes.contains(tabRoute)) {
             // Tab is on the stack: pop everything above it (state survives)

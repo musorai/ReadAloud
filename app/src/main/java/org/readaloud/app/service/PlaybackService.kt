@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.media3.common.AudioAttributes
@@ -12,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
@@ -75,7 +77,9 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.CONTENT_TYPE_SPEECH)
+                    // C.CONTENT_TYPE_SPEECH is the deprecated alias of this
+                    // constant (lint WrongConstant and UnsafeOptInUsageError).
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
                     .build(),
                 /* handleAudioFocus = */ true,
             )
@@ -98,6 +102,7 @@ class PlaybackService : MediaSessionService() {
         startPositionSaving(player)
     }
 
+    @OptIn(UnstableApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY_BOOK -> {
@@ -115,9 +120,15 @@ class PlaybackService : MediaSessionService() {
             }
 
             ACTION_STOP -> {
-                mediaSession?.player?.stop()
                 playbackSessionHolder.clear()
-                stopSelf()
+                // Media3's own way to end the service at once: it withdraws the
+                // grace period during which an idle player keeps the service in
+                // the foreground. While that period is pending, a notification
+                // update still in flight re-asserts the foreground service - it
+                // calls startForegroundService() on the service - and so brings
+                // a service that was just stopped back as a new instance.
+                pauseAllPlayersAndStopSelf()
+                mediaSession?.player?.stop()
             }
         }
         return super.onStartCommand(intent, flags, startId)

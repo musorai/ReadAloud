@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.flowOf
 /**
  * Replaces the real repository and settings modules with in-memory fakes for
  * E2E tests. Installed via @TestInstallIn; real modules stay untouched.
+ *
+ * The database and the updates DataStore are replaced separately by
+ * [FakePersistenceModule]; every instance a test shares with code that
+ * outlives a single test is pinned on [FakeHolder].
  */
 @TestInstallIn(
     components = [SingletonComponent::class],
@@ -102,9 +106,7 @@ object FakeRepositoryModule {
         FakeHolder.entitySearchRepository
 
     /**
-     * Series tracking stays real in E2E tests: it is deterministic Room state
-     * (the test graph builds the database in memory), and the series UI
-     * asserts against its rows directly.
+     * The updates feed runs on the fake: no scan, no source request.
      */
     @Provides
     @Singleton
@@ -116,6 +118,13 @@ object FakeRepositoryModule {
     fun provideEnrichmentRepository(): org.readaloud.app.domain.repository.EnrichmentRepository =
         FakeHolder.enrichmentRepository
 
+    /**
+     * Series tracking stays REAL in the E2E graph: RoomSeriesRepository over
+     * the test graph's database. That database is ONE in-memory instance,
+     * pinned on [FakeHolder.database] by [FakePersistenceModule] and emptied
+     * in [FakeHolder.reset], so the series UI asserts against rows written in
+     * memory and nothing is ever read from or left on disk.
+     */
     @Provides
     @Singleton
     fun provideSeriesRepository(
@@ -180,7 +189,43 @@ object FakeHolder {
      */
     val playbackSessionHolder = org.readaloud.app.service.PlaybackSessionHolder()
 
+    /**
+     * The ONE database of the test graph (review remediation plan F0.3, T5):
+     * in memory, created on first use, pinned here for the same reason as
+     * [playbackSessionHolder] - Hilt builds a component per test method, but
+     * code that outlives a test keeps the database it was given, so all of it
+     * must resolve to this one instance. Emptied with `clearAllTables()` in
+     * [reset]; never closed, never on disk.
+     *
+     * Built without `allowMainThreadQueries()`, like the production database:
+     * a main-thread query that would crash in the app crashes here too.
+     */
+    private var databaseOrNull: org.readaloud.app.data.local.db.ReadAloudDatabase? = null
+
+    val database: org.readaloud.app.data.local.db.ReadAloudDatabase
+        get() = synchronized(this) {
+            databaseOrNull ?: androidx.room.Room.inMemoryDatabaseBuilder(
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
+                org.readaloud.app.data.local.db.ReadAloudDatabase::class.java,
+            ).build().also { databaseOrNull = it }
+        }
+
+    /**
+     * The ONE updates DataStore of the test graph (scan baseline), in memory;
+     * [reset] restores it to empty. Not rebuilt by [reset] on purpose: whatever
+     * outlives a test keeps the instance it was given.
+     */
+    val updatesDataStore = InMemoryPreferencesDataStore()
+
     fun reset() {
+        // Persistence: both stores exist for the whole process, so each test
+        // starts from empty tables and preferences. A test that never reached
+        // the database never created it; reset() must not be the first to.
+        val database = synchronized(this) { databaseOrNull }
+        database?.let { kotlinx.coroutines.runBlocking { it.clearAllTables() } }
+        kotlinx.coroutines.runBlocking {
+            updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+        }
         followRepository.resetAll()
         savedSearchRepository.resetAll()
         entitySearchRepository.resetAll()

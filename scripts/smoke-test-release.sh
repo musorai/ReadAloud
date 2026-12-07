@@ -3,12 +3,49 @@
 # Walks the flows from docs/e2e-testing.md against the minified artifact.
 # Assertions use visible text / content-desc (uiautomator does not expose
 # Compose testTags). Emulator locale is en-US -> English strings.
+#
 # Usage: scripts/smoke-test-release.sh
+# Exit status: the number of FAILED checks (0 = green, capped at 255);
+#              2 when the run could not start (no APK, adb install failed,
+#              target refused - see below).
+#
+# Safety (review remediation plan F0.7): the script wipes the app's data
+# (`pm clear`) and drives the UI, so it refuses to run unless the target is an
+# emulator (ro.kernel.qemu=1) or ANDROID_SERIAL names the device explicitly.
+# XML dumps go to a private temporary directory that is removed on exit (the
+# scratch file on the device goes with it).
 set -u
+
 ADB=~/Library/Android/sdk/platform-tools/adb
 APK=app/build/outputs/apk/release/app-release.apk
+# The release application id. Debug builds install as org.readaloud.app.debug
+# and are not touched by this script.
+PACKAGE=org.readaloud.app
+# Scratch file the uiautomator dumps are written to on the device.
+DEVICE_DUMP=/sdcard/smoke.xml
 PASS=0
 FAIL=0
+
+refuse() { # refuse <reason>: the run cannot start; nothing has been touched
+  echo "REFUSED: $1" >&2
+  exit 2
+}
+
+[ -x "$ADB" ] || refuse "adb not found at $ADB"
+[ -f "$APK" ] || refuse "release APK not found at $APK - run ./gradlew assembleRelease first"
+
+# Emulator guard. Without ANDROID_SERIAL, adb's default target must prove it is
+# an emulator; with ANDROID_SERIAL the operator has named the device on purpose.
+# (With several devices connected and no ANDROID_SERIAL, adb answers "more than
+# one device/emulator", the property reads empty and the run is refused.)
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+  TARGET_QEMU="$("$ADB" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r')"
+  [ "$TARGET_QEMU" = "1" ] || refuse "the adb target is not an emulator (ro.kernel.qemu='$TARGET_QEMU'); this script wipes app data. Use an emulator, or set ANDROID_SERIAL=<serial> to name the device."
+fi
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/readaloud-smoke.XXXXXX") || refuse "could not create a temporary directory"
+# Whatever way the script ends, the host-side dumps and the device-side scratch file go away.
+trap 'rm -rf "$TMP"; "$ADB" shell rm -f "$DEVICE_DUMP" >/dev/null 2>&1' EXIT
 
 check() { # check <name> <fixed-string> <xml-file>
   if grep -qF "$2" "$3"; then
@@ -27,24 +64,36 @@ check_absent() {
 }
 
 dump() {
-  $ADB shell uiautomator dump /sdcard/smoke.xml >/dev/null 2>&1
-  $ADB shell cat /sdcard/smoke.xml > "$1" 2>/dev/null
+  $ADB shell uiautomator dump "$DEVICE_DUMP" >/dev/null 2>&1
+  $ADB shell cat "$DEVICE_DUMP" > "$1" 2>/dev/null
+}
+
+# Both read the XML file and the attribute regex from argv, never from Python
+# source: the file path comes from the run's temporary directory (so from the
+# caller's TMPDIR), and a quote or backslash in either would break code that
+# interpolates them into a string literal.
+find_bounds() { # find_bounds <first|topmost> <xml> <attr-regex-before-bounds> -> "x y" or NOTFOUND
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import re, sys
+mode, xml_path, attr = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(xml_path, encoding="utf-8") as f:
+    xml = f.read()
+best = None
+for m in re.finditer(attr + r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+    x = (int(m.group(1)) + int(m.group(3))) // 2
+    y = (int(m.group(2)) + int(m.group(4))) // 2
+    if best is None or (mode == "topmost" and y < best[1]):
+        best = (x, y)
+print("NOTFOUND" if best is None else f"{best[0]} {best[1]}")
+PY
+}
+
+coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> centre of the FIRST match
+  find_bounds first "$@"
 }
 
 topmost_coords_of() { # like coords_of but picks the topmost match (top bar vs bottom bar)
-  python3 -I -c "
-import re
-xml = open('$1').read()
-best = None
-for m in re.finditer(r'$2[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml):
-    y = (int(m.group(2))+int(m.group(4)))//2
-    x = (int(m.group(1))+int(m.group(3)))//2
-    if best is None or y < best[1]:
-        best = (x, y)
-if best:
-    print(best[0], best[1])
-else:
-    print('NOTFOUND')"
+  find_bounds topmost "$@"
 }
 
 wait_for() { # wait_for <text> <xml-out> [timeout_s] - poll the dump until the text appears
@@ -74,17 +123,6 @@ scroll_to_top() { # swipe down repeatedly to reach the top of a long column
   done
 }
 
-coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> "x y" or NOTFOUND
-  python3 -I -c "
-import sys, re
-xml = open('$1').read()
-m = re.search(r'$2[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
-if m:
-    print((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2)
-else:
-    print('NOTFOUND')"
-}
-
 tap_coords() {
   [ "$1" = "NOTFOUND" ] && { echo "  (tap skipped: NOTFOUND)"; return 1; }
   set -- $1
@@ -92,158 +130,171 @@ tap_coords() {
 }
 
 echo "=== Installing release APK ==="
-$ADB install -r "$APK" 2>&1 | tail -1
-# Fresh app state: clears saved positions so the detail button deterministically
-# says "Play" (not "Resume") and playback state starts clean.
-$ADB shell pm clear org.readaloud.app >/dev/null 2>&1
+# The install is the one step that must never continue on error. It runs under
+# `set -euo pipefail` in a subshell: `pipefail` stops `tail` from hiding a
+# failed `adb install` (exit code 1 on INSTALL_FAILED_*), `set -e` ends the
+# subshell there, and the exit code is checked. A failed install or a failed
+# data wipe ends the run with exit 2 instead of driving a stale or absent app.
+#
+# The subshell is a STANDALONE command on purpose. Inside an `if ! ( ... )` or
+# an `||` list bash runs it with errexit ignored, `set -e` inside has no
+# effect, and the subshell returns the status of its last command (the wipe)
+# rather than the install's.
+(
+  set -euo pipefail
+  "$ADB" install -r "$APK" 2>&1 | tail -1
+  # Fresh app state: clears saved positions so the detail button deterministically
+  # says "Play" (not "Resume") and playback state starts clean.
+  "$ADB" shell pm clear "$PACKAGE" >/dev/null
+)
+INSTALL_STATUS=$?
+[ "$INSTALL_STATUS" -eq 0 ] || refuse "adb install or pm clear failed (exit $INSTALL_STATUS) for $APK"
 $ADB logcat -c -b crash 2>/dev/null
 $ADB logcat -c 2>/dev/null
-$ADB shell am start -n org.readaloud.app/.MainActivity >/dev/null 2>&1
+"$ADB" shell am start -n "$PACKAGE/.MainActivity" >/dev/null 2>&1 ||
+  refuse "could not start $PACKAGE/.MainActivity"
 sleep 10
 
 echo "=== Flow 1: Home launches ==="
-dump /tmp/s1.xml
-check "home: new releases header" "New releases" /tmp/s1.xml
-check "home: bottom tab Home" 'text="Home"' /tmp/s1.xml
-check "home: bottom tab Library" 'text="Library"' /tmp/s1.xml
-check_absent "home: no Downloads tab" 'text="Downloads"' /tmp/s1.xml
+dump "$TMP/s1.xml"
+check "home: new releases header" "New releases" "$TMP/s1.xml"
+check "home: bottom tab Home" 'text="Home"' "$TMP/s1.xml"
+check "home: bottom tab Library" 'text="Library"' "$TMP/s1.xml"
+check_absent "home: no Downloads tab" 'text="Downloads"' "$TMP/s1.xml"
 
 echo "=== Flow 2: Discover tab (unified catalogue) ==="
-C=$(coords_of /tmp/s1.xml 'text="Discover"')
+C=$(coords_of "$TMP/s1.xml" 'text="Discover"')
 tap_coords "$C"; sleep 3
-dump /tmp/s2.xml
+dump "$TMP/s2.xml"
 # The top bar no longer carries a source dropdown: sources are enabled in
 # Settings and the query composes them. The federated genre chip bar is the
 # browse landing.
-check "discover: genre chip Drama" 'text="Drama"' /tmp/s2.xml
-check "discover: all-sources facet chip" 'text="All sources"' /tmp/s2.xml
-C=$(topmost_coords_of /tmp/s2.xml 'content-desc="Search"')
+check "discover: genre chip Drama" 'text="Drama"' "$TMP/s2.xml"
+check "discover: all-sources facet chip" 'text="All sources"' "$TMP/s2.xml"
+C=$(topmost_coords_of "$TMP/s2.xml" 'content-desc="Search"')
 tap_coords "$C"; sleep 2
-dump /tmp/s2.xml
-check "discover: field label after open" "Search audiobooks" /tmp/s2.xml
+dump "$TMP/s2.xml"
+check "discover: field label after open" "Search audiobooks" "$TMP/s2.xml"
 
 echo "=== Flow 3: book detail ==="
-C=$(coords_of /tmp/s2.xml 'text="Search audiobooks"')
+C=$(coords_of "$TMP/s2.xml" 'text="Search audiobooks"')
 tap_coords "$C"; sleep 1
 $ADB shell input text "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
-wait_for "Count of Monte Cristo" /tmp/s3.xml 25 || dump /tmp/s3.xml
-check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" /tmp/s3.xml
+wait_for "Count of Monte Cristo" "$TMP/s3.xml" 25 || dump "$TMP/s3.xml"
+check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$TMP/s3.xml"
 # Availability-first: the results header offers the explicit expansion.
-check "discover: availability-first mode chip" "Available audiobooks" /tmp/s3.xml
-C=$(coords_of /tmp/s3.xml 'text="Count of Monte Cristo"')
+check "discover: availability-first mode chip" "Available audiobooks" "$TMP/s3.xml"
+C=$(coords_of "$TMP/s3.xml" 'text="Count of Monte Cristo"')
 tap_coords "$C"
-wait_for "Count of Monte Cristo" /tmp/s4.xml 15 || dump /tmp/s4.xml
-check "detail: title" "Count of Monte Cristo" /tmp/s4.xml
+wait_for "Count of Monte Cristo" "$TMP/s4.xml" 15 || dump "$TMP/s4.xml"
+check "detail: title" "Count of Monte Cristo" "$TMP/s4.xml"
 # Phase 12's narrator row adds height: the chapters line and the action row
 # can sit below the fold. Scroll them into view instead of polling for them.
-scroll_until_found "chapters" /tmp/s4.xml 4
-check "detail: chapters count" "chapters" /tmp/s4.xml
+scroll_until_found "chapters" "$TMP/s4.xml" 4
+check "detail: chapters count" "chapters" "$TMP/s4.xml"
 # Button reads "Play" fresh, "Resume" when a saved position exists - accept both
-C=$(coords_of /tmp/s4.xml 'text="Play"')
-[ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s4.xml 'text="Resume"')
+C=$(coords_of "$TMP/s4.xml" 'text="Play"')
+[ "$C" = "NOTFOUND" ] && C=$(coords_of "$TMP/s4.xml" 'text="Resume"')
 if [ "$C" = "NOTFOUND" ]; then
-  scroll_until_found "Play" /tmp/s4.xml 2 || scroll_until_found "Resume" /tmp/s4.xml 2
-  C=$(coords_of /tmp/s4.xml 'text="Play"')
-  [ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s4.xml 'text="Resume"')
+  scroll_until_found "Play" "$TMP/s4.xml" 2 || scroll_until_found "Resume" "$TMP/s4.xml" 2
+  C=$(coords_of "$TMP/s4.xml" 'text="Play"')
+  [ "$C" = "NOTFOUND" ] && C=$(coords_of "$TMP/s4.xml" 'text="Resume"')
 fi
 if [ "$C" != "NOTFOUND" ]; then echo "PASS: detail: play/resume button"; PASS=$((PASS+1)); else echo "FAIL: detail: play/resume button"; FAIL=$((FAIL+1)); fi
-check "detail: back arrow" 'content-desc="Back"' /tmp/s4.xml
+check "detail: back arrow" 'content-desc="Back"' "$TMP/s4.xml"
 
 echo "=== Flow 4: play -> player ==="
 tap_coords "$C"
-wait_for "Count of Monte Cristo" /tmp/s5.xml 12 || dump /tmp/s5.xml
+wait_for "Count of Monte Cristo" "$TMP/s5.xml" 12 || dump "$TMP/s5.xml"
 # notification permission dialog may appear AFTER the tap - check the post-tap dump
-C=$(coords_of /tmp/s5.xml 'text="Allow"')
-if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; dump /tmp/s5.xml; fi
-check "player: book title" "Count of Monte Cristo" /tmp/s5.xml
-check "player: chapters button" 'text="Chapters"' /tmp/s5.xml
-check "player: back arrow" 'content-desc="Back"' /tmp/s5.xml
-check_absent "player: bottom bar hidden (no Library tab)" 'text="Library"' /tmp/s5.xml
+C=$(coords_of "$TMP/s5.xml" 'text="Allow"')
+if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; dump "$TMP/s5.xml"; fi
+check "player: book title" "Count of Monte Cristo" "$TMP/s5.xml"
+check "player: chapters button" 'text="Chapters"' "$TMP/s5.xml"
+check "player: back arrow" 'content-desc="Back"' "$TMP/s5.xml"
+check_absent "player: bottom bar hidden (no Library tab)" 'text="Library"' "$TMP/s5.xml"
 
 echo "=== Flow 5: player back -> detail ==="
-C=$(coords_of /tmp/s5.xml 'content-desc="Back"')
+C=$(coords_of "$TMP/s5.xml" 'content-desc="Back"')
 tap_coords "$C"
 sleep 2
-scroll_until_found "chapters" /tmp/s6.xml 4
-check "back on detail: chapters" "chapters" /tmp/s6.xml
-check "detail: bottom bar visible" 'text="Library"' /tmp/s6.xml
+scroll_until_found "chapters" "$TMP/s6.xml" 4
+check "back on detail: chapters" "chapters" "$TMP/s6.xml"
+check "detail: bottom bar visible" 'text="Library"' "$TMP/s6.xml"
 
 echo "=== Flow 6: mini-player on search ==="
 $ADB shell input keyevent KEYCODE_BACK
-wait_for "Count of Monte Cristo" /tmp/s7.xml 12 || dump /tmp/s7.xml
-check "mini-player: title shown" "Count of Monte Cristo" /tmp/s7.xml
-check "mini-player: play/pause control" 'content-desc="Pause"' /tmp/s7.xml
-C=$(python3 -I -c "
-import re
-xml = open('/tmp/s7.xml').read()
-# mini-player sits above the bottom bar: find the Pause control's y, tap left of it
-m = re.search(r'content-desc=\"Pause\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', xml)
-if m:
-    y = (int(m.group(2))+int(m.group(4)))//2
-    print(300, y)
-else:
-    print('NOTFOUND')")
-tap_coords "$C"; sleep 3
-dump /tmp/s8.xml
-check "mini-player tap opens player" 'text="Chapters"' /tmp/s8.xml
-C=$(coords_of /tmp/s8.xml 'content-desc="Back"')
+wait_for "Count of Monte Cristo" "$TMP/s7.xml" 12 || dump "$TMP/s7.xml"
+check "mini-player: title shown" "Count of Monte Cristo" "$TMP/s7.xml"
+check "mini-player: play/pause control" 'content-desc="Pause"' "$TMP/s7.xml"
+# mini-player sits above the bottom bar: use the Pause control's y, tap left of it
+C=$(coords_of "$TMP/s7.xml" 'content-desc="Pause"')
+if [ "$C" = "NOTFOUND" ]; then
+  echo "  (mini-player tap skipped: Pause control not found)"
+else
+  tap_coords "300 ${C#* }"
+fi
+sleep 3
+dump "$TMP/s8.xml"
+check "mini-player tap opens player" 'text="Chapters"' "$TMP/s8.xml"
+C=$(coords_of "$TMP/s8.xml" 'content-desc="Back"')
 tap_coords "$C"; sleep 2
 
 echo "=== Flow 7: settings flow ==="
 # Flow 6 ends on a tab screen (gear visible); back once only if the gear is absent.
-dump /tmp/s9.xml
-C=$(coords_of /tmp/s9.xml 'content-desc="Settings"')
+dump "$TMP/s9.xml"
+C=$(coords_of "$TMP/s9.xml" 'content-desc="Settings"')
 if [ "$C" = "NOTFOUND" ]; then
   $ADB shell input keyevent KEYCODE_BACK; sleep 2
-  dump /tmp/s9.xml
-  C=$(coords_of /tmp/s9.xml 'content-desc="Settings"')
+  dump "$TMP/s9.xml"
+  C=$(coords_of "$TMP/s9.xml" 'content-desc="Settings"')
 fi
 tap_coords "$C"; sleep 3
-dump /tmp/s10.xml
-check "settings: rendered" "Audiobook sources" /tmp/s10.xml
-check_absent "settings: no bottom bar" 'text="Library"' /tmp/s10.xml
-check "settings: back arrow" 'content-desc="Back"' /tmp/s10.xml
-C=$(coords_of /tmp/s10.xml 'content-desc="Back"')
+dump "$TMP/s10.xml"
+check "settings: rendered" "Audiobook sources" "$TMP/s10.xml"
+check_absent "settings: no bottom bar" 'text="Library"' "$TMP/s10.xml"
+check "settings: back arrow" 'content-desc="Back"' "$TMP/s10.xml"
+C=$(coords_of "$TMP/s10.xml" 'content-desc="Back"')
 tap_coords "$C"; sleep 2
 
 echo "=== Flow 8: library tabs ==="
-C=$(coords_of /tmp/s9.xml 'text="Library"')
-[ "$C" = "NOTFOUND" ] && { dump /tmp/s11.xml; C=$(coords_of /tmp/s11.xml 'text="Library"'); }
+C=$(coords_of "$TMP/s9.xml" 'text="Library"')
+[ "$C" = "NOTFOUND" ] && { dump "$TMP/s11.xml"; C=$(coords_of "$TMP/s11.xml" 'text="Library"'); }
 tap_coords "$C"; sleep 3
-dump /tmp/s12.xml
-check "library: All tab" 'text="All"' /tmp/s12.xml
-check "library: Downloaded tab" 'text="Downloaded"' /tmp/s12.xml
+dump "$TMP/s12.xml"
+check "library: All tab" 'text="All"' "$TMP/s12.xml"
+check "library: Downloaded tab" 'text="Downloaded"' "$TMP/s12.xml"
 
 echo "=== Flow 10: Audiobookshelf live server (gated) ==="
 if curl -s -o /dev/null http://localhost:13378/; then
   # Navigate to settings from wherever we are: tap the gear if present.
-  dump /tmp/s13.xml
-  C=$(coords_of /tmp/s13.xml 'content-desc="Settings"')
+  dump "$TMP/s13.xml"
+  C=$(coords_of "$TMP/s13.xml" 'content-desc="Settings"')
   if [ "$C" = "NOTFOUND" ]; then
     $ADB shell input keyevent KEYCODE_BACK; sleep 1
-    dump /tmp/s13.xml
-    C=$(coords_of /tmp/s13.xml 'content-desc="Settings"')
+    dump "$TMP/s13.xml"
+    C=$(coords_of "$TMP/s13.xml" 'content-desc="Settings"')
   fi
   tap_coords "$C"; sleep 3
   # Settings grew (shelf preferences, notification controls): scroll until the
   # ABS section is on screen instead of assuming it is.
-  scroll_until_found "Audiobookshelf server" /tmp/s14.xml 8
-  check "abs: section rendered" "Audiobookshelf server" /tmp/s14.xml
+  scroll_until_found "Audiobookshelf server" "$TMP/s14.xml" 8
+  check "abs: section rendered" "Audiobookshelf server" "$TMP/s14.xml"
   # The soft keyboard covers lower fields after each input: dismiss it and
   # re-dump before every field so taps land on the field, not a key.
   type_into() { # type_into <label-text> <value> [dismiss-keyboard]
     if [ "${3:-}" = "back" ]; then
       $ADB shell input keyevent KEYCODE_BACK; sleep 1
     fi
-    dump /tmp/sf.xml
+    dump "$TMP/sf.xml"
     local C
-    C=$(coords_of /tmp/sf.xml "text=\"$1\"")
+    C=$(coords_of "$TMP/sf.xml" "text=\"$1\"")
     if [ "$C" = "NOTFOUND" ]; then
       # The field may sit just below the fold after the keyboard dismiss.
       $ADB shell input swipe 540 1500 540 900 300; sleep 1
-      dump /tmp/sf.xml
-      C=$(coords_of /tmp/sf.xml "text=\"$1\"")
+      dump "$TMP/sf.xml"
+      C=$(coords_of "$TMP/sf.xml" "text=\"$1\"")
     fi
     if [ "$C" = "NOTFOUND" ]; then
       echo "FAIL: abs: field $1 not found"; FAIL=$((FAIL+1)); return
@@ -257,42 +308,42 @@ if curl -s -o /dev/null http://localhost:13378/; then
   # Dismiss the keyboard (it covers Connect) before tapping. Settings grew
   # (source enablement, notification controls): scroll Connect into view.
   $ADB shell input keyevent KEYCODE_BACK; sleep 1
-  scroll_until_found "Connect" /tmp/s15.xml 5
-  C=$(coords_of /tmp/s15.xml 'text="Connect"'); tap_coords "$C"; sleep 4
-  scroll_until_found "Connected to" /tmp/s16.xml 10
-  check "abs: connected" "Connected to" /tmp/s16.xml
+  scroll_until_found "Connect" "$TMP/s15.xml" 5
+  C=$(coords_of "$TMP/s15.xml" 'text="Connect"'); tap_coords "$C"; sleep 4
+  scroll_until_found "Connected to" "$TMP/s16.xml" 10
+  check "abs: connected" "Connected to" "$TMP/s16.xml"
   # The default-source chip is retired (unified catalogue): a configured
   # server joins the discovery scope automatically. Prove it through the
   # source facet dialog on Discover, which lists eligible sources only.
   # Settings hides the bottom bar: go back to a tab screen first.
-  dump /tmp/s16.xml
-  C=$(coords_of /tmp/s16.xml 'content-desc="Back"')
+  dump "$TMP/s16.xml"
+  C=$(coords_of "$TMP/s16.xml" 'content-desc="Back"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; fi
   scroll_to_top
   sleep 1
-  dump /tmp/s16.xml
-  C=$(coords_of /tmp/s16.xml 'text="Discover"')
+  dump "$TMP/s16.xml"
+  C=$(coords_of "$TMP/s16.xml" 'text="Discover"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
-  dump /tmp/s17.xml
-  C=$(coords_of /tmp/s17.xml 'text="All sources"')
+  dump "$TMP/s17.xml"
+  C=$(coords_of "$TMP/s17.xml" 'text="All sources"')
   if [ "$C" = "NOTFOUND" ]; then
     echo "FAIL: abs: source facet chip not found"; FAIL=$((FAIL+1))
   else
     tap_coords "$C"; sleep 2
-    dump /tmp/s17.xml
-    check "abs: server eligible in source facet" "Audiobookshelf" /tmp/s17.xml
-    C=$(coords_of /tmp/s17.xml 'text="Done"')
-    [ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s17.xml 'content-desc="Back"')
+    dump "$TMP/s17.xml"
+    check "abs: server eligible in source facet" "Audiobookshelf" "$TMP/s17.xml"
+    C=$(coords_of "$TMP/s17.xml" 'text="Done"')
+    [ "$C" = "NOTFOUND" ] && C=$(coords_of "$TMP/s17.xml" 'content-desc="Back"')
     tap_coords "$C"; sleep 1
   fi
-  dump /tmp/s18.xml
-  C=$(coords_of /tmp/s18.xml 'text="Home"')
+  dump "$TMP/s18.xml"
+  C=$(coords_of "$TMP/s18.xml" 'text="Home"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 4; fi
-  dump /tmp/s18.xml
+  dump "$TMP/s18.xml"
   # Live browse/play/copy against the real server is the manual register's
   # job (uiautomator cannot reliably drive the Compose top bar); here we
   # prove the release build survives the source configuration and Home renders.
-  check "abs: home renders after configuration" "New releases" /tmp/s18.xml
+  check "abs: home renders after configuration" "New releases" "$TMP/s18.xml"
 else
   echo "SKIP: no local Audiobookshelf server on :13378"
 fi
@@ -302,23 +353,24 @@ echo "=== Flow 11: Knigavuhe (opt-in source, live) ==="
 # Settings, a Cyrillic search federates it, and a result opens with hosted
 # chapters. Gated on site reachability, like the ABS flow.
 if curl -s -o /dev/null -m 12 -A "Mozilla/5.0" https://knigavuhe.org/; then
-  dump /tmp/s19.xml
-  C=$(coords_of /tmp/s19.xml 'content-desc="Settings"')
+  dump "$TMP/s19.xml"
+  C=$(coords_of "$TMP/s19.xml" 'content-desc="Settings"')
   if [ "$C" = "NOTFOUND" ]; then
     $ADB shell input keyevent KEYCODE_BACK; sleep 1
-    dump /tmp/s19.xml
-    C=$(coords_of /tmp/s19.xml 'content-desc="Settings"')
+    dump "$TMP/s19.xml"
+    C=$(coords_of "$TMP/s19.xml" 'content-desc="Settings"')
   fi
   tap_coords "$C"; sleep 3
 
   # Helpers: tap the Switch on a source row's right edge; read its state.
-  # The Python lives in a temp file (heredoc): inline quoting through bash
-  # double quotes mangles the regexes.
-  KV_HELPER=$(mktemp)
+  # The Python lives in a file inside the run's temporary directory (a heredoc
+  # with a quoted delimiter, so the regexes stay literal): the XML path is
+  # passed as the third argument.
+  KV_HELPER="$TMP/kvhelper.py"
   cat > "$KV_HELPER" <<'KVHELPER'
 import re, sys
-mode, label = sys.argv[1], sys.argv[2]
-xml = open("/tmp/skv.xml").read()
+mode, label, xml_path = sys.argv[1], sys.argv[2], sys.argv[3]
+xml = open(xml_path).read()
 pat = r'text="' + re.escape(label) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
 m = re.search(pat, xml)
 if mode == "y":
@@ -373,13 +425,13 @@ elif mode == "s":
 KVHELPER
 
   tap_row_switch() { # <label>
-    scroll_until_found "$1" /tmp/skv.xml 8 || true
+    scroll_until_found "$1" "$TMP/skv.xml" 8 || true
     # Let the list settle before computing coordinates: a tap during
     # scroll inertia lands on a moved row (the failed-run pattern).
     sleep 1
-    dump /tmp/skv.xml
+    dump "$TMP/skv.xml"
     local xy
-    xy=$(python3 "$KV_HELPER" y "$1")
+    xy=$(python3 "$KV_HELPER" y "$1" "$TMP/skv.xml")
     if [ "$xy" = "NOTFOUND" ]; then echo "  (row $1 switch not found)"; return 1; fi
     $ADB shell input tap $xy; sleep 1
   }
@@ -387,7 +439,7 @@ KVHELPER
     local label="$1" want="$2" i st
     for i in 1 2 3; do
       tap_row_switch "$label" || true
-      dump /tmp/skv.xml
+      dump "$TMP/skv.xml"
       st=$(switch_state "$label")
       if [ "$st" = "$want" ]; then return 0; fi
       sleep 1
@@ -395,7 +447,7 @@ KVHELPER
     return 1
   }
   switch_state() { # <label> -> true/false/NOTFOUND
-    python3 "$KV_HELPER" s "$1"
+    python3 "$KV_HELPER" s "$1" "$TMP/skv.xml"
   }
 
   # Isolation: LibriVox and Akniga off (they carry the genre vocabularies),
@@ -411,8 +463,8 @@ KVHELPER
       echo "FAIL: kv: $label disable"; FAIL=$((FAIL+1))
     fi
   done
-  scroll_until_found "Книга в Ухе" /tmp/skv.xml 8 || true
-  check "kv: toggle row rendered" "Книга в Ухе" /tmp/skv.xml
+  scroll_until_found "Книга в Ухе" "$TMP/skv.xml" 8 || true
+  check "kv: toggle row rendered" "Книга в Ухе" "$TMP/skv.xml"
   if set_source_state "Книга в Ухе" "true"; then
     echo "PASS: kv: opt-in enabled"; PASS=$((PASS+1))
   else
@@ -423,17 +475,17 @@ KVHELPER
   # backed by Knigavuhe - a KV-only genre label proves the federation sees
   # it. (A live Cyrillic search belongs to the manual register: adb input
   # text cannot type it.)
-  C=$(coords_of /tmp/skv.xml 'content-desc="Back"')
+  C=$(coords_of "$TMP/skv.xml" 'content-desc="Back"')
   tap_coords "$C"; sleep 2
-  dump /tmp/s20.xml
-  C=$(coords_of /tmp/s20.xml 'text="Home"')
+  dump "$TMP/s20.xml"
+  C=$(coords_of "$TMP/s20.xml" 'text="Home"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
-  dump /tmp/s20.xml
+  dump "$TMP/s20.xml"
   # The first Knigavuhe genre chip: the lane is a horizontal LazyRow, so only
   # composed chips are visible to uiautomator. With the genre-carrying
   # sources disabled, the first chip IS Knigavuhe's.
-  if scroll_until_found "Фантастика и фэнтези" /tmp/s20.xml 6; then
-    check "kv: genre lane shows the Knigavuhe vocabulary" "Фантастика и фэнтези" /tmp/s20.xml
+  if scroll_until_found "Фантастика и фэнтези" "$TMP/s20.xml" 6; then
+    check "kv: genre lane shows the Knigavuhe vocabulary" "Фантастика и фэнтези" "$TMP/s20.xml"
   else
     echo "FAIL: kv: genre lane vocabulary missing"
     FAIL=$((FAIL+1))
@@ -443,16 +495,24 @@ else
 fi
 
 echo "=== Flow 9: crash buffer ==="
-# Count only crashes in the app's process - uiautomator's own UiAutomation
-# conflicts ("already registered") are harness artifacts, not app crashes.
-CRASHES=$($ADB logcat -b crash -d 2>/dev/null | grep -A1 "FATAL EXCEPTION" | grep -c "Process: org.readaloud.app")
+# Count only crashes in the RELEASE app's process (the trailing comma ends the
+# process name, so a org.readaloud.app.debug process is not matched) -
+# uiautomator's own UiAutomation conflicts ("already registered") are harness
+# artifacts, not app crashes.
+CRASHES=$($ADB logcat -b crash -d 2>/dev/null | grep -A1 "FATAL EXCEPTION" | grep -c "Process: $PACKAGE,")
 if [ "$CRASHES" = "0" ]; then
   echo "PASS: zero app crashes"; PASS=$((PASS+1))
 else
   echo "FAIL: $CRASHES app crashes"; FAIL=$((FAIL+1))
-  $ADB logcat -b crash -d 2>/dev/null | grep -A8 "FATAL EXCEPTION" | grep -B1 -A7 "org.readaloud.app" | head -15
+  $ADB logcat -b crash -d 2>/dev/null | grep -A8 "FATAL EXCEPTION" | grep -B1 -A7 "$PACKAGE" | head -15
 fi
 
 echo ""
 echo "=== SMOKE RESULT: $PASS passed, $FAIL failed ==="
-[ "$FAIL" = "0" ] && echo "RELEASE SMOKE TEST GREEN" || echo "RELEASE SMOKE TEST FAILED"
+if [ "$FAIL" = "0" ]; then
+  echo "RELEASE SMOKE TEST GREEN"
+else
+  echo "RELEASE SMOKE TEST FAILED"
+fi
+# Exit with the failure count (0 = green). Shell exit codes stop at 255.
+if [ "$FAIL" -le 255 ]; then exit "$FAIL"; else exit 255; fi
