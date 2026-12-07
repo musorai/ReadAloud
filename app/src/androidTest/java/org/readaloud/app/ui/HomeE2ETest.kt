@@ -1,9 +1,12 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -146,6 +149,112 @@ class HomeE2ETest {
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1").assertExists()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.AKNINGA.book2").assertDoesNotExist()
+    }
+
+    @Test
+    fun dismissButtonRemovesCardAndUndoRestores() {
+        // Continue-listing removal design 2.1: the X removes the card
+        // immediately; the snackbar Undo restores it with position and
+        // progress intact.
+        val position = PlaybackPosition(
+            book1.id, book1.source, "${book1.id}-ch2", 45_000, System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book1,
+                position = position,
+                chapterIndex = 1,
+                chapterCount = 3,
+                progressFraction = 0.5f,
+                isFinished = false,
+            ),
+        )
+        FakeHolder.playbackRepository.seedPosition(position)
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        val cardTag = "${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1"
+        composeRule.onNodeWithTag(cardTag).assertExists()
+
+        // X: the card leaves the lane at once.
+        composeRule.onNodeWithTag("$cardTag.dismiss").performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().isEmpty()
+        }
+
+        // Undo on the snackbar: the card returns, position and progress intact.
+        composeRule.onNodeWithTag(HomeTags.SNACKBAR).assertExists()
+        composeRule.onNodeWithText("Undo").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().isNotEmpty()
+        }
+        val stored = kotlinx.coroutines.runBlocking {
+            FakeHolder.playbackRepository.getPosition(book1.id, book1.source)
+        }
+        check(stored != null) { "the position row survived the round trip" }
+        check(stored!!.removedAt == null) { "the restore cleared the removal mark" }
+        check(stored.positionMs == 45_000L) { "the saved position is intact" }
+    }
+
+    @Test
+    fun longPressMenuRemovesCard() {
+        // The accessible removal path (design 2.1): long-press opens the menu
+        // with "Remove from Continue Listening"; choosing it removes the card.
+        val position = PlaybackPosition(
+            book1.id, book1.source, "${book1.id}-ch2", 45_000, System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book1,
+                position = position,
+                chapterIndex = 1,
+                chapterCount = 3,
+                progressFraction = 0.5f,
+                isFinished = false,
+            ),
+        )
+        FakeHolder.playbackRepository.seedPosition(position)
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        val cardTag = "${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1"
+
+        composeRule.onNodeWithTag(cardTag)
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithTag("$cardTag.removeMenu").assertExists()
+        composeRule.onNodeWithTag("$cardTag.removeMenu").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun removedCardNeverReappearsOnItsOwn() {
+        // Removal is stable: without an explicit restore, a settle window
+        // never brings the card back (the snackbar timing out changes
+        // nothing).
+        val position = PlaybackPosition(
+            book1.id, book1.source, "${book1.id}-ch2", 45_000, System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book1,
+                position = position,
+                chapterIndex = 1,
+                chapterCount = 3,
+                progressFraction = 0.5f,
+                isFinished = false,
+            ),
+        )
+        FakeHolder.playbackRepository.seedPosition(position)
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        val cardTag = "${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1"
+        composeRule.onNodeWithTag("$cardTag.dismiss").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.mainClock.advanceTimeBy(5_000)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().isEmpty().let {
+            check(it) { "the removed card reappeared on its own" }
+        }
     }
 
     @Test

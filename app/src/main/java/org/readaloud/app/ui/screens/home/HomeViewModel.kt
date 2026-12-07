@@ -378,6 +378,22 @@ class HomeViewModel @Inject constructor(
         recomputeShelves()
     }
 
+    /**
+     * Continue-listing removal (design 2.1): the book leaves the continue
+     * list with its saved position intact (the row is parked in the trash).
+     * The caller shows the undo snackbar; undo restores via
+     * [undoRemoveFromContinue] - only the most recent removal is
+     * snackbar-undoable, the trash covers the rest.
+     */
+    fun removeFromContinue(book: Book) {
+        viewModelScope.launch { playbackRepository.removeFromContinue(book.id, book.source) }
+    }
+
+    /** Snackbar undo of [removeFromContinue]: clears the removal mark. */
+    fun undoRemoveFromContinue(book: Book) {
+        viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
+    }
+
     /** Explicit, reversible skip: hides the series row until un-skipped. */
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {

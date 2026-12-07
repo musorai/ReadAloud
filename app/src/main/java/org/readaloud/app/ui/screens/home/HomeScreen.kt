@@ -80,6 +80,7 @@ fun HomeScreen(
     val skippedMessage = stringResource(R.string.home_skipped_series)
     val dismissedMessage = stringResource(R.string.rec_dismissed)
     val undoLabel = stringResource(R.string.home_skip_undo)
+    val removedMessage = stringResource(R.string.home_removed)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -101,6 +102,30 @@ fun HomeScreen(
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
+                            // Continue-listing removal (design 2.1): the X
+                            // overlay and the long-press menu are wired ONLY
+                            // for the Continue Listening lane (the lane wires
+                            // per-type actions today - same pattern as the
+                            // skip). Undo semantics: a new removal replaces
+                            // the in-flight snackbar, so only the MOST RECENT
+                            // removal is snackbar-undoable; earlier removals
+                            // are recoverable from the trash.
+                            onRemoveItem = if (shelf.type == ShelfType.CONTINUE_LISTENING) {
+                                { item ->
+                                    viewModel.removeFromContinue(item.book)
+                                    scope.launch {
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = removedMessage,
+                                            actionLabel = undoLabel,
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            viewModel.undoRemoveFromContinue(item.book)
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                             onRetry = when (shelf.type) {
                                 ShelfType.CONTINUE_SERIES -> viewModel::onRetrySeriesLane
                                 ShelfType.SAVED_SEARCH -> {
@@ -180,6 +205,7 @@ private fun ShelfLane(
     onResumeBook: (ContinueItem) -> Unit,
     onRetry: () -> Unit,
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
+    onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onSeeAll: (ShelfType) -> Unit = {},
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
@@ -266,6 +292,11 @@ private fun ShelfLane(
                             R.string.rec_not_interested
                         } else {
                             R.string.home_skip_series
+                        },
+                        onRemove = if (onRemoveItem != null) {
+                            { onRemoveItem(item) }
+                        } else {
+                            null
                         },
                         testTag = cardTag,
                     )

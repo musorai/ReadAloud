@@ -263,10 +263,24 @@ class FakePlaybackRepository : PlaybackRepository {
     val restoreCalls = mutableListOf<String>()
 
     override suspend fun removeFromContinue(bookId: String, source: BookSource) {
+        val removedAt = System.currentTimeMillis()
         positionsState.update { current ->
             val k = key(bookId, source)
             val existing = current[k] ?: return@update current
-            current + (k to existing.copy(removedAt = System.currentTimeMillis()))
+            current + (k to existing.copy(removedAt = removedAt))
+        }
+        // The real repository's ContinueItem JOINs the position table, so a
+        // removal flows into the continue observations; mirror it on the
+        // seeded items, else the list surfaces (which filter on
+        // ContinueItem.position.removedAt) would not see the removal.
+        continueItems.update { items ->
+            items.map { ci ->
+                if (ci.book.id == bookId && ci.book.source == source) {
+                    ci.copy(position = ci.position.copy(removedAt = removedAt))
+                } else {
+                    ci
+                }
+            }
         }
     }
 
@@ -277,10 +291,24 @@ class FakePlaybackRepository : PlaybackRepository {
             val existing = current[k] ?: return@update current
             current + (k to existing.copy(removedAt = null))
         }
+        continueItems.update { items ->
+            items.map { ci ->
+                if (ci.book.id == bookId && ci.book.source == source) {
+                    ci.copy(position = ci.position.copy(removedAt = null))
+                } else {
+                    ci
+                }
+            }
+        }
     }
 
     override suspend fun permanentlyDelete(bookId: String, source: BookSource) {
         positionsState.update { it - key(bookId, source) }
+        // The erased position row leaves the continue join entirely (the real
+        // repository's observation maps from the position table).
+        continueItems.update { items ->
+            items.filterNot { it.book.id == bookId && it.book.source == source }
+        }
     }
 
     override fun observeTrashed(): Flow<List<PlaybackPosition>> =

@@ -200,6 +200,8 @@
     <string name="home_skip_series">Skip</string>
     <string name="home_skipped_series">Series skipped</string>
     <string name="home_skip_undo">Undo</string>
+    <string name="home_remove_from_continue">Remove from Continue Listening</string>
+    <string name="home_removed">Removed</string>
     <string name="home_explore_genres">Explore genres</string>
     <string name="home_recommended">Recommended for you</string>
     <string name="rec_not_interested">Not interested</string>

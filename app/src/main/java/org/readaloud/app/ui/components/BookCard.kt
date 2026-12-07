@@ -1,19 +1,31 @@
 package org.readaloud.app.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,6 +45,12 @@ import org.readaloud.app.domain.model.ShelfItem
  * Progress uses the book-relative playback model; an unknown progress renders no
  * bar rather than a fabricated 0%. Missing artwork uses the designed placeholder
  * via [BookCover].
+ *
+ * [onRemove] (continue-listing removal design 2.1) adds two removal entry
+ * points, wired ONLY for the Continue Listening lane: a dismiss (X) button
+ * overlaid on the cover, and a long-press menu with "Remove from Continue
+ * Listening" - the accessible path next to the X (the Library rows carry the
+ * swipe fast path plus the same menu).
  */
 @Composable
 fun BookCard(
@@ -41,90 +59,142 @@ fun BookCard(
     onResume: (() -> Unit)? = null,
     onSkip: (() -> Unit)? = null,
     skipLabelRes: Int = R.string.home_skip_series,
+    onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     testTag: String? = null,
 ) {
     val book = item.book
+    var removeMenuVisible by remember { mutableStateOf(false) }
+    val removeLabel = stringResource(R.string.home_remove_from_continue)
     Card(modifier = modifier.width(160.dp)) {
         Column(
             modifier = Modifier
-                .clickable(onClick = onClick)
+                .then(
+                    if (onRemove != null) {
+                        Modifier.combinedClickable(
+                            onClick = onClick,
+                            onLongClick = { removeMenuVisible = true },
+                        )
+                    } else {
+                        Modifier.clickable(onClick = onClick)
+                    },
+                )
                 .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         ) {
-            Box {
-                BookCover(
-                    coverUrl = book.coverUrl,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(2f / 3f),
-                )
-                val progress = item.progressFraction
-                if (progress != null) {
-                    LinearProgressIndicator(
-                        progress = { progress.coerceIn(0f, 1f) },
+                Box {
+                    BookCover(
+                        coverUrl = book.coverUrl,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .aspectRatio(2f / 3f),
                     )
+                    val progress = item.progressFraction
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(),
+                        )
+                    }
                 }
-            }
-            Column(
-                modifier = Modifier.padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = book.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = book.author,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                item.reasonLabel?.let { reason ->
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = book.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // Dismiss (X): continue-listing removal design 2.1.
+                        // Lives beside the title (the card's labeled-action
+                        // shape) - an overlay on the cover broke the card's
+                        // measurement in the lane's LazyRow context.
+                        if (onRemove != null) {
+                            IconButton(
+                                onClick = onRemove,
+                                modifier = Modifier.testTag(
+                                    if (testTag != null) "$testTag.dismiss" else "bookCard.dismiss",
+                                ),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = removeLabel,
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = reason,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                item.seriesLabel?.let { label ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = book.author,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-                if (onResume != null) {
-                    TextButton(
-                        onClick = onResume,
-                        modifier = Modifier.testTag(
-                            if (testTag != null) "$testTag.resume" else "bookCard.resume",
-                        ),
-                    ) {
-                        Text(text = stringResource(R.string.home_resume))
+                    item.reasonLabel?.let { reason ->
+                        Text(
+                            text = reason,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                }
-                // Phase 13: explicit, reversible skip for the series lane.
-                if (onSkip != null) {
-                    TextButton(
-                        onClick = onSkip,
-                        modifier = Modifier.testTag(
-                            if (testTag != null) "$testTag.skip" else "bookCard.skip",
-                        ),
-                    ) {
-                        Text(text = stringResource(skipLabelRes))
+                    item.seriesLabel?.let { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (onResume != null) {
+                        TextButton(
+                            onClick = onResume,
+                            modifier = Modifier.testTag(
+                                if (testTag != null) "$testTag.resume" else "bookCard.resume",
+                            ),
+                        ) {
+                            Text(text = stringResource(R.string.home_resume))
+                        }
+                    }
+                    // Phase 13: explicit, reversible skip for the series lane.
+                    if (onSkip != null) {
+                        TextButton(
+                            onClick = onSkip,
+                            modifier = Modifier.testTag(
+                                if (testTag != null) "$testTag.skip" else "bookCard.skip",
+                            ),
+                        ) {
+                            Text(text = stringResource(skipLabelRes))
+                        }
+                    }
+                    // Long-press menu (continue-listing removal design 2.1):
+                    // the accessible removal path next to the X overlay;
+                    // TalkBack exposes long-press.
+                    if (onRemove != null) {
+                        DropdownMenu(
+                            expanded = removeMenuVisible,
+                            onDismissRequest = { removeMenuVisible = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(removeLabel) },
+                                modifier = Modifier.testTag(
+                                    if (testTag != null) "$testTag.removeMenu" else "bookCard.removeMenu",
+                                ),
+                                onClick = {
+                                    removeMenuVisible = false
+                                    onRemove()
+                                },
+                            )
+                        }
                     }
                 }
             }
         }
-    }
 }
