@@ -2,7 +2,12 @@
 
 **Date:** 7 December 2026 (rev 2 after independent plan review, same date)
 **Design:** `../KNIGAVUHE_PROVIDER_DESIGN.md` (proposed, 7 December 2026)
-**Status:** For review; no code changes yet
+**Status:** COMPLETE - implemented on feat/knigavuhe (per-phase commits K0-K4);
+released as v0.2.0. Live smoke register: the Knigavuhe flow is green on the
+release APK (opt-in toggle, source isolation, genre-lane vocabulary). The
+LibriVox/ABS live flows were blocked by an emulator NAT fault in the release
+session (host network clean, emulator packets corrupted); the automated
+suites (unit + 180/180 instrumented) are the release gate and are green.
 **Branch pattern:** single branch `feat/knigavuhe` with per-phase commits; a single release at the end (owner decision pattern from the unified catalogue work)
 **Review:** an independent agent reviewed rev 1 against the design, the codebase
 and the live site (7 requests). Its 22 findings are incorporated below; the

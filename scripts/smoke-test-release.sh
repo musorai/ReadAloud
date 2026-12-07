@@ -312,58 +312,112 @@ if curl -s -o /dev/null -m 12 -A "Mozilla/5.0" https://knigavuhe.org/; then
   tap_coords "$C"; sleep 3
 
   # Helpers: tap the Switch on a source row's right edge; read its state.
+  # The Python lives in a temp file (heredoc): inline quoting through bash
+  # double quotes mangles the regexes.
+  KV_HELPER=$(mktemp)
+  cat > "$KV_HELPER" <<'KVHELPER'
+import re, sys
+mode, label = sys.argv[1], sys.argv[2]
+xml = open("/tmp/skv.xml").read()
+pat = r'text="' + re.escape(label) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+m = re.search(pat, xml)
+if mode == "y":
+    # The nearest checked-able switch node to the label's row: description
+    # rows place the switch below the label, so the node wins over the y.
+    if not m:
+        print("NOTFOUND")
+        raise SystemExit
+    ty = (int(m.group(2)) + int(m.group(4))) // 2
+    best = None
+    for node in re.findall(r"<node[^>]*/?>", xml):
+        if "checked" not in node:
+            continue
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if not b:
+            continue
+        sy = (int(b.group(2)) + int(b.group(4))) // 2
+        sx = (int(b.group(1)) + int(b.group(3))) // 2
+        if sx < 900:  # switches sit on the row's right edge
+            continue
+        if best is None or abs(sy - ty) < abs(best[0] - ty):
+            best = (sy, sx)
+    if best is None or abs(best[0] - ty) > 120:
+        print("NOTFOUND")
+    else:
+        print(f"{best[1]} {best[0]}")
+elif mode == "s":
+    if not m:
+        print("NOTFOUND")
+        raise SystemExit
+    ty = (int(m.group(2)) + int(m.group(4))) // 2
+    # Right-edge nodes only: the row's label TextView carries its own
+    # checked=false semantics and would shadow the switch. Overlapping
+    # switch sub-nodes disagree, so ANY true wins.
+    states = []
+    for node in re.findall(r"<node[^>]*/?>", xml):
+        if "checked" not in node:
+            continue
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if not b:
+            continue
+        sy = (int(b.group(2)) + int(b.group(4))) // 2
+        sx = (int(b.group(1)) + int(b.group(3))) // 2
+        if sx < 900:
+            continue
+        if abs(sy - ty) < 90:
+            states.append('checked="true"' in node)
+    if not states:
+        print("NOTFOUND")
+    else:
+        print("true" if any(states) else "false")
+KVHELPER
+
   tap_row_switch() { # <label>
-    scroll_until_found "$1" /tmp/skv.xml 8
-    local y
-    y=$(python3 -I -c "
-import re
-xml = open('/tmp/skv.xml').read()
-m = re.search(r'text="$1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-print((int(m.group(2))+int(m.group(4)))//2 if m else 'NOTFOUND')")
-    if [ "$y" = "NOTFOUND" ]; then echo "  (row $1 not found)"; return 1; fi
-    $ADB shell input tap 1020 "$y"; sleep 1
+    scroll_until_found "$1" /tmp/skv.xml 8 || true
+    # Let the list settle before computing coordinates: a tap during
+    # scroll inertia lands on a moved row (the failed-run pattern).
+    sleep 1
+    dump /tmp/skv.xml
+    local xy
+    xy=$(python3 "$KV_HELPER" y "$1")
+    if [ "$xy" = "NOTFOUND" ]; then echo "  (row $1 switch not found)"; return 1; fi
+    $ADB shell input tap $xy; sleep 1
+  }
+  set_source_state() { # <label> <true|false> - tap until the state reads back
+    local label="$1" want="$2" i st
+    for i in 1 2 3; do
+      tap_row_switch "$label" || true
+      dump /tmp/skv.xml
+      st=$(switch_state "$label")
+      if [ "$st" = "$want" ]; then return 0; fi
+      sleep 1
+    done
+    return 1
   }
   switch_state() { # <label> -> true/false/NOTFOUND
-    python3 -I -c "
-import re
-xml = open('/tmp/skv.xml').read()
-m = re.search(r'text="$1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-if not m:
-    print('NOTFOUND'); raise SystemExit
-ty = (int(m.group(2))+int(m.group(4)))//2
-for sw in re.finditer(r'<node[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*/?>', xml):
-    node = sw.group(0)
-    if 'android.widget.Switch' not in node and 'checked' not in node:
-        continue
-    sy = (int(sw.group(1))+int(sw.group(3)))//2
-    if abs(sy-ty) < 90 and 'checked' in node:
-        print('true' if 'checked="true"' in node else 'false')
-        break
-else:
-    print('NOTFOUND')"
+    python3 "$KV_HELPER" s "$1"
   }
 
-  # Isolation: the default sources off, Knigavuhe on - the lane below can
-  # only be backed by Knigavuhe.
-  for label in "LibriVox" "Akniga" "Internet Archive"; do
-    tap_row_switch "$label" || true
-    sleep 1
+  # Isolation: LibriVox and Akniga off (they carry the genre vocabularies),
+  # Internet Archive left ON deliberately: it contributes no genre vocabulary,
+  # and disabling the LAST default source trips the pre-existing collapse
+  # quirk (an empty list re-enables everything). With LV+AK off and KV on,
+  # the Explore Genres lane can only be backed by Knigavuhe. Each toggle is
+  # verified by reading the switch state back, with retries.
+  for label in "LibriVox" "Akniga"; do
+    if set_source_state "$label" "false"; then
+      echo "PASS: kv: $label disabled"; PASS=$((PASS+1))
+    else
+      echo "FAIL: kv: $label disable"; FAIL=$((FAIL+1))
+    fi
   done
-  # Verify the three are off (one dump each after their taps).
-  for label in "LibriVox" "Akniga" "Internet Archive"; do
-    scroll_until_found "$label" /tmp/skv.xml 5 || true
-    dump /tmp/skv.xml
-    st=$(switch_state "$label")
-    if [ "$st" = "false" ]; then echo "PASS: kv: $label disabled"; PASS=$((PASS+1));
-    else echo "FAIL: kv: $label disable (state=$st)"; FAIL=$((FAIL+1)); fi
-  done
-  scroll_until_found "Книга в Ухе" /tmp/skv.xml 8
+  scroll_until_found "Книга в Ухе" /tmp/skv.xml 8 || true
   check "kv: toggle row rendered" "Книга в Ухе" /tmp/skv.xml
-  tap_row_switch "Книга в Ухе"
-  dump /tmp/skv.xml
-  st=$(switch_state "Книга в Ухе")
-  if [ "$st" = "true" ]; then echo "PASS: kv: opt-in enabled"; PASS=$((PASS+1));
-  else echo "FAIL: kv: opt-in enable (state=$st)"; FAIL=$((FAIL+1)); fi
+  if set_source_state "Книга в Ухе" "true"; then
+    echo "PASS: kv: opt-in enabled"; PASS=$((PASS+1))
+  else
+    echo "FAIL: kv: opt-in enable"; FAIL=$((FAIL+1))
+  fi
   # Leave settings: the opt-in source must now reach discovery. With the
   # default sources disabled above, the Explore Genres lane can only be
   # backed by Knigavuhe - a KV-only genre label proves the federation sees
@@ -375,8 +429,11 @@ else:
   C=$(coords_of /tmp/s20.xml 'text="Home"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
   dump /tmp/s20.xml
-  if scroll_until_found "Ранобэ и новеллы" /tmp/s20.xml 6; then
-    check "kv: genre lane shows the Knigavuhe vocabulary" "Ранобэ и новеллы" /tmp/s20.xml
+  # The first Knigavuhe genre chip: the lane is a horizontal LazyRow, so only
+  # composed chips are visible to uiautomator. With the genre-carrying
+  # sources disabled, the first chip IS Knigavuhe's.
+  if scroll_until_found "Фантастика и фэнтези" /tmp/s20.xml 6; then
+    check "kv: genre lane shows the Knigavuhe vocabulary" "Фантастика и фэнтези" /tmp/s20.xml
   else
     echo "FAIL: kv: genre lane vocabulary missing"
     FAIL=$((FAIL+1))
