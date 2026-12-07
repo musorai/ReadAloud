@@ -106,6 +106,29 @@ class DiscoveryFederationTest {
             includeFinished: Boolean,
         ): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
             flowOf(if (includeFinished) continueItems else continueItems.filter { !it.isFinished })
+
+        // Continue-listing removal members: the federation tests never remove
+        // anything; the no-ops keep the stub compiling (R0 compile split).
+        override suspend fun removeFromContinue(
+            bookId: String,
+            source: BookSource,
+        ) {}
+        override suspend fun restoreFromContinue(
+            bookId: String,
+            source: BookSource,
+        ) {}
+        override suspend fun permanentlyDelete(
+            bookId: String,
+            source: BookSource,
+        ) {}
+        override fun observeTrashed():
+            Flow<List<org.readaloud.app.domain.model.PlaybackPosition>> = flowOf(emptyList())
+        override fun observeTrashedContinue():
+            Flow<List<org.readaloud.app.domain.model.ContinueItem>> = flowOf(emptyList())
+        override suspend fun getMostRecentActivePosition():
+            org.readaloud.app.domain.model.PlaybackPosition? = positions
+            .filter { it.removedAt == null }
+            .maxByOrNull { it.updatedAt }
     }
 
     private val onlineMonitor = object : NetworkMonitor {

@@ -29,8 +29,15 @@ class RoomPlaybackRepository @Inject constructor(
     override suspend fun getPosition(bookId: String, source: BookSource): PlaybackPosition? =
         playbackPositionDao.get(bookId, source.name)?.toDomain()
 
+    /**
+     * The preservation save (design 4.1): a targeted UPDATE of the position
+     * fields, INSERT OR IGNORE only for a never-played book. The removal mark
+     * is never touched here - the periodic 5s save can never resurrect a
+     * removed book. (Not a read-modify-write: it would race a concurrent
+     * removal.)
+     */
     override suspend fun savePosition(position: PlaybackPosition) {
-        playbackPositionDao.upsert(
+        playbackPositionDao.savePreservingRemoval(
             PlaybackPositionEntity(
                 bookId = position.bookId,
                 bookSource = position.bookSource.name,
@@ -58,6 +65,38 @@ class RoomPlaybackRepository @Inject constructor(
                 .mapNotNull { entity -> buildContinueItem(entity) }
                 .let { items -> if (includeFinished) items else items.filter { !it.isFinished } }
         }
+
+    // --- Continue-listing removal & trash (design 4) ---
+    //
+    // The observations above stay UNFILTERED (design 4.2 consumer inventory):
+    // the list surfaces (Home lane, Library rows) filter by removedAt, while
+    // the planner, recommendation suppression, series page and discovery facet
+    // keep seeing removed books - a removed finished book stays finished.
+
+    override suspend fun removeFromContinue(bookId: String, source: BookSource) {
+        playbackPositionDao.markRemoved(bookId, source.name, System.currentTimeMillis())
+    }
+
+    override suspend fun restoreFromContinue(bookId: String, source: BookSource) {
+        playbackPositionDao.restore(bookId, source.name)
+    }
+
+    override suspend fun permanentlyDelete(bookId: String, source: BookSource) {
+        playbackPositionDao.delete(bookId, source.name)
+    }
+
+    override fun observeTrashed(): Flow<List<PlaybackPosition>> =
+        playbackPositionDao.observeTrashed().map { entities -> entities.map { it.toDomain() } }
+
+    override fun observeTrashedContinue(): Flow<List<ContinueItem>> =
+        playbackPositionDao.observeTrashed().map { entities ->
+            // The SAME join/progress computation as the continue list (one
+            // implementation); the trash order is removal time (DAO query).
+            entities.mapNotNull { entity -> buildContinueItem(entity) }
+        }
+
+    override suspend fun getMostRecentActivePosition(): PlaybackPosition? =
+        playbackPositionDao.getMostRecentActive()?.toDomain()
 
     /**
      * Joins a position with its book and chapters to compute chapter index,
@@ -112,6 +151,7 @@ class RoomPlaybackRepository @Inject constructor(
         chapterId = chapterId,
         positionMs = positionMs,
         updatedAt = updatedAt,
+        removedAt = removedAt,
     )
 
     private companion object {

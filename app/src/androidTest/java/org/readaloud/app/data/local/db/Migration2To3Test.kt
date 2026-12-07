@@ -25,9 +25,10 @@ import org.readaloud.app.domain.model.NarrationType
  * saved_searches tables exist, and the Phase 13 series / series_books /
  * work_states tables exist, and the Phase 13 books.series_id column
  * exists, the Phase 15 update_events table exists, and the Phase 16
- * enrichment table exists, the U6 tracked_works table exists, and the K3
- * follows partner columns exist. runMigrationsAndValidate checks the
- * post-migration schema against the exported 10.json, so any
+ * enrichment table exists, the U6 tracked_works table exists, the K3
+ * follows partner columns exist, and the continue-listing removal mark
+ * exists on playback_positions. runMigrationsAndValidate checks the
+ * post-migration schema against the exported 11.json, so any
  * migration/entity mismatch fails here rather than at runtime.
  */
 @RunWith(AndroidJUnit4::class)
@@ -61,12 +62,13 @@ class Migration2To3Test {
         )
         dbV1.close()
 
-        // 2. Migrate v1 -> v10 (the full path; real installs may be at v1),
-        //    validating against the exported 10.json (includes U6 tracked_works
-        //    and the K3 series-partner columns on follows).
+        // 2. Migrate v1 -> v11 (the full path; real installs may be at v1),
+        //    validating against the exported 11.json (includes U6 tracked_works,
+        //    the K3 series-partner columns on follows, and the continue-listing
+        //    removal mark on playback_positions).
         helper.runMigrationsAndValidate(
             TEST_DB,
-            10,
+            11,
             true,
             DatabaseModule.MIGRATION_1_2,
             DatabaseModule.MIGRATION_2_3,
@@ -77,6 +79,7 @@ class Migration2To3Test {
             DatabaseModule.MIGRATION_7_8,
             DatabaseModule.MIGRATION_8_9,
             DatabaseModule.MIGRATION_9_10,
+            DatabaseModule.MIGRATION_10_11,
         )
 
         // 3. Open the migrated database and assert the data survived.
@@ -91,6 +94,7 @@ class Migration2To3Test {
                 DatabaseModule.MIGRATION_7_8,
                 DatabaseModule.MIGRATION_8_9,
                 DatabaseModule.MIGRATION_9_10,
+                DatabaseModule.MIGRATION_10_11,
             )
             .build()
         try {
@@ -175,6 +179,32 @@ class Migration2To3Test {
             assertEquals("AKNINGA", resolved!!.partnerSource)
             assertEquals("Химеролог", resolved.partnerExternalId)
             assertEquals(1_700_000_001_000L, resolved.partnerResolvedAt)
+
+            // Continue-listing removal: the additive column reads back NULL
+            // for a pre-migration position (active), and the preservation
+            // save path works on the migrated schema.
+            db.playbackPositionDao().upsert(
+                org.readaloud.app.data.local.db.entity.PlaybackPositionEntity(
+                    bookId = "b1",
+                    bookSource = "LIBRIVOX",
+                    chapterId = "c1",
+                    positionMs = 5000,
+                    updatedAt = 1_700_000_000_000L,
+                ),
+            )
+            val legacyPosition = db.playbackPositionDao().get("b1", "LIBRIVOX")
+            assertNotNull("the position must survive the migration", legacyPosition)
+            assertNull(legacyPosition!!.removedAt)
+            db.playbackPositionDao().markRemoved("b1", "LIBRIVOX", 1_700_000_002_000L)
+            db.playbackPositionDao().savePreservingRemoval(
+                legacyPosition.copy(positionMs = 6000, updatedAt = 1_700_000_003_000L),
+            )
+            val preserved = db.playbackPositionDao().get("b1", "LIBRIVOX")
+            assertEquals(6000L, preserved!!.positionMs)
+            assertEquals(
+                "the save preserves the removal mark on the migrated schema",
+                1_700_000_002_000L, preserved.removedAt,
+            )
         } finally {
             db.close()
         }

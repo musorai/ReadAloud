@@ -7,6 +7,13 @@ data class PlaybackPosition(
     val chapterId: String,
     val positionMs: Long,
     val updatedAt: Long,
+    /**
+     * Removal mark (continue-listing removal design 4.1): non-null = the book
+     * is in the trash (removed from the continue list, position kept). NULL =
+     * active. Position saves NEVER write this field (preservation invariant);
+     * only remove/restore do.
+     */
+    val removedAt: Long? = null,
 )
 
 /**

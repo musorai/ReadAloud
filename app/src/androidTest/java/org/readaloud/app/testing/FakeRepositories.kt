@@ -208,6 +208,7 @@ class FakePlaybackRepository : PlaybackRepository {
         positionsState.value = emptyMap()
         saveCalls.clear()
         continueItems.value = emptyList()
+        restoreCalls.clear()
     }
 
     private fun key(p: PlaybackPosition) = "${p.bookSource.name}:${p.bookId}"
@@ -236,6 +237,46 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override fun observeContinueListening(includeFinished: Boolean): Flow<List<ContinueItem>> =
         continueItems
+
+    // --- Continue-listing removal & trash (R0 compile split; behavior lives
+    // in the state below - seeds carry removedAt through positionsState). ---
+
+    /** Recorded for the restore-on-play assertions (R1). */
+    val restoreCalls = mutableListOf<String>()
+
+    override suspend fun removeFromContinue(bookId: String, source: BookSource) {
+        positionsState.update { current ->
+            val k = key(bookId, source)
+            val existing = current[k] ?: return@update current
+            current + (k to existing.copy(removedAt = System.currentTimeMillis()))
+        }
+    }
+
+    override suspend fun restoreFromContinue(bookId: String, source: BookSource) {
+        restoreCalls.add(key(bookId, source))
+        positionsState.update { current ->
+            val k = key(bookId, source)
+            val existing = current[k] ?: return@update current
+            current + (k to existing.copy(removedAt = null))
+        }
+    }
+
+    override suspend fun permanentlyDelete(bookId: String, source: BookSource) {
+        positionsState.update { it - key(bookId, source) }
+    }
+
+    override fun observeTrashed(): Flow<List<PlaybackPosition>> =
+        positionsState.map { it.values.filter { p -> p.removedAt != null }.toList() }
+
+    override fun observeTrashedContinue(): Flow<List<ContinueItem>> =
+        kotlinx.coroutines.flow.combine(positionsState, continueItems) { positions, items ->
+            val trashed = positions.values.filter { it.removedAt != null }
+                .map { "${it.bookSource.name}:${it.bookId}" }.toSet()
+            items.filter { trashed.contains("${it.book.source.name}:${it.book.id}") }
+        }
+
+    override suspend fun getMostRecentActivePosition(): PlaybackPosition? =
+        positionsState.value.values.filter { it.removedAt == null }.maxByOrNull { it.updatedAt }
 }
 
 class FakeDownloadRepository : DownloadRepository {

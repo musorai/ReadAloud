@@ -10,4 +10,6 @@ data class PlaybackPositionEntity(
     @ColumnInfo(name = "chapter_id") val chapterId: String,
     @ColumnInfo(name = "position_ms") val positionMs: Long,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    // Continue-listing removal (migration 10->11, additive): NULL = active.
+    @ColumnInfo(name = "removed_at") val removedAt: Long? = null,
 )

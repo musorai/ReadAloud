@@ -27,4 +27,34 @@ interface PlaybackRepository {
      * (Phase 8). Library passes includeFinished = true.
      */
     fun observeContinueListening(includeFinished: Boolean = false): Flow<List<ContinueItem>>
+
+    // --- Continue-listing removal & trash (design 4) ---
+
+    /**
+     * Removes a book from the continue list: the position row stays (progress
+     * kept) with a removal mark. Periodic saves never clear the mark.
+     */
+    suspend fun removeFromContinue(bookId: String, source: org.readaloud.app.domain.model.BookSource)
+
+    /** Restores a removed book to the continue list at its saved position. */
+    suspend fun restoreFromContinue(bookId: String, source: org.readaloud.app.domain.model.BookSource)
+
+    /**
+     * Permanent deletion: erases the saved position row (progress gone).
+     * Downloads, bookmarks and server copies are separate records and stay.
+     */
+    suspend fun permanentlyDelete(bookId: String, source: org.readaloud.app.domain.model.BookSource)
+
+    /** Raw removed positions (count/badge). */
+    fun observeTrashed(): Flow<List<PlaybackPosition>>
+
+    /**
+     * Removed books joined for the trash screen: title/author/progress/
+     * finished come from the SAME continue-item computation as the list
+     * (one progress implementation). Most recently removed first.
+     */
+    fun observeTrashedContinue(): Flow<List<ContinueItem>>
+
+    /** Most recent ACTIVE position (skips removed books): cold open, mini-player fallback. */
+    suspend fun getMostRecentActivePosition(): PlaybackPosition?
 }
