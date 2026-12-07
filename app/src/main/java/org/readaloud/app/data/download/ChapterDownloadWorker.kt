@@ -36,6 +36,15 @@ import java.util.concurrent.TimeUnit
  *
  * Resume: if a partial file exists, requests the remainder with a Range header;
  * a 206 response appends, a 200 response restarts the download.
+ *
+ * 416 on a complete file (review remediation plan F1.5, finding H14): when the
+ * server answers 416 with a Content-Range header naming the full size
+ * (bytes, star-slash, total) and that total equals the local file length, the
+ * local file is ALREADY complete (the recovery path
+ * for users whose chapter rows the C1 bug destroyed while files survived):
+ * the chapter is marked downloaded and the chain continues. Any other 416
+ * (different total, no header) deletes the local file and re-requests WITHOUT
+ * the Range header inside the same doWork - never a self-REPLACE re-enqueue.
  */
 @HiltWorker
 class ChapterDownloadWorker @AssistedInject constructor(
@@ -47,6 +56,16 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
+
+    /** Outcome of [fetchToFile]: finished work, or how to fail. */
+    private enum class FetchResult {
+        /** The file on disk is the complete chapter (written or already there). */
+        DOWNLOADED,
+        /** Deterministic failure (4xx): retrying will not fix it. */
+        FAIL,
+        /** Transient failure: honour the WorkManager retry policy. */
+        RETRY,
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val bookId = inputData.getString(KEY_BOOK_ID) ?: return@withContext Result.failure()
@@ -64,35 +83,77 @@ class ChapterDownloadWorker @AssistedInject constructor(
             return@withContext chainNext(bookId, source, chapterId)
         }
 
-        val existingSize = if (target.exists()) target.length() else 0L
-        val request = Request.Builder()
-            .url(audioUrl)
-            .apply { if (existingSize > 0) header("Range", "bytes=$existingSize-") }
-            .apply {
-                // Audiobookshelf chapters need the Bearer header; host-scoped so
-                // public sources never receive the token.
-                val absHost = absHostHolder.host.value
-                val token = absTokenHolder.token.value
-                if (absHost != null && !token.isNullOrBlank() &&
-                    audioUrl.toHttpUrlOrNull()?.host == absHost
-                ) {
-                    header("Authorization", "Bearer $token")
-                }
+        val fetched = fetchToFile(target, audioUrl, bookId, source, chapterId)
+        if (fetched != FetchResult.DOWNLOADED) {
+            return@withContext when (fetched) {
+                FetchResult.RETRY -> retryOrFail()
+                else -> Result.failure()
             }
-            .build()
+        }
 
-        val downloaded = try {
-            okHttpClient.newCall(request).execute().use { response ->
+        chapterDao.updateDownloadStatus(
+            chapterId = chapterId,
+            downloaded = true,
+            localPath = target.absolutePath,
+            timestamp = System.currentTimeMillis(),
+        )
+        chainNext(bookId, source, chapterId)
+    }
+
+    private fun retryOrFail(): Result =
+        if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
+
+    /**
+     * Fetches the chapter audio into [target], resolving the Range/416 cases
+     * above. At most one plain re-request after a deleted mismatched file; a
+     * second 416 on a plain GET is a broken server and fails deterministically.
+     */
+    private suspend fun fetchToFile(
+        target: File,
+        audioUrl: String,
+        bookId: String,
+        source: String,
+        chapterId: String,
+    ): FetchResult {
+        var rangeStart: Long? = if (target.exists()) target.length() else null
+        var reRequestedWithoutRange = false
+        while (true) {
+            val request = buildRequest(audioUrl, rangeStart)
+            val response = try {
+                okHttpClient.newCall(request).execute()
+            } catch (e: IOException) {
+                return FetchResult.RETRY
+            }
+            var loopWithoutRange = false
+            var result: FetchResult? = null
+            response.use { resp ->
                 when {
-                    response.code == 206 && existingSize > 0 -> {
-                        appendWithProgress(target, response, existingSize)
-                        true
+                    resp.code == 206 && (rangeStart ?: 0L) > 0 -> {
+                        appendWithProgress(target, resp, rangeStart!!)
+                        result = FetchResult.DOWNLOADED
                     }
-                    response.code == 200 -> {
-                        downloadWithProgress(target, response)
-                        true
+                    resp.code == 200 -> {
+                        downloadWithProgress(target, resp)
+                        result = FetchResult.DOWNLOADED
                     }
-                    response.code in 400..499 -> {
+                    resp.code == 416 -> {
+                        // A `Content-Range: bytes * slash total` header names the full size.
+                        val total = contentRangeTotal(resp.header("Content-Range"))
+                        if (total != null && total > 0 && target.length() == total) {
+                            // Local file already complete (the H14 recovery path).
+                            result = FetchResult.DOWNLOADED
+                        } else if (!reRequestedWithoutRange) {
+                            // Wrong total or no header: start over, plain GET,
+                            // inside this same doWork.
+                            target.delete()
+                            rangeStart = null
+                            reRequestedWithoutRange = true
+                            loopWithoutRange = true
+                        } else {
+                            result = FetchResult.FAIL
+                        }
+                    }
+                    resp.code in 400..499 -> {
                         // Rotated CDN URL (Knigavuhe provider design 5,
                         // review finding 17): refresh the chapter URL once
                         // and re-enqueue with the fresh one. Every other
@@ -112,30 +173,36 @@ class ChapterDownloadWorker @AssistedInject constructor(
                             }
                         }
                         // Client errors will not fix themselves on retry
-                        return@withContext Result.failure()
+                        result = FetchResult.FAIL
                     }
-                    else -> {
-                        return@withContext retryOrFail()
-                    }
+                    else -> result = FetchResult.RETRY
                 }
             }
-        } catch (e: IOException) {
-            return@withContext retryOrFail()
+            if (loopWithoutRange) continue
+            return result ?: FetchResult.RETRY
         }
-
-        if (!downloaded) return@withContext retryOrFail()
-
-        chapterDao.updateDownloadStatus(
-            chapterId = chapterId,
-            downloaded = true,
-            localPath = target.absolutePath,
-            timestamp = System.currentTimeMillis(),
-        )
-        chainNext(bookId, source, chapterId)
     }
 
-    private fun retryOrFail(): Result =
-        if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
+    private fun buildRequest(audioUrl: String, rangeStart: Long?): Request =
+        Request.Builder()
+            .url(audioUrl)
+            .apply { if (rangeStart != null && rangeStart > 0) header("Range", "bytes=$rangeStart-") }
+            .apply {
+                // Audiobookshelf chapters need the Bearer header; host-scoped so
+                // public sources never receive the token.
+                val absHost = absHostHolder.host.value
+                val token = absTokenHolder.token.value
+                if (absHost != null && !token.isNullOrBlank() &&
+                    audioUrl.toHttpUrlOrNull()?.host == absHost
+                ) {
+                    header("Authorization", "Bearer $token")
+                }
+            }
+            .build()
+
+    /** The total after the star-slash separator of a Content-Range header; null when absent/unparseable. */
+    private fun contentRangeTotal(header: String?): Long? =
+        header?.substringAfter("*/")?.trim()?.toLongOrNull()
 
     private suspend fun downloadWithProgress(target: File, response: Response) {
         val total = response.body?.contentLength() ?: -1L

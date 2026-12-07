@@ -27,6 +27,12 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindBookCache(
+        impl: org.readaloud.app.data.local.RoomBookCache,
+    ): org.readaloud.app.data.local.BookCache
+
+    @Binds
+    @Singleton
     abstract fun bindDiscoveryRepository(
         impl: org.readaloud.app.data.repository.UnifiedDiscoveryRepository,
     ): org.readaloud.app.domain.repository.DiscoveryRepository

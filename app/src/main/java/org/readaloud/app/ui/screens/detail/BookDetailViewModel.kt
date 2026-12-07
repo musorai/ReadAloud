@@ -18,6 +18,7 @@ import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 enum class DetailStatus { Loading, Success, Error }
@@ -69,7 +70,7 @@ class BookDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     val bookId: String = savedStateHandle["bookId"] ?: error("bookId argument missing")
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.LIBRIVOX)
 
     private val _uiState = MutableStateFlow(BookDetailUiState())
@@ -245,7 +246,7 @@ class BookDetailViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null) }
-            runCatching { bookRepository.getBookDetails(bookId, source) }
+            catching { bookRepository.getBookDetails(bookId, source) }
                 .onSuccess { details ->
                     // Design 4.2 (UNCHANGED by contract): the detail page does
                     // not reflect trash state; playing from it restores the
@@ -269,7 +270,7 @@ class BookDetailViewModel @Inject constructor(
                     // carry the canonical URL (finding 12: without this branch
                     // a Knigavuhe outage renders a bare network error).
                     val fallback = if (source == BookSource.AKNINGA || source == BookSource.KNIGAVUHE) {
-                        runCatching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
+                        catching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
                     } else {
                         null
                     }
@@ -302,12 +303,15 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             if (!settings.enrichmentEnabled) return@launch
-            val record = runCatching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
+            val record = catching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
             record.workKey?.let { workKey ->
-                runCatching {
+                catching {
+                    // Targeted write-back (review remediation plan F1.4):
+                    // only the work key column; the full-row upsert this
+                    // replaces would have reset the user-owned flags.
                     val cached = bookDao.getById(book.id, book.source.name)
                     if (cached != null && cached.workKey != workKey) {
-                        bookDao.upsert(cached.copy(workKey = workKey))
+                        bookDao.setWorkKey(book.id, book.source.name, workKey)
                     }
                 }
             }
@@ -332,7 +336,7 @@ class BookDetailViewModel @Inject constructor(
     ) {
         if (workKey.isNullOrBlank()) return
         viewModelScope.launch {
-            val results = runCatching {
+            val results = catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = book.title),
                 )
@@ -341,7 +345,7 @@ class BookDetailViewModel @Inject constructor(
                 .filter { it.source != book.source || it.id != book.id }
                 .filter { candidate ->
                     candidate.workKey == workKey ||
-                        runCatching {
+                        catching {
                             enrichmentRepository
                                 .observeFor("${candidate.source.name}:${candidate.id}")
                                 .first()?.workKey

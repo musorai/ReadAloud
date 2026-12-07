@@ -17,6 +17,7 @@ import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +27,10 @@ import javax.inject.Singleton
  *
  * Deletion policy: deleteDownload removes chapter rows and files but keeps the
  * book row, so an existing bookmark survives a download deletion.
+ *
+ * Persistence integrity (review remediation plan F1.4, finding C1): downloads
+ * only ensure a chapter ROW exists (INSERT OR IGNORE). They never rewrite
+ * rows, so download state cached by a details load can never be reset here.
  */
 @Singleton
 class DownloadRepositoryImpl @Inject constructor(
@@ -37,7 +42,9 @@ class DownloadRepositoryImpl @Inject constructor(
 
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) {
         if (chapters.isEmpty()) return
-        chapterDao.upsertAll(chapters.map { it.toEntity() })
+        // Rows only, never rewrites: an existing row keeps its state (the
+        // book's chapters come from the persisted details, so they exist).
+        chapters.forEach { chapter -> chapterDao.insertOrIgnore(chapter.toEntity()) }
         // Server-cached books are pinned by default (settled decision): auto-
         // cleanup must not evict what the user explicitly cached from their
         // server. The size limit keeps applying to everything else.
@@ -49,7 +56,7 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
-        chapterDao.upsertAll(listOf(chapter.toEntity()))
+        chapterDao.insertOrIgnore(chapter.toEntity())
         ChapterDownloadWorker.enqueue(context, chapter.bookId, chapter.bookSource, chapter)
     }
 
@@ -76,9 +83,25 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteDownload(bookId: String, source: BookSource) {
+        // Cancel queued/running chapter work first, so a worker cannot recreate
+        // what this is about to delete (review remediation plan F1.6, A29).
+        // The operation's future is awaited: after this returns, no chain
+        // member of this book is still scheduled.
+        catching {
+            WorkManager.getInstance(context)
+                .cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId))
+                .result.get()
+        }
         val chapters = chapterDao.getChapters(bookId, source.name)
         chapters.filter { it.isDownloaded }.forEach { chapter ->
-            chapter.localPath?.let { path -> runCatching { File(path).delete() } }
+            chapter.localPath?.let { path -> catching { File(path).delete() } }
+        }
+        // The whole book directory goes: this also clears files orphaned by
+        // the C1 bug (rows gone, files left), the hotfix lever until the F4.6
+        // reconciler ships.
+        catching {
+            File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
+                .deleteRecursively()
         }
         chapterDao.deleteForBook(bookId, source.name)
         // Book row intentionally kept so bookmarks survive download deletion
@@ -128,7 +151,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 if (total <= limit) return
                 val chapters = chapterDao.getChapters(info.bookId, info.source)
                 chapters.filter { it.isDownloaded }.forEach { chapter ->
-                    chapter.localPath?.let { path -> runCatching { File(path).delete() } }
+                    chapter.localPath?.let { path -> catching { File(path).delete() } }
                 }
                 chapterDao.deleteForBook(info.bookId, info.source)
                 total -= info.sizeBytes
@@ -148,5 +171,5 @@ class DownloadRepositoryImpl @Inject constructor(
         }
 
     private fun org.readaloud.app.data.local.db.entity.ChapterEntity.fileSize(): Long =
-        localPath?.let { path -> runCatching { File(path).length() }.getOrDefault(0L) } ?: 0L
+        localPath?.let { path -> catching { File(path).length() }.getOrDefault(0L) } ?: 0L
 }

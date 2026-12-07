@@ -37,6 +37,22 @@ object FakeRepositoryModule {
     fun provideBookRepository(): BookRepository = FakeHolder.bookRepository
 
     /**
+     * The F1.3 cache runs REAL over the pinned in-memory database, like the
+     * series repository below: details writes and read-backs hit the same
+     * memory tables every test asserts against.
+     */
+    @Provides
+    @Singleton
+    fun provideBookCache(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.data.local.BookCache =
+        org.readaloud.app.data.local.RoomBookCache(
+            database,
+            database.bookDao(),
+            database.chapterDao(),
+        )
+
+    /**
      * The unified catalogue runs REAL in E2E tests over the fake graph: the
      * fake book repository's per-source maps (resetFederation) drive merge,
      * partial-failure and scope scenarios without a delegate slot.

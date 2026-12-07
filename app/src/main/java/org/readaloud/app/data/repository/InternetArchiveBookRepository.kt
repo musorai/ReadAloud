@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveApi
@@ -46,6 +47,7 @@ class InternetArchiveBookRepository @Inject constructor(
     private val api: InternetArchiveApi,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val bookCache: BookCache,
     private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor,
     private val settingsRepository: SettingsRepository,
     @ApplicationContext private val context: Context,
@@ -61,7 +63,7 @@ class InternetArchiveBookRepository @Inject constructor(
     /** (term|language) -> tagged hit count for the audiobooks-first merge. */
     private var taggedCountCache: Pair<String, Int>? = null
 
-    private fun loadManifest(): EligibilityManifest = runCatching {
+    private fun loadManifest(): EligibilityManifest = org.readaloud.app.util.catching {
         context.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
             json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
         }
@@ -136,7 +138,7 @@ class InternetArchiveBookRepository @Inject constructor(
         val offset = page * pageSize
         val cacheKey = term.orEmpty() + "|" + langClause
         val taggedClause = listOf(InternetArchiveQuery.audiobookTaggedClause())
-        val taggedTotal = runCatching {
+        val taggedTotal = org.readaloud.app.util.catching {
             val cached = taggedCountCache?.takeIf { it.first == cacheKey }?.second
             if (cached != null) {
                 cached
@@ -154,7 +156,7 @@ class InternetArchiveBookRepository @Inject constructor(
 
         val taggedTo = minOf(offset + pageSize, taggedTotal)
         val taggedBooks = if (taggedTo > offset) {
-            runCatching {
+            org.readaloud.app.util.catching {
                 fetchDocs(
                     InternetArchiveQuery.buildWithExtras(
                         collections, term, langClause, taggedClause,
@@ -173,7 +175,7 @@ class InternetArchiveBookRepository @Inject constructor(
 
         val restOffset = maxOf(0, offset - taggedTotal)
         val slack = restOffset % pageSize
-        val restBooks = runCatching {
+        val restBooks = org.readaloud.app.util.catching {
             fetchDocs(
                 InternetArchiveQuery.buildWithExtras(
                     collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
@@ -194,9 +196,9 @@ class InternetArchiveBookRepository @Inject constructor(
         if (networkMonitor.isCurrentlyOnline()) {
             try {
                 val details = api.metadata(bookId).toBookDetails()
-                bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-                chapterDao.upsertAll(details.chapters.map { it.toEntity() })
-                return details
+                // Cache and return the persisted rows (F1.3): user-owned
+                // fields and download state survive the re-cache.
+                return bookCache.cache(details.book, details.chapters)
             } catch (e: IOException) {
                 // fall through to cache
             }
@@ -232,7 +234,8 @@ class InternetArchiveBookRepository @Inject constructor(
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        bookDao.upsert(book.toEntity())
+        // Ensure the row exists; INSERT OR IGNORE keeps an already-cached book's state.
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 

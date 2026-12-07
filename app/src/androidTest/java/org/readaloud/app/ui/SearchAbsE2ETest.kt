@@ -111,6 +111,7 @@ class SearchAbsE2ETest {
         )
         return AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            org.readaloud.app.data.local.RoomBookCache(db, db.bookDao(), db.chapterDao()),
             RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
         )
     }
