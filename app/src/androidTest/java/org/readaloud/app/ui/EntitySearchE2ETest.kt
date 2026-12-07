@@ -166,19 +166,18 @@ class EntitySearchE2ETest {
     }
 
     private fun goToAbsSearch(query: String, searchStatus: Int = 200) {
+        // Unified catalogue: isolate the server through enablement (design
+        // 4.1). The delegate is wired BEFORE the settings change: the
+        // enablement change re-runs discovery immediately and it must reach
+        // the MockWebServer-backed repositories.
+        wireAbsRepositories()
+        seedGroups(searchStatus)
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
         )
-        wireAbsRepositories()
-        seedGroups(searchStatus)
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
         composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
         composeRule.awaitTag(SearchTags.FIELD)
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput(query)
@@ -254,20 +253,15 @@ class EntitySearchE2ETest {
     }
 
     @Test
-    fun failingSourceSurfacesANoticeWithoutHidingResults() {
+    fun failingSourceSurfacesTheErrorStateNotZeroMatches() {
         goToAbsSearch("author one", searchStatus = 500)
-        // The dispatcher fails /search with 500: book search errors, and the
-        // entity fan-out records the failure instead of crashing or blanking.
+        // The dispatcher fails /search with 500: the only enabled source
+        // fails, so the federated query is an error state with retry - an
+        // error, never zero matches (design 7.3).
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT)
-                .fetchSemanticsNodes().isNotEmpty() ||
-                composeRule.onAllNodesWithTag(SearchTags.ENTITY_FAILURE)
-                    .fetchSemanticsNodes().isNotEmpty()
-        }
-        // Entity failure notice is present (books error state may accompany it).
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            composeRule.onAllNodesWithTag(SearchTags.ENTITY_FAILURE)
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag(SearchTags.RETRY).assertExists()
     }
 }

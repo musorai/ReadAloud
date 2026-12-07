@@ -1,6 +1,7 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -13,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
@@ -63,8 +65,15 @@ class HomeE2ETest {
     @Test
     fun coldStartShowsRecentlyAvailableLane() {
         // No history: the discovery lane (Recently Available) appears, not a
-        // "nothing playing" hero. The fake feed serves book1 on page 0.
+        // "nothing playing" hero. The federated feed serves book1 on page 0.
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        // The lane renders while loading; wait for the federated feed to land.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag(
+                "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1",
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
         composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
     }
 
@@ -101,6 +110,29 @@ class HomeE2ETest {
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1.resume").performClick()
         // Resume starts playback from the saved position and opens the player.
         composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE, timeoutMs = 10_000)
+    }
+
+    @Test
+    fun recentlyAvailableFeedIsFederated() {
+        // Unified catalogue design 4: the Recently Available lane composes the
+        // enabled sources - one browse query merges both feeds. The feed loads
+        // at launch; an enablement change re-runs it against the seeded maps.
+        val iaBook = fakeBooks[1].copy(id = "ia1", source = BookSource.INTERNET_ARCHIVE)
+        FakeHolder.bookRepository.perSourceBrowse = mapOf(
+            BookSource.LIBRIVOX to listOf(book1),
+            BookSource.INTERNET_ARCHIVE to listOf(iaBook),
+        )
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.settingsRepository.setEnabledSources(
+                listOf("LIBRIVOX", "INTERNET_ARCHIVE"),
+            )
+        }
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag(
+                "${HomeTags.CARD}.RECENTLY_AVAILABLE.INTERNET_ARCHIVE.ia1",
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
     }
 
     @Test

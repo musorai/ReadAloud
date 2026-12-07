@@ -11,9 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
-import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.SourcePreference
-import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import javax.inject.Inject
 
@@ -27,12 +25,12 @@ data class ShelfListUiState(
 
 /**
  * The full list behind a lane's "See all" (product doc section 3.4): the
- * paginated catalogue feed of the resolved source, in lane context. Paging
- * is bounded and append-only; a failed page keeps what already loaded.
+ * federated catalogue feed (unified catalogue design 4), in lane context.
+ * Paging is bounded and append-only; a failed page keeps what already loaded.
  */
 @HiltViewModel
 class ShelfListViewModel @Inject constructor(
-    private val bookRepository: BookRepository,
+    private val discoveryRepository: DiscoveryRepository,
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
@@ -40,17 +38,14 @@ class ShelfListViewModel @Inject constructor(
     val uiState: StateFlow<ShelfListUiState> = _uiState.asStateFlow()
 
     private var page = 0
-    private var source: BookSource = BookSource.LIBRIVOX
 
     init {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
-            // Transitional single-source resolution (U1): the first enabled
-            // source; the merged feed (U4) replaces it. Zero sources: the list
-            // stays empty and nothing is queried.
+            // Zero enabled sources: the list stays empty and nothing is
+            // queried (the Discover tab carries the manage-sources action).
             val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
             if (enabled.isEmpty()) return@launch
-            source = enabled.first()
             loadPage(append = false)
         }
     }
@@ -72,20 +67,24 @@ class ShelfListViewModel @Inject constructor(
                 if (append) it.copy(isLoadingMore = true)
                 else it.copy(loading = true, error = false)
             }
-            runCatching { bookRepository.getNewReleases(source, page = target) }
-                .onSuccess { books ->
+            runCatching {
+                discoveryRepository.search(
+                    org.readaloud.app.domain.model.DiscoveryQuery(page = target),
+                )
+            }
+                .onSuccess { results ->
                     page = target
                     _uiState.update { s ->
                         val merged = if (append) {
-                            (s.books + books).distinctBy { "${it.source.name}:${it.id}" }
+                            (s.books + results.books).distinctBy { "${it.source.name}:${it.id}" }
                         } else {
-                            books
+                            results.books
                         }
                         s.copy(
                             loading = false,
                             error = false,
                             books = merged,
-                            canLoadMore = books.isNotEmpty(),
+                            canLoadMore = results.hasMore,
                             isLoadingMore = false,
                         )
                     }

@@ -70,7 +70,7 @@ fun HomeScreen(
     onResumeBook: (ContinueItem) -> Unit,
     onOpenPlayer: (bookId: String, source: String) -> Unit,
     onBrowseClick: () -> Unit,
-    onGenreClick: (source: org.readaloud.app.domain.model.BookSource, genre: String) -> Unit = { _, _ -> },
+    onGenreClick: (genre: String) -> Unit = {},
     onSeeAll: (shelfType: ShelfType) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -158,7 +158,6 @@ fun HomeScreen(
                             ExploreGenresLane(
                                 genres = state.exploreGenres,
                                 loading = state.exploreLoading,
-                                source = state.exploreSource,
                                 onGenreClick = onGenreClick,
                             )
                         }
@@ -280,8 +279,7 @@ private fun ShelfLane(
 private fun ExploreGenresLane(
     genres: List<String>,
     loading: Boolean,
-    source: org.readaloud.app.domain.model.BookSource?,
-    onGenreClick: (org.readaloud.app.domain.model.BookSource, String) -> Unit,
+    onGenreClick: (String) -> Unit,
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         Text(
@@ -308,7 +306,7 @@ private fun ExploreGenresLane(
         ) {
             items(genres) { genre ->
                 AssistChip(
-                    onClick = { source?.let { onGenreClick(it, genre) } },
+                    onClick = { onGenreClick(genre) },
                     label = { Text(genre, maxLines = 1) },
                     modifier = Modifier.testTag("${HomeTags.GENRE_CHIP}.$genre"),
                 )

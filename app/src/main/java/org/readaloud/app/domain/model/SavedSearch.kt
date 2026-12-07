@@ -34,11 +34,27 @@ enum class EntityType {
 data class SavedSearchQuery(
     val text: String = "",
     val entityType: EntityType = EntityType.BOOKS,
+    /** null = all enabled sources at run time (design 8); a set source stays scoped. */
     val source: BookSource? = null,
+    /** Legacy single language tag; kept for lenient decoding of old saves. */
     val language: String? = null,
     val genres: List<String> = emptyList(),
     val narrationType: NarrationType? = null,
+    /** Legacy browse sort; kept for lenient decoding of old saves. */
     val sort: BrowseSort? = null,
+    /**
+     * Unified-catalogue persistence (design 8): the saved search stores the
+     * effective query semantics - discovery mode (legacy saves decode to
+     * AVAILABLE), the local facets, the language facet and the sort facet.
+     * Defaults keep every pre-existing saved search valid and available-only.
+     */
+    val discoveryMode: DiscoveryMode = DiscoveryMode.AVAILABLE,
+    val durationFacet: DurationFacet = DurationFacet.ANY,
+    val listeningFacet: ListeningFacet = ListeningFacet.ANY,
+    val languages: List<String> = emptyList(),
+    val languagesAll: Boolean = false,
+    /** DiscoverySort name; null keeps relevance (the query default). */
+    val discoverySort: String? = null,
 )
 
 /**

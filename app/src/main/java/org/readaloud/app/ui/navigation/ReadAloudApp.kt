@@ -261,24 +261,12 @@ fun ReadAloudApp(
                     onSeeAll = { shelfType ->
                         navController.navigate(Screen.ShelfList.createRoute(shelfType.name))
                     },
-                    onGenreClick = { source, genre ->
-                        if (org.readaloud.app.domain.model.SourceCapabilityRegistry
-                                .of(source).supportsEntitySearch
-                        ) {
-                            // The server source filters genres itself: open the
-                            // genre entity page (its own filter vocabulary).
-                            navController.navigate(
-                                Screen.Entity.createRoute(
-                                    org.readaloud.app.domain.model.EntityPageKind.GENRE.name,
-                                    source.name,
-                                    genre,
-                                    genre,
-                                ),
-                            )
-                        } else {
-                            searchViewModel.prefillGenre(source, genre)
-                            onTabSelected(Screen.Search.route)
-                        }
+                    onGenreClick = { genre ->
+                        // Federated genre search (design 5.1): one chip spans
+                        // the enabled sources; the repository routes the genre
+                        // only to sources whose own vocabulary carries it.
+                        searchViewModel.prefillGenre(genre)
+                        onTabSelected(Screen.Search.route)
                     },
                 )
             }

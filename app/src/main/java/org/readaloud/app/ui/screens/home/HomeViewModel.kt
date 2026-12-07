@@ -59,6 +59,7 @@ class HomeViewModel @Inject constructor(
     private val seriesRepository: SeriesRepository,
     private val entitySearchRepository: EntitySearchRepository,
     private val savedSearchRepository: SavedSearchRepository,
+    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -83,9 +84,8 @@ class HomeViewModel @Inject constructor(
         val continueSeries: List<ContinueSeriesPlanner.Planned> = emptyList(),
         val continueSeriesLoading: Boolean = false,
         val continueSeriesError: Boolean = false,
-        /** Explore Genres lane (Phase 11): the resolved source's genre vocabulary. */
+        /** Explore Genres lane (Phase 11): the federated genre vocabulary union. */
         val exploreGenres: List<String> = emptyList(),
-        val exploreSource: BookSource? = null,
         val exploreLoading: Boolean = false,
         /** Pinned saved searches rendered as Home shelves (Phase 12 completion). */
         val pinnedShelves: List<PinnedShelfState> = emptyList(),
@@ -135,7 +135,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(skipIntervalSeconds = settings.skipIntervalSeconds) }
-                loadNewReleases()
+                requestNewReleases()
             }
         }
         // Phase 13: the Continue Your Series lane follows the followed-series set;
@@ -213,10 +213,11 @@ class HomeViewModel @Inject constructor(
                 )
             }
             recomputeShelves()
-            val defaultSource = resolveFeedSource()
+            val enabledSources =
+                DiscoveryScope.enabledSources(settingsRepository.settings.first())
             for (p in pinned) {
-                val source = p.query.source ?: defaultSource
-                if (source == null) {
+                val scope = listOfNotNull(p.query.source)
+                if (scope.isEmpty() && enabledSources.isEmpty()) {
                     // Zero enabled sources: the pinned row stays empty, not loading.
                     _uiState.update { s ->
                         s.copy(pinnedShelves = s.pinnedShelves.map {
@@ -226,14 +227,32 @@ class HomeViewModel @Inject constructor(
                     continue
                 }
                 val result = runCatching {
-                    bookRepository.search(
-                        org.readaloud.app.domain.model.SearchQuery(
-                            query = p.query.text,
-                            source = source,
+                    // The saved search reruns through the federated discovery
+                    // path with its stored semantics (design 8): facets,
+                    // language and sort survive the rerun.
+                    discoveryRepository.search(
+                        org.readaloud.app.domain.model.DiscoveryQuery(
+                            text = p.query.text,
+                            sources = scope,
+                            genres = p.query.genres,
+                            languages = p.query.languages,
+                            languagesAll = p.query.languagesAll,
+                            narration = p.query.narrationType,
+                            duration = p.query.durationFacet,
+                            listening = p.query.listeningFacet,
+                            sort = when (p.query.sort) {
+                                org.readaloud.app.domain.model.BrowseSort.NEWEST ->
+                                    org.readaloud.app.domain.model.DiscoverySort.RECENT
+                                org.readaloud.app.domain.model.BrowseSort.TITLE ->
+                                    org.readaloud.app.domain.model.DiscoverySort.TITLE
+                                org.readaloud.app.domain.model.BrowseSort.AUTHOR ->
+                                    org.readaloud.app.domain.model.DiscoverySort.AUTHOR
+                                null -> org.readaloud.app.domain.model.DiscoverySort.RELEVANCE
+                            },
                             page = 0,
                             pageSize = 10,
                         ),
-                    )
+                    ).books
                 }
                 _uiState.update { s ->
                     s.copy(
@@ -258,14 +277,6 @@ class HomeViewModel @Inject constructor(
     fun retrySavedSearch(id: String) {
         rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
     }
-
-    /**
-     * Transitional single-source resolution (unified catalogue phase U1): the
-     * first enabled source, or null when none is. Federated feeds replace it
-     * in U2/U4; the legacy preferred-source value is no longer consulted.
-     */
-    private suspend fun resolveFeedSource(): BookSource? =
-        DiscoveryScope.firstEnabled(settingsRepository.settings.first())
 
     private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
 
@@ -392,19 +403,41 @@ class HomeViewModel @Inject constructor(
     }
 
     private var lastFeedSources: List<BookSource>? = null
-    private var lastExploreSource: BookSource? = null
+    private var lastFeedUrl: String? = null
+    private var lastExploreSources: List<BookSource>? = null
+    private var feedJob: Job? = null
+    private var feedGeneration = 0L
 
-    private suspend fun loadNewReleases() {
+    /**
+     * (Re)loads the federated feed. A newer request supersedes an in-flight
+     * one, and a stale result never overwrites fresher state: the generation
+     * counter makes the last request win regardless of completion order.
+     */
+    private fun requestNewReleases() {
+        feedJob?.cancel()
+        val generation = ++feedGeneration
+        feedJob = viewModelScope.launch { loadNewReleases(generation) }
+    }
+
+    /**
+     * Federated Recently Available feed (unified catalogue design 4): one
+     * browse query composes the enabled sources and merges their feeds.
+     * Enablement changes re-run it through the settings collector guard.
+     */
+    private suspend fun loadNewReleases(generation: Long) {
         val settings = settingsRepository.settings.first()
+        if (generation != feedGeneration) return
         val sources = DiscoveryScope.enabledSources(settings)
-        if (sources == lastFeedSources && !_uiState.value.newReleasesError) {
+        if (sources == lastFeedSources && settings.absUrl == lastFeedUrl &&
+            !_uiState.value.newReleasesError
+        ) {
             return
         }
         lastFeedSources = sources
+        lastFeedUrl = settings.absUrl
         _uiState.update { it.copy(newReleasesLoading = true) }
         recomputeShelves()
-        val source = sources.firstOrNull()
-        if (source == null) {
+        if (sources.isEmpty()) {
             // Zero enabled sources: the discovery lane hides (the Discover tab
             // carries the manage-sources call to action); nothing is queried.
             _uiState.update {
@@ -412,8 +445,17 @@ class HomeViewModel @Inject constructor(
             }
             return
         }
-        loadExploreGenres(source)
-        runCatching { bookRepository.getNewReleases(source) }
+        loadExploreGenres(sources)
+        val result = runCatching {
+            discoveryRepository.search(
+                org.readaloud.app.domain.model.DiscoveryQuery(
+                    page = 0,
+                    pageSize = NEW_RELEASES_PAGE_SIZE,
+                ),
+            ).books
+        }
+        if (generation != feedGeneration) return
+        result
             .onSuccess { books ->
                 _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
             }
@@ -424,21 +466,36 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Explore Genres lane: the genre vocabulary the resolved source can actually
-     * filter on. Fetched once per source; a source without a vocabulary hides the
-     * lane rather than inventing genres.
+     * Explore Genres lane: the federated vocabulary union (design 5.1) - every
+     * chip is a real filter for at least one enabled source, and a chip click
+     * runs the federated genre search. A source without a vocabulary
+     * contributes nothing rather than inventing genres.
      */
-    private suspend fun loadExploreGenres(source: BookSource) {
-        if (lastExploreSource == source &&
+    private suspend fun loadExploreGenres(sources: List<BookSource>) {
+        if (sources == lastExploreSources &&
             (_uiState.value.exploreGenres.isNotEmpty() || !_uiState.value.exploreLoading)
         ) {
             return
         }
-        lastExploreSource = source
-        _uiState.update { it.copy(exploreSource = source, exploreLoading = true) }
-        val genres = runCatching { entitySearchRepository.genreSuggestions(source) }
-            .getOrDefault(emptyList())
-        _uiState.update { it.copy(exploreGenres = genres, exploreLoading = false) }
+        lastExploreSources = sources
+        _uiState.update { it.copy(exploreLoading = true) }
+        val options = mutableListOf<String>()
+        if (BookSource.LIBRIVOX in sources) {
+            options += org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+        }
+        if (BookSource.AKNINGA in sources) {
+            options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.second }
+        }
+        if (BookSource.ABS_SERVER in sources) {
+            options += runCatching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
+                .getOrDefault(emptyList())
+        }
+        _uiState.update {
+            it.copy(
+                exploreGenres = options.distinctBy { g -> g.lowercase() },
+                exploreLoading = false,
+            )
+        }
     }
 
     /**
@@ -607,9 +664,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun onRetryNewReleases() {
-        viewModelScope.launch {
-            loadNewReleases()
-        }
+        requestNewReleases()
     }
 
     fun onRetrySeriesLane() {
@@ -662,5 +717,8 @@ class HomeViewModel @Inject constructor(
 
     private companion object {
         const val POLL_MS = 500L
+
+        /** Browse preview depth for the federated Recently Available lane. */
+        const val NEW_RELEASES_PAGE_SIZE = 20
     }
 }

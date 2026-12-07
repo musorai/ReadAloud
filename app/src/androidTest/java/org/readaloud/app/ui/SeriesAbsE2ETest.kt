@@ -154,19 +154,17 @@ class SeriesAbsE2ETest {
     }
 
     private fun openSeriesPageFromBookDetail() {
+        // Unified catalogue: isolate the server through enablement (design
+        // 4.1). The delegates are wired BEFORE the settings change: the
+        // enablement change re-runs discovery immediately.
+        wireRepositories()
+        seedSeriesServer()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
         )
-        wireRepositories()
-        seedSeriesServer()
         composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.onNodeWithTag(SearchTags.SOURCE_MENU).performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.SOURCE_MENU_ITEM}.ABS_SERVER").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li-series")
                 .fetchSemanticsNodes().isNotEmpty()

@@ -215,10 +215,15 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Scope | A query scoped to disabled sources is explained with a manage-sources action, never broadened | DiscoveryFederationTest.scopeToDisabledSourceIsExplainedNotBroadened | unit |
 | Search | No mandatory source choice; optional source facet scopes transiently and resets | SearchE2ETest.sourceFacetDialogTogglesAndResets | L1 |
 | Search | Type tabs narrow results without re-querying | UnifiedSearchE2ETest.typeTabsNarrowResultsWithoutReQuerying | L1 |
-| Genres | Federated vocabulary union; a genre routes only to sources whose vocabulary carries it, others report unsupported with a coverage note | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels, DiscoveryFederationTest.genreRoutes* | L1 + unit |
+| Genres | Federated vocabulary union; a genre routes only to sources whose vocabulary carries it, others report unsupported with a coverage note | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels, ExploreGenresE2ETest, DiscoveryFederationTest.genreRoutes* | L1 + unit |
 | Facets | Filter sheet: sort/narration/duration/listening; unknowns never folded in; local coverage stated; Clear restores | SearchE2ETest.filterSheetAppliesFacetsAndClears, DiscoveryFederationTest | L1 + unit |
 | Autocomplete | Recent queries record on submit/close, bounded and clearable | SearchE2ETest.recentQueriesRecordOnSubmitAndClear | L1 |
 | IA audio types | Podcast marker query; audiobooks-first merge duplication-free (kept from 0.0.17) | InternetArchiveE2ETest | L1 |
+| Saved searches | A saved query round-trips the effective discovery semantics (mode, facets, language, sort); legacy JSON decodes to available-only defaults | SavedSearchRepositoryTest.discoveryFacetsSurviveTheRoundTrip, legacyQueryJsonDecodesToAvailableDefaults | L2 |
+| Saved searches | Pinned Home shelves rerun the saved query through the federated path | SavedSearchShelfE2ETest | L1 |
+| Home | The Recently Available feed is federated (one browse query merges the enabled sources); enablement/server changes re-run it | HomeE2ETest.recentlyAvailableFeedIsFederated | L1 |
+| Updates | The scan scope follows source enablement; a disabled source is never scanned | UpdateScannerTest.disabledSourceIsNeverScanned | L2 |
+| Shelf list | The See-all list is the federated browse feed; paging follows the repository's hasMore | ShelfListE2ETest | L1 |
 
 **Phase 11 - Home shelves:**
 

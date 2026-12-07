@@ -116,13 +116,21 @@ class SearchAbsE2ETest {
     }
 
     private fun seedCannedItems() {
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"results":[{"id":"li1","media":{"metadata":{"title":"Server Book One","authorName":"Author S"},"tracks":[{"ino":1,"index":0}]}},{"id":"li2","media":{"metadata":{"title":"Server Book Two","authorName":"Author T"},"tracks":[{"ino":2,"index":0}]}}],"total":2,"limit":20,"page":0}""",
-                )
-                .setHeader("Content-Type", "application/json"),
-        )
+        // Path-based dispatcher: BOTH the Home feed and the Discover tab fire
+        // a browse query at the server (two view models), and a queued single
+        // response let one request hang. Every /items request gets the
+        // canned envelope instead.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val body = if (path.contains("/items")) {
+                    """{"results":[{"id":"li1","media":{"metadata":{"title":"Server Book One","authorName":"Author S"},"tracks":[{"ino":1,"index":0}]}},{"id":"li2","media":{"metadata":{"title":"Server Book Two","authorName":"Author T"},"tracks":[{"ino":2,"index":0}]}}],"total":2,"limit":20,"page":0}"""
+                } else {
+                    """{"results":[],"total":0,"limit":20,"page":0}"""
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
     }
 
     @Test

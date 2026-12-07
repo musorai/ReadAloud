@@ -91,6 +91,66 @@ class SavedSearchRepositoryTest {
     }
 
     @Test
+    fun discoveryFacetsSurviveTheRoundTrip() = runTest {
+        // Design 8: the saved search stores the effective query semantics.
+        val facets = SavedSearchQuery(
+            text = "tales",
+            entityType = EntityType.BOOKS,
+            genres = listOf("Drama"),
+            narrationType = org.readaloud.app.domain.model.NarrationType.HUMAN,
+            discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+            durationFacet = org.readaloud.app.domain.model.DurationFacet.MEDIUM,
+            listeningFacet = org.readaloud.app.domain.model.ListeningFacet.IN_PROGRESS,
+            languages = listOf("de", "en"),
+            languagesAll = false,
+            discoverySort = "TITLE",
+        )
+        repository.save("Faceted", facets)
+        val observed = repository.observeSavedSearches().first { it.isNotEmpty() }
+        val q = observed[0].query
+        assertEquals(org.readaloud.app.domain.model.DurationFacet.MEDIUM, q.durationFacet)
+        assertEquals(org.readaloud.app.domain.model.ListeningFacet.IN_PROGRESS, q.listeningFacet)
+        assertEquals(org.readaloud.app.domain.model.NarrationType.HUMAN, q.narrationType)
+        assertEquals(listOf("de", "en"), q.languages)
+        assertEquals("TITLE", q.discoverySort)
+    }
+
+    @Test
+    fun legacyQueryJsonDecodesToAvailableDefaults() = runTest {
+        // Design 8: pre-existing saved searches decode leniently - the new
+        // fields fall back to their defaults (available-only, no facets).
+        val legacyJson = """
+            {"text":"old","entityType":"BOOKS","source":"LIBRIVOX","language":"de",
+             "genres":["Fairy Tale"],"narrationType":null,"sort":"TITLE"}
+        """.trim()
+        database.savedSearchDao().upsert(
+            SavedSearchEntity(
+                id = "legacy",
+                name = "Legacy",
+                queryJson = legacyJson,
+                pinnedToHome = false,
+                createdAt = 1L,
+            ),
+        )
+        val loaded = repository.get("legacy")
+        assertTrue(loaded != null)
+        val q = loaded!!.query
+        assertEquals("old", q.text)
+        assertEquals(
+            org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE, q.discoveryMode,
+        )
+        assertEquals(
+            org.readaloud.app.domain.model.DurationFacet.ANY, q.durationFacet,
+        )
+        assertEquals(
+            org.readaloud.app.domain.model.ListeningFacet.ANY, q.listeningFacet,
+        )
+        assertTrue(q.languages.isEmpty())
+        assertEquals(false, q.languagesAll)
+        assertNull(q.discoverySort)
+    }
+
+    @Test
     fun corruptedQueryJsonIsSkippedNotCrashing() = runTest {
         database.savedSearchDao().upsert(
             SavedSearchEntity(

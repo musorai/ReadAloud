@@ -84,15 +84,15 @@ class UpdateScanner @Inject constructor(
     }
 
     /**
-     * Enabled sources: the public catalogue plus the user's server when one is
-     * configured. The server is only ever reached through its own client.
+     * Scan scope follows the user's source enablement (unified catalogue
+     * design 3): an empty list means all eligible sources, a disabled source
+     * is never scanned. The server is only ever reached through its own
+     * client and only when it is configured and enabled.
      */
-    private suspend fun enabledSources(): List<BookSource> {
-        val settings = settingsRepository.settings.first()
-        val sources = mutableListOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE)
-        if (settings.absUrl.isNotBlank()) sources.add(BookSource.ABS_SERVER)
-        return sources
-    }
+    private suspend fun enabledSources(): List<BookSource> =
+        org.readaloud.app.domain.model.DiscoveryScope.enabledSources(
+            settingsRepository.settings.first(),
+        )
 
     private data class Match(val type: FollowEntityType, val label: String)
 

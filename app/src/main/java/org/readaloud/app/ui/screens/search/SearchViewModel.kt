@@ -182,7 +182,12 @@ class SearchViewModel @Inject constructor(
     private var currentPage = 0
 
     private var sourceInitialized = false
-    private var lastEnabledSources: List<BookSource>? = null
+    /**
+     * Discovery signature: the enabled list plus the server URL. A reconfigured
+     * server changes what the same enabled list resolves to, so the feed must
+     * re-run on either change (design 4.1).
+     */
+    private var lastDiscoverySig: Pair<List<BookSource>, String>? = null
 
     init {
         viewModelScope.launch {
@@ -210,13 +215,15 @@ class SearchViewModel @Inject constructor(
                         zeroSourcesEnabled = enabled.isEmpty(),
                     )
                 }
+                val sig = enabled to settings.absUrl
                 if (first) {
-                    lastEnabledSources = enabled
+                    lastDiscoverySig = sig
                     if (enabled.isNotEmpty()) loadNewReleases()
-                } else if (enabled != lastEnabledSources) {
-                    // Enablement changed in Settings (design 4.1/4.2): the
-                    // federated scope follows, so the current mode re-runs.
-                    lastEnabledSources = enabled
+                } else if (sig != lastDiscoverySig) {
+                    // Discovery scope or server configuration changed (design
+                    // 4.1/4.2): the federated result follows, so the current
+                    // mode re-runs.
+                    lastDiscoverySig = sig
                     retry()
                 }
                 refreshGenreOptions(enabled)
@@ -297,9 +304,9 @@ class SearchViewModel @Inject constructor(
      * Home hands off here). The selection re-runs the genre search on that
      * source; nothing is silently broadened if the source cannot filter.
      */
-    fun prefillGenre(source: BookSource, genre: String) {
-        // Federated genre search spans the enabled sources; [source] only
-        // identified the vocabulary the Home lane was backed by.
+    fun prefillGenre(genre: String) {
+        // Federated genre search spans the enabled sources; the repository
+        // routes the genre only to sources whose vocabulary carries it.
         onGenreToggled(genre)
     }
 
@@ -336,23 +343,66 @@ class SearchViewModel @Inject constructor(
                     source = state.sourceScope.singleOrNull(),
                     genres = state.activeGenres.toList(),
                     sort = state.browseSort,
+                    // The saved search stores the effective query semantics
+                    // (design 8): mode, facets, language and sort.
+                    discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                    durationFacet = state.durationFacet,
+                    listeningFacet = state.listeningFacet,
+                    languages = if (state.languageMode == LanguageFacetMode.SELECTED) {
+                        state.languageSelected
+                    } else {
+                        emptyList()
+                    },
+                    languagesAll = state.languageMode == LanguageFacetMode.ALL,
+                    discoverySort = if (state.sortFacet ==
+                        org.readaloud.app.domain.model.DiscoverySort.RELEVANCE
+                    ) {
+                        null
+                    } else {
+                        state.sortFacet.name
+                    },
                 ),
             )
         }
     }
 
-    /** Rerun a saved query: apply its scope and text, then search. */
+    /**
+     * Rerun a saved query (design 8): the saved search restores its effective
+     * semantics - text, scope, genres, language, facets and sort. An explicit
+     * saved scope stays scoped; the repository intersects it with enablement
+     * and explains a disabled scope instead of broadening.
+     */
     fun onRerunSavedQuery(query: org.readaloud.app.domain.model.SavedSearchQuery) {
         sourceInitialized = true
-        // An explicit saved scope stays scoped (design 8); the repository
-        // intersects it with enablement and explains a disabled scope.
+        val languages = query.languages.ifEmpty {
+            query.language?.let { listOf(it) } ?: emptyList()
+        }
         _uiState.update {
             it.copy(
                 searchVisible = true,
                 sourceScope = query.source?.let { s -> listOf(s) } ?: emptyList(),
+                durationFacet = query.durationFacet,
+                listeningFacet = query.listeningFacet,
+                narrationFacet = query.narrationType,
+                sortFacet = query.discoverySort?.let {
+                    org.readaloud.app.domain.model.DiscoverySort.fromStored(it)
+                } ?: org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
+                languageMode = when {
+                    query.languagesAll -> LanguageFacetMode.ALL
+                    languages.isNotEmpty() -> LanguageFacetMode.SELECTED
+                    else -> LanguageFacetMode.PREFERRED
+                },
+                languageSelected = languages,
             )
         }
-        if (query.text.isNotBlank()) {
+        searchJob?.cancel()
+        if (query.genres.isNotEmpty()) {
+            // Genre mode: restore the saved selection and search it.
+            _uiState.update { it.copy(query = "", activeGenres = query.genres.toSet()) }
+            searchJob = viewModelScope.launch {
+                searchGenres(query.genres.toList(), page = 0, append = false)
+            }
+        } else if (query.text.isNotBlank()) {
             onQueryChanged(query.text)
         } else {
             onSearchSubmitted()

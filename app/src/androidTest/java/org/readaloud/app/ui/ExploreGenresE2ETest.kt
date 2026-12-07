@@ -34,20 +34,19 @@ import org.readaloud.app.data.remote.abs.AbsHostHolder
 import org.readaloud.app.data.remote.abs.AbsTokenHolder
 import org.readaloud.app.data.repository.EntitySearchRepositoryImpl
 import org.readaloud.app.domain.model.AppSettings
-import org.readaloud.app.domain.model.SourcePreference
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.awaitTag
-import org.readaloud.app.ui.screens.entity.EntityTags
 import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.search.SearchTags
 import retrofit2.Retrofit
 
 /**
- * E2E: the Explore Genres lane (Phase 11 subset). The lane offers only the
- * genres the resolved source can actually filter on: LibriVox's verified
- * vocabulary hands off to the search chip bar; the server source opens its
- * genre entity page (the server's own genres.<genre> filter).
+ * E2E: the Explore Genres lane (unified catalogue design 5.1). The lane offers
+ * the federated vocabulary union - every chip is a real filter for at least
+ * one enabled source - and a chip click runs the federated genre search in
+ * Discover, which routes the genre only to the sources carrying it.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -91,7 +90,7 @@ class ExploreGenresE2ETest {
     }
 
     @Test
-    fun serverGenreChipOpensTheGenreEntityPage() {
+    fun serverGenreChipRunsTheFederatedGenreSearch() {
         val dataStore = InMemoryPreferencesDataStore()
         runBlocking {
             dataStore.updateData {
@@ -132,8 +131,8 @@ class ExploreGenresE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
-            // Unified catalogue: only ABS enabled, so its genre vocabulary
-            // backs the lane (transitional single-source resolution).
+            // Unified catalogue: only the server is enabled, so its own
+            // genre vocabulary is the lane's whole union.
             enabledSources = listOf("ABS_SERVER"),
         )
 
@@ -143,11 +142,17 @@ class ExploreGenresE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("${HomeTags.GENRE_CHIP}.Fantasy").performClick()
-        // The server filters genres itself: the genre entity page loads through
-        // its own filter.
-        composeRule.awaitTag(EntityTags.TITLE)
+        // Federated genre search (design 5.1): Discover opens with the genre
+        // selected; the repository routes it to the server, whose own
+        // vocabulary carries the genre.
+        composeRule.awaitTag(SearchTags.OPEN)
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${EntityTags.BOOK_ROW}.ABS_SERVER.li7")
+            FakeHolder.bookRepository.searchQueries.any {
+                it.source == BookSource.ABS_SERVER && it.genre == "Fantasy"
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.GENRE_CHIP}.Fantasy")
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }

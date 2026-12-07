@@ -54,8 +54,6 @@ object SearchTags {
     const val FIELD = "search.field"
     const val OPEN = "search.openButton"
     const val CLOSE = "search.closeButton"
-    const val SOURCE_MENU = "search.sourceMenu"
-    const val SOURCE_MENU_ITEM = "search.sourceMenuItem"
     const val SORT = "search.sortButton"
     const val SORT_ITEM = "search.sortItem"
     const val GENRE_CHIP_BAR = "search.genreChipBar"
