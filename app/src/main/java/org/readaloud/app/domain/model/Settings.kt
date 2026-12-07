@@ -1,6 +1,11 @@
 package org.readaloud.app.domain.model
 
-/** How the app picks the default search source. AUTO follows the device language. */
+/**
+ * RETIRED by the unified catalogue (design 4.1): the default-source choice is
+ * gone; discovery uses [AppSettings.enabledSources]. The enum and its legacy
+ * setting key remain only so old installs decode leniently; no code path
+ * resolves a source from it any more.
+ */
 enum class SourcePreference {
     AUTO,
     LIBRIVOX,
@@ -94,6 +99,13 @@ data class AppSettings(
     val updateNotificationsEnabled: Boolean = false,
     val mutedUpdateTypes: List<String> = emptyList(),
     val updateDigest: UpdateDigest = UpdateDigest.OFF,
+    /**
+     * Discovery scope (unified catalogue design 4.1): BookSource names enabled
+     * for search, browse, Home discovery and update scans. Empty = every
+     * implemented source enabled (lenient default for installs predating the
+     * setting). Audiobookshelf additionally requires a configured server.
+     */
+    val enabledSources: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB

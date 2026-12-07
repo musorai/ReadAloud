@@ -234,8 +234,8 @@ class FakeSettingsRepository : SettingsRepository {
 
     override val settings: Flow<AppSettings> = state
 
-    override suspend fun setPreferredSource(preference: SourcePreference) {
-        state.update { it.copy(preferredSource = preference) }
+    override suspend fun setEnabledSources(sources: List<String>) {
+        state.update { it.copy(enabledSources = sources) }
     }
 
     override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {

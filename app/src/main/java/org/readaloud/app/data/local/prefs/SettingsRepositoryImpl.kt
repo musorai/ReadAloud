@@ -28,6 +28,11 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             preferredSource = prefs[KEY_PREFERRED_SOURCE]
                 ?.let { runCatching { SourcePreference.valueOf(it) }.getOrNull() }
                 ?: SourcePreference.AUTO,
+            enabledSources = prefs[KEY_ENABLED_SOURCES]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
             browseSort = prefs[KEY_BROWSE_SORT]
                 ?.let { runCatching { BrowseSort.valueOf(it) }.getOrNull() }
                 ?: BrowseSort.NEWEST,
@@ -84,8 +89,8 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         )
     }
 
-    override suspend fun setPreferredSource(preference: SourcePreference) {
-        dataStore.edit { it[KEY_PREFERRED_SOURCE] = preference.name }
+    override suspend fun setEnabledSources(sources: List<String>) {
+        dataStore.edit { it[KEY_ENABLED_SOURCES] = sources.joinToString(",") }
     }
 
     override suspend fun setBrowseSort(sort: BrowseSort) {
@@ -173,7 +178,8 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
     }
 
     private companion object {
-        val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source")
+        val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source") // legacy, decoded but unused
+        val KEY_ENABLED_SOURCES = stringPreferencesKey("enabled_sources")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val KEY_SKIP_INTERVAL = intPreferencesKey("skip_interval_seconds")

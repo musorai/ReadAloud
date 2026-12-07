@@ -54,6 +54,10 @@ data class SearchUiState(
     val browseSort: BrowseSort = BrowseSort.NEWEST,
     /** A server URL is configured; the dropdown offers the server source only then. */
     val serverConfigured: Boolean = false,
+    /** Sources enabled for discovery (settings); the dropdown offers these only. */
+    val enabledSources: List<BookSource> = BookSource.entries.toList(),
+    /** No source enabled: the screen shows a manage-sources notice, not a spinner. */
+    val zeroSourcesEnabled: Boolean = false,
     /**
      * Internet Archive audio-type preference (owner decision 2026-12-06).
      * AUDIOBOOKS ranks tagged audiobooks first and appends untagged audio;
@@ -155,28 +159,29 @@ class SearchViewModel @Inject constructor(
                     _uiState.update { it.copy(bookmarkedKeys = books.map { b -> SearchUiState.bookmarkKey(b) }.toSet()) }
                 }
         }
-        // Default source from settings: AUTO resolves by device language (ru -> akniga)
+        // Initial source: the first ENABLED source (unified catalogue design
+        // 4.1; the legacy preferred-source resolution is retired). The dropdown
+        // and browse respect enablement; with zero sources nothing is queried.
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
+                val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
                 if (!sourceInitialized) {
                     sourceInitialized = true
-                    val resolved = when (settings.preferredSource) {
-                        org.readaloud.app.domain.model.SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
-                        org.readaloud.app.domain.model.SourcePreference.AKNINGA -> BookSource.AKNINGA
-                        // The server source only resolves when a server is configured;
-                        // otherwise fall back to the AUTO rule.
-                        org.readaloud.app.domain.model.SourcePreference.ABS_SERVER ->
-                            if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER
-                            else if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
-                        org.readaloud.app.domain.model.SourcePreference.INTERNET_ARCHIVE ->
-                            BookSource.INTERNET_ARCHIVE
-                        org.readaloud.app.domain.model.SourcePreference.AUTO ->
-                            if (java.util.Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
+                    _uiState.update {
+                        it.copy(
+                            source = enabled.firstOrNull() ?: it.source,
+                            zeroSourcesEnabled = enabled.isEmpty(),
+                        )
                     }
-                    _uiState.update { it.copy(source = resolved) }
-                    loadNewReleases()
+                    if (enabled.isNotEmpty()) loadNewReleases()
                 }
-                _uiState.update { it.copy(serverConfigured = settings.absUrl.isNotBlank()) }
+                _uiState.update {
+                    it.copy(
+                        serverConfigured = settings.absUrl.isNotBlank(),
+                        enabledSources = enabled,
+                        zeroSourcesEnabled = enabled.isEmpty(),
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -505,6 +510,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private suspend fun loadNewReleases() {
+        if (_uiState.value.zeroSourcesEnabled) return // notice instead of a query
         _uiState.update {
             it.copy(
                 status = SearchStatus.Loading,

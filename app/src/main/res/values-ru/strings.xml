@@ -92,8 +92,6 @@
     <string name="downloads_pinned">Закреплено</string>
 
     <!-- Settings -->
-    <string name="settings_default_source">Источник по умолчанию</string>
-    <string name="settings_source_auto">Авто</string>
     <string name="settings_languages">Предпочитаемые языки</string>
     <string name="settings_languages_all">Все языки</string>
     <string name="settings_narration">Озвучка</string>
@@ -236,4 +234,9 @@
     <string name="search_audio_type_all">Всё аудио</string>
     <string name="search_audio_type_audiobooks">Аудиокниги</string>
     <string name="search_audio_type_podcasts">Подкасты</string>
+    <string name="settings_sources_title">Источники аудиокниг</string>
+    <string name="settings_sources_summary">Поиск и чтение по включённым каталогам.</string>
+    <string name="settings_source_connected">Моя библиотека · Подключено</string>
+    <string name="settings_source_not_configured">Не настроен - укажите URL сервера ниже</string>
+    <string name="search_no_sources">Не включено ни одного источника</string>
 </resources>

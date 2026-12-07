@@ -10,7 +10,7 @@ import org.readaloud.app.domain.model.SourcePreference
 interface SettingsRepository {
     val settings: Flow<AppSettings>
 
-    suspend fun setPreferredSource(preference: SourcePreference)
+    suspend fun setEnabledSources(sources: List<String>)
     suspend fun setBrowseSort(sort: BrowseSort)
     suspend fun setPlaybackSpeed(speed: Float)
     suspend fun setSkipIntervalSeconds(seconds: Int)

@@ -132,7 +132,9 @@ class ExploreGenresE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
-            preferredSource = SourcePreference.ABS_SERVER,
+            // Unified catalogue: only ABS enabled, so its genre vocabulary
+            // backs the lane (transitional single-source resolution).
+            enabledSources = listOf("ABS_SERVER"),
         )
 
         composeRule.awaitTag(HomeTags.GENRE_LANE)

@@ -105,9 +105,9 @@ fun SearchTopBar(
                     expanded = sourceMenu,
                     onDismissRequest = { sourceMenu = false },
                 ) {
-                    // The server source is offered only when a server is configured.
-                    BookSource.entries
-                        .filter { it != BookSource.ABS_SERVER || state.serverConfigured }
+                    // Only enabled sources are offered (unified catalogue
+                    // design 4.1); an unconfigured server is not eligible.
+                    state.enabledSources
                         .forEach { source ->
                         DropdownMenuItem(
                             text = { Text(stringResource(sourceLabelRes(source))) },

@@ -45,15 +45,12 @@ class ShelfListViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
-            val auto = if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
-            source = when (settings.preferredSource) {
-                SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
-                SourcePreference.AKNINGA -> BookSource.AKNINGA
-                SourcePreference.ABS_SERVER ->
-                    if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else auto
-                SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
-                SourcePreference.AUTO -> auto
-            }
+            // Transitional single-source resolution (U1): the first enabled
+            // source; the merged feed (U4) replaces it. Zero sources: the list
+            // stays empty and nothing is queried.
+            val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
+            if (enabled.isEmpty()) return@launch
+            source = enabled.first()
             loadPage(append = false)
         }
     }

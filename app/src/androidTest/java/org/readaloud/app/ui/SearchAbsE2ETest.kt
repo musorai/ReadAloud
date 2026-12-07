@@ -222,7 +222,8 @@ class SearchAbsE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
-            preferredSource = SourcePreference.ABS_SERVER,
+            // Unified catalogue: discovery scope, not a default-source choice.
+            enabledSources = listOf("ABS_SERVER"),
         )
         FakeHolder.bookRepository.absDelegate = configuredRepo()
         goToSearch()

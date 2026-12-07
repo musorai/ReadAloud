@@ -40,11 +40,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.NarrationPreference
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.SourcePreference
 
 // Test tags follow the Phase 7 convention: screen.control
 object SettingsTags {
-    const val SOURCE_OPTION = "settings.source"
+    const val SOURCE_TOGGLE = "settings.sourceToggle"
     const val SPEED_OPTION = "settings.speed"
     const val SKIP_OPTION = "settings.skip"
     const val CACHE_OPTION = "settings.cache"
@@ -103,32 +105,49 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel(stringResource(R.string.settings_default_source))
-        // FlowRow, not a fixed Row: long labels ("Audiobookshelf") keep their
-        // natural width and wrap to a second line instead of breaking into
-        // three lines inside a squeezed chip.
-        ChipRow {
-            SourcePreferenceOption(
-                stringResource(R.string.settings_source_auto),
-                settings.preferredSource == SourcePreference.AUTO,
-            ) { viewModel.onPreferredSource(SourcePreference.AUTO) }
-            SourcePreferenceOption(
-                stringResource(R.string.search_source_librivox),
-                settings.preferredSource == SourcePreference.LIBRIVOX,
-            ) { viewModel.onPreferredSource(SourcePreference.LIBRIVOX) }
-            SourcePreferenceOption(
-                stringResource(R.string.search_source_akniga),
-                settings.preferredSource == SourcePreference.AKNINGA,
-            ) { viewModel.onPreferredSource(SourcePreference.AKNINGA) }
-            SourcePreferenceOption(
-                stringResource(R.string.search_source_abs),
-                settings.preferredSource == SourcePreference.ABS_SERVER,
-            ) { viewModel.onPreferredSource(SourcePreference.ABS_SERVER) }
-            SourcePreferenceOption(
-                stringResource(R.string.search_source_internet_archive),
-                settings.preferredSource == SourcePreference.INTERNET_ARCHIVE,
-            ) { viewModel.onPreferredSource(SourcePreference.INTERNET_ARCHIVE) }
-        }
+        SectionLabel(stringResource(R.string.settings_sources_title))
+        Text(
+            text = stringResource(R.string.settings_sources_summary),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // Source management (unified catalogue design 4.1): discovery
+        // enablement per source. The Audiobookshelf row's toggle is independent
+        // of the connection state below (design 4.2: discovery off is not
+        // disconnect) and needs a configured server to be eligible.
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_librivox),
+            tagSuffix = BookSource.LIBRIVOX.name,
+            enabled = DiscoveryScope.isEnabled(BookSource.LIBRIVOX, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.LIBRIVOX, it) },
+        )
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_internet_archive),
+            tagSuffix = BookSource.INTERNET_ARCHIVE.name,
+            enabled = DiscoveryScope.isEnabled(BookSource.INTERNET_ARCHIVE, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.INTERNET_ARCHIVE, it) },
+        )
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_akniga),
+            tagSuffix = BookSource.AKNINGA.name,
+            enabled = DiscoveryScope.isEnabled(BookSource.AKNINGA, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.AKNINGA, it) },
+        )
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_abs),
+            tagSuffix = BookSource.ABS_SERVER.name,
+            description = if (settings.absUrl.isNotBlank()) {
+                stringResource(R.string.settings_source_connected)
+            } else {
+                stringResource(R.string.settings_source_not_configured)
+            },
+            enabled = DiscoveryScope.isEnabled(BookSource.ABS_SERVER, settings),
+            toggleEnabled = settings.absUrl.isNotBlank(),
+            onToggle = { viewModel.onSourceToggled(BookSource.ABS_SERVER, it) },
+        )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -319,13 +338,35 @@ private fun ChipRow(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SourcePreferenceOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label) },
-        modifier = Modifier.testTag("${SettingsTags.SOURCE_OPTION}.$label"),
-    )
+private fun SourceToggleRow(
+    label: String,
+    tagSuffix: String,
+    enabled: Boolean,
+    toggleEnabled: Boolean,
+    description: String? = null,
+    onToggle: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (description != null) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+            enabled = toggleEnabled,
+            modifier = Modifier.testTag("${SettingsTags.SOURCE_TOGGLE}.$tagSuffix"),
+        )
+    }
 }
 
 /**

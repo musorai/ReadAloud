@@ -197,7 +197,7 @@ if [ "$C" = "NOTFOUND" ]; then
 fi
 tap_coords "$C"; sleep 3
 dump /tmp/s10.xml
-check "settings: rendered" "Default source" /tmp/s10.xml
+check "settings: rendered" "Audiobook sources" /tmp/s10.xml
 check_absent "settings: no bottom bar" 'text="Library"' /tmp/s10.xml
 check "settings: back arrow" 'content-desc="Back"' /tmp/s10.xml
 C=$(coords_of /tmp/s10.xml 'content-desc="Back"')

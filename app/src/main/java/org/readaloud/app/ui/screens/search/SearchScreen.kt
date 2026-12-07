@@ -65,6 +65,7 @@ object SearchTags {
     const val ENTITY_SECTION = "search.entitySection"
     const val ENTITY_CHIP = "search.entityChip"
     const val ENTITY_FAILURE = "search.entityFailure"
+    const val NO_SOURCES = "search.noSources"
     const val AUDIO_TYPE_CHIP_BAR = "search.audioTypeChipBar"
     const val AUDIO_TYPE_CHIP = "search.audioTypeChip"
 }
@@ -189,7 +190,16 @@ fun SearchScreen(
                 }
 
                 else -> {
-                    if (state.books.isEmpty() && state.status == SearchStatus.Success) {
+                    if (state.zeroSourcesEnabled) {
+                        // Design 4.3: a clear manage-sources state, not a spinner.
+                        Text(
+                            text = stringResource(R.string.search_no_sources),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .testTag(SearchTags.NO_SOURCES),
+                        )
+                    } else if (state.books.isEmpty() && state.status == SearchStatus.Success) {
                         Text(
                             text = stringResource(R.string.search_no_results),
                             style = MaterialTheme.typography.bodyMedium,

@@ -92,8 +92,6 @@
     <string name="downloads_pinned">Pinned</string>
 
     <!-- Settings -->
-    <string name="settings_default_source">Default source</string>
-    <string name="settings_source_auto">Auto</string>
     <string name="settings_languages">Preferred languages</string>
     <string name="settings_languages_all">All languages</string>
     <string name="settings_narration">Narration</string>
@@ -234,4 +232,9 @@
     <string name="search_audio_type_all">All audio</string>
     <string name="search_audio_type_audiobooks">Audiobooks</string>
     <string name="search_audio_type_podcasts">Podcasts</string>
+    <string name="settings_sources_title">Audiobook sources</string>
+    <string name="settings_sources_summary">Search and discover across your enabled catalogues.</string>
+    <string name="settings_source_connected">My library · Connected</string>
+    <string name="settings_source_not_configured">Not configured - set the server URL below</string>
+    <string name="search_no_sources">No audiobook sources enabled</string>
 </resources>

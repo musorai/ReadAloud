@@ -18,6 +18,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.EntityPageKind
@@ -134,7 +135,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
                 _uiState.update { it.copy(skipIntervalSeconds = settings.skipIntervalSeconds) }
-                loadNewReleases(settings.preferredSource)
+                loadNewReleases()
             }
         }
         // Phase 13: the Continue Your Series lane follows the followed-series set;
@@ -215,6 +216,15 @@ class HomeViewModel @Inject constructor(
             val defaultSource = resolveFeedSource()
             for (p in pinned) {
                 val source = p.query.source ?: defaultSource
+                if (source == null) {
+                    // Zero enabled sources: the pinned row stays empty, not loading.
+                    _uiState.update { s ->
+                        s.copy(pinnedShelves = s.pinnedShelves.map {
+                            if (it.search.id == p.id) it.copy(loading = false) else it
+                        })
+                    }
+                    continue
+                }
                 val result = runCatching {
                     bookRepository.search(
                         org.readaloud.app.domain.model.SearchQuery(
@@ -249,20 +259,13 @@ class HomeViewModel @Inject constructor(
         rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
     }
 
-    /** The feed source resolution shared by new releases and pinned reruns. */
-    private suspend fun resolveFeedSource(): BookSource {
-        val settings = settingsRepository.settings.first()
-        val autoResolved =
-            if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
-        return when (settings.preferredSource) {
-            SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
-            SourcePreference.AKNINGA -> BookSource.AKNINGA
-            SourcePreference.ABS_SERVER ->
-                if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
-            SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
-            SourcePreference.AUTO -> autoResolved
-        }
-    }
+    /**
+     * Transitional single-source resolution (unified catalogue phase U1): the
+     * first enabled source, or null when none is. Federated feeds replace it
+     * in U2/U4; the legacy preferred-source value is no longer consulted.
+     */
+    private suspend fun resolveFeedSource(): BookSource? =
+        DiscoveryScope.firstEnabled(settingsRepository.settings.first())
 
     private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
 
@@ -388,30 +391,26 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private var lastNewReleasesSource: SourcePreference? = null
+    private var lastFeedSources: List<BookSource>? = null
     private var lastExploreSource: BookSource? = null
 
-    private suspend fun loadNewReleases(preference: SourcePreference) {
-        if (preference == lastNewReleasesSource &&
-            !_uiState.value.newReleasesLoading &&
-            !_uiState.value.newReleasesError
-        ) {
+    private suspend fun loadNewReleases() {
+        val settings = settingsRepository.settings.first()
+        val sources = DiscoveryScope.enabledSources(settings)
+        if (sources == lastFeedSources && !_uiState.value.newReleasesError) {
             return
         }
-        lastNewReleasesSource = preference
+        lastFeedSources = sources
         _uiState.update { it.copy(newReleasesLoading = true) }
         recomputeShelves()
-        val settings = settingsRepository.settings.first()
-        val autoResolved =
-            if (Locale.getDefault().language == "ru") BookSource.AKNINGA else BookSource.LIBRIVOX
-        val source = when (preference) {
-            SourcePreference.LIBRIVOX -> BookSource.LIBRIVOX
-            SourcePreference.AKNINGA -> BookSource.AKNINGA
-            // Server feed only when configured; otherwise the AUTO rule applies.
-            SourcePreference.ABS_SERVER ->
-                if (settings.absUrl.isNotBlank()) BookSource.ABS_SERVER else autoResolved
-            SourcePreference.INTERNET_ARCHIVE -> BookSource.INTERNET_ARCHIVE
-            SourcePreference.AUTO -> autoResolved
+        val source = sources.firstOrNull()
+        if (source == null) {
+            // Zero enabled sources: the discovery lane hides (the Discover tab
+            // carries the manage-sources call to action); nothing is queried.
+            _uiState.update {
+                it.copy(newReleases = emptyList(), newReleasesLoading = false, newReleasesError = false)
+            }
+            return
         }
         loadExploreGenres(source)
         runCatching { bookRepository.getNewReleases(source) }
@@ -609,7 +608,7 @@ class HomeViewModel @Inject constructor(
 
     fun onRetryNewReleases() {
         viewModelScope.launch {
-            loadNewReleases(settingsRepository.settings.first().preferredSource)
+            loadNewReleases()
         }
     }
 

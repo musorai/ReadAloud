@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -48,9 +49,12 @@ class SettingsE2ETest {
     @Test
     fun allControlsRender() {
         goToSettings()
-        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Auto").assertExists()
-        // Internet Archive is a first-class default source, not an afterthought.
-        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Internet Archive").assertExists()
+        // Source management (unified catalogue design 4.1): one toggle per
+        // implemented source; the ABS toggle exists but needs a configured server.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.INTERNET_ARCHIVE").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
@@ -58,19 +62,25 @@ class SettingsE2ETest {
     }
 
     @Test
-    fun sourceSelectionPersists() {
+    fun sourceTogglePersists() {
+        // Default: every source enabled (empty stored list = all).
+        assertTrue(FakeHolder.settingsRepository.state.value.enabledSources.isEmpty())
         goToSettings()
-        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Akniga").performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.AKNINGA
+            FakeHolder.settingsRepository.state.value.enabledSources.isNotEmpty() &&
+                "AKNINGA" !in FakeHolder.settingsRepository.state.value.enabledSources
         }
-        assertEquals(SourcePreference.AKNINGA, FakeHolder.settingsRepository.state.value.preferredSource)
-        // The Internet Archive option selects and persists like the others.
-        composeRule.onNodeWithTag("${SettingsTags.SOURCE_OPTION}.Internet Archive").performClick()
+        // Re-enabling everything collapses back to the empty "all enabled" default.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.settingsRepository.state.value.preferredSource == SourcePreference.INTERNET_ARCHIVE
+            FakeHolder.settingsRepository.state.value.enabledSources.isEmpty()
         }
-        assertEquals(SourcePreference.INTERNET_ARCHIVE, FakeHolder.settingsRepository.state.value.preferredSource)
+        // The unconfigured ABS toggle stays disabled (design 4.1: discovery
+        // eligibility needs a configured server).
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").assertIsNotEnabled()
     }
 
     @Test
@@ -120,6 +130,8 @@ class SettingsE2ETest {
     @Test
     fun skipIntervalPersists() {
         goToSettings()
+        // The source-management rows grew the column; scroll into view first.
+        composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.10").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.10").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.skipIntervalSeconds == 10
@@ -129,6 +141,7 @@ class SettingsE2ETest {
     @Test
     fun cacheLimitPersists() {
         goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.5").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.5").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.cacheLimitBytes == 5_000_000_000L

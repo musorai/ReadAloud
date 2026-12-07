@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 import javax.inject.Inject
@@ -55,8 +57,28 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun onPreferredSource(preference: SourcePreference) {
-        viewModelScope.launch { settingsRepository.setPreferredSource(preference) }
+    /**
+     * Source management (unified catalogue design 4.1): discovery enablement
+     * per source. An empty stored list means "all enabled"; toggling writes
+     * an explicit list and collapses back to empty when everything eligible
+     * is on. Discovery enablement is independent of the ABS connection state.
+     */
+    fun onSourceToggled(source: BookSource, enabled: Boolean) {
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            val current = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (source.name !in current) current.add(source.name)
+            } else {
+                current.remove(source.name)
+            }
+            val next = if (current.toSet().containsAll(DiscoveryScope.eligibleNames(settings))) {
+                emptyList()
+            } else {
+                current
+            }
+            settingsRepository.setEnabledSources(next)
+        }
     }
 
     /** Toggle a language in the preferred set; empty set means all languages. */
