@@ -2,6 +2,15 @@
 
 Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases. Each phase ends with a working, testable state of the app. Within a phase, tasks are listed in dependency order.
 
+> **Superseded sections (2026-12-07):** the unified catalogue work
+> (`UNIFIED_DISCOVER_PLAN.md`, phases U1-U7, branch `feat/unified-discover`)
+> replaces the source-first assumptions in the phase records below: the
+> default-source setting, the per-source search routing and the single-source
+> Home discovery are retired. Where a phase below describes those, read the
+> "Unified Catalogue & Discover" section of `DESIGN.md` instead. The phase
+> records remain accurate history for everything else (providers, playback,
+> downloads, library, updates).
+
 ## Multilingual catalogue progress (2026-12-06)
 
 Branch `phase-10-multilingual`. The expansion is being built in the settled

@@ -108,17 +108,19 @@ check "home: bottom tab Home" 'text="Home"' /tmp/s1.xml
 check "home: bottom tab Library" 'text="Library"' /tmp/s1.xml
 check_absent "home: no Downloads tab" 'text="Downloads"' /tmp/s1.xml
 
-echo "=== Flow 2: Search tab ==="
-C=$(coords_of /tmp/s1.xml 'text="Search"')
+echo "=== Flow 2: Discover tab (unified catalogue) ==="
+C=$(coords_of /tmp/s1.xml 'text="Discover"')
 tap_coords "$C"; sleep 3
 dump /tmp/s2.xml
-# Compact top bar: source dropdown visible, field hidden behind the search icon
-check "search: source dropdown" 'text="LibriVox"' /tmp/s2.xml
-check "search: genre chip Drama" 'text="Drama"' /tmp/s2.xml
+# The top bar no longer carries a source dropdown: sources are enabled in
+# Settings and the query composes them. The federated genre chip bar is the
+# browse landing.
+check "discover: genre chip Drama" 'text="Drama"' /tmp/s2.xml
+check "discover: all-sources facet chip" 'text="All sources"' /tmp/s2.xml
 C=$(topmost_coords_of /tmp/s2.xml 'content-desc="Search"')
 tap_coords "$C"; sleep 2
 dump /tmp/s2.xml
-check "search: field label after open" "Search audiobooks" /tmp/s2.xml
+check "discover: field label after open" "Search audiobooks" /tmp/s2.xml
 
 echo "=== Flow 3: book detail ==="
 C=$(coords_of /tmp/s2.xml 'text="Search audiobooks"')
@@ -127,6 +129,8 @@ $ADB shell input text "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
 wait_for "Count of Monte Cristo" /tmp/s3.xml 25 || dump /tmp/s3.xml
 check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" /tmp/s3.xml
+# Availability-first: the results header offers the explicit expansion.
+check "discover: availability-first mode chip" "Available audiobooks" /tmp/s3.xml
 C=$(coords_of /tmp/s3.xml 'text="Count of Monte Cristo"')
 tap_coords "$C"
 wait_for "Count of Monte Cristo" /tmp/s4.xml 15 || dump /tmp/s4.xml
@@ -256,30 +260,34 @@ if curl -s -o /dev/null http://localhost:13378/; then
   C=$(coords_of /tmp/s15.xml 'text="Connect"'); tap_coords "$C"; sleep 4
   scroll_until_found "Connected to" /tmp/s16.xml 5
   check "abs: connected" "Connected to" /tmp/s16.xml
-  # Browse check without the fragile top bar: make the server the preferred
-  # source via the settings chip, then read Home's new-releases feed, which
-  # resolves to the server's recently-added items. The chip section sits near
-  # the top, so scroll back up first.
+  # The default-source chip is retired (unified catalogue): a configured
+  # server joins the discovery scope automatically. Prove it through the
+  # source facet dialog on Discover, which lists eligible sources only.
   scroll_to_top
   sleep 1
   dump /tmp/s16.xml
-  C=$(coords_of /tmp/s16.xml 'text="Audiobookshelf"')
+  C=$(coords_of /tmp/s16.xml 'text="Discover"')
+  if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
+  dump /tmp/s17.xml
+  C=$(coords_of /tmp/s17.xml 'text="All sources"')
   if [ "$C" = "NOTFOUND" ]; then
-    echo "FAIL: abs: preferred-source chip not found"; FAIL=$((FAIL+1))
+    echo "FAIL: abs: source facet chip not found"; FAIL=$((FAIL+1))
   else
     tap_coords "$C"; sleep 2
     dump /tmp/s17.xml
-    C=$(coords_of /tmp/s17.xml 'content-desc="Back"')
-    if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; fi
-    dump /tmp/s17.xml
-    C=$(coords_of /tmp/s17.xml 'text="Home"')
-    if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 4; fi
-    dump /tmp/s18.xml
-    # Live browse/play/copy against the real server is the manual register's
-    # job (uiautomator cannot reliably drive the Compose top bar); here we
-    # prove the release build survives the source change and Home renders.
-    check "abs: home renders after source change" "New releases" /tmp/s18.xml
+    check "abs: server eligible in source facet" "Audiobookshelf" /tmp/s17.xml
+    C=$(coords_of /tmp/s17.xml 'text="Done"')
+    [ "$C" = "NOTFOUND" ] && C=$(coords_of /tmp/s17.xml 'content-desc="Back"')
+    tap_coords "$C"; sleep 1
   fi
+  dump /tmp/s18.xml
+  C=$(coords_of /tmp/s18.xml 'text="Home"')
+  if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 4; fi
+  dump /tmp/s18.xml
+  # Live browse/play/copy against the real server is the manual register's
+  # job (uiautomator cannot reliably drive the Compose top bar); here we
+  # prove the release build survives the source configuration and Home renders.
+  check "abs: home renders after configuration" "New releases" /tmp/s18.xml
 else
   echo "SKIP: no local Audiobookshelf server on :13378"
 fi

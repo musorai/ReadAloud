@@ -311,4 +311,5 @@
     <string name="detail_available_recordings">Available recordings</string>
     <string name="entity_series">Series</string>
     <string name="entity_series_count">%1$d books</string>
+    <string name="discover_cached_results">Showing cached results - the device is offline.</string>
 </resources>

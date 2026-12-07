@@ -24,6 +24,14 @@ ReadAloud is an Android app for searching and playing audiobooks from LibriVox (
 
 ## Data Sources
 
+The app's catalogue is unified (v0.1.0, `UNIFIED_DISCOVER_DESIGN.md` rev 2):
+there is no default source. Sources are discovery targets managed in Settings
+("Audiobook sources"): an empty enablement list means all eligible sources,
+the private Audiobookshelf server is eligible only when configured, and every
+discovery query composes the enabled sources (federated, with per-source
+outcomes). The sections below describe each provider's API; the unified
+catalogue section describes how they compose.
+
 ### LibriVox (English)
 **API:** Official REST API at `librivox.org/api/`
 
@@ -87,6 +95,70 @@ data class AknigaBook(
     val items: List<AudioItem> // from ajax/b response
 )
 ```
+
+## Unified Catalogue & Discover (v0.1.0)
+
+The full design lives in `UNIFIED_DISCOVER_DESIGN.md` (rev 2) and the
+implementation plan in `UNIFIED_DISCOVER_PLAN.md`; this section records the
+shipped behaviour.
+
+**Source management (replaces the default source).** Settings > "Audiobook
+sources" toggles discovery per source. An empty enablement list means all
+eligible sources (lenient migration default); the private Audiobookshelf
+server is eligible only when a URL is configured. Discovery never sends a
+request to a disabled source; existing downloads, personal history and active
+playback are retained when a source is disabled. Turning discovery off leaves
+the server connection and copy destination intact.
+
+**Federated queries.** One discovery query composes the enabled sources:
+bounded async fan-out with a per-source timeout, round-robin merge, dedupe by
+workKey (verified) then recording identity, and a per-source outcome
+(OK / FAILED / OFFLINE / TIMED_OUT / UNSUPPORTED). Partial results name the
+unavailable sources and offer retry; an all-failed query is an error, distinct
+from zero matches; a query scoped to disabled sources is explained with a
+manage-sources action and never silently broadened. Offline results are marked
+cached.
+
+**Availability-first discovery.** Ordinary search, browse and playable Home
+lanes carry available recordings only. Metadata-only works appear exclusively
+under the explicit expanded mode.
+
+**Expanded discovery (per-query consent).** The [Expanded discovery] mode is
+taken only by an explicit action (results header or the no-match state); it is
+never automatic, including when a source fails. The first expanded use shows a
+one-time disclosure; a personal-only scope must be explicitly confirmed before
+anything leaves the device. The external search (Open Library) receives the
+query text only - never server addresses, credentials, catalogue data or
+listening history. Available matches stay first; metadata-only works live in a
+separate labelled section and open a work page with no playback affordances.
+Availability is three-state (available / none in your enabled sources / check
+incomplete); a failed check is never unavailability, and nothing claims a work
+"does not exist" globally.
+
+**Tracked availability.** The work page's Track action stores the verified
+work identity. A bounded scanner recheck (at most ten works per run, within the
+existing update scan) emits one deduplicated AVAILABILITY_FOUND event per
+(work, recording) under the existing feed, mute and notification rules;
+rescans never repeat, history never floods, and recording progress never
+transfers to a tracked work.
+
+**Entity pages and work grouping.** Entity pages stay provider-scoped (no
+implied identity across providers without verification); author pages expose
+the series their books carry. Book detail lists other recordings of the SAME
+verified work (enrichment EXACT workKey) as explicit availability options;
+same title/author alone never groups. Mirrors and alternates stay distinct,
+and each row opens its own recording.
+
+**Saved searches v2.** A saved query stores the effective semantics: text,
+scope (null = all enabled at run time, explicit scopes intersect enablement
+and are explained), genres, language facet, narration/duration/listening
+facets, sort and discovery mode. Legacy saves decode to available-only.
+Pinned Home shelves rerun the same query through the federated path and never
+show metadata-only works.
+
+**Migration policy.** Room versions 1->9 are additive; the walk is covered by
+Migration2To3Test. Prior recording IDs, follows, saved queries, bookmarks,
+progress, downloads, credentials and destination preferences are retained.
 
 ## Audiobookshelf Integration (implemented in v0.0.12; API surface re-verified 2026-12-06)
 
@@ -375,20 +447,31 @@ enum class BookSource { LIBRIVOX, AKNINGA }
 
 ## UI Screens
 
-### 1. Search Screen
-- Compact top bar (no standalone rows above the list): source dropdown
-  (LibriVox / akniga.org), sort menu (Newest / Title / Author, browse lists
-  only - text queries keep relevance order; choice persisted), and a search
-  icon that morphs the top bar into the query field (X closes and returns to
-  the unfiltered browse list)
-- Genre/section chip bar (multi-select, source-specific)
-- Search results list with:
-  - Cover art thumbnail
-  - Title, author
-  - Genre/tag
-  - Bookmark icon
-- Pull-to-refresh
-- Pagination (infinite scroll or load more)
+### 1. Discover Screen (the unified catalogue; route still "search")
+- Compact top bar: a search icon morphs it into the query field (X closes and
+  returns to the unfiltered browse list; submit and close record recent
+  queries). No source dropdown: sources are enabled in Settings and the query
+  composes them (save-search and settings actions remain).
+- Federated results: one query fans out to the enabled sources (bounded async,
+  per-source timeout), merges round-robin with workKey-then-recording dedupe,
+  and keeps per-source provenance on every row.
+- Coverage honesty: a partial result names the unavailable sources with retry;
+  an all-failed query is an error, distinct from zero matches; a scoped-to-
+  disabled query is explained with a manage-sources action, never broadened;
+  offline results are marked cached; cached discovery never claims live.
+- Facet chips (transient, resettable, never blocking): source scope, language
+  (preferred / all / selected), and a filter sheet (sort, narration, duration,
+  listening status, genres). Local facets state their coverage.
+- Type tabs (All / Books / Authors / Series / Narrators / Genres) narrow the
+  displayed groups, never the providers.
+- Browse landing (no query): the federated genre chip bar - the vocabulary
+  union across enabled sources.
+- Discovery mode header on text queries: [Available audiobooks] [Expanded
+  discovery]. Expanded mode is an explicit per-query action (one-time
+  disclosure; personal-only scope confirmed first) and adds a labelled
+  metadata-only section; switching back removes it with one action.
+- Results list rows: cover art, title, author, genre/tag, bookmark icon;
+  pagination via load-more.
 
 ### 2. Book Detail Screen
 - Large cover art
@@ -402,6 +485,16 @@ enum class BookSource { LIBRIVOX, AKNINGA }
   - Play (starts from beginning or resume)
   - Bookmark toggle
   - Download all
+- Available recordings (v0.1.0): other recordings of the SAME verified work
+  (enrichment EXACT workKey) across the enabled sources, listed with
+  language / narrator / duration / source; tapping one opens that recording
+  explicitly. Same title/author alone never groups; nothing transfers between
+  recordings. The server copy stays linked through the existing copy records.
+- Metadata-only work page (v0.1.0): expanded-discovery works open a page with
+  identity, provenance, three-state availability (available / none in your
+  sources / check incomplete), Check availability, Find audiobook and Track
+  availability actions - and no play, resume, download, copy, narrator,
+  duration or progress affordances.
 
 ### 3. Player Screen
 - Album art / cover display
@@ -435,23 +528,26 @@ enum class BookSource { LIBRIVOX, AKNINGA }
 sealed class Screen {
     // Bottom-bar tabs
     object Home : Screen()       // start destination
-    object Search : Screen()
+    object Search : Screen()     // labelled "Discover"
     object Library : Screen()    // "All" + "Downloaded" tabs inside
     // Pushed flows (no bottom bar interaction)
     data class BookDetail(val bookId: String, val source: BookSource) : Screen()
     data class Player(val bookId: String, val source: BookSource) : Screen()
+    data class Work(val workKey: String, val title: String, ...) : Screen()
     object Settings : Screen()
 }
 ```
 
-Bottom navigation bar: **Home / Search / Library**. Downloads management lives
-inside Library's "Downloaded" tab (no separate tab).
+Bottom navigation bar: **Home / Discover / Library**. Downloads management
+lives inside Library's "Downloaded" tab (no separate tab).
 
-- **Home**: hero card for the current/last-played book (cover, title, chapter,
-  seek, skip, play/pause - lock-screen-style controls), "Continue listening"
-  list (books with a saved position, auto-dropped near the end), "New releases"
-  for the preferred source (the LibriVox feed is curated to books carrying cover
-  art - newest uploads are mostly in-progress projects without covers).
+- **Home**: lane stack (v0.1.0 shelf model): Continue Listening (personal,
+  source-independent), Recently Available (federated browse merge across the
+  enabled sources), Recommended (pure engine over accessible catalogue and
+  personal history), Continue Your Series, following lanes and pinned saved
+  searches. Each lane carries independent state; one failed remote lane never
+  hides the others. The mini-player is the control surface for the current
+  book. Metadata-only works never populate a playable lane.
 - **Tab semantics**: tapping a tab on the back stack pops everything above it
   (tab state survives); tapping a non-stacked tab pops pushed flows above the
   last visited tab and pushes the new tab. Implemented with explicit
@@ -502,10 +598,14 @@ data class PlaybackPositionEntity(
 ```
 
 ### DataStore (Settings)
-- Preferred source (default: system language)
-- Download size limit
-- Auto-cleanup enabled/disabled
-- Playback speed preference
+- Audiobook sources: per-source discovery enablement (empty list = all
+  eligible; the private server is eligible only when configured). The retired
+  "preferred source" value is kept only for lenient legacy decoding.
+- Discovery facets and sorts (browse sort, language preference)
+- Enrichment opt-in (metadata matching; default off - nothing leaves the
+  device while off) and the expanded-discovery disclosure record
+- Download size limit, auto-cleanup, playback speed preference
+- Update notifications (master switch, muted types, digest cadence)
 
 ## Error Handling
 

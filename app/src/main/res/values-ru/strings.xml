@@ -313,4 +313,5 @@
     <string name="detail_available_recordings">Доступные записи</string>
     <string name="entity_series">Серии</string>
     <string name="entity_series_count">%1$d книг</string>
+    <string name="discover_cached_results">Показаны кэшированные результаты - устройство офлайн.</string>
 </resources>

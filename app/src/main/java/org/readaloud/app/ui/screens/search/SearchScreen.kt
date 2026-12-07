@@ -87,6 +87,7 @@ object SearchTags {
     const val SCOPE_NOTE = "search.scopeNote"
     const val MANAGE_SOURCES = "search.manageSources"
     const val COVERAGE_NOTE = "search.coverageNote"
+    const val CACHE_NOTE = "search.cacheNote"
     const val SEE_ALL_BOOKS = "search.seeAllBooks"
     const val FILTER_ADVANCED = "search.filterAdvanced"
     const val FILTER_SHEET = "search.filterSheet"
@@ -1086,7 +1087,9 @@ private fun FederatedBanner(
             it.status == org.readaloud.app.domain.model.SourceStatus.OFFLINE
     }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
-    if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage) return
+    if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
+        !state.resultsCached
+    ) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1106,6 +1109,16 @@ private fun FederatedBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.local"),
+            )
+        }
+        if (state.resultsCached) {
+            // Offline honesty (design 7.4): cached results are marked, never
+            // labelled confirmed live.
+            Text(
+                text = stringResource(R.string.discover_cached_results),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(SearchTags.CACHE_NOTE),
             )
         }
         if (failures.isNotEmpty()) {

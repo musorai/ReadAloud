@@ -358,6 +358,26 @@ class DiscoveryFederationTest {
     }
 
     @Test
+    fun offlineResultsAreMarkedCached() = runTest {
+        // Design 7.4: cached discovery is marked appropriately - never
+        // labelled confirmed live.
+        val books = StubBookRepository()
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+        val unified = UnifiedDiscoveryRepository(
+            books, StubEntityRepository(),
+            SettingsRepositoryImpl(newDataStore(AppSettings())),
+            object : NetworkMonitor {
+                override val isOnline = flowOf(false)
+                override fun isCurrentlyOnline(): Boolean = false
+                override fun isOnWifi(): Boolean = false
+            },
+            StubPlaybackRepository(),
+        )
+        val results = unified.search(DiscoveryQuery(text = "t"))
+        assertTrue(results.cached)
+    }
+
+    @Test
     fun entityFanoutMergesRefsFromSupportingSources() = runTest {
         val entities = StubEntityRepository()
         entities.supported = setOf(BookSource.ABS_SERVER)

@@ -235,6 +235,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Work grouping | Verified same-work recordings (enrichment workKey) list as availability options; tapping selects that recording explicitly; unverified same-title never groups | AvailableRecordingsE2ETest (2 tests) | L1 |
 | Entity pages | The author page exposes the series the provider attributes to its books | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Find Book | Find Book runs the unified search; the no-match state offers expanded discovery (never automatic) | Existing series Find Book tests + ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
+| Offline | Cached discovery is marked, never labelled confirmed live | DiscoveryFederationTest.offlineResultsAreMarkedCached | unit |
 
 **Phase 11 - Home shelves:**
 

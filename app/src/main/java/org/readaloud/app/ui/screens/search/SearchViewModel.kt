@@ -99,6 +99,8 @@ data class SearchUiState(
     val genreOptions: List<Pair<String, String>> = emptyList(),
     /** Local facets filtered the merged page (design 5.3 coverage honesty). */
     val localFacetCoverage: Boolean = false,
+    /** Results served from cache while offline; never labelled confirmed live. */
+    val resultsCached: Boolean = false,
     /** Filter-sheet facets (design 5.3); defaults mean "no filter". */
     val durationFacet: org.readaloud.app.domain.model.DurationFacet =
         org.readaloud.app.domain.model.DurationFacet.ANY,
@@ -761,6 +763,7 @@ class SearchViewModel @Inject constructor(
                     scopeNote = null,
                     coverageNote = null,
                     localFacetCoverage = false,
+                    resultsCached = false,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
                 )
@@ -785,6 +788,7 @@ class SearchViewModel @Inject constructor(
                     coverageNote = results.coverageNote,
                     entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
                     localFacetCoverage = results.localFacetCoverage,
+                    resultsCached = results.cached,
                     canLoadMore = results.hasMore,
                     isLoadingMore = false,
                 )
