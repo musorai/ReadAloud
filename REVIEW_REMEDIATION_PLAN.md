@@ -710,7 +710,11 @@ decision, 7 December 2026).
    load-more uses the query and page of the results on screen. Per-source
    cursors come from `SourcePage.nextCursor` (F5.0); the merged list is
    re-sorted in the ViewModel on append and de-duplicated by `workKey`
-   across pages.
+   across pages. Since F7.0 a cancelled search no longer writes Error or
+   resets `isLoadingMore`/`expandedLoading` (`catching` rethrows
+   cancellation), so `launchSearch {}` resets both in a `finally` block.
+   F7.0 and F7.3-F7.10 merge together (lane 4 folds the F7.0 review fixes
+   into its second package).
 3. **Expanded consent (H18, B10).** Store the expanded text; any user text
    change or closing search resets the mode to AVAILABLE. Rerunning an
    expanded saved search sets the text and the expanded mode together, so it
