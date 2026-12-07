@@ -3,7 +3,7 @@
 **Date:** 7 December 2026
 **Design:** `../UNIFIED_DISCOVER_DESIGN.md` (revision 2, availability-first confirmed)
 **Status:** For review; no code changes yet
-**Branch pattern:** one phase per branch, each shipping as its own release for owner testing (the established 0.0.13-0.0.17 pattern)
+**Branch pattern (owner decision 2026-12-07):** all phases land on one branch with per-phase commits; a single release at the end
 
 ## 0. Confirmed decisions and review assumptions
 
