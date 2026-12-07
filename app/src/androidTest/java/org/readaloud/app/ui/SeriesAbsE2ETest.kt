@@ -213,6 +213,31 @@ class SeriesAbsE2ETest {
     }
 
     @Test
+    fun removedFinishedRecordingKeepsItsSeriesPageState() {
+        // Continue-listing removal design 4.2 (UNCHANGED by contract): the
+        // series detail page shows recording state, not list membership - a
+        // removed FINISHED recording keeps its Finished indicator.
+        val book = Book(id = "li1", source = BookSource.ABS_SERVER, title = "Part One", author = "Author One")
+        val now = System.currentTimeMillis()
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book,
+                position = PlaybackPosition(
+                    "li1", BookSource.ABS_SERVER, "li1-ch1", 60_000, now, removedAt = now,
+                ),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        openSeriesPageFromBookDetail()
+        composeRule.waitUntil(timeoutMillis = 15000) {
+            composeRule.onAllNodesWithText("Finished").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
     fun completionIsPerRecordingAndReadElsewhereIsReversible() {
         // Seed a finished recording (per-recording completion, never fabricated).
         val book = Book(id = "li1", source = BookSource.ABS_SERVER, title = "Part One", author = "Author One")

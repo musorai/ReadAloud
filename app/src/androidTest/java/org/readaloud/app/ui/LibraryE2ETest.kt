@@ -1,6 +1,7 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -113,6 +114,66 @@ class LibraryE2ETest {
         composeRule.onNodeWithTag(LibraryTags.PROGRESS).assertExists()
         // Chapter label is inside a clickable Row (merged tree absorbs inner tags)
         composeRule.onNodeWithTag(LibraryTags.CHAPTER_LABEL, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun removedBookLosesContinueInfoButKeepsMembership() {
+        // Continue-listing removal design 4.2: the Library rows merge filters
+        // removed books' continue info; membership from a bookmark/download
+        // keeps the row listed (design 2.1: it loses the continue sort key
+        // and sorts down with the non-continue rows).
+        val removedPosition = PlaybackPosition(
+            bookId = book1.id,
+            bookSource = book1.source,
+            chapterId = "${book1.id}-ch2",
+            positionMs = 60_000,
+            updatedAt = System.currentTimeMillis(),
+            removedAt = System.currentTimeMillis(),
+        )
+        val activePosition = PlaybackPosition(
+            bookId = book2.id,
+            bookSource = book2.source,
+            chapterId = "${book2.id}-ch1",
+            positionMs = 30_000,
+            updatedAt = System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(book1, removedPosition, 1, 3, 0.4f, isFinished = false),
+            ContinueItem(book2, activePosition, 0, 3, 0.2f, isFinished = false),
+        )
+        FakeHolder.playbackRepository.seedPosition(removedPosition)
+        FakeHolder.playbackRepository.seedPosition(activePosition)
+        seedBookmark(book1)
+        seedDownload(book1)
+        goToLibrary()
+        // book1's row stays (bookmark + download) without continue info;
+        // book2's row keeps its progress - exactly one PROGRESS node.
+        composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag(LibraryTags.DOWNLOAD_BADGE).assertExists()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag(LibraryTags.PROGRESS).fetchSemanticsNodes().size == 1
+        }
+    }
+
+    @Test
+    fun removedBookWithoutMembershipLeavesTheList() {
+        // A removed book with neither bookmark nor download leaves the
+        // Library list entirely until restored or replayed (design 2.1).
+        val removedPosition = PlaybackPosition(
+            bookId = book1.id,
+            bookSource = book1.source,
+            chapterId = "${book1.id}-ch2",
+            positionMs = 60_000,
+            updatedAt = System.currentTimeMillis(),
+            removedAt = System.currentTimeMillis(),
+        )
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(book1, removedPosition, 1, 3, 0.4f, isFinished = false),
+        )
+        FakeHolder.playbackRepository.seedPosition(removedPosition)
+        goToLibrary()
+        composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").assertDoesNotExist()
+        composeRule.onNodeWithTag(LibraryTags.EMPTY).assertExists()
     }
 
     @Test

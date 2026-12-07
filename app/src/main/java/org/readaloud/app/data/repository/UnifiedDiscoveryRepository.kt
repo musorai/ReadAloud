@@ -169,6 +169,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
             DurationFacet.ANY -> Unit
         }
         if (query.listening != ListeningFacet.ANY) {
+            // Design 4.2 (UNCHANGED by contract): the listening facet reflects
+            // true listening state - removal must not flip a book's
+            // started/finished classification.
             val started = playbackRepository.observeAllPositions().first()
                 .map { "${it.bookSource.name}:${it.bookId}" }.toSet()
             val finished = playbackRepository.observeContinueListening(includeFinished = true).first()

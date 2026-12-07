@@ -108,6 +108,9 @@ class SeriesDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 booksFlow,
+                // Design 4.2 (UNCHANGED by contract): per-volume progress/
+                // finished state is recording state, not list membership -
+                // removed books keep their series-page state.
                 playbackRepository.observeContinueListening(includeFinished = true),
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),

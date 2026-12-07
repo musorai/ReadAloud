@@ -188,6 +188,40 @@ class ContinueSeriesE2ETest {
     }
 
     @Test
+    fun removedFinishedInstalmentStaysFinishedForThePlanner() {
+        // Continue-listing removal design 4.2 (UNCHANGED by contract): the
+        // planner's finished set sees removed books - a removed FINISHED
+        // instalment IS finished; excluding it would re-plan it as "the next
+        // instalment" (the review's re-appearance bug).
+        configureAbs()
+        wireEntitySearch()
+        val book1 = Book(id = "li1", source = BookSource.ABS_SERVER, title = "Volume One", author = "Author One")
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book1,
+                position = PlaybackPosition(
+                    "li1", BookSource.ABS_SERVER, "li1-ch1", 60_000, System.currentTimeMillis(),
+                    removedAt = System.currentTimeMillis(),
+                ),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        seedFollow()
+
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li2")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        // The plan still points at volume 2; the removed volume 1 stays out.
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li2").assertExists()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1").assertDoesNotExist()
+    }
+
+    @Test
     fun currentBookSuppressesItsSeriesLane() {
         configureAbs()
         wireEntitySearch()

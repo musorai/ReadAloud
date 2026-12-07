@@ -136,8 +136,12 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // Continue-listing removal design 4.2: the observations stay
+            // UNFILTERED (listening history is never erased); the list
+            // surfaces filter. This collector is one of the two filtering
+            // list surfaces (the other is the Library rows merge).
             playbackRepository.observeContinueListening().collect { items ->
-                _uiState.update { it.copy(continueItems = items) }
+                _uiState.update { it.copy(continueItems = items.filter { it.position.removedAt == null }) }
                 recomputeShelves()
             }
         }
@@ -168,6 +172,9 @@ class HomeViewModel @Inject constructor(
         }
         // Finished recordings suppress re-recommendation; the current book and
         // the language/dismiss preferences feed the engine's signals.
+        // Design 4.2 (UNCHANGED by contract): a removed FINISHED book stays
+        // finished - the suppression set keeps seeing removed books, else a
+        // removed book would be re-recommended or re-planned.
         viewModelScope.launch {
             playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
                 finishedKeys = items.filter { it.isFinished }
@@ -177,6 +184,9 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            // Design 4.2 (UNCHANGED by contract): the current-book key sees
+            // removed books - a removed book still playing must keep
+            // suppressing its series lane.
             playbackRepository.observeAllPositions().collect { positions ->
                 lastCurrentKey = positions.maxByOrNull { it.updatedAt }
                     ?.let { "${it.bookSource.name}:${it.bookId}" }
@@ -332,6 +342,9 @@ class HomeViewModel @Inject constructor(
                 else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
             }.getOrNull()
         }
+        // Design 4.2 (UNCHANGED by contract): the planner's finished set and
+        // current book key see removed books - a removed finished instalment
+        // IS finished (excluding it would re-plan it as "the next instalment").
         val finished = playbackRepository.observeContinueListening(includeFinished = true).first()
             .filter { it.isFinished }
             .map { ContinueSeriesPlanner.bookKey(it.book) }
@@ -549,6 +562,11 @@ class HomeViewModel @Inject constructor(
             // Recommendation candidates: the accessible catalogue already in
             // state (new releases feed + personal history). The engine is pure;
             // no fetch happens per render.
+            // Design 4.2 classification (ACCEPTED, plan review finding 12):
+            // candidates ride the lane collector's removal filter, so a removed
+            // book is not re-recommended; the completedKeys/lastCurrentKey
+            // suppression is unchanged (a removed FINISHED book stays
+            // suppressed through it).
             val recCandidates = (s.newReleases + s.continueItems.map { it.book })
                 .distinctBy { org.readaloud.app.domain.model.RecommendationEngine.key(it) }
             val recommendations = if (recCandidates.isEmpty()) {

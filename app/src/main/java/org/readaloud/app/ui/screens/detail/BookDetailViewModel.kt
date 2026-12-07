@@ -247,6 +247,10 @@ class BookDetailViewModel @Inject constructor(
             _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null) }
             runCatching { bookRepository.getBookDetails(bookId, source) }
                 .onSuccess { details ->
+                    // Design 4.2 (UNCHANGED by contract): the detail page does
+                    // not reflect trash state; playing from it restores the
+                    // book (the play-start choke point), so resume info keeps
+                    // seeing removed books.
                     val position = playbackRepository.getPosition(bookId, source)
                     _uiState.update {
                         it.copy(

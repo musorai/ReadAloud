@@ -398,6 +398,39 @@ class DiscoveryFederationTest {
     }
 
     @Test
+    fun removedFinishedBookKeepsItsFacetClassification() = runTest {
+        // Continue-listing removal design 4.2 (UNCHANGED by contract): the
+        // discovery listening facet reflects true listening state - removal
+        // must not flip a book's classification (no COMPLETED -> IN_PROGRESS).
+        val playback = StubPlaybackRepository()
+        val (discovery, books) = newRepo(playback = playback)
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)),
+        )
+        val removedFinished = org.readaloud.app.domain.model.PlaybackPosition(
+            bookId = "a", bookSource = BookSource.LIBRIVOX, chapterId = "a-ch1",
+            positionMs = 2000, updatedAt = 2, removedAt = 3,
+        )
+        playback.positions = listOf(removedFinished)
+        playback.continueItems = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = book("a", BookSource.LIBRIVOX),
+                position = removedFinished,
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        fun ids(facet: org.readaloud.app.domain.model.ListeningFacet) = kotlinx.coroutines.runBlocking {
+            discovery.search(DiscoveryQuery(text = "t", listening = facet)).books.map { it.id }
+        }
+        assertEquals(listOf("a"), ids(org.readaloud.app.domain.model.ListeningFacet.COMPLETED))
+        assertEquals(emptyList<String>(), ids(org.readaloud.app.domain.model.ListeningFacet.IN_PROGRESS))
+        assertEquals(emptyList<String>(), ids(org.readaloud.app.domain.model.ListeningFacet.NOT_STARTED))
+    }
+
+    @Test
     fun sortsPlaceUnknownAfterKnownConsistently() = runTest {
         val (discovery, books) = newRepo()
         books.searchResults = mapOf(

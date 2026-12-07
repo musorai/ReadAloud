@@ -112,7 +112,13 @@ class LibraryViewModel @Inject constructor(
                     sortKey = 0,
                 )
             }
-            continueItems.forEach { c ->
+            // Continue-listing removal design 4.2: the continue merge filters
+            // removed books (the second of the two filtering list surfaces).
+            // A removed+downloaded/bookmarked book keeps its row from the
+            // downloads/bookmarks loop above/below - without continue progress
+            // and without the continue sort key (design 2.1 reorder); a
+            // removed book with neither leaves the list until restored.
+            continueItems.filter { it.position.removedAt == null }.forEach { c ->
                 val key = c.book.source.name + ":" + c.book.id
                 val existing = byKey[key]
                 byKey[key] = if (existing != null) {

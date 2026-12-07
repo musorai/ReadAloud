@@ -19,21 +19,29 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.service.PlaybackService
+import org.readaloud.app.service.PlaybackSessionHolder
 import javax.inject.Inject
 
 /**
  * Shell-level mini-player state (activity-scoped, survives tab switches).
  *
- * Book identity comes from the most recent saved position; live playback state
+ * Book identity (continue-listing removal design 4.5): while a session is
+ * live it comes from the [PlaybackSessionHolder] - the session's book,
+ * regardless of removal state (the position table's most-recent row would
+ * flip to the second book the moment the session's book is removed). With no
+ * live session the fallback is the most recent NON-removed position, so a
+ * removed book is never resurrected into the mini-player. Live playback state
  * is polled from a MediaController connected to PlaybackService. When the
  * service queue is empty (e.g. fresh app start) and the user presses play,
- * the last book is restarted from its saved position.
+ * the resolved book is restarted from ITS saved position - identity and
+ * position from one source, no mix-ups.
  */
 @HiltViewModel
 class MiniPlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playbackRepository: PlaybackRepository,
     private val bookRepository: BookRepository,
+    private val playbackSessionHolder: PlaybackSessionHolder,
 ) : ViewModel() {
 
     data class MiniPlayerState(
@@ -55,23 +63,37 @@ class MiniPlayerViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            playbackRepository.observeAllPositions().collect { positions ->
-                val latest = positions.maxByOrNull { it.updatedAt }
-                if (latest == null) {
-                    _state.update { MiniPlayerState() }
-                } else {
-                    val book = bookRepository.getCachedBook(latest.bookId, latest.bookSource)
-                    _state.update {
-                        it.copy(
-                            hasBook = true,
-                            bookId = latest.bookId,
-                            source = latest.bookSource,
-                            title = book?.title.orEmpty(),
-                            coverUrl = book?.coverUrl,
-                        )
+            kotlinx.coroutines.flow
+                .combine(playbackSessionHolder.current, playbackRepository.observeAllPositions()) { session, positions ->
+                    if (session != null) {
+                        // Live session: the session's book, even if removed
+                        // (design 4.4: removing the playing book does not
+                        // stop it, and the mini-player keeps showing it).
+                        session.bookId to session.source
+                    } else {
+                        // Fallback: the most recent NON-removed position.
+                        positions.filter { it.removedAt == null }
+                            .maxByOrNull { it.updatedAt }
+                            ?.let { it.bookId to it.bookSource }
                     }
                 }
-            }
+                .collect { resolved ->
+                    if (resolved == null) {
+                        _state.update { MiniPlayerState() }
+                    } else {
+                        val (bookId, source) = resolved
+                        val book = bookRepository.getCachedBook(bookId, source)
+                        _state.update {
+                            it.copy(
+                                hasBook = true,
+                                bookId = bookId,
+                                source = source,
+                                title = book?.title.orEmpty(),
+                                coverUrl = book?.coverUrl,
+                            )
+                        }
+                    }
+                }
         }
         viewModelScope.launch {
             runCatching {
@@ -109,9 +131,12 @@ class MiniPlayerViewModel @Inject constructor(
         val source = state.source ?: return
         val c = controller
         if (c == null || c.mediaItemCount == 0) {
-            // No queue (fresh start): restart the last book from its position
+            // No queue (fresh start): restart the resolved book from ITS saved
+            // position - identity and position from the same source (design
+            // 4.5: no identity/position mix-ups). Starting playback restores a
+            // removed book at the play-start choke point (design 4.4).
             viewModelScope.launch {
-                val pos = playbackRepository.getMostRecentPosition()
+                val pos = playbackRepository.getPosition(bookId, source)
                 PlaybackService.startPlayback(
                     context = context,
                     bookId = bookId,

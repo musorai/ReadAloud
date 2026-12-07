@@ -120,7 +120,15 @@ class PlayerViewModel @Inject constructor(
 
     private fun restoreLastBook() {
         viewModelScope.launch {
-            val last = playbackRepository.getMostRecentPosition() ?: return@launch
+            // Continue-listing removal design 4.5: cold open takes identity and
+            // position from the ONE most-recent row, and a removed book is
+            // never the restore target. When that row is removed (or there is
+            // none), NOTHING is restored - the app does not fall through to the
+            // second-most-recent book, which the listener did not pick (the
+            // mini-player fallback keeps showing the most recent ACTIVE book,
+            // but auto-play only ever resumes the listener's actual last one).
+            val last = playbackRepository.getMostRecentPosition()
+            if (last == null || last.removedAt != null) return@launch
             PlaybackService.startPlayback(
                 context = context,
                 bookId = last.bookId,

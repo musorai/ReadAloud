@@ -10,13 +10,17 @@ import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
+import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.home.HomeTags
@@ -71,6 +75,44 @@ class RecommendationShelfE2ETest {
         }
         // The reason is the real signal: a followed author.
         composeRule.onNodeWithText("Author you follow").assertExists()
+    }
+
+    @Test
+    fun removedFinishedBookStaysSuppressed() {
+        // Continue-listing removal design 4.2 (UNCHANGED by contract): the
+        // recommendation completed-suppression sees removed books - a removed
+        // FINISHED book must stay suppressed. book1 arrives as a candidate
+        // through the new-releases feed (the lane collector's filter drops the
+        // removed continue item, the feed does not); the followed-author
+        // signal alone must not resurrect it. The companion test
+        // followedAuthorDrivesTheLaneWithAGroundedReason proves the signal
+        // DOES recommend book1 when it is not finished, so this assertion is
+        // not vacuous.
+        val now = System.currentTimeMillis()
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = Book(id = "book1", source = BookSource.LIBRIVOX, title = "Test Book One", author = "Author A"),
+                position = PlaybackPosition(
+                    "book1", BookSource.LIBRIVOX, "book1-ch1", 60_000, now, removedAt = now,
+                ),
+                chapterIndex = 2, chapterCount = 3, progressFraction = 1f, isFinished = true,
+            ),
+        )
+        FakeHolder.playbackRepository.seedPosition(
+            PlaybackPosition("book1", BookSource.LIBRIVOX, "book1-ch1", 60_000, now, removedAt = now),
+        )
+        followAuthorA()
+        // Let the discovery lane settle first (the feed is what seeds the
+        // candidate), then assert book1 is never recommended.
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.mainClock.advanceTimeBy(2_000)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            .fetchSemanticsNodes().isEmpty().let { assertTrue(it) }
     }
 
     @Test

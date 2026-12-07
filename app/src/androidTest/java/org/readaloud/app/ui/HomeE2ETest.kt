@@ -113,6 +113,42 @@ class HomeE2ETest {
     }
 
     @Test
+    fun removedBooksLeaveTheContinueLane() {
+        // Continue-listing removal design 4.2: the lane is one of the two
+        // filtering list surfaces - the observations stay unfiltered, the
+        // surface filters. The active book stays; the removed book leaves.
+        val book2: Book = fakeBooks[1]
+        FakeHolder.playbackRepository.continueItems.value = listOf(
+            ContinueItem(
+                book = book1,
+                position = PlaybackPosition(
+                    book1.id, book1.source, "${book1.id}-ch2", 45_000,
+                    System.currentTimeMillis(),
+                ),
+                chapterIndex = 1,
+                chapterCount = 3,
+                progressFraction = 0.5f,
+                isFinished = false,
+            ),
+            ContinueItem(
+                book = book2,
+                position = PlaybackPosition(
+                    book2.id, book2.source, "${book2.id}-ch1", 10_000,
+                    System.currentTimeMillis(),
+                    removedAt = System.currentTimeMillis(),
+                ),
+                chapterIndex = 0,
+                chapterCount = 3,
+                progressFraction = 0.2f,
+                isFinished = false,
+            ),
+        )
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.AKNINGA.book2").assertDoesNotExist()
+    }
+
+    @Test
     fun recentlyAvailableFeedIsFederated() {
         // Unified catalogue design 4: the Recently Available lane composes the
         // enabled sources - one browse query merges both feeds. The feed loads
