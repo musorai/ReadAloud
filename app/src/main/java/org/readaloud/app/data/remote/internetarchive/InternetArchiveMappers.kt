@@ -23,13 +23,27 @@ private val AUDIO_EXTENSIONS = setOf(".mp3", ".ogg", ".opus", ".m4b", ".m4a", ".
 // Allowlist of IA audio tier formats. Derivatives (Essentia, Spectrogram, PNG,
 // JPEG, Metadata, ZIP, chOCR, M3U playlists, Scandata, Item Tile, ...) are named
 // formats too, so a blocklist would misclassify them; an allowlist is correct.
+// "MPEG-4 Audio" is IA's format name for m4a recordings (the field-reported
+// Hobbit BBC4 item mapped to ZERO chapters without it: play silently kept the
+// previous book, downloads queued nothing).
 private val AUDIO_FORMATS = setOf(
     "VBR MP3", "64Kbps MP3", "128Kbps MP3", "MP3", "Ogg Vorbis", "Audiobook", "Flac",
+    "MPEG-4 Audio",
 )
 
+/**
+ * Audio when the format allowlist says so OR the file extension is an audio
+ * extension. The extension half matters: IA's format names drift (encodings
+ * arrive as "MPEG-4 Audio", "Advanced Audio Format", ...), and a format string
+ * outside the allowlist must not hide a file whose extension is unmistakably
+ * audio. Derivatives never carry audio extensions (PNG, ZIP, M3U, sqlite,
+ * xml, ...), so the union cannot admit a derivative.
+ */
 private fun IAFile.isAudio(): Boolean {
     val fmt = format?.trim()
-    if (!fmt.isNullOrBlank()) return AUDIO_FORMATS.any { fmt.equals(it, ignoreCase = true) }
+    if (!fmt.isNullOrBlank() && AUDIO_FORMATS.any { fmt.equals(it, ignoreCase = true) }) {
+        return true
+    }
     return AUDIO_EXTENSIONS.any { name.endsWith(it, ignoreCase = true) }
 }
 
@@ -77,12 +91,19 @@ fun IAMetadataResponse.toBookDetails(): BookDetails {
             bookSource = BookSource.INTERNET_ARCHIVE,
             position = index + 1,
             title = file.title?.takeIf { it.isNotBlank() } ?: file.name.substringBeforeLast('.'),
-            audioUrl = "https://archive.org/download/${meta.identifier}/${file.name}",
+            // Percent-encoded path segment: IA file names carry spaces ("The
+            // Hobbit BBC Radio 4 Drama E1 ... .m4a"); a raw-space URL is not a
+            // valid request target for the player.
+            audioUrl = "https://archive.org/download/${meta.identifier}/${encodePathSegment(file.name)}",
             durationMs = parseLength(file.length),
         )
     }
     return BookDetails(book = book, chapters = chapters)
 }
+
+/** Percent-encode a URL path segment (spaces become %20; IA serves the redirect). */
+internal fun encodePathSegment(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
 /**
  * IA's `length` is inconsistent across encodings of the same recording: some files

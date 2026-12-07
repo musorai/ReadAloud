@@ -3,6 +3,7 @@ package org.readaloud.app.data.remote.internetarchive
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +59,31 @@ class InternetArchiveMapperTest {
             assertTrue(ch.audioUrl.startsWith("https://archive.org/download/verwandlung_mw_0811_librivox/"))
             assertNotNull(ch.durationMs)
         }
+    }
+
+    @Test
+    fun `mpeg-4 audio items map chapters with encoded urls`() {
+        // Field report: "The Hobbit BBC4 Radio Drama" (the-hobbit-bbc4-radio-drama)
+        // mapped to ZERO chapters - IA's format name for m4a ("MPEG-4 Audio") was
+        // outside the allowlist, so play silently kept the previous book and
+        // downloads queued nothing. The recorded fixture is the item's live
+        // metadata (2026-12-07).
+        val details = json.decodeFromString<IAMetadataResponse>(
+            File("src/test/fixtures/internetarchive/ia_metadata_hobbit_bbc4.json").readText(),
+        ).toBookDetails()
+        assertEquals(8, details.chapters.size)
+        details.chapters.forEachIndexed { i, ch ->
+            assertEquals(i + 1, ch.position)
+            // Episode order survives the name sort (E1..E8).
+            assertTrue("episode order: ${ch.title}", ch.title.contains("E${i + 1} "))
+            // The URL is percent-encoded: the file names carry spaces.
+            assertTrue(ch.audioUrl.contains("%20"))
+            assertFalse("raw space in URL: ${ch.audioUrl}", ch.audioUrl.contains(" "))
+            assertNotNull(ch.durationMs)
+        }
+        // The covers and derivatives stay out.
+        assertTrue(details.chapters.none { it.audioUrl.contains(".png") })
+        assertTrue(details.chapters.none { it.audioUrl.contains("sqlite") })
     }
 
     @Test
