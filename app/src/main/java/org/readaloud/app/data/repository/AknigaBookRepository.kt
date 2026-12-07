@@ -115,6 +115,15 @@ class AknigaBookRepository @Inject constructor(
             description = metadata?.description,
             coverUrl = metadata?.coverUrl ?: bookData.previewUrl,
             url = bookUrl ?: bookData.bookUrl,
+            // K3 prerequisite (review finding 8): akniga books expose their
+            // series identity from the "Серия" block, so the series link on
+            // the detail page and cross-provider matching have an identity
+            // to work with. The position stays verbatim.
+            language = "ru",
+            languageNative = "Русский",
+            seriesName = metadata?.seriesName,
+            seriesId = metadata?.seriesId,
+            seriesPosition = metadata?.seriesPosition,
         )
 
         // 3. Chapters: time offsets in the single audio file

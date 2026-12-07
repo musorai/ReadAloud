@@ -23,4 +23,19 @@ interface FollowDao {
 
     @Query("DELETE FROM follows WHERE type = :type AND source = :source AND external_id = :externalId")
     suspend fun delete(type: String, source: String, externalId: String)
+
+    @Query(
+        "UPDATE follows SET partner_source = :partnerSource, partner_external_id = :partnerExternalId, " +
+            "partner_name = :partnerName, partner_resolved_at = :partnerResolvedAt " +
+            "WHERE type = :type AND source = :source AND external_id = :externalId",
+    )
+    suspend fun updatePartner(
+        type: String,
+        source: String,
+        externalId: String,
+        partnerSource: String?,
+        partnerExternalId: String?,
+        partnerName: String?,
+        partnerResolvedAt: Long?,
+    )
 }

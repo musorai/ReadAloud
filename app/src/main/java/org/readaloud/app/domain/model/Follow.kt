@@ -37,4 +37,19 @@ data class Follow(
     val externalId: String,
     val displayName: String,
     val followedAt: Long,
+    /**
+     * Cross-provider series partner (Knigavuhe provider design 4, K3): the
+     * matcher-verified counterpart listing on another source. Persisted so
+     * the resolution costs one verification per follow, not a lookup per
+     * lane rebuild. Null until resolved (or when no verified partner exists).
+     */
+    val partner: SeriesPartner? = null,
+)
+
+/** A verified cross-provider series identity (K3). */
+data class SeriesPartner(
+    val source: BookSource,
+    val externalId: String,
+    val name: String,
+    val resolvedAt: Long,
 )

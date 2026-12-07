@@ -17,4 +17,15 @@ interface FollowRepository {
     suspend fun isFollowing(type: FollowEntityType, source: BookSource, externalId: String): Boolean
     suspend fun follow(type: FollowEntityType, source: BookSource, externalId: String, displayName: String)
     suspend fun unfollow(type: FollowEntityType, source: BookSource, externalId: String)
+
+    /**
+     * Persists (or clears) the cross-provider series partner (K3): the
+     * matcher-verified counterpart identity. Null clears it.
+     */
+    suspend fun setPartner(
+        type: FollowEntityType,
+        source: BookSource,
+        externalId: String,
+        partner: org.readaloud.app.domain.model.SeriesPartner?,
+    )
 }

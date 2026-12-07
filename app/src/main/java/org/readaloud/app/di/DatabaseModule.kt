@@ -176,11 +176,24 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * K3 (Knigavuhe provider design 4): the cross-provider series partner on
+     * follows. Additive nullable columns only; nothing existing is touched.
+     */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `follows` ADD COLUMN `partner_source` TEXT")
+            db.execSQL("ALTER TABLE `follows` ADD COLUMN `partner_external_id` TEXT")
+            db.execSQL("ALTER TABLE `follows` ADD COLUMN `partner_name` TEXT")
+            db.execSQL("ALTER TABLE `follows` ADD COLUMN `partner_resolved_at` INTEGER")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .build()
 
     @Provides

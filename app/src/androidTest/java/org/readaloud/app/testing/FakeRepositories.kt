@@ -392,7 +392,8 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
         externalId: String,
         displayName: String,
     ) {
-        // Provider-scoped identity: re-following the same entity updates in place.
+        // Provider-scoped identity: re-following the same entity updates in
+        // place, preserving any persisted cross-provider partner (K3).
         follows.update { current ->
             val existing = current.firstOrNull { it.type == type && it.source == source && it.externalId == externalId }
             val entry = org.readaloud.app.domain.model.Follow(
@@ -402,6 +403,7 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
                 externalId = externalId,
                 displayName = displayName,
                 followedAt = System.currentTimeMillis(),
+                partner = existing?.partner,
             )
             if (existing == null) current + entry
             else current.map { if (it.id == entry.id) entry else it }
@@ -418,6 +420,23 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
         }
     }
 
+    override suspend fun setPartner(
+        type: org.readaloud.app.domain.model.FollowEntityType,
+        source: BookSource,
+        externalId: String,
+        partner: org.readaloud.app.domain.model.SeriesPartner?,
+    ) {
+        follows.update { current ->
+            current.map {
+                if (it.type == type && it.source == source && it.externalId == externalId) {
+                    it.copy(partner = partner)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
     fun resetAll() {
         follows.value = emptyList()
     }
@@ -430,7 +449,10 @@ class FakeFollowRepository : org.readaloud.app.domain.repository.FollowRepositor
  */
 class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySearchRepository {
     var delegate: org.readaloud.app.domain.repository.EntitySearchRepository? = null
-    var supportedSources: Set<BookSource> = setOf(BookSource.ABS_SERVER)
+    // KNIGAVUHE joins the supported set: the real registry declares it since
+    // K2 (card-derived refs); tests that wire the handler exercise the real
+    // path, and the series lane/detail gates read supports().
+    var supportedSources: Set<BookSource> = setOf(BookSource.ABS_SERVER, BookSource.KNIGAVUHE)
 
     /**
      * Knigavuhe slot (K2): tests wire the REAL handler (over MockWebServer
@@ -438,8 +460,16 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
      */
     var knigavuheHandler: org.readaloud.app.data.repository.KnigavuheEntityHandler? = null
 
+    /**
+     * Series-listing slot (K3): tests serve merged cross-provider series
+     * books per target (own + partner listings) without network.
+     */
+    var seriesBooks: ((org.readaloud.app.domain.model.EntityRefTarget) -> List<Book>)? = null
+
     override fun supports(source: BookSource): Boolean {
-        if (source == BookSource.KNIGAVUHE) return knigavuheHandler != null
+        // supportedSources governs (it includes KNIGAVUHE since K2, matching
+        // the real registry); a wired handler only changes what search and
+        // booksFor return, not whether the source is supported.
         return delegate?.supports(source) ?: (source in supportedSources)
     }
 
@@ -457,9 +487,10 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
     override suspend fun booksFor(
         target: org.readaloud.app.domain.model.EntityRefTarget,
     ): List<Book> {
-        if (target.source == BookSource.KNIGAVUHE) {
-            return knigavuheHandler?.booksFor(target) ?: emptyList()
+        if (target.source == BookSource.KNIGAVUHE && knigavuheHandler != null) {
+            return knigavuheHandler!!.booksFor(target)
         }
+        seriesBooks?.let { return it(target) }
         return delegate?.booksFor(target) ?: emptyList()
     }
 
@@ -479,7 +510,8 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
     fun resetAll() {
         delegate = null
         knigavuheHandler = null
-        supportedSources = setOf(BookSource.ABS_SERVER)
+        seriesBooks = null
+        supportedSources = setOf(BookSource.ABS_SERVER, BookSource.KNIGAVUHE)
     }
 }
 

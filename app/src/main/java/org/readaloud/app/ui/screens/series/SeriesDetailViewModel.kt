@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -53,6 +54,7 @@ class SeriesDetailViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val playbackRepository: PlaybackRepository,
     private val seriesRepository: SeriesRepository,
+    private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -67,13 +69,39 @@ class SeriesDetailViewModel @Inject constructor(
     private val booksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<Book>>(emptyList())
 
     init {
-        if (!entitySearchRepository.supports(source)) {
+        // K3: akniga series pages are gated separately (this VM serves the
+        // series route only; the listing is public and the source's entity
+        // search stays off - review finding 7).
+        val aknigaSeriesGate = source == BookSource.AKNINGA
+        if (!entitySearchRepository.supports(source) && !aknigaSeriesGate) {
             _uiState.update { it.copy(loading = false, unsupported = true) }
         } else {
             viewModelScope.launch {
-                val fetched = entitySearchRepository.booksFor(
-                    EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName),
-                )
+                val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
+                var fetched = entitySearchRepository.booksFor(target)
+                // K3 (provider design 4): a verified cross-provider partner
+                // merges into the listing - provider-grouped or label-ordered
+                // per SeriesMerge, with workKey-verified dedupe. Resolution
+                // failures leave the followed source's listing intact.
+                val follow = followRepository.observeFollows().first().firstOrNull {
+                    it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
+                        it.source == source && it.externalId == seriesId
+                }
+                if (follow != null) {
+                    val partner = runCatching {
+                        seriesCrossResolver.resolvePartner(follow)
+                    }.getOrNull()
+                    if (partner != null) {
+                        val partnerBooks = runCatching {
+                            entitySearchRepository.booksFor(
+                                EntityRefTarget(
+                                    EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
+                                ),
+                            )
+                        }.getOrNull().orEmpty()
+                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
+                    }
+                }
                 booksFlow.value = fetched
             }
         }

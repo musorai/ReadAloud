@@ -60,6 +60,7 @@ class HomeViewModel @Inject constructor(
     private val entitySearchRepository: EntitySearchRepository,
     private val savedSearchRepository: SavedSearchRepository,
     private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
+    private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -154,7 +155,12 @@ class HomeViewModel @Inject constructor(
             followRepository.observeFollows().collect { follows ->
                 lastFollows = follows
                 lastSeriesFollows = follows.filter {
-                    it.type == FollowEntityType.SERIES && entitySearchRepository.supports(it.source)
+                    it.type == FollowEntityType.SERIES && (
+                        entitySearchRepository.supports(it.source) ||
+                            // K3: akniga series listings are gated separately
+                            // (its entity search stays off - review finding 7).
+                            it.source == BookSource.AKNINGA
+                        )
                 }
                 rebuildSeriesLane()
                 recomputeShelves()
@@ -302,9 +308,26 @@ class HomeViewModel @Inject constructor(
         recomputeShelves()
         val candidates = follows.mapNotNull { follow ->
             runCatching {
-                val books = entitySearchRepository.booksFor(
+                val ownBooks = entitySearchRepository.booksFor(
                     EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
                 )
+                // K3 (provider design 4): the verified cross-provider partner
+                // merges into the candidate listing; the planner then finds
+                // the next eligible instalment across sources. Uncertain
+                // matches never merge (SeriesMerge/Matcher rules).
+                val partner = runCatching {
+                    seriesCrossResolver.resolvePartner(follow)
+                }.getOrNull()
+                val partnerBooks = partner?.let { p ->
+                    runCatching {
+                        entitySearchRepository.booksFor(
+                            EntityRefTarget(
+                                EntityPageKind.SERIES, p.source, p.externalId, p.name,
+                            ),
+                        )
+                    }.getOrNull().orEmpty()
+                }.orEmpty()
+                val books = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerBooks)
                 if (books.isEmpty()) null
                 else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
             }.getOrNull()

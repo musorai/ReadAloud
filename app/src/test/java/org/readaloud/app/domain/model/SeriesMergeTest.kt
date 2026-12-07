@@ -1,0 +1,88 @@
+package org.readaloud.app.domain.model
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * Merged series listings (Knigavuhe provider design 4, K3): verified
+ * workKey dedupe, label interleave when both sides carry labels, provider
+ * sections otherwise, and never an invented order.
+ */
+class SeriesMergeTest {
+
+    private fun book(
+        id: String,
+        source: BookSource,
+        position: String? = null,
+        workKey: String? = null,
+    ) = Book(
+        id = id,
+        source = source,
+        title = "Book $id",
+        author = "A",
+        seriesPosition = position,
+        workKey = workKey,
+    )
+
+    @Test
+    fun verifiedSameWorkAppearsOnceFollowedSourceWins() {
+        val own = book("kv1", BookSource.KNIGAVUHE, "1.", workKey = "OL1W")
+        val partner = book("ak1", BookSource.AKNINGA, workKey = "OL1W")
+        val merged = SeriesMerge.merge(listOf(own), listOf(partner))
+        assertEquals(listOf("kv1"), merged.map { it.id })
+    }
+
+    @Test
+    fun unverifiedMatchesStaySeparate() {
+        // Title-level similarity is never work linkage (design 4).
+        val own = book("kv1", BookSource.KNIGAVUHE, "1.")
+        val partner = book("ak1", BookSource.AKNINGA)
+        val merged = SeriesMerge.merge(listOf(own), listOf(partner))
+        assertEquals(listOf("kv1", "ak1"), merged.map { it.id })
+    }
+
+    @Test
+    fun bothLabelledInterleavesByPosition() {
+        val own = listOf(
+            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a3", BookSource.KNIGAVUHE, "3."),
+        )
+        val partner = listOf(
+            book("b2", BookSource.AKNINGA, "2."),
+            book("b25", BookSource.AKNINGA, "2.5"),
+        )
+        val merged = SeriesMerge.merge(own, partner)
+        assertEquals(listOf("a1", "b2", "b25", "a3"), merged.map { it.id })
+    }
+
+    @Test
+    fun unlabelledSideGroupsByProvider() {
+        // The akniga listing carries no position labels (verified): the merge
+        // groups by provider instead of guessing a global order.
+        val own = listOf(
+            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(book("b1", BookSource.AKNINGA))
+        val merged = SeriesMerge.merge(own, partner)
+        assertEquals(listOf("a1", "a2", "b1"), merged.map { it.id })
+    }
+
+    @Test
+    fun unknownLabelsSortLastWithinTheListing() {
+        val own = listOf(
+            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a?", BookSource.KNIGAVUHE, null),
+        )
+        val partner = listOf(book("b1", BookSource.AKNINGA, "2."))
+        val merged = SeriesMerge.merge(own, partner)
+        // a? has no label: it sorts after the labelled entries, never invented.
+        assertEquals(listOf("a1", "b1", "a?"), merged.map { it.id })
+    }
+
+    @Test
+    fun emptyPartnerLeavesOwnIntact() {
+        val own = listOf(book("a1", BookSource.KNIGAVUHE, "1."))
+        assertEquals(listOf("a1"), SeriesMerge.merge(own, emptyList()).map { it.id })
+    }
+}

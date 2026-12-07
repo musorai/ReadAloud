@@ -22,4 +22,9 @@ data class FollowEntity(
     @ColumnInfo(name = "external_id") val externalId: String,
     @ColumnInfo(name = "display_name") val displayName: String,
     @ColumnInfo(name = "followed_at") val followedAt: Long,
+    // K3 cross-provider series partner (migration 9->10, additive):
+    @ColumnInfo(name = "partner_source") val partnerSource: String? = null,
+    @ColumnInfo(name = "partner_external_id") val partnerExternalId: String? = null,
+    @ColumnInfo(name = "partner_name") val partnerName: String? = null,
+    @ColumnInfo(name = "partner_resolved_at") val partnerResolvedAt: Long? = null,
 )

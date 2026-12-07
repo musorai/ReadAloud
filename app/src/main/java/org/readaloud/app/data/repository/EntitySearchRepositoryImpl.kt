@@ -35,6 +35,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
     private val connectionManager: AbsConnectionManager,
     private val settingsRepository: SettingsRepository,
     private val knigavuheHandler: KnigavuheEntityHandler,
+    private val aknigaScraper: org.readaloud.app.data.remote.akniga.AknigaScraper,
 ) : EntitySearchRepository {
 
     override fun supports(source: BookSource): Boolean =
@@ -64,6 +65,13 @@ class EntitySearchRepositoryImpl @Inject constructor(
     }
 
     override suspend fun booksFor(target: EntityRefTarget): List<Book> {
+        // K3: akniga SERIES listings are gated separately (review finding 7's
+        // posture: akniga's supportsEntitySearch stays false - flipping it
+        // would enable the entity fan-out K3 does not implement, and the
+        // dispatch above would misroute). Only the series listing is read.
+        if (target.source == BookSource.AKNINGA && target.kind == EntityPageKind.SERIES) {
+            return runCatching { aknigaSeriesBooks(target) }.getOrDefault(emptyList())
+        }
         if (!supports(target.source)) return emptyList()
         if (target.source == BookSource.KNIGAVUHE) {
             return runCatching { knigavuheHandler.booksFor(target) }.getOrDefault(emptyList())
@@ -120,6 +128,29 @@ class EntitySearchRepositoryImpl @Inject constructor(
             org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES.map { it.first }
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
+    }
+
+    /**
+     * Akniga series listing (K3): the public series page, mapped to books.
+     * The site gives no position labels on these pages (verified): null
+     * positions, never invented.
+     */
+    private suspend fun aknigaSeriesBooks(target: EntityRefTarget): List<Book> {
+        val page = aknigaScraper.seriesList(target.id.ifBlank { target.name }) ?: return emptyList()
+        return page.books.map { book ->
+            Book(
+                id = book.slug,
+                source = BookSource.AKNINGA,
+                title = book.title,
+                author = book.author.orEmpty(),
+                url = "https://akniga.org/${book.slug}",
+                language = "ru",
+                languageNative = "Русский",
+                seriesName = page.name,
+                seriesId = target.id,
+                seriesPosition = book.positionLabel,
+            )
+        }
     }
 
     private suspend fun effectiveLibraryId(): String? {

@@ -36,6 +36,8 @@ class RoomFollowRepository @Inject constructor(
     ) {
         // Deterministic id from the provider-scoped identity keeps re-following
         // idempotent (upsert) and unfollow a single delete by identity.
+        // A re-follow must not wipe the persisted cross-provider partner (K3).
+        val existing = dao.get(type.name, source.name, externalId)
         dao.upsert(
             FollowEntity(
                 id = followId(type, source, externalId),
@@ -44,6 +46,10 @@ class RoomFollowRepository @Inject constructor(
                 externalId = externalId,
                 displayName = displayName,
                 followedAt = System.currentTimeMillis(),
+                partnerSource = existing?.partnerSource,
+                partnerExternalId = existing?.partnerExternalId,
+                partnerName = existing?.partnerName,
+                partnerResolvedAt = existing?.partnerResolvedAt,
             ),
         )
     }
@@ -52,12 +58,44 @@ class RoomFollowRepository @Inject constructor(
         dao.delete(type.name, source.name, externalId)
     }
 
+    override suspend fun setPartner(
+        type: FollowEntityType,
+        source: BookSource,
+        externalId: String,
+        partner: org.readaloud.app.domain.model.SeriesPartner?,
+    ) {
+        dao.updatePartner(
+            type = type.name,
+            source = source.name,
+            externalId = externalId,
+            partnerSource = partner?.source?.name,
+            partnerExternalId = partner?.externalId,
+            partnerName = partner?.name,
+            partnerResolvedAt = partner?.resolvedAt,
+        )
+    }
+
     private fun followId(type: FollowEntityType, source: BookSource, externalId: String) =
         "${type.name}:${source.name}:$externalId"
 
     private fun FollowEntity.toDomain(): Follow? {
         val entityType = FollowEntityType.fromStored(type) ?: return null
         val bookSource = runCatching { BookSource.valueOf(source) }.getOrNull() ?: return null
+        val pSource = partnerSource
+        val pExternalId = partnerExternalId
+        val pName = partnerName
+        val partner = if (pSource != null && pExternalId != null && pName != null) {
+            runCatching { BookSource.valueOf(pSource) }.getOrNull()?.let {
+                org.readaloud.app.domain.model.SeriesPartner(
+                    source = it,
+                    externalId = pExternalId,
+                    name = pName,
+                    resolvedAt = partnerResolvedAt ?: 0L,
+                )
+            }
+        } else {
+            null
+        }
         return Follow(
             id = id,
             type = entityType,
@@ -65,6 +103,7 @@ class RoomFollowRepository @Inject constructor(
             externalId = externalId,
             displayName = displayName,
             followedAt = followedAt,
+            partner = partner,
         )
     }
 }

@@ -25,10 +25,10 @@ import org.readaloud.app.domain.model.NarrationType
  * saved_searches tables exist, and the Phase 13 series / series_books /
  * work_states tables exist, and the Phase 13 books.series_id column
  * exists, the Phase 15 update_events table exists, and the Phase 16
- * enrichment table exists, and the U6 tracked_works table exists.
- * runMigrationsAndValidate checks the post-migration schema against the
- * exported 9.json, so any migration/entity mismatch fails here rather than
- * at runtime.
+ * enrichment table exists, the U6 tracked_works table exists, and the K3
+ * follows partner columns exist. runMigrationsAndValidate checks the
+ * post-migration schema against the exported 10.json, so any
+ * migration/entity mismatch fails here rather than at runtime.
  */
 @RunWith(AndroidJUnit4::class)
 @MediumTest
@@ -61,11 +61,12 @@ class Migration2To3Test {
         )
         dbV1.close()
 
-        // 2. Migrate v1 -> v9 (the full path; real installs may be at v1),
-        //    validating against the exported 9.json (includes U6 tracked_works).
+        // 2. Migrate v1 -> v10 (the full path; real installs may be at v1),
+        //    validating against the exported 10.json (includes U6 tracked_works
+        //    and the K3 series-partner columns on follows).
         helper.runMigrationsAndValidate(
             TEST_DB,
-            9,
+            10,
             true,
             DatabaseModule.MIGRATION_1_2,
             DatabaseModule.MIGRATION_2_3,
@@ -75,6 +76,7 @@ class Migration2To3Test {
             DatabaseModule.MIGRATION_6_7,
             DatabaseModule.MIGRATION_7_8,
             DatabaseModule.MIGRATION_8_9,
+            DatabaseModule.MIGRATION_9_10,
         )
 
         // 3. Open the migrated database and assert the data survived.
@@ -88,6 +90,7 @@ class Migration2To3Test {
                 DatabaseModule.MIGRATION_6_7,
                 DatabaseModule.MIGRATION_7_8,
                 DatabaseModule.MIGRATION_8_9,
+                DatabaseModule.MIGRATION_9_10,
             )
             .build()
         try {
@@ -142,6 +145,36 @@ class Migration2To3Test {
             val tracked = db.trackedWorkDao().get("OL1W")
             assertNotNull("tracked_works must survive the migration", tracked)
             assertEquals("Dune", tracked!!.title)
+
+            // K3: the follows table gained additive partner columns; a
+            // pre-migration follow reads back with nulls, and the partner
+            // round-trips.
+            db.followDao().upsert(
+                org.readaloud.app.data.local.db.entity.FollowEntity(
+                    id = "SERIES:KNIGAVUHE:khimerolog",
+                    type = "SERIES",
+                    source = "KNIGAVUHE",
+                    externalId = "khimerolog",
+                    displayName = "Химеролог",
+                    followedAt = 1_700_000_000_000L,
+                ),
+            )
+            val legacyFollow = db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog")
+            assertNotNull("the follow must survive the migration", legacyFollow)
+            assertNull(legacyFollow!!.partnerSource)
+            db.followDao().updatePartner(
+                type = "SERIES",
+                source = "KNIGAVUHE",
+                externalId = "khimerolog",
+                partnerSource = "AKNINGA",
+                partnerExternalId = "Химеролог",
+                partnerName = "Химеролог",
+                partnerResolvedAt = 1_700_000_001_000L,
+            )
+            val resolved = db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog")
+            assertEquals("AKNINGA", resolved!!.partnerSource)
+            assertEquals("Химеролог", resolved.partnerExternalId)
+            assertEquals(1_700_000_001_000L, resolved.partnerResolvedAt)
         } finally {
             db.close()
         }

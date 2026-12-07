@@ -103,6 +103,14 @@ data class KnigavuheRssItem(
 data class KnigavuheGenre(val slug: String, val label: String)
 
 /**
+ * The series page header (verified against series_khimerolog.html,
+ * 2026-12-07): "Цикл «Name»" plus the author links. The series-page CARDS
+ * carry no authors, so this header is the authoritative name/author source
+ * for cross-provider matching.
+ */
+data class KnigavuheSeriesInfo(val name: String, val authors: List<String>)
+
+/**
  * Parses knigavuhe.org listing pages, book pages, series pages, the genre
  * index and the RSS feed. Selectors are documented against the recorded
  * fixtures in app/src/test/fixtures/knigavuhe/ the way AknigaScraper does.
@@ -174,6 +182,27 @@ class KnigavuheScraper internal constructor(
             val url = "$baseUrl/series/$slug/"
             parseSearchCards(httpClient.fetchHtml(url))
         }
+
+    /** Fetches and parses the series page header (name + authors). */
+    suspend fun seriesInfo(slug: String): KnigavuheSeriesInfo? =
+        withContext(Dispatchers.IO) {
+            val url = "$baseUrl/series/$slug/"
+            runCatching { parseSeriesInfo(httpClient.fetchHtml(url)) }.getOrNull()
+        }
+
+    /** Pure parse of the page_title header block. */
+    fun parseSeriesInfo(html: String): KnigavuheSeriesInfo? {
+        val doc = Jsoup.parse(html)
+        val header = doc.selectFirst("div.page_title") ?: return null
+        // "Цикл «Химеролог»" - the bold/name segment inside the guillemets.
+        val name = header.selectFirst("b")?.text()?.trim()?.ifBlank { null }
+            ?: Regex("«(.+?)»").find(header.text())?.groupValues?.get(1)?.trim()
+            ?: return null
+        val authors = header.select("a[href^=/author/]").map { it.text().trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        return KnigavuheSeriesInfo(name = name, authors = authors)
+    }
 
     suspend fun series(slug: String): List<KnigavuheSerieItem> =
         withContext(Dispatchers.IO) {

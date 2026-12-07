@@ -39,6 +39,7 @@ object SeriesDetailTags {
     const val KIND = "seriesDetail.kind"
     const val FOLLOW = "seriesDetail.follow"
     const val BOOK_ROW = "seriesDetail.bookRow"
+    const val PROVIDER_LABEL = "seriesDetail.providerLabel"
     const val READ_ELSEWHERE = "seriesDetail.readElsewhere"
     const val FINISHED = "seriesDetail.finished"
     const val LOADING = "seriesDetail.loading"
@@ -116,8 +117,13 @@ fun SeriesDetailScreen(
 
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    // K3 (provider design 4): a merged listing labels every
+                    // row with its provider; a single-provider list keeps its
+                    // existing look.
+                    val multiSource = state.rows.map { it.book.source }.distinct().size > 1
                     items(state.rows, key = { "${it.book.source.name}:${it.book.id}" }) { row ->
                         SeriesBookRow(
+                            multiSource = multiSource,
                             row = row,
                             onClick = { onBookClick(row.book) },
                             onToggleReadElsewhere = { viewModel.toggleReadElsewhere(row.book) },
@@ -178,6 +184,7 @@ fun SeriesDetailScreen(
 @Composable
 private fun SeriesBookRow(
     row: SeriesRow,
+    multiSource: Boolean = false,
     onClick: () -> Unit,
     onToggleReadElsewhere: () -> Unit,
 ) {
@@ -205,6 +212,21 @@ private fun SeriesBookRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (multiSource) {
+                    // Provenance on merged listings: the row's provider,
+                    // labelled (design 4: never imply a similarly named
+                    // provider is the same identity).
+                    Text(
+                        text = stringResource(
+                            org.readaloud.app.ui.screens.search.sourceLabelRes(row.book.source),
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(
+                            "${SeriesDetailTags.PROVIDER_LABEL}.${row.book.source.name}.${row.book.id}",
+                        ),
                     )
                 }
             }

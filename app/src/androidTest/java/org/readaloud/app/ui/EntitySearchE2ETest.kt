@@ -125,6 +125,16 @@ class EntitySearchE2ETest {
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                     ),
                 ),
+                // The akniga series scraper: never invoked in these ABS tests
+                // (the dispatch is explicit), constructed to satisfy the
+                // per-source dispatch constructor.
+                org.readaloud.app.data.remote.akniga.AknigaScraper(
+                    org.readaloud.app.data.remote.akniga.AknigaHttpClient(
+                        org.readaloud.app.data.remote.akniga.AknigaCrypto(),
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                    ),
+                    kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                ),
             )
     }
 
