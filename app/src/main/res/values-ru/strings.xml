@@ -310,4 +310,7 @@
     <string name="work_availability_unknown">Доступность неизвестна - проверка не завершена.</string>
     <string name="work_check_availability">Проверить доступность</string>
     <string name="work_find_audiobook">Найти аудиокнигу</string>
+    <string name="detail_available_recordings">Доступные записи</string>
+    <string name="entity_series">Серии</string>
+    <string name="entity_series_count">%1$d книг</string>
 </resources>

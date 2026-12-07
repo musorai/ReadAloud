@@ -24,6 +24,19 @@ data class EntityUiState(
     val isFollowed: Boolean = false,
     /** True when the source does not support entity pages (never silently broadened). */
     val unsupported: Boolean = false,
+    /**
+     * Series exposure (unified catalogue design 6): the series the books
+     * carry, derived from the provider's own attribution - never invented.
+     * [SeriesEntry.seriesId] null means label-only (no series page to open).
+     */
+    val series: List<SeriesEntry> = emptyList(),
+)
+
+data class SeriesEntry(
+    val name: String,
+    val count: Int,
+    val source: BookSource,
+    val seriesId: String?,
 )
 
 /**
@@ -56,7 +69,13 @@ class EntityViewModel @Inject constructor(
         } else {
             viewModelScope.launch {
                 val books = entitySearchRepository.booksFor(target)
-                _uiState.update { it.copy(loading = false, books = books) }
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        books = books,
+                        series = deriveSeries(books),
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -85,6 +104,24 @@ class EntityViewModel @Inject constructor(
             }
         }
     }
+
+    /**
+     * Series derived from the books' own series attribution: grouped by the
+     * label the provider gives, ordered by book count then name. Books without
+     * a series identity contribute a label-only entry.
+     */
+    private fun deriveSeries(books: List<Book>): List<SeriesEntry> =
+        books.filter { !it.seriesName.isNullOrBlank() }
+            .groupBy { it.seriesName!! }
+            .map { (name, group) ->
+                SeriesEntry(
+                    name = name,
+                    count = group.size,
+                    source = group.first().source,
+                    seriesId = group.first().seriesId,
+                )
+            }
+            .sortedWith(compareByDescending<SeriesEntry> { it.count }.thenBy { it.name })
 
     private fun decode(value: String?): String =
         runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())

@@ -43,6 +43,13 @@ data class BookDetailUiState(
     val followedKinds: Set<String> = emptySet(),
     /** Opt-in enrichment result with provenance; null when off/absent/failed. */
     val enrichment: org.readaloud.app.domain.model.EnrichmentRecord? = null,
+    /**
+     * U6 (design 6): other recordings of the SAME verified work across the
+     * enabled sources - availability options for mirrors and alternates.
+     * Grouping happens only on the verified enrichment workKey; same
+     * title/author alone never links. Empty when nothing verified exists.
+     */
+    val availableRecordings: List<org.readaloud.app.domain.model.Book> = emptyList(),
 )
 
 @HiltViewModel
@@ -55,6 +62,7 @@ class BookDetailViewModel @Inject constructor(
     private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
     private val followRepository: org.readaloud.app.domain.repository.FollowRepository,
     private val enrichmentRepository: org.readaloud.app.domain.repository.EnrichmentRepository,
+    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
@@ -248,6 +256,7 @@ class BookDetailViewModel @Inject constructor(
                         )
                     }
                     lookupEnrichment(details.book)
+                    loadAvailableRecordings(details.book, details.book.workKey)
                 }
                 .onFailure { e ->
                     // akniga failure ladder: offer the browser fallback when the
@@ -294,6 +303,43 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
             _uiState.update { it.copy(enrichment = record) }
+            if (record.confidence == org.readaloud.app.domain.model.EnrichmentConfidence.EXACT) {
+                loadAvailableRecordings(book, record.workKey)
+            }
+        }
+    }
+
+    /**
+     * Collects the other recordings of a verified work (design 6): the
+     * federated search over the enabled sources, filtered to candidates whose
+     * EXACT enrichment workKey matches. Mirrors and alternate narrations show
+     * here as explicit availability options; tapping one selects that
+     * recording explicitly. Playback progress never transfers: each row keeps
+     * its own recording identity, and nothing is copied onto another.
+     */
+    private fun loadAvailableRecordings(
+        book: org.readaloud.app.domain.model.Book,
+        workKey: String?,
+    ) {
+        if (workKey.isNullOrBlank()) return
+        viewModelScope.launch {
+            val results = runCatching {
+                discoveryRepository.search(
+                    org.readaloud.app.domain.model.DiscoveryQuery(text = book.title),
+                )
+            }.getOrNull() ?: return@launch
+            val others = results.books
+                .filter { it.source != book.source || it.id != book.id }
+                .filter { candidate ->
+                    candidate.workKey == workKey ||
+                        runCatching {
+                            enrichmentRepository
+                                .observeFor("${candidate.source.name}:${candidate.id}")
+                                .first()?.workKey
+                        }.getOrNull() == workKey
+                }
+                .distinctBy { "${it.source.name}:${it.id}" }
+            _uiState.update { it.copy(availableRecordings = others) }
         }
     }
 

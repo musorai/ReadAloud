@@ -308,4 +308,7 @@
     <string name="work_availability_unknown">Availability unknown - check incomplete.</string>
     <string name="work_check_availability">Check availability</string>
     <string name="work_find_audiobook">Find audiobook</string>
+    <string name="detail_available_recordings">Available recordings</string>
+    <string name="entity_series">Series</string>
+    <string name="entity_series_count">%1$d books</string>
 </resources>

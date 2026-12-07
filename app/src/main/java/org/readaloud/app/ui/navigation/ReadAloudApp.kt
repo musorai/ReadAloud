@@ -353,7 +353,14 @@ fun ReadAloudApp(
                     navArgument("entityName") { type = NavType.StringType },
                 ),
             ) {
-                EntityScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
+                EntityScreen(
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onSeriesClick = { source, seriesId, seriesName ->
+                        navController.navigate(
+                            Screen.SeriesDetail.createRoute(source.name, seriesId, seriesName),
+                        )
+                    },
+                )
             }
             composable(
                 route = Screen.Work.route,
@@ -392,6 +399,7 @@ fun ReadAloudApp(
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
                 BookDetailScreen(
+                    onRecordingClick = { book -> openBook(book.id, book.source.name) },
                     onSeriesClick = { book ->
                         val seriesId = book.seriesId
                         val seriesName = book.seriesName

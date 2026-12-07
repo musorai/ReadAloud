@@ -139,7 +139,7 @@ class EntitySearchE2ETest {
                         .setHeader("Content-Type", "application/json")
                     path.contains("filter=authors.a1") -> MockResponse()
                         .setBody(
-                            """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One"}}}],"total":1,"limit":50,"page":0}""",
+                            """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One","series":[{"id":"s9","name":"Author Series"}]}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
                     path.contains("filter=series.s1") -> MockResponse()
@@ -202,6 +202,10 @@ class EntitySearchE2ETest {
             composeRule.onAllNodesWithTag("${EntityTags.BOOK_ROW}.ABS_SERVER.li9")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        // Design 6: the author page exposes the series the provider attributes
+        // to these books.
+        composeRule.awaitTag(EntityTags.SERIES_SECTION)
+        composeRule.onNodeWithTag("${EntityTags.SERIES_ROW}.ABS_SERVER.s9").assertExists()
         composeRule.onNodeWithTag(EntityTags.FOLLOW).performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {
             FakeHolder.followRepository.follows.value.size == 1

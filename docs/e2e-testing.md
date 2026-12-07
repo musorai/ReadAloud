@@ -230,6 +230,11 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Expanded discovery | A metadata-service failure retains the recording results with a partial-coverage note | ExpandedDiscoveryE2ETest.metadataFailureRetainsRecordingResults | L1 |
 | Expanded discovery | Verified title matches stay with their recordings; availability is three-state (found / none in sources / check incomplete); failures are never cached; results are bounded | ExpandedDiscoveryTest | unit |
 | Work page | The metadata-only work page carries no playback affordances; Check availability and Find audiobook are explicit | ExpandedDiscoveryE2ETest.workPageCarriesNoPlaybackAffordances | L1 |
+| Tracked availability | Track/untrack is explicit; the bounded scanner recheck emits one deduplicated availability event per (work, recording); rescans never repeat; a failed check is never unavailability; disabled sources are never rechecked | UpdateScannerTest (4 tracked-work tests), TrackedWorkRepositoryTest, ExpandedDiscoveryE2ETest.workPageTracksAvailabilityExplicitly | L1 + L2 |
+| Tracked availability | The migration walk 1->9 keeps user data and creates tracked_works | Migration2To3Test | L2 |
+| Work grouping | Verified same-work recordings (enrichment workKey) list as availability options; tapping selects that recording explicitly; unverified same-title never groups | AvailableRecordingsE2ETest (2 tests) | L1 |
+| Entity pages | The author page exposes the series the provider attributes to its books | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
+| Find Book | Find Book runs the unified search; the no-match state offers expanded discovery (never automatic) | Existing series Find Book tests + ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
 
 **Phase 11 - Home shelves:**
 

@@ -31,6 +31,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 
 object EntityTags {
     const val TITLE = "entity.title"
@@ -40,6 +41,8 @@ object EntityTags {
     const val LOADING = "entity.loading"
     const val EMPTY = "entity.empty"
     const val UNSUPPORTED = "entity.unsupported"
+    const val SERIES_SECTION = "entity.seriesSection"
+    const val SERIES_ROW = "entity.seriesRow"
 }
 
 /**
@@ -50,6 +53,7 @@ object EntityTags {
 @Composable
 fun EntityScreen(
     onBookClick: (Book) -> Unit,
+    onSeriesClick: (source: BookSource, seriesId: String, seriesName: String) -> Unit = { _, _, _ -> },
     viewModel: EntityViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -116,7 +120,57 @@ fun EntityScreen(
             }
 
             else -> {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                // Series exposure (design 6) on author pages: the series the
+                // provider attributes to these books. A row without a series
+                // identity is a label, never a link to an invented page.
+                if (viewModel.kind == org.readaloud.app.domain.model.EntityPageKind.AUTHOR &&
+                    state.series.isNotEmpty()
+                ) {
+                    Text(
+                        text = stringResource(R.string.entity_series),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag(EntityTags.SERIES_SECTION),
+                    )
+                    state.series.forEach { entry ->
+                        val rowModifier = if (entry.seriesId != null) {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag(
+                                    "${EntityTags.SERIES_ROW}.${entry.source.name}.${entry.seriesId}",
+                                )
+                                .clickable {
+                                    onSeriesClick(entry.source, entry.seriesId!!, entry.name)
+                                }
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag(
+                                    "${EntityTags.SERIES_ROW}.${entry.source.name}.${entry.name}",
+                                )
+                        }
+                        Row(modifier = rowModifier) {
+                            Text(
+                                text = entry.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = stringResource(R.string.entity_series_count, entry.count),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+                LazyColumn(modifier = Modifier.weight(1f)) {
                     items(state.books, key = { "${it.source.name}:${it.id}" }) { book ->
                         Column(
                             modifier = Modifier
@@ -146,6 +200,7 @@ fun EntityScreen(
                         }
                         HorizontalDivider()
                     }
+                }
                 }
             }
         }

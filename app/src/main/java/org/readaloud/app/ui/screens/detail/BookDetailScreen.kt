@@ -58,12 +58,15 @@ object BookDetailTags {
     const val FOLLOW_NARRATOR = "detail.followNarrator"
     const val SERIES = "detail.series"
     const val ENRICHMENT = "detail.enrichment"
+    const val AVAILABLE_RECORDINGS = "detail.availableRecordings"
+    const val AVAILABLE_RECORDING_ROW = "detail.availableRecordingRow"
 }
 
 @Composable
 fun BookDetailScreen(
     onPlayClick: (chapterId: String?, positionMs: Long?) -> Unit,
     onSeriesClick: (org.readaloud.app.domain.model.Book) -> Unit = {},
+    onRecordingClick: (org.readaloud.app.domain.model.Book) -> Unit = {},
     viewModel: BookDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -323,6 +326,66 @@ fun BookDetailScreen(
                                     .padding(top = 8.dp)
                                     .testTag(BookDetailTags.ENRICHMENT),
                             )
+                        }
+
+                        // U6 (design 6): verified same-work recordings across
+                        // the enabled sources - mirrors and alternates as
+                        // explicit availability options. Tapping a row selects
+                        // that recording; nothing transfers between them.
+                        if (state.availableRecordings.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.detail_available_recordings),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier
+                                    .padding(top = 16.dp, bottom = 4.dp)
+                                    .testTag(BookDetailTags.AVAILABLE_RECORDINGS),
+                            )
+                            state.availableRecordings.forEach { recording ->
+                                val detailsLabel = buildString {
+                                    (recording.languageNative ?: recording.language)
+                                        ?.let { append(it).append(" · ") }
+                                    if (recording.narrator != null) {
+                                        append(recording.narrator).append(" · ")
+                                    }
+                                    recording.durationMs?.let {
+                                        append(it.toChapterDurationLabel()).append(" · ")
+                                    }
+                                    append(
+                                        stringResource(
+                                            org.readaloud.app.ui.screens.search.sourceLabelRes(
+                                                recording.source,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag(
+                                            "${BookDetailTags.AVAILABLE_RECORDING_ROW}" +
+                                                ".${recording.source.name}.${recording.id}",
+                                        )
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onRecordingClick(recording) }
+                                        .padding(vertical = 8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = recording.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = detailsLabel,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Text(
