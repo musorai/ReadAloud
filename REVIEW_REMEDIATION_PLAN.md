@@ -22,8 +22,9 @@ Section 7 records the main changes.
 ### 0.1 Decisions for the owner (proposed defaults; reject at review if wrong)
 
 - **D1 - Release cadence.** C1 destroys bookmarks and download records in
-  normal use, in every shipped version including 0.3.0. Default: F0.1-F0.3
-  plus F1 ship as hotfix 0.3.1 (F1.8) before the rest of the program.
+  normal use, in every shipped version including 0.3.0. Default: F0.2-F0.5
+  and F0.7 plus F1 ship as hotfix 0.3.1 (F1.8) before the rest of the
+  program.
 - **D2 - Downloads orphaned by C1.** A partial file looks the same as a
   complete one. Default: a start-up reconciler (F4.6) re-verifies each
   orphan against the server's total size, using a freshly resolved URL, and
@@ -126,7 +127,8 @@ Section 7 records the main changes.
   `HiltTestApplication` (A2, B25).
 - Main code has 105 `runCatching` calls; none rethrows cancellation.
 - Unit tests on `e2582b9`: 224. The `lintDebug` report (21 errors) predates
-  `e2582b9`; F0.2 re-runs it (A31). No CI workflow exists.
+  `e2582b9`; F0.2 re-runs it (A31). No CI workflow exists, and none is
+  planned (owner decision, 7 December 2026: single contributor).
 - The ABS API docs require `filter=` values base64- then URL-encoded;
   IMPLEMENTATION_PLAN records the raw form as "verified live". F0.6 settles
   it.
@@ -135,8 +137,8 @@ Section 7 records the main changes.
 
 | Phase | Theme | Findings | Size | Depends on |
 |---|---|---|---|---|
-| F0 | Safety net: CI, lint, test infra, helpers, live ABS checks | T5, T6, T8, T9, T10 | M | - |
-| F1 | Persistence integrity + hotfix 0.3.1 | C1, H14, T3, T4 | M | F0.1-F0.3 |
+| F0 | Safety net: lint, test infra, helpers, live ABS checks | T5, T6, T8, T10 | M | - |
+| F1 | Persistence integrity + hotfix 0.3.1 | C1, H14, T3, T4 | M | F0.2-F0.5, F0.7 |
 | F2 | Playback | C2, C3, H1-H5, S4, M14, M15, M17, M18 | L | F1 |
 | F3 | Audiobookshelf | H6-H11, S3, S5, M16, M25-M31 | L | F0.6, F2.5 |
 | F4 | Downloads and copy to server | C4, H12, H13, H15, M19-M24 | L | F1, F2.1, F2.5, F3.1, F3.2, F3.6 |
@@ -151,20 +153,20 @@ ABS (F3) comes before downloads (F4) because the copy worker's 401 handling,
 ABS orphan verification and worker credentials all need F3 (A17). F8 comes
 after F7 because both rework the series planner and `HomeViewModel` (B30).
 
-Every task lands with its tests. Each phase ends with the full unit suite,
-`assembleDebugAndroidTest`, and the affected instrumented classes green,
-then a phase commit.
+Every task lands with its tests. Each phase ends with the local checks from
+`docs/e2e-testing.md` green (unit suite, `lintDebug`,
+`assembleDebugAndroidTest`, `scripts/check-runcatching.sh`, and the affected
+instrumented classes), then a phase commit.
 
 ## 2. Phases
 
 ### F0 - Safety net (size: M)
 
-1. **CI (T9).** GitHub Actions on push and PR: JDK 17, platform 37.2 via
-   `sdkmanager`; run `testDebugUnitTest`, `lintDebug`,
-   `assembleDebugAndroidTest` (catches test-source breakage from DAO changes,
-   A19), `assembleRelease -PallowUnsignedRelease=true` (F9.2 enforces the key
-   otherwise, B9), and `scripts/check-runcatching.sh`. Instrumented tests stay
-   local; `docs/e2e-testing.md:6` and `:448` then describe CI truthfully.
+1. **Removed: no CI (owner decision, 7 December 2026).** The project has a
+   single contributor. `docs/e2e-testing.md` lists the local checks that run
+   before each commit (including `assembleDebugAndroidTest`, which catches
+   test-source breakage from DAO changes, A19) and no longer claims that CI
+   runs anything.
 2. **Lint to zero errors (T10).** Re-run lint on `e2582b9` first. Add
    `@OptIn(UnstableApi::class)` where Media3 needs it and switch to
    `C.AUDIO_CONTENT_TYPE_SPEECH`. Suppress the `RestrictedApi` use of
@@ -787,8 +789,7 @@ then a phase commit.
    F4.6 reconciler (B13). A test reads the XML resources.
 2. **Signing (S6, D4, B9).** The release `signingConfig` reads the pinned
    key from `local.properties` or the environment; `assembleRelease` fails
-   when it is missing unless `-PallowUnsignedRelease=true` (CI only). README
-   documents the key backup.
+   when it is missing. README documents the key backup.
 3. **Pruning (M50, D8).** `search_cache.deleteExpired` from the periodic
    scan worker. `update_events` and positions are not pruned (D8).
 4. **Cross-references.** S1 is F6.5; S3 is F3.3 and F3.9; S4 is F2.4; S5 is
@@ -847,7 +848,7 @@ missing tests, T8 the smoke script, T9 no CI, T10 lint failing.
 | T6 flaky playback test | F0.5 |
 | T7 control matrix | F10.1 |
 | T8 smoke script | F0.7 |
-| T9 CI | F0.1 |
+| T9 CI | Out of scope (owner decision: no CI; local checks in `docs/e2e-testing.md`) |
 | T10 lint | F0.2 |
 
 ## 4. Traceability (every in-scope finding)
@@ -929,11 +930,15 @@ notes), F5.0 and F6.6's topology (enabling work the reviewers required), F7.0
 - **Scraper drift.** Selectors stay fixture-tested; malformed pages surface
   as unavailability, never as empty results (F5.0).
 - **Large surface.** About 110 findings across 11 phases. Per-phase commits,
-  CI and the F0 test isolation keep each step reviewable and reversible.
+  the local checks and the F0 test isolation keep each step reviewable and
+  reversible.
 
-## 6. Out of scope (Low findings, deferred)
+## 6. Out of scope
 
-Copy-queue Retry icon; Settings shelf-list labels; "Clear recents" label;
+CI (T9): dropped by owner decision on 7 December 2026, because the project
+has a single contributor.
+
+Low findings, deferred: copy-queue Retry icon; Settings shelf-list labels; "Clear recents" label;
 Explore genres reordering; English placeholders ("Chapter N", "Unknown")
 stored in Room for Russian sources; unknown authors sorting first; dead code
 not touched by a phase (`PlaceholderScreen`, `clearPosition`,
