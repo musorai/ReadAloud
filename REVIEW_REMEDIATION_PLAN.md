@@ -139,15 +139,44 @@ Section 7 records the main changes.
 |---|---|---|---|---|
 | F0 | Safety net: lint, test infra, helpers, live ABS checks | T5, T6, T8, T10 | M | - |
 | F1 | Persistence integrity + hotfix 0.3.1 | C1, H14, T3, T4 | M | F0.2-F0.5, F0.7 |
-| F2 | Playback | C2, C3, H1-H5, S4, M14, M15, M17, M18 | L | F1 |
+| F2 | Playback | C2, C3, H1-H5, S4, M14, M15, M18 | L | F1 |
 | F3 | Audiobookshelf | H6-H11, S3, S5, M16, M25-M31 | L | F0.6, F2.5 |
 | F4 | Downloads and copy to server | C4, H12, H13, H15, M19-M24 | L | F1, F2.1, F2.5, F3.1, F3.2, F3.6 |
 | F5 | Source result contract; akniga and Knigavuhe | C5, H17, H26-H28, M9-M13 | L | F0.4 |
 | F6 | JSON sources, HTTP clients, networking | H29-H32, S1, M1-M8, M51 | M | F0.4, F5.0 |
-| F7 | Discovery, search, Home | H16, H18-H21, M32-M41 | L | F2.8, F5.0, F6 |
+| F7 | Discovery, search, Home | H16, H18-H21, M17, M32-M41 | L | F2.8, F5.0, F6 |
 | F8 | Series, updates, notifications | H22-H25, M42-M49 | M | F5, F6, F7 |
 | F9 | Security, privacy, release hygiene | S2, S6, M50 | S | F3, F4.6 |
 | F10 | Docs, test register, acceptance, release | T7, docs drift | M | all |
+
+### 1.1 Execution lanes (owner decision, 7 December 2026)
+
+After F0, the work runs in four parallel lanes. Each lane executes packages
+(groups of plan tasks) in order; task IDs and the traceability table are
+unchanged.
+
+| Lane | Machine, emulator | Packages, in order |
+|---|---|---|
+| 1 Storage and playback | this Mac, emulator-5554 | F1 -> 0.3.1 release -> F2 -> F4 -> F9.1, F9.2 |
+| 2 Sources | this Mac, RA_Lane2 | F5 (incl. F5.0) -> F6 -> F7.2 -> F8.2-F8.5 |
+| 3 Audiobookshelf | mpro | F3 without F3.5/F3.7 -> F3.5 (after F0.6) -> F3.7 (after F2.5 merges) -> F9.3 |
+| 4 UI and domain | mpro | F7.0 (also removes the dead Home hero code, M17) -> F7.3-F7.10 -> F8.1, F8.6-F8.8 -> F7.11 |
+| End | this Mac | the rest of F7.1 -> F10 |
+
+Cross-lane waits: F4 needs F3.1, F3.2 and F3.6 merged; F7.2 needs F7.0;
+F8.5 needs F7.5; F3.7 needs F2.5; F9.1 needs F3.9 and F4.6.
+
+Rules:
+- Every package starts from the current head of `fix/review-remediation`,
+  is implemented, reviewed and fixed in its own checkout, then merged back;
+  the unit suite and `assembleDebugAndroidTest` run after every merge.
+- Nothing outside lane 1 merges before 0.3.1 is released.
+- Each lane converts the raw `runCatching` calls in the files it touches
+  (rule 0.2); F7.1 then sweeps only what is left.
+- M17 (Home hero removal) moves from F2.8 to F7.0; F2.8 keeps M14, M15, M18.
+- F9.2 (signing) runs in lane 1, because the release key lives on this Mac.
+- mpro lanes exchange code through work branches on GitHub, deleted after
+  merging.
 
 ABS (F3) comes before downloads (F4) because the copy worker's 401 handling,
 ABS orphan verification and worker credentials all need F3 (A17). F8 comes
@@ -367,8 +396,7 @@ decision, 7 December 2026).
    - M14: the service applies `settings.playbackSpeed` when it builds a
      queue.
    - M15: `setWakeMode(C.WAKE_MODE_NETWORK)`.
-   - M17: delete the Home hero state, controller connection and 500 ms
-     polling from `HomeViewModel` (prerequisite for F7.11's JVM tests).
+   - M17: moved to F7.0 (section 1.1).
    - M18: one JOIN query (positions, books, chapter count and durations)
      with `distinctUntilChanged` backs both `observeContinueListening` and
      `observeTrashedContinue` (one implementation, as the continue-listing
@@ -660,7 +688,9 @@ decision, 7 December 2026).
    `SearchScreen.kt` (filter sheet, dialogs, entity sections, banner),
    `SearchViewModel.kt` (search session, expansion controller, saved-search
    mapper) and `HomeViewModel.kt` (a pure shelf builder); replace
-   fully-qualified type names with imports. Existing tests pass unchanged.
+   fully-qualified type names with imports. Also delete the Home hero
+   state, controller connection and 500 ms polling from `HomeViewModel`
+   (M17; prerequisite for F7.11's JVM tests). Existing tests pass unchanged.
 1. **Cancellation sweep (H16).** Every remaining raw `runCatching` becomes
    `catching`; the F0.4 allowlist reaches zero. Results carry the query
    token they belong to; stale results are dropped.
@@ -702,7 +732,7 @@ decision, 7 December 2026).
     `NavigationE2ETest`.
 11. **Tests (T1, B12).**
     - Prerequisites: reason labels become string resource ids in UI state
-      (no `Context` in `HomeViewModel`); M17 removed in F2.8;
+      (no `Context` in `HomeViewModel`); M17 removed in F7.0;
       `SeriesCrossResolver` behind an interface.
     - JVM ViewModel tests with `kotlinx-coroutines-test` and a fake
       `DiscoveryRepository` with delays: a cancelled search never writes
@@ -879,7 +909,8 @@ missing tests, T8 the smoke script, T9 no CI, T10 lint failing.
 | H16 | F7.1 (F0.4) | M1, M2, M4 | F6.6 | M50 | F9.3 |
 | H17 | F5.2 (F0.4) | M3, M5-M8 | F6.7 | M51 | F6.7 |
 | H18 | F7.3 | M9-M13 | F5.6 | T1-T10 | section 3 |
-| H19 | F7.4 | M14, M15, M17, M18 | F2.8 | M16 | F3.7 |
+| H19 | F7.4 | M14, M15, M18 | F2.8 | M16 | F3.7 |
+| M17 | F7.0 | | | | |
 
 The review did not number its Medium findings; this plan numbers them in the
 order of the review's condensed list: M1 retry after cancel, M2
