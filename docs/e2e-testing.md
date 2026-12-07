@@ -383,6 +383,66 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Work identity | Linkage; no false merges; correction precedence | WorkIdentityTest | unit |
 | UI | Detail enrichment renders with provenance; missing never blocks playback | EnrichmentE2ETest | L1 |
 
+## Continue-listing removal & trash matrix (0.3.0)
+
+Data layer and invariants (plan R0/R1):
+
+| Layer | Control | Test | Level |
+|---|---|---|---|
+| DB | Save path preserves the removal mark (remove, save, still removed) | RoomPlaybackRepositoryTest.savePathPreservesTheRemovalMark | L1 (Room) |
+| DB | Removal parks the row with its position; trash queries; restore; permanent delete | RoomPlaybackRepositoryTest | L1 |
+| DB | Filtered/unfiltered most-recent pair; unfiltered observations | RoomPlaybackRepositoryTest | L1 |
+| Migration | Walk 1->11 against the exported schema + removed_at round trip | Migration2To3Test | L1 |
+| Service | Play-start restore at the choke point; holder set on queue-ready | PlaybackServiceIntegrationTest.playStartRestoresARemovedBook | L2 |
+| Service | Remove while playing: session continues, saves preserve the mark, live progress | PlaybackServiceIntegrationTest.removeWhilePlayingKeepsSessionAndSavesPreserveTheMark | L2 |
+| Fake | Modeled preservation / restore / includeFinished semantics | FakePlaybackRepositoryBehaviorTest | L1 |
+
+Consumers (R2):
+
+| Surface | Control | Test | Level |
+|---|---|---|---|
+| Home | Removed books leave the continue lane | HomeE2ETest.removedBooksLeaveTheContinueLane | L1 |
+| Library | Removed row loses continue info, keeps bookmark/download membership | LibraryE2ETest.removedBookLosesContinueInfoButKeepsMembership | L1 |
+| Library | Removed book without membership leaves the list | LibraryE2ETest.removedBookWithoutMembershipLeavesTheList | L1 |
+| Mini-player | Nothing for a removed most-recent with no session | MiniPlayerE2ETest.removedMostRecentShowsNothingWithoutSession | L1 |
+| Mini-player | Live session keeps the removed book visible | MiniPlayerE2ETest.liveSessionKeepsRemovedBookVisible | L1 |
+| Mini-player | Cold-start resume picks the session book over the most-recent row | MiniPlayerE2ETest.playPauseResumesTheSessionsBookNotTheMostRecent | L1 |
+| Player | Cold open with a removed most-recent restores nothing | MiniPlayerE2ETest.coldOpenWithRemovedMostRecentRestoresNothing | L1 |
+| Planner | Removed FINISHED instalment stays finished (never re-planned) | ContinueSeriesE2ETest.removedFinishedInstalmentStaysFinishedForThePlanner | L1 |
+| Recommendations | Removed FINISHED book stays suppressed | RecommendationShelfE2ETest.removedFinishedBookStaysSuppressed | L1 |
+| Series | Removed FINISHED recording keeps its series-page state | SeriesAbsE2ETest.removedFinishedRecordingKeepsItsSeriesPageState | L1 |
+| Discovery | Listening-facet classification does not flip | DiscoveryFederationTest.removedFinishedBookKeepsItsFacetClassification | unit |
+
+Home & Library actions (R3/R4):
+
+| Surface | Control | Test | Level |
+|---|---|---|---|
+| Home | X removes the card; undo restores with position intact | HomeE2ETest.dismissButtonRemovesCardAndUndoRestores | L1 |
+| Home | Long-press menu removes | HomeE2ETest.longPressMenuRemovesCard | L1 |
+| Home | Removed card never reappears on its own | HomeE2ETest.removedCardNeverReappearsOnItsOwn | L1 |
+| Library | Swipe removes; undo restores | LibraryE2ETest.swipeRemovesContinueRowAndUndoRestores | L1 |
+| Library | Long-press menu removes | LibraryE2ETest.longPressRemovesRowInAllTab | L1 |
+| Library | Rows without an active position do not react | LibraryE2ETest.rowsWithoutActivePositionDoNotReact | L1 |
+| Library > Downloaded | Row stays listed after removal; no re-removal offered | LibraryE2ETest.downloadedTabRowStaysAfterRemoval | L1 |
+
+Trash (R5):
+
+| Surface | Control | Test | Level |
+|---|---|---|---|
+| Library | Entry badge hidden at zero; counts removals | TrashE2ETest.trashEntryHiddenAtZeroAndCountsRemovals | L1 |
+| Trash | Identity listing (source, live progress, removed-at) | TrashE2ETest.trashListsRemovedBooksWithIdentity | L1 |
+| Trash | Restore returns an unfinished book to lane AND library | TrashE2ETest.restoreReturnsUnfinishedBookToLaneAndLibrary | L1 |
+| Trash | Restored FINISHED book returns to the LIBRARY only | TrashE2ETest.restoreFinishedBookReturnsToLibraryOnly | L1 |
+| Trash | Permanent delete erases (never-played again) | TrashE2ETest.permanentDeleteErasesTheBook | L1 |
+| Trash | Session-held book blocked; empty trash keeps it and reports | TrashE2ETest.sessionHeldBookIsBlockedAndEmptyTrashKeepsIt | L1 |
+| Trash | Row opens the detail; playing from the detail restores | TrashE2ETest.trashRowOpensDetailAndPlayingRestores | L1 |
+| Manual | Live trash flow on a device (remove a played book, restore, permanent delete, empty-trash confirmations) | Manual register - the emulator NAT corruption blocked the live smoke path for this release; recorded in the release notes | manual |
+
+Standard behaviours covered by Compose semantics rather than dedicated rows:
+the snackbar undo replacement (only the most recent removal is snackbar-undoable;
+earlier removals are recoverable from the trash) and the swipe-to-dismiss
+threshold.
+
 ## CI
 
 The unit suite runs on every push (JVM only). The instrumented suite needs an

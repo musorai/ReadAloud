@@ -1193,6 +1193,69 @@ live server hid a shipped bug. The existing suite (41 unit, 82 instrumented at t
 2026-12-06 baseline) stays green at every phase boundary. Live provider and
 device smoke tests are tagged manual.
 
+## Continue Listening removal & trash (0.3.0)
+
+Design source: CONTINUE_LISTING_REMOVAL_DESIGN.md (rev 3, outside the repo);
+implementation plan: CONTINUE_LISTING_REMOVAL_PLAN.md (rev 2, phases R0-R6).
+
+**State model.** A removed book is a saved playback position marked with a
+removal timestamp (`playback_positions.removed_at`, nullable; NULL = active).
+One row per (book, source) keeps the position, the progress and the trash
+state together. Removal parks the row with its position; permanent deletion
+erases the row (the book then behaves like a never-played one); downloads,
+bookmarks and server copies are separate records and survive both.
+
+**Save-path invariant.** Position writes go through a preservation upsert: a
+transactional targeted UPDATE of the position fields, with INSERT OR IGNORE
+only when the row is absent (SQLite 3.22-safe at minSdk 29 - the
+`ON CONFLICT DO UPDATE` syntax is unavailable there). The write is never a
+full-row replace and never touches `removed_at`, so the periodic ~5s saves of
+an active session cannot silently un-remove a book; only an explicit play
+start does.
+
+**Play-start restore and session identity.** The playback service's
+`loadAndPlay` is the single play-start choke point: once the queue is
+successfully built it clears the removal mark and sets the
+`PlaybackSessionHolder` - the book the loaded session holds. A book whose
+queue cannot be built (empty chapters, failed load) restores nothing, so a
+broken item never masquerades as restored. The block scope of permanent
+deletion is the loaded session - playing, paused or ended - until
+stop/destroy, because a resume, a replay after natural end or a destroy
+re-save would resurrect a purged row.
+
+**Consumer inventory.** The position observations stay UNFILTERED; the list
+surfaces filter. Filtering surfaces: the Home continue lane, the Library
+continue merge, the trash (removed only), the mini-player fallback identity
+and the cold-open restore. Unfiltered by contract (a new consumer must be
+classified against this list): the series planner's finished set and
+current-book key, the recommendation completed-suppression and last-current
+key, the series-detail per-volume state, the discovery listening facet and
+the book-detail resume. Recommendation CANDIDATES ride the lane filter (a
+removed book is not re-recommended; a removed FINISHED book stays suppressed
+through completedKeys - accepted classification).
+
+**Mini-player and cold open.** While a session is live the mini-player shows
+the session's book regardless of removal state - the position table's
+most-recent row would flip to the second book the moment the session's book
+is removed, so the session identity comes from the holder, not the table. The
+fallback identity (no live session) is the most recent NON-removed position,
+and the resume position comes from that same resolved identity (no
+identity/position mix-ups). Cold open takes identity and position from the
+one most-recent row and restores NOTHING when that row is removed - the app
+never auto-plays the second-most-recent book, which the listener did not pick.
+
+**The trash.** The Library entry row carries a Trash entry with a numeric-only
+badge counting position rows (hidden at zero). The trash lists removed books
+with title, author, source/recording identity, LIVE progress (a removed book
+still playing keeps updating) and removal time; tapping a row opens the book
+detail - the play affordance for exactly the books the trash exists for.
+Per-book Restore and Delete permanently, plus Empty trash, confirm with the
+irreversibility wording; permanent deletion of the session-held book is
+blocked with "still loaded in the player", and empty trash deletes every
+removed book except the session's and reports what was kept. There is no undo
+for permanent deletion; the snackbar undo covers the most recent removal only
+(standard Compose replacement), the trash covers the rest.
+
 ## Future Enhancements (Out of Scope for MVP)
 
 - Sleep timer
