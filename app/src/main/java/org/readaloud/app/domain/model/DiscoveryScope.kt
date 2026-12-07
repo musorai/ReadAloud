@@ -9,14 +9,40 @@ package org.readaloud.app.domain.model
  * and the legacy preferred-source value is never converted into the only
  * enabled provider (design 4.3). Audiobookshelf is discovery-eligible only
  * when a server is configured, on top of the list.
+ *
+ * Opt-in sources ([OPT_IN_SOURCES], currently Knigavuhe) NEVER join the
+ * empty-list default: they are enabled exclusively when explicitly listed
+ * (Knigavuhe provider design 2: "disabled until the user opts in"). The
+ * ABS configured-gate and the Knigavuhe opt-in gate are the same pattern.
  */
 object DiscoveryScope {
 
+    /** Sources that join discovery only when explicitly listed. */
+    val OPT_IN_SOURCES: Set<BookSource> = setOf(BookSource.KNIGAVUHE)
+
+    val optInNames: Set<String> get() = OPT_IN_SOURCES.map { it.name }.toSet()
+
     fun enabledSources(settings: AppSettings): List<BookSource> =
         BookSource.entries.filter { source ->
-            val listed = settings.enabledSources.isEmpty() || source.name in settings.enabledSources
+            val listed = if (source in OPT_IN_SOURCES) {
+                // Opt-in: the empty default never includes it.
+                source.name in settings.enabledSources
+            } else {
+                settings.enabledSources.isEmpty() || source.name in settings.enabledSources
+            }
             listed && (source != BookSource.ABS_SERVER || settings.absUrl.isNotBlank())
         }
+
+    /**
+     * The names enabled under the empty-list default (opt-in sources excluded,
+     * ABS only when configured). The settings toggle collapses to the default
+     * ONLY when the new list equals exactly this set and holds no opt-in
+     * source (review finding 5: collapsing whenever the list covers all
+     * eligible names would immediately switch a freshly enabled opt-in source
+     * back off).
+     */
+    fun defaultEnabledNames(settings: AppSettings): Set<String> =
+        enabledSources(settings.copy(enabledSources = emptyList())).map { it.name }.toSet()
 
     fun firstEnabled(settings: AppSettings): BookSource? = enabledSources(settings).firstOrNull()
 

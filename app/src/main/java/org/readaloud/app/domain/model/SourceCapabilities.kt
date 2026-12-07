@@ -80,6 +80,22 @@ object SourceCapabilityRegistry {
             supportsCopyToServer = false, // already on the server
             licenseNote = "Your Audiobookshelf server; private library.",
         )
+        BookSource.KNIGAVUHE -> SourceCapabilities(
+            source = source,
+            supportsLanguageFilter = false, // Russian-only catalogue (akniga pattern)
+            supportsSeries = true, // /series/<slug>/ pages with bookitem_serie_index labels
+            supportsAuthorBrowse = true, // /author/<slug>/ pages
+            supportsNarratorBrowse = true, // /reader/<slug>/ pages
+            supportsGenreBrowse = true, // /genre/<slug>/ pages + /genres/ index
+            // Declared false until K2 lands the entity dispatch refactor:
+            // flipping it earlier would route Knigavuhe entity queries through
+            // the ABS code path (review finding 7).
+            supportsEntitySearch = false,
+            supportsDownload = true, // per-chapter CDN MP3s, range requests verified 2026-12-07
+            supportsCopyToServer = true, // MP3 files through the existing copy flow (K4 verifies)
+            licenseNote = "knigavuhe.org (Книга в Ухе); personal use, minimal " +
+                "request volume, no content redistribution.",
+        )
         BookSource.INTERNET_ARCHIVE -> SourceCapabilities(
             source = source,
             // Server-side language filter (IA indexes ISO 639-2).

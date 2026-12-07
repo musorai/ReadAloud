@@ -93,6 +93,11 @@ class EntitySearchRepositoryImpl @Inject constructor(
             val libraryId = effectiveLibraryId() ?: return emptyList()
             runCatching { client.filterData(libraryId).genres }.getOrDefault(emptyList())
         }
+        // Knigavuhe: the static vocabulary lands with the K2 genre routing;
+        // until then the explicit branch keeps the gap visible (review finding
+        // 4: an implicit else would silently report every genre unsupported
+        // without the omission being recorded here).
+        BookSource.KNIGAVUHE -> emptyList()
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
     }

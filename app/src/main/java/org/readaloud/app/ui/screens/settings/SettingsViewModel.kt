@@ -72,7 +72,13 @@ class SettingsViewModel @Inject constructor(
             } else {
                 current.remove(source.name)
             }
-            val next = if (current.toSet().containsAll(DiscoveryScope.eligibleNames(settings))) {
+            // Collapse to the empty "all enabled" default ONLY when the new
+            // list is exactly the default set and holds no opt-in source;
+            // otherwise persist the explicit list (review finding 5: an
+            // opt-in source in the list must survive the collapse check).
+            val next = if (current.toSet() == DiscoveryScope.defaultEnabledNames(settings) &&
+                current.none { it in DiscoveryScope.optInNames }
+            ) {
                 emptyList()
             } else {
                 current

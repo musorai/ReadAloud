@@ -90,6 +90,7 @@ fun BookDetailScreen(
                         when (state.errorKind) {
                             DetailErrorKind.NETWORK -> R.string.detail_error_network
                             DetailErrorKind.AKNINGA_UNAVAILABLE -> R.string.detail_error_akniga
+                            DetailErrorKind.KNIGAVUHE_UNAVAILABLE -> R.string.detail_error_knigavuhe
                             else -> R.string.detail_error_generic
                         }
                     ),

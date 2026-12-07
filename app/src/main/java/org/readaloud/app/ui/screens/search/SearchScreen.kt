@@ -662,11 +662,17 @@ internal val DISCOVER_LANGUAGES: List<Pair<String, String>> = listOf(
     "es" to "Español",
 )
 
+/**
+ * Exhaustive by design (review finding 4): an `else -> LibriVox` branch would
+ * silently mislabel a new source in the facet dialog, the failure banner and
+ * the available-recordings rows. A new BookSource breaks compilation here.
+ */
 internal fun sourceLabelRes(source: BookSource): Int = when (source) {
     BookSource.AKNINGA -> R.string.search_source_akniga
     BookSource.ABS_SERVER -> R.string.search_source_abs
     BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
-    else -> R.string.search_source_librivox
+    BookSource.LIBRIVOX -> R.string.search_source_librivox
+    BookSource.KNIGAVUHE -> R.string.search_source_knigavuhe
 }
 
 /** Facet chips: source scope and language, visible and resettable (design 5.3). */

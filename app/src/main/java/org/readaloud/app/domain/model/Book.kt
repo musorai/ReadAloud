@@ -20,6 +20,12 @@ enum class BookSource {
     // LibriVox API has no server-side language filter). Eligibility-gated by the
     // manifest, not an unrestricted Archive browser.
     INTERNET_ARCHIVE,
+    // Knigavuhe (Книга в Ухе): Russian-language provider, OPT-IN only - it
+    // joins discovery exclusively when explicitly listed in enabledSources
+    // (the ABS configured-gate is the same pattern; never part of the
+    // empty-list default). Appended last: entry order drives firstEnabled,
+    // fan-out order and the round-robin merge position.
+    KNIGAVUHE,
     ;
 
     companion object {

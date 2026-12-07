@@ -208,4 +208,5 @@ private fun BookSource.labelRes(): Int = when (this) {
     BookSource.ABS_SERVER -> R.string.search_source_abs
     BookSource.LIBRIVOX -> R.string.search_source_librivox
     BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
+    BookSource.KNIGAVUHE -> R.string.search_source_knigavuhe
 }

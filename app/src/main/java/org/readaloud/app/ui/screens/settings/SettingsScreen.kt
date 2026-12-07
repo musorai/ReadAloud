@@ -136,6 +136,16 @@ fun SettingsScreen(
             toggleEnabled = true,
             onToggle = { viewModel.onSourceToggled(BookSource.AKNINGA, it) },
         )
+        // Opt-in source (Knigavuhe provider design 2): never part of the
+        // empty-list default; the toggle persists an explicit list.
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_knigavuhe),
+            tagSuffix = BookSource.KNIGAVUHE.name,
+            description = stringResource(R.string.settings_source_knigavuhe_note),
+            enabled = DiscoveryScope.isEnabled(BookSource.KNIGAVUHE, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.KNIGAVUHE, it) },
+        )
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,

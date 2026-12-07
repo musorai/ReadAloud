@@ -138,4 +138,5 @@ private fun org.readaloud.app.domain.model.BookSource.labelRes(): Int = when (th
     org.readaloud.app.domain.model.BookSource.ABS_SERVER -> R.string.search_source_abs
     org.readaloud.app.domain.model.BookSource.LIBRIVOX -> R.string.search_source_librivox
     org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
+    org.readaloud.app.domain.model.BookSource.KNIGAVUHE -> R.string.search_source_knigavuhe
 }

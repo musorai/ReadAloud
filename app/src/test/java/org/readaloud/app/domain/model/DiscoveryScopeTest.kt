@@ -10,7 +10,8 @@ import org.junit.Test
  * Effective discovery scope (unified catalogue design 4.1/4.3): the lenient
  * empty-list default migrates existing installs to "all enabled" without a
  * settings write, the legacy preferred source never becomes the only enabled
- * provider, and ABS eligibility requires a configured server.
+ * provider, ABS eligibility requires a configured server, and Knigavuhe is
+ * OPT-IN (Knigavuhe provider design 2): the empty default never includes it.
  */
 class DiscoveryScopeTest {
 
@@ -26,10 +27,11 @@ class DiscoveryScopeTest {
 
     @Test
     fun emptyListMeansEveryEligibleSourceEnabled() {
-        // Empty list = all enabled; the unconfigured ABS stays ineligible.
+        // Empty list = all enabled; the unconfigured ABS stays ineligible and
+        // the opt-in Knigavuhe never joins the default (review finding 6).
         val sources = DiscoveryScope.enabledSources(settings())
         assertEquals(
-            (BookSource.entries - BookSource.ABS_SERVER).toSet(),
+            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE).toSet(),
             sources.toSet(),
         )
     }
@@ -55,7 +57,10 @@ class DiscoveryScopeTest {
         val sources = DiscoveryScope.enabledSources(
             settings(preferredSource = SourcePreference.AKNINGA, absUrl = "http://abs.example"),
         )
-        assertEquals(BookSource.entries.toSet(), sources.toSet())
+        assertEquals(
+            (BookSource.entries - BookSource.KNIGAVUHE).toSet(),
+            sources.toSet(),
+        )
     }
 
     @Test
@@ -70,8 +75,44 @@ class DiscoveryScopeTest {
     @Test
     fun eligibleNamesDriveTheToggleCollapse() {
         val eligible = DiscoveryScope.eligibleNames(settings(absUrl = "http://abs.example"))
-        assertEquals(BookSource.entries.map { it.name }.toSet(), eligible)
+        assertEquals(
+            (BookSource.entries - BookSource.KNIGAVUHE).map { it.name }.toSet(),
+            eligible,
+        )
         val withoutAbs = DiscoveryScope.eligibleNames(settings())
         assertFalse(BookSource.ABS_SERVER.name in withoutAbs)
+    }
+
+    @Test
+    fun knigavuheIsOptInOnly() {
+        // Design 2: "disabled until the user opts in". The empty default never
+        // includes it; an explicit list enables it.
+        assertFalse(BookSource.KNIGAVUHE in DiscoveryScope.enabledSources(settings()))
+        val enabled = DiscoveryScope.enabledSources(
+            settings(enabled = listOf(BookSource.KNIGAVUHE.name)),
+        )
+        assertEquals(listOf(BookSource.KNIGAVUHE), enabled)
+        // Alongside the default sources when listed with them.
+        val both = DiscoveryScope.enabledSources(
+            settings(enabled = listOf(BookSource.LIBRIVOX.name, BookSource.KNIGAVUHE.name)),
+        )
+        assertEquals(listOf(BookSource.LIBRIVOX, BookSource.KNIGAVUHE), both)
+    }
+
+    @Test
+    fun defaultEnabledNamesExcludeOptInSources() {
+        // The settings collapse condition (review finding 5): the default set
+        // holds no opt-in source, so enabling Knigavuhe persists an explicit
+        // list instead of collapsing back to empty.
+        // With a configured server, ABS joins the default set; only the opt-in
+        // source is excluded.
+        val defaults = DiscoveryScope.defaultEnabledNames(settings(absUrl = "http://abs.example"))
+        assertEquals(
+            (BookSource.entries - BookSource.KNIGAVUHE).map { it.name }.toSet(),
+            defaults,
+        )
+        val defaultsNoAbs = DiscoveryScope.defaultEnabledNames(settings())
+        assertFalse(BookSource.ABS_SERVER.name in defaultsNoAbs)
+        assertFalse(BookSource.KNIGAVUHE.name in defaultsNoAbs)
     }
 }

@@ -56,6 +56,9 @@
     <string name="detail_error_network">Ошибка сети. Проверьте подключение и повторите попытку.</string>
     <string name="detail_error_generic">Не удалось загрузить книгу.</string>
     <string name="detail_error_akniga">akniga.org временно недоступен.</string>
+    <string name="search_source_knigavuhe">Книга в Ухе</string>
+    <string name="settings_source_knigavuhe_note">Включается отдельно; по умолчанию выключен</string>
+    <string name="detail_error_knigavuhe">knigavuhe.org временно недоступен.</string>
     <string name="detail_open_in_browser">Открыть на akniga.org</string>
     <string name="detail_chapter_fallback">Глава %1$d</string>
 

@@ -12,6 +12,7 @@ import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -55,6 +56,8 @@ class SettingsE2ETest {
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.INTERNET_ARCHIVE").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").assertExists()
+        // Knigavuhe (provider design 2): the opt-in source has its own row.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
@@ -81,6 +84,47 @@ class SettingsE2ETest {
         // eligibility needs a configured server).
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").assertIsNotEnabled()
+    }
+
+    @Test
+    fun knigavuheOptInRoundTrip() {
+        // Provider design 2: off by default. Enabling persists an explicit
+        // list that survives the collapse check (review finding 5: collapsing
+        // on "covers all eligible names" would switch the freshly enabled
+        // opt-in source back off, because eligibleNames excludes it).
+        assertTrue(FakeHolder.settingsRepository.state.value.enabledSources.isEmpty())
+        // The opt-in source is NOT in the discovery scope by default.
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.KNIGAVUHE,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "KNIGAVUHE" in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        // The stored list is explicit and holds the opt-in source; discovery
+        // now includes it.
+        assertTrue(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.KNIGAVUHE,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        // Disabling removes it from the list (and the scope).
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "KNIGAVUHE" !in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.KNIGAVUHE,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
     }
 
     @Test

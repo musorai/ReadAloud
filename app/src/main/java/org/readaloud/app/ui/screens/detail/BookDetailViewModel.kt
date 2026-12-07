@@ -23,7 +23,7 @@ import javax.inject.Inject
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -261,7 +261,10 @@ class BookDetailViewModel @Inject constructor(
                 .onFailure { e ->
                     // akniga failure ladder: offer the browser fallback when the
                     // token flow or decryption failed (plan Task 5.4)
-                    val fallback = if (source == BookSource.AKNINGA) {
+                    // Browser fallback for the scraping providers whose pages
+                    // carry the canonical URL (finding 12: without this branch
+                    // a Knigavuhe outage renders a bare network error).
+                    val fallback = if (source == BookSource.AKNINGA || source == BookSource.KNIGAVUHE) {
                         runCatching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
                     } else {
                         null
@@ -272,6 +275,8 @@ class BookDetailViewModel @Inject constructor(
                             errorKind = when {
                                 e is org.readaloud.app.data.repository.AknigaBookRepository.AknigaUnavailableException ->
                                     DetailErrorKind.AKNINGA_UNAVAILABLE
+                                e is org.readaloud.app.data.repository.KnigavuheBookRepository.KnigavuheUnavailableException ->
+                                    DetailErrorKind.KNIGAVUHE_UNAVAILABLE
                                 e is java.io.IOException -> DetailErrorKind.NETWORK
                                 else -> DetailErrorKind.GENERIC
                             },
