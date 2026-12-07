@@ -18,6 +18,7 @@ import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
 import org.readaloud.app.data.local.db.dao.SeriesDao
 import org.readaloud.app.data.local.db.dao.EnrichmentDao
+import org.readaloud.app.data.local.db.dao.TrackedWorkDao
 import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
@@ -160,11 +161,26 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * U6 (unified catalogue design 5.4): tracked works for availability.
+     * Additive new table only; nothing existing is touched. Tracking stores
+     * the work identity, never recording progress.
+     */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `tracked_works` (`work_key` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                    "`author` TEXT, `provider` TEXT NOT NULL, `tracked_at` INTEGER NOT NULL, " +
+                    "`last_checked_at` INTEGER, PRIMARY KEY(`work_key`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .build()
 
     @Provides
@@ -202,4 +218,7 @@ object DatabaseModule {
 
     @Provides
     fun provideEnrichmentDao(database: ReadAloudDatabase): EnrichmentDao = database.enrichmentDao()
+
+    @Provides
+    fun provideTrackedWorkDao(database: ReadAloudDatabase): TrackedWorkDao = database.trackedWorkDao()
 }

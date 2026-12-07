@@ -13,6 +13,7 @@ import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
+import org.readaloud.app.data.local.db.dao.TrackedWorkDao
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.FollowEntity
@@ -25,6 +26,7 @@ import org.readaloud.app.data.local.db.entity.WorkStateEntity
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
 import org.readaloud.app.data.local.db.entity.ServerCopyEntity
+import org.readaloud.app.data.local.db.entity.TrackedWorkEntity
 
 @Database(
     entities = [
@@ -40,8 +42,9 @@ import org.readaloud.app.data.local.db.entity.ServerCopyEntity
         WorkStateEntity::class,
         UpdateEventEntity::class,
         EnrichmentEntity::class,
+        TrackedWorkEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
@@ -56,6 +59,7 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun workStateDao(): WorkStateDao
     abstract fun updateEventDao(): UpdateEventDao
     abstract fun enrichmentDao(): EnrichmentDao
+    abstract fun trackedWorkDao(): TrackedWorkDao
 
     companion object {
         const val NAME = "readaloud.db"

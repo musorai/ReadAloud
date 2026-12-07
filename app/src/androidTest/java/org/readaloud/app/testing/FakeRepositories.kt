@@ -608,3 +608,44 @@ class FakeExpandedDiscoveryRepository :
         )
     }
 }
+
+/** Fake tracked-work store (unified catalogue U6): in-memory, observable. */
+class FakeTrackedWorkRepository :
+    org.readaloud.app.domain.repository.TrackedWorkRepository {
+
+    private val works =
+        kotlinx.coroutines.flow.MutableStateFlow<List<org.readaloud.app.domain.model.TrackedWork>>(
+            emptyList(),
+        )
+
+    override fun observeAll():
+        Flow<List<org.readaloud.app.domain.model.TrackedWork>> = works
+
+    override suspend fun get(
+        workKey: String,
+    ): org.readaloud.app.domain.model.TrackedWork? =
+        works.value.firstOrNull { it.workKey == workKey }
+
+    override suspend fun track(work: org.readaloud.app.domain.model.TrackedWork) {
+        works.update { current ->
+            (current.filterNot { it.workKey == work.workKey } + work)
+                .sortedByDescending { it.trackedAt }
+        }
+    }
+
+    override suspend fun untrack(workKey: String) {
+        works.update { it.filterNot { w -> w.workKey == workKey } }
+    }
+
+    override suspend fun recordCheck(workKey: String, checkedAt: Long) {
+        works.update { current ->
+            current.map {
+                if (it.workKey == workKey) it.copy(lastCheckedAt = checkedAt) else it
+            }
+        }
+    }
+
+    fun resetAll() {
+        works.value = emptyList()
+    }
+}

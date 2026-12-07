@@ -165,6 +165,9 @@
     <string name="following_type_series">Серии</string>
     <string name="following_type_narrators">Чтецы</string>
     <string name="following_type_genres">Жанры</string>
+    <string name="following_type_availability">Найдена запись</string>
+    <string name="work_track">Отслеживать доступность</string>
+    <string name="work_untrack">Прекратить отслеживание</string>
     <string name="library_following">Подписки</string>
     <string name="detail_follow">Подписаться</string>
     <string name="detail_unfollow">Отписаться</string>

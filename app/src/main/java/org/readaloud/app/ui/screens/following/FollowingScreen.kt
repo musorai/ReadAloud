@@ -128,6 +128,9 @@ private fun FollowEntityType.titleRes(): Int = when (this) {
     FollowEntityType.SERIES -> R.string.following_type_series
     FollowEntityType.NARRATOR -> R.string.following_type_narrators
     FollowEntityType.GENRE -> R.string.following_type_genres
+    // An update-reason type, never a follow row; the branch exists only to
+    // keep the exhaustive mapping total.
+    FollowEntityType.AVAILABILITY_FOUND -> R.string.following_type_availability
 }
 
 private fun org.readaloud.app.domain.model.BookSource.labelRes(): Int = when (this) {

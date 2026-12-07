@@ -87,6 +87,12 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.EnrichmentRepositoryImpl,
     ): org.readaloud.app.domain.repository.EnrichmentRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindTrackedWorkRepository(
+        impl: org.readaloud.app.data.repository.RoomTrackedWorkRepository,
+    ): org.readaloud.app.domain.repository.TrackedWorkRepository
+
     companion object {
         @Provides
         @Singleton

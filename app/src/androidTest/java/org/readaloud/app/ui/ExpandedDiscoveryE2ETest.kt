@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -196,6 +197,35 @@ class ExpandedDiscoveryE2ETest {
             composeRule.onAllNodesWithTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun workPageTracksAvailabilityExplicitly() {
+        // Design 5.4: tracking is an explicit action on the work page; it
+        // stores the work identity (the scanner's bounded recheck later
+        // surfaces a deduplicated availability update).
+        FakeHolder.bookRepository.perSourceSearch = emptyMap()
+        seedWorks()
+        goToDiscover()
+        search("dune")
+        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        composeRule.awaitTag(SearchTags.DISCLOSURE_DIALOG)
+        composeRule.onNodeWithTag(SearchTags.DISCLOSURE_ACCEPT).performClick()
+        waitWorkRow()
+        composeRule.onNodeWithTag("${SearchTags.EXPANDED_WORK}.OL1W").performClick()
+        composeRule.awaitTag(WorkTags.TITLE)
+
+        composeRule.onNodeWithText("Track availability").assertExists()
+        composeRule.onNodeWithTag(WorkTags.TRACK).performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            runBlocking { FakeHolder.trackedWorkRepository.get("OL1W") != null }
+        }
+        composeRule.onNodeWithText("Untrack").assertExists()
+        composeRule.onNodeWithTag(WorkTags.TRACK).performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            runBlocking { FakeHolder.trackedWorkRepository.get("OL1W") == null }
+        }
+        composeRule.onNodeWithText("Track availability").assertExists()
     }
 
     @Test

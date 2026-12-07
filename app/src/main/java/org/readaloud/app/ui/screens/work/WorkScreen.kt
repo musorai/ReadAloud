@@ -34,6 +34,7 @@ object WorkTags {
     const val FIND_AUDIOBOOK = "work.findAudiobook"
     const val NO_PLAY_NOTICE = "work.noPlayNotice"
     const val LOADING = "work.loading"
+    const val TRACK = "work.track"
 }
 
 /**
@@ -137,6 +138,22 @@ fun WorkScreen(
                 .testTag(WorkTags.FIND_AUDIOBOOK),
         ) {
             Text(stringResource(R.string.work_find_audiobook))
+        }
+
+        // Explicit availability tracking (design 5.4): the bounded scanner
+        // recheck surfaces a deduplicated update when a recording appears.
+        OutlinedButton(
+            onClick = viewModel::toggleTrack,
+            modifier = Modifier
+                .padding(top = 8.dp)
+                .fillMaxWidth()
+                .testTag(WorkTags.TRACK),
+        ) {
+            Text(
+                stringResource(
+                    if (state.tracked) R.string.work_untrack else R.string.work_track,
+                ),
+            )
         }
     }
 }

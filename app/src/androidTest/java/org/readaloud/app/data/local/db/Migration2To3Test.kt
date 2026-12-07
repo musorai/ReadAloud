@@ -25,9 +25,10 @@ import org.readaloud.app.domain.model.NarrationType
  * saved_searches tables exist, and the Phase 13 series / series_books /
  * work_states tables exist, and the Phase 13 books.series_id column
  * exists, the Phase 15 update_events table exists, and the Phase 16
- * enrichment table exists. runMigrationsAndValidate checks the post-migration
- * schema against the exported 8.json, so any migration/entity mismatch fails
- * here rather than at runtime.
+ * enrichment table exists, and the U6 tracked_works table exists.
+ * runMigrationsAndValidate checks the post-migration schema against the
+ * exported 9.json, so any migration/entity mismatch fails here rather than
+ * at runtime.
  */
 @RunWith(AndroidJUnit4::class)
 @MediumTest
@@ -60,11 +61,11 @@ class Migration2To3Test {
         )
         dbV1.close()
 
-        // 2. Migrate v1 -> v5 (the full path; real installs may be at v1),
-        //    validating against the exported 8.json (includes series/work_states).
+        // 2. Migrate v1 -> v9 (the full path; real installs may be at v1),
+        //    validating against the exported 9.json (includes U6 tracked_works).
         helper.runMigrationsAndValidate(
             TEST_DB,
-            8,
+            9,
             true,
             DatabaseModule.MIGRATION_1_2,
             DatabaseModule.MIGRATION_2_3,
@@ -73,6 +74,7 @@ class Migration2To3Test {
             DatabaseModule.MIGRATION_5_6,
             DatabaseModule.MIGRATION_6_7,
             DatabaseModule.MIGRATION_7_8,
+            DatabaseModule.MIGRATION_8_9,
         )
 
         // 3. Open the migrated database and assert the data survived.
@@ -85,6 +87,7 @@ class Migration2To3Test {
                 DatabaseModule.MIGRATION_5_6,
                 DatabaseModule.MIGRATION_6_7,
                 DatabaseModule.MIGRATION_7_8,
+                DatabaseModule.MIGRATION_8_9,
             )
             .build()
         try {
@@ -122,6 +125,23 @@ class Migration2To3Test {
             assertEquals("Markus Wachenheim", reloaded.narrator)
             assertEquals(1887, reloaded.publishedYear)
             assertEquals(1_700_000_000_000L, reloaded.firstSeenAt)
+
+            // U6: the tracked_works table exists and round-trips; a
+            // pre-migration install starts with an empty table.
+            assertNull(db.trackedWorkDao().get("OL1W"))
+            db.trackedWorkDao().upsert(
+                org.readaloud.app.data.local.db.entity.TrackedWorkEntity(
+                    workKey = "OL1W",
+                    title = "Dune",
+                    author = "Herbert",
+                    provider = "openlibrary",
+                    trackedAt = 1_700_000_000_000L,
+                    lastCheckedAt = null,
+                ),
+            )
+            val tracked = db.trackedWorkDao().get("OL1W")
+            assertNotNull("tracked_works must survive the migration", tracked)
+            assertEquals("Dune", tracked!!.title)
         } finally {
             db.close()
         }

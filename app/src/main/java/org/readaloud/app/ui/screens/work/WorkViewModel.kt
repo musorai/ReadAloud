@@ -18,6 +18,8 @@ import javax.inject.Inject
 
 data class WorkUiState(
     val loading: Boolean = true,
+    /** The work is explicitly tracked for availability (design 5.4). */
+    val tracked: Boolean = false,
     /** Three-state availability, never a global "does not exist" claim. */
     val availability: MetadataAvailability = MetadataAvailability.UNKNOWN,
     /** Recordings found by the last availability check (for the Find action). */
@@ -36,6 +38,7 @@ data class WorkUiState(
 @HiltViewModel
 class WorkViewModel @Inject constructor(
     private val discoveryRepository: DiscoveryRepository,
+    private val trackedWorkRepository: org.readaloud.app.domain.repository.TrackedWorkRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -50,6 +53,34 @@ class WorkViewModel @Inject constructor(
 
     init {
         checkAvailability()
+        viewModelScope.launch {
+            _uiState.update { it.copy(tracked = trackedWorkRepository.get(workKey) != null) }
+        }
+    }
+
+    /**
+     * Track / untrack availability (design 5.4): tracking stores the verified
+     * work identity only - never recording progress. The bounded scanner
+     * recheck surfaces a deduplicated availability update.
+     */
+    fun toggleTrack() {
+        viewModelScope.launch {
+            val currently = trackedWorkRepository.get(workKey) != null
+            if (currently) {
+                trackedWorkRepository.untrack(workKey)
+            } else {
+                trackedWorkRepository.track(
+                    org.readaloud.app.domain.model.TrackedWork(
+                        workKey = workKey,
+                        title = title,
+                        author = author.ifBlank { null },
+                        provider = provider,
+                        trackedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            _uiState.update { it.copy(tracked = !currently) }
+        }
     }
 
     /** Re-checks availability across the enabled sources (explicit action). */

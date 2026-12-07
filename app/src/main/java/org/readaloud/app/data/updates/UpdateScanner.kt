@@ -37,21 +37,19 @@ class UpdateScanner @Inject constructor(
     private val followRepository: FollowRepository,
     private val updateRepository: UpdateRepository,
     private val settingsRepository: SettingsRepository,
+    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
+    private val trackedWorkRepository: org.readaloud.app.domain.repository.TrackedWorkRepository,
     @UpdatesDataStore private val updatePrefs: DataStore<Preferences>,
 ) {
 
     /** Returns the number of newly created events. */
     suspend fun scan(): Int {
         val follows = followRepository.observeFollows().first()
-        if (follows.isEmpty()) return 0
+        val tracked = trackedWorkRepository.observeAll().first()
+        if (follows.isEmpty() && tracked.isEmpty()) return 0
 
         val now = System.currentTimeMillis()
         val baseline = updatePrefs.data.first()[KEY_UPDATE_BASELINE]
-
-        val books = mutableListOf<Book>()
-        for (source in enabledSources()) {
-            runCatching { books += bookRepository.getNewReleases(source, page = 0) }
-        }
 
         if (baseline == null) {
             // First catalogue scan: flood suppression. Record the baseline and
@@ -61,27 +59,77 @@ class UpdateScanner @Inject constructor(
         }
 
         var created = 0
-        for (book in books) {
-            val match = matchReason(book, follows) ?: continue
-            val addedAt = book.addedAt
-            if (addedAt != null && addedAt < baseline) continue
-            val event = UpdateEvent(
-                id = "${book.source.name}:${book.id}:${match.type.name}",
-                bookSource = book.source,
-                bookId = book.id,
-                title = book.title,
-                author = book.author,
-                reasonType = match.type,
-                reasonLabel = match.label,
-                createdAt = now,
-                seen = false,
-                dismissed = false,
-            )
-            if (updateRepository.recordIfAbsent(event)) created++
+        if (follows.isNotEmpty()) {
+            val books = mutableListOf<Book>()
+            for (source in enabledSources()) {
+                runCatching { books += bookRepository.getNewReleases(source, page = 0) }
+            }
+            for (book in books) {
+                val match = matchReason(book, follows) ?: continue
+                val addedAt = book.addedAt
+                if (addedAt != null && addedAt < baseline) continue
+                val event = UpdateEvent(
+                    id = "${book.source.name}:${book.id}:${match.type.name}",
+                    bookSource = book.source,
+                    bookId = book.id,
+                    title = book.title,
+                    author = book.author,
+                    reasonType = match.type,
+                    reasonLabel = match.label,
+                    createdAt = now,
+                    seen = false,
+                    dismissed = false,
+                )
+                if (updateRepository.recordIfAbsent(event)) created++
+            }
         }
+        created += recheckTrackedWorks(now)
         updatePrefs.edit { it[KEY_UPDATE_BASELINE] = now }
         return created
     }
+
+    /**
+     * Bounded availability recheck for tracked works (unified catalogue design
+     * 5.4): at most [MAX_TRACKED_RECHECK_PER_SCAN] works per run, opportunistic
+     * rather than a promise. A found recording emits ONE deduplicated event per
+     * (work, recording) - the deterministic id makes a rescan a no-op and never
+     * floods the feed with history. A failed check is incompleteness, never
+     * unavailability. Recording progress never transfers to a tracked work:
+     * the event points at the new recording, nothing is copied onto it.
+     */
+    private suspend fun recheckTrackedWorks(now: Long): Int {
+        val works = trackedWorkRepository.observeAll().first()
+            .take(MAX_TRACKED_RECHECK_PER_SCAN)
+        var created = 0
+        for (work in works) {
+            val results = runCatching {
+                discoveryRepository.search(
+                    org.readaloud.app.domain.model.DiscoveryQuery(text = work.title),
+                )
+            }.getOrNull() ?: continue // failed check: skip, never "unavailable"
+            for (book in results.books) {
+                if (normalizeTitle(book.title) != normalizeTitle(work.title)) continue
+                val event = UpdateEvent(
+                    id = "AVAIL:${work.workKey}:${book.source.name}:${book.id}",
+                    bookSource = book.source,
+                    bookId = book.id,
+                    title = book.title,
+                    author = book.author,
+                    reasonType = FollowEntityType.AVAILABILITY_FOUND,
+                    reasonLabel = work.title,
+                    createdAt = now,
+                    seen = false,
+                    dismissed = false,
+                )
+                if (updateRepository.recordIfAbsent(event)) created++
+            }
+            trackedWorkRepository.recordCheck(work.workKey, now)
+        }
+        return created
+    }
+
+    private fun normalizeTitle(title: String): String =
+        title.lowercase().trim().replace(Regex("\\s+"), " ")
 
     /**
      * Scan scope follows the user's source enablement (unified catalogue
@@ -95,6 +143,11 @@ class UpdateScanner @Inject constructor(
         )
 
     private data class Match(val type: FollowEntityType, val label: String)
+
+    private companion object {
+        /** Bounded per scan: rechecks are opportunistic, not exhaustive. */
+        const val MAX_TRACKED_RECHECK_PER_SCAN = 10
+    }
 
     private fun matchReason(book: Book, follows: List<Follow>): Match? {
         follows.firstOrNull {

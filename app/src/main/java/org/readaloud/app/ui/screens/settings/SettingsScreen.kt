@@ -505,6 +505,8 @@ private fun org.readaloud.app.domain.model.FollowEntityType.typeLabelRes(): Int 
     org.readaloud.app.domain.model.FollowEntityType.SERIES -> R.string.following_type_series
     org.readaloud.app.domain.model.FollowEntityType.NARRATOR -> R.string.following_type_narrators
     org.readaloud.app.domain.model.FollowEntityType.GENRE -> R.string.following_type_genres
+    org.readaloud.app.domain.model.FollowEntityType.AVAILABILITY_FOUND ->
+        R.string.following_type_availability
 }
 
 private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (this) {

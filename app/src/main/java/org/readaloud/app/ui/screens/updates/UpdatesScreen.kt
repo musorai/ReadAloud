@@ -161,4 +161,5 @@ private fun FollowEntityType.labelRes(): Int = when (this) {
     FollowEntityType.SERIES -> R.string.following_type_series
     FollowEntityType.NARRATOR -> R.string.following_type_narrators
     FollowEntityType.GENRE -> R.string.following_type_genres
+    FollowEntityType.AVAILABILITY_FOUND -> R.string.following_type_availability
 }

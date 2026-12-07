@@ -41,6 +41,21 @@ class UpdateScannerTest {
             FakeHolder.followRepository,
             updateRepository,
             FakeHolder.settingsRepository,
+            // The real federated discovery runs over the fake book repository
+            // (mirroring the test graph's binding); tracked works come from
+            // the fake store, seeded per test.
+            org.readaloud.app.data.repository.UnifiedDiscoveryRepository(
+                FakeHolder.bookRepository,
+                FakeHolder.entitySearchRepository,
+                FakeHolder.settingsRepository,
+                object : org.readaloud.app.data.remote.NetworkMonitor {
+                    override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+                    override fun isCurrentlyOnline(): Boolean = true
+                    override fun isOnWifi(): Boolean = true
+                },
+                FakeHolder.playbackRepository,
+            ),
+            FakeHolder.trackedWorkRepository,
             prefs,
         )
     }
@@ -168,6 +183,119 @@ class UpdateScannerTest {
         assertTrue(updateRepository.events.value.isEmpty())
         // LibriVox was still scanned (its page came back empty from the fake).
         assertTrue(baseline > 0)
+    }
+
+    private fun trackWork(workKey: String = "OL1W", title: String = "Dune") {
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.trackedWorkRepository.track(
+                org.readaloud.app.domain.model.TrackedWork(
+                    workKey = workKey,
+                    title = title,
+                    provider = "openlibrary",
+                    trackedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun trackedWorkBecomingAvailableEmitsOneDeduplicatedEvent() = runTest {
+        // Design 5.4: a tracked work that gains a recording in the enabled
+        // sources emits ONE deduplicated event; rescans never repeat it.
+        trackWork()
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                Book(id = "lv1", source = BookSource.LIBRIVOX, title = "dune", author = "Herbert"),
+            ),
+        )
+
+        scanner.scan() // baseline only: no emission
+        assertTrue(updateRepository.events.value.isEmpty())
+
+        val created = scanner.scan()
+        assertEquals(1, created)
+        val event = updateRepository.events.value.single()
+        assertEquals("AVAIL:OL1W:LIBRIVOX:lv1", event.id)
+        assertEquals(FollowEntityType.AVAILABILITY_FOUND, event.reasonType)
+        assertEquals("Dune", event.reasonLabel)
+        assertEquals("dune", event.title)
+        assertEquals(BookSource.LIBRIVOX, event.bookSource)
+        assertEquals("lv1", event.bookId)
+
+        // A rescan with the same catalogue: no duplicate, seen state kept.
+        val again = scanner.scan()
+        assertEquals(0, again)
+        assertEquals(1, updateRepository.events.value.size)
+    }
+
+    @Test
+    fun trackedRecheckRespectsDisabledSources() = runTest {
+        // The recheck runs through the federated scope: a recording that only
+        // a DISABLED source carries is never discovered (design 3).
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.settingsRepository.setEnabledSources(listOf("LIBRIVOX"))
+        }
+        trackWork()
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.INTERNET_ARCHIVE to listOf(
+                Book(id = "ia1", source = BookSource.INTERNET_ARCHIVE, title = "Dune", author = "Herbert"),
+            ),
+        )
+        scanner.scan() // baseline
+        val created = scanner.scan()
+        assertEquals(0, created)
+        assertTrue(updateRepository.events.value.isEmpty())
+    }
+
+    @Test
+    fun trackedRecheckFailureIsNotUnavailability() = runTest {
+        // A failed check emits nothing (it is incompleteness, never a claim);
+        // a later successful check still emits the deduplicated event.
+        trackWork()
+        FakeHolder.bookRepository.throwOnSources = setOf(
+            BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA,
+        )
+        scanner.scan() // baseline
+        val created = scanner.scan()
+        assertEquals(0, created)
+        assertTrue(updateRepository.events.value.isEmpty())
+
+        FakeHolder.bookRepository.throwOnSources = emptySet()
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                Book(id = "lv1", source = BookSource.LIBRIVOX, title = "Dune", author = "Herbert"),
+            ),
+        )
+        val retry = scanner.scan()
+        assertEquals(1, retry)
+        assertEquals("AVAIL:OL1W:LIBRIVOX:lv1", updateRepository.events.value.single().id)
+    }
+
+    @Test
+    fun trackedRecheckIsBoundedPerScan() = runTest {
+        // Rechecks are opportunistic and bounded: at most ten works per run.
+        kotlinx.coroutines.runBlocking {
+            repeat(12) { i ->
+                FakeHolder.trackedWorkRepository.track(
+                    org.readaloud.app.domain.model.TrackedWork(
+                        workKey = "OL$i",
+                        title = "Work $i",
+                        provider = "openlibrary",
+                        trackedAt = System.currentTimeMillis() + i,
+                    ),
+                )
+            }
+        }
+        // Every tracked work has its recording available; the scan must emit
+        // at most MAX_TRACKED_RECHECK_PER_SCAN (10) events.
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to (0..11).map {
+                Book(id = "lv$it", source = BookSource.LIBRIVOX, title = "Work $it", author = "A")
+            },
+        )
+        scanner.scan() // baseline
+        val created = scanner.scan()
+        assertEquals(10, created)
     }
 
     @Test

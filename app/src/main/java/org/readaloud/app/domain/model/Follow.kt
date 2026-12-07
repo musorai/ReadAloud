@@ -10,6 +10,12 @@ enum class FollowEntityType {
     SERIES,
     NARRATOR,
     GENRE,
+    /**
+     * Update-reason type (not a followable entity): a tracked work gained a
+     * recording in the enabled sources (unified catalogue design 5.4). It
+     * flows through the existing feed, mute and notification rules.
+     */
+    AVAILABILITY_FOUND,
     ;
 
     companion object {
