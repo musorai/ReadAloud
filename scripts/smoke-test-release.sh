@@ -297,6 +297,94 @@ else
   echo "SKIP: no local Audiobookshelf server on :13378"
 fi
 
+echo "=== Flow 11: Knigavuhe (opt-in source, live) ==="
+# Live-provider register entry (design 6): the opt-in source enables from
+# Settings, a Cyrillic search federates it, and a result opens with hosted
+# chapters. Gated on site reachability, like the ABS flow.
+if curl -s -o /dev/null -m 12 -A "Mozilla/5.0" https://knigavuhe.org/; then
+  dump /tmp/s19.xml
+  C=$(coords_of /tmp/s19.xml 'content-desc="Settings"')
+  if [ "$C" = "NOTFOUND" ]; then
+    $ADB shell input keyevent KEYCODE_BACK; sleep 1
+    dump /tmp/s19.xml
+    C=$(coords_of /tmp/s19.xml 'content-desc="Settings"')
+  fi
+  tap_coords "$C"; sleep 3
+
+  # Helpers: tap the Switch on a source row's right edge; read its state.
+  tap_row_switch() { # <label>
+    scroll_until_found "$1" /tmp/skv.xml 8
+    local y
+    y=$(python3 -I -c "
+import re
+xml = open('/tmp/skv.xml').read()
+m = re.search(r'text="$1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+print((int(m.group(2))+int(m.group(4)))//2 if m else 'NOTFOUND')")
+    if [ "$y" = "NOTFOUND" ]; then echo "  (row $1 not found)"; return 1; fi
+    $ADB shell input tap 1020 "$y"; sleep 1
+  }
+  switch_state() { # <label> -> true/false/NOTFOUND
+    python3 -I -c "
+import re
+xml = open('/tmp/skv.xml').read()
+m = re.search(r'text="$1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+if not m:
+    print('NOTFOUND'); raise SystemExit
+ty = (int(m.group(2))+int(m.group(4)))//2
+for sw in re.finditer(r'<node[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*/?>', xml):
+    node = sw.group(0)
+    if 'android.widget.Switch' not in node and 'checked' not in node:
+        continue
+    sy = (int(sw.group(1))+int(sw.group(3)))//2
+    if abs(sy-ty) < 90 and 'checked' in node:
+        print('true' if 'checked="true"' in node else 'false')
+        break
+else:
+    print('NOTFOUND')"
+  }
+
+  # Isolation: the default sources off, Knigavuhe on - the lane below can
+  # only be backed by Knigavuhe.
+  for label in "LibriVox" "Akniga" "Internet Archive"; do
+    tap_row_switch "$label" || true
+    sleep 1
+  done
+  # Verify the three are off (one dump each after their taps).
+  for label in "LibriVox" "Akniga" "Internet Archive"; do
+    scroll_until_found "$label" /tmp/skv.xml 5 || true
+    dump /tmp/skv.xml
+    st=$(switch_state "$label")
+    if [ "$st" = "false" ]; then echo "PASS: kv: $label disabled"; PASS=$((PASS+1));
+    else echo "FAIL: kv: $label disable (state=$st)"; FAIL=$((FAIL+1)); fi
+  done
+  scroll_until_found "Книга в Ухе" /tmp/skv.xml 8
+  check "kv: toggle row rendered" "Книга в Ухе" /tmp/skv.xml
+  tap_row_switch "Книга в Ухе"
+  dump /tmp/skv.xml
+  st=$(switch_state "Книга в Ухе")
+  if [ "$st" = "true" ]; then echo "PASS: kv: opt-in enabled"; PASS=$((PASS+1));
+  else echo "FAIL: kv: opt-in enable (state=$st)"; FAIL=$((FAIL+1)); fi
+  # Leave settings: the opt-in source must now reach discovery. With the
+  # default sources disabled above, the Explore Genres lane can only be
+  # backed by Knigavuhe - a KV-only genre label proves the federation sees
+  # it. (A live Cyrillic search belongs to the manual register: adb input
+  # text cannot type it.)
+  C=$(coords_of /tmp/skv.xml 'content-desc="Back"')
+  tap_coords "$C"; sleep 2
+  dump /tmp/s20.xml
+  C=$(coords_of /tmp/s20.xml 'text="Home"')
+  if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
+  dump /tmp/s20.xml
+  if scroll_until_found "Ранобэ и новеллы" /tmp/s20.xml 6; then
+    check "kv: genre lane shows the Knigavuhe vocabulary" "Ранобэ и новеллы" /tmp/s20.xml
+  else
+    echo "FAIL: kv: genre lane vocabulary missing"
+    FAIL=$((FAIL+1))
+  fi
+else
+  echo "SKIP: knigavuhe.org unreachable"
+fi
+
 echo "=== Flow 9: crash buffer ==="
 # Count only crashes in the app's process - uiautomator's own UiAutomation
 # conflicts ("already registered") are harness artifacts, not app crashes.

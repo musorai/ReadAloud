@@ -237,6 +237,24 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Find Book | Find Book runs the unified search; the no-match state offers expanded discovery (never automatic) | Existing series Find Book tests + ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
 | Offline | Cached discovery is marked, never labelled confirmed live | DiscoveryFederationTest.offlineResultsAreMarkedCached | unit |
 
+**Knigavuhe provider (KNIGAVUHE_PROVIDER_DESIGN.md, v0.2.0):**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Opt-in | The empty-list default never includes Knigavuhe; an explicit list enables it; the settings toggle round-trips without collapsing | DiscoveryScopeTest.knigavuheIsOptInOnly, SettingsE2ETest.knigavuheOptInRoundTrip | unit + L1 |
+| Exclusion | Intro-only pages (no track block) and paid books (Litres audiotrial URLs) never enter results; card-level prefilter skips them before validation; a malformed page excludes | KnigavuheBookRepositoryTest (3 exclusion tests), KnigavuheScraperTest (paid/intro fixtures) | unit |
+| Client contract | Parallel validation batch (no serial gap), bounded retries with backoff, challenge/403 reported never bypassed | KnigavuheHttpClientTest (4 tests) | unit |
+| Privacy | Requests carry only the query text and polite headers - no server identifiers or library data | KnigavuheBookRepositoryTest.requestsCarryOnlyTheQueryTextAndPoliteHeaders | unit |
+| Pagination | Exclusion-shrunk pages over-fetch (bounded) so pagination does not stop early | KnigavuheBookRepositoryTest.searchOverfetchesWhenExclusionsShrinkThePage | unit |
+| Discovery | Enabled source feeds Discover; disabling excludes new results; card-derived entity chips; genre-lane slug routing | KnigavuheDiscoveryE2ETest (4 tests) | L1 |
+| Series | Continue Your Series plans the next instalment across sources; the merged series page lists both providers with per-row labels | KnigavuheSeriesE2ETest (2 tests) | L1 |
+| Series matching | Conservative name+author rules: anthology separation, name-order/ё-е normalization, verbatim fractional positions, workKey dedupe | SeriesCrossMatcherTest (7), SeriesMergeTest (6) | unit |
+| Series resolution | Химеролог fixture resolves in both directions; persisted partner short-circuits; disabled sources never probed | SeriesCrossResolverTest (5, recorded fixtures) | unit |
+| akniga series | Series page parsing (visible listing over undercounting JSON-LD); book "Серия" identity with verbatim position | AknigaScraperTest (3 series tests) | unit |
+| Migration | The 1->10 walk keeps user data; follows gain additive partner columns | Migration2To3Test | L2 |
+| Rotated URLs | Downloads refresh once on a 4xx and re-enqueue; copies refresh before staging | implemented in ChapterDownloadWorker/AbsCopyWorker; covered by the live register | L3 |
+| Live register | Opt-in toggle, isolation, genre-lane vocabulary on the release APK | scripts/smoke-test-release.sh Flow 11 (gated on site reachability) | L3 |
+
 **Phase 11 - Home shelves:**
 
 | Area | Control / behaviour | Test | Level |

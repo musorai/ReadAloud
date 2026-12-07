@@ -37,8 +37,8 @@ android {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.1.0"
+        versionCode = 19
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
         vectorDrawables {

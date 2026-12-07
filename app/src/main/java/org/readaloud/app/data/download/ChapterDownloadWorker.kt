@@ -45,6 +45,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
+    private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -92,6 +93,24 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         true
                     }
                     response.code in 400..499 -> {
+                        // Rotated CDN URL (Knigavuhe provider design 5,
+                        // review finding 17): refresh the chapter URL once
+                        // and re-enqueue with the fresh one. Every other
+                        // source keeps the existing policy: client errors
+                        // do not fix themselves on retry.
+                        if (source == BookSource.KNIGAVUHE.name &&
+                            !inputData.getBoolean(KEY_ROTATION_REFRESHED, false)
+                        ) {
+                            val refreshed = knigavuheBookRepository.refreshChapterUrls(bookId)
+                            val fresh = chapterDao.getChapter(chapterId)
+                            if (refreshed && fresh != null && fresh.audioUrl != audioUrl) {
+                                enqueueChapter(
+                                    bookId, source, chapterId, fresh.audioUrl,
+                                    replace = true,
+                                    rotationRefreshed = true,
+                                )
+                            }
+                        }
                         // Client errors will not fix themselves on retry
                         return@withContext Result.failure()
                     }
@@ -176,7 +195,14 @@ class ChapterDownloadWorker @AssistedInject constructor(
         return Result.success()
     }
 
-    private fun enqueueChapter(bookId: String, source: String, chapterId: String, audioUrl: String) {
+    private fun enqueueChapter(
+        bookId: String,
+        source: String,
+        chapterId: String,
+        audioUrl: String,
+        replace: Boolean = false,
+        rotationRefreshed: Boolean = false,
+    ) {
         val request = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -184,13 +210,18 @@ class ChapterDownloadWorker @AssistedInject constructor(
                     KEY_SOURCE to source,
                     KEY_CHAPTER_ID to chapterId,
                     KEY_AUDIO_URL to audioUrl,
+                    KEY_ROTATION_REFRESHED to rotationRefreshed
                 )
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(bookTag(bookId))
             .build()
         WorkManager.getInstance(applicationContext)
-            .enqueueUniqueWork(workName(bookId, chapterId), ExistingWorkPolicy.KEEP, request)
+            .enqueueUniqueWork(
+                workName(bookId, chapterId),
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                request,
+            )
     }
 
     companion object {
@@ -198,6 +229,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
         const val KEY_SOURCE = "source"
         const val KEY_CHAPTER_ID = "chapter_id"
         const val KEY_AUDIO_URL = "audio_url"
+        /** One rotation refresh per download chain (bounded, never loops). */
+        const val KEY_ROTATION_REFRESHED = "rotation_refreshed"
         const val KEY_PROGRESS = "progress_percent"
         private const val MAX_RETRIES = 3
 

@@ -27,6 +27,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.remote.abs.AbsClient
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CopyStatus
 import org.readaloud.app.domain.model.ServerCopy
 import org.readaloud.app.domain.repository.ServerCopyRepository
@@ -53,6 +54,7 @@ class AbsCopyWorker @AssistedInject constructor(
     private val serverCopyRepository: ServerCopyRepository,
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
+    private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -76,6 +78,14 @@ class AbsCopyWorker @AssistedInject constructor(
 
         val stagingDir = File(applicationContext.filesDir, "copy-staging/$bookKey")
         return try {
+            // Rotated CDN URLs (Knigavuhe provider design 5, review finding
+            // 17): a copy may be enqueued long after the page was fetched,
+            // so the chapter URLs are refreshed before staging. Failures
+            // fall through to the existing policy (a stale fetch fails the
+            // copy visibly, never silently).
+            if (source == BookSource.KNIGAVUHE.name) {
+                runCatching { knigavuheBookRepository.refreshChapterUrls(bookId) }
+            }
             val chapters = chapterDao.getChapters(bookId, source)
             if (chapters.isEmpty()) {
                 serverCopyRepository.upsert(ServerCopy(bookKey, status = CopyStatus.FAILED, bookId = bookId, source = source, title = title, author = author))

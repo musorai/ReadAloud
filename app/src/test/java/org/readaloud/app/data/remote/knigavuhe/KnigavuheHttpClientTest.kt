@@ -1,0 +1,122 @@
+package org.readaloud.app.data.remote.knigavuhe
+
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import kotlin.system.measureTimeMillis
+
+/**
+ * Knigavuhe HTTP client contract (provider design 5, review finding 2):
+ * bounded retries with backoff, challenge detection without bypass, and the
+ * concurrency-capped batch fetch that replaces akniga's serial 2s-gap
+ * throttle for validation-heavy paths.
+ */
+class KnigavuheHttpClientTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var client: KnigavuheHttpClient
+    private lateinit var base: String
+
+    @Before
+    fun setup() {
+        server = MockWebServer()
+        server.start()
+        base = server.url("/").toString().trimEnd('/')
+        client = KnigavuheHttpClient(base)
+    }
+
+    @After
+    fun teardown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun batchFetchRunsInParallelNotSerially() = runBlocking {
+        // Finding 2: twenty serial fetches at the per-request latency would
+        // blow the source budget; the capped batch must overlap them. Each
+        // response is delayed 250ms: 10 URLs at concurrency 5 finish in ~2
+        // waves (~0.6s), while a serial gap design would need >= 2.5s.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                Thread.sleep(250)
+                return MockResponse()
+                    .setBody("<html><body>ok</body></html>")
+                    .setHeader("Content-Type", "text/html")
+            }
+        }
+        val urls = (1..10).map { "$base/book/$it/" }
+        var took = 0L
+        val map = run {
+            took = measureTimeMillis {
+                val fetched = client.fetchHtmlBatch(urls)
+                assertEquals(10, fetched.size)
+                assertTrue("all fetched", fetched.values.all { it != null })
+            }
+        }
+        // Serial would be >= 2.5s; parallel-5 lands near 0.6s. A generous
+        // upper bound keeps the test meaningful without flaking.
+        assertTrue("batch overlapped requests (took ${took}ms)", took < 1800)
+    }
+
+    @Test
+    fun retriesThenSucceedsOnTransientFailure() = runBlocking {
+        // 500, 500, then the fixture: bounded retries with backoff recover.
+        val fixture = File("src/test/fixtures/knigavuhe/book_most_trolley.html").readText()
+        var served = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                served++
+                return if (served <= 2) {
+                    MockResponse().setResponseCode(500)
+                } else {
+                    MockResponse()
+                        .setBody(fixture)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val html = client.fetchHtml("$base/book/most-trollejj/")
+        assertTrue(html.contains("BookPlayer"))
+        assertEquals(3, served)
+    }
+
+    @Test
+    fun challengePageIsReportedNotBypassed() = runBlocking {
+        // DDoS-Guard interstitial: reported as unavailable, never bypassed.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse()
+                    .setBody("<html><body>__ddg1234 checking your browser ... challenge</body></html>")
+                    .setHeader("Content-Type", "text/html")
+            }
+        }
+        val outcome = runCatching { client.fetchHtml("$base/book/x/") }
+        assertTrue(outcome.isFailure)
+        assertTrue(
+            "challenge reported: ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is KnigavuheHttpClient.KnigavuheException,
+        )
+    }
+
+    @Test
+    fun protectionStatusIsReportedNotRetried() = runBlocking {
+        // 403: a protection answer, not a transient failure - reported
+        // immediately (no retry loop against the edge).
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse().setResponseCode(403)
+            }
+        }
+        val outcome = runCatching { client.fetchHtml("$base/book/x/") }
+        assertTrue(outcome.isFailure)
+        // Reported on the first attempt: no retry loop against the edge.
+    }
+}

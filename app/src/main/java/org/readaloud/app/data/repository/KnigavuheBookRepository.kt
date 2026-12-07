@@ -61,6 +61,17 @@ class KnigavuheBookRepository @Inject constructor(
 
     class KnigavuheUnavailableException(message: String) : IOException(message)
 
+    /**
+     * Re-fetches the book page and upserts the fresh chapter URLs (the CDN
+     * rotates them, ~61h window - review finding 17). Called before a copy
+     * and by the download worker's rotated-URL refresh; failures return
+     * false and callers fall back to the existing policy.
+     */
+    suspend fun refreshChapterUrls(bookId: String): Boolean = runCatching {
+        getBookDetails(bookId, BookSource.KNIGAVUHE)
+        true
+    }.getOrDefault(false)
+
     override suspend fun search(query: SearchQuery): List<Book> {
         require(query.source == BookSource.KNIGAVUHE) {
             "KnigavuheBookRepository cannot search ${query.source}"

@@ -51,6 +51,8 @@ class KnigavuheBookRepositoryTest {
     /** Overridable per test: the search page bodies keyed by the page param. */
     private var searchPages: Map<Int, String> = emptyMap()
     private var defaultSearchPage = ""
+    /** Overridable per test: the book page body (default: playable fixture). */
+    private var bookPageBody: String? = null
 
     private class FakeBookDao : BookDao {
         val books = mutableMapOf<String, BookEntity>()
@@ -131,7 +133,7 @@ class KnigavuheBookRepositoryTest {
                     path.contains("gospodin-soni") -> fixture("book_paid.html")
                     path.contains("trollev-most-1") -> fixture("book_single_track.html")
                     path.startsWith("/paid/") -> fixture("book_paid.html")
-                    else -> fixture("book_most_trolley.html") // playable default
+                    else -> bookPageBody ?: fixture("book_most_trolley.html")
                 }
                 return MockResponse()
                     .setBody(body)
@@ -264,6 +266,17 @@ class KnigavuheBookRepositoryTest {
         val second = search("cached query")
         assertEquals(first.map { it.id }, second.map { it.id })
         assertEquals("cache hit serves without new requests", requestsAfterFirst, requestedPaths.size)
+    }
+
+    @Test
+    fun malformedBookPageExcludesTheBook() {
+        // Validation is the ground truth (findings 1-2): a candidate whose
+        // page does not parse into a playable track block never enters
+        // results - unvalidated means excluded, never silently included.
+        defaultSearchPage = syntheticSearchPage(listOf(card("x1", "X One", stats = true)))
+        bookPageBody = "<html><body>broken page without a player"
+        val books = search("anything")
+        assertTrue("unvalidated book excluded", books.isEmpty())
     }
 
     @Test

@@ -96,6 +96,62 @@ data class AknigaBook(
 )
 ```
 
+### Knigavuhe / Книга в Ухе (Russian, opt-in since v0.2.0)
+**Site:** https://knigavuhe.org/ - no documented public API or content-reuse
+terms (the `/rules/` page is comment moderation). Integration follows the
+akniga model: bounded, polite scraping of catalogue pages with a realistic
+browser User-Agent, a cookie session for the site's DDoS-Guard edge, capped
+concurrency for validation fetches, backoff on 429/5xx, and a graceful
+unavailability ladder (`KnigavuheUnavailableException` -> the detail page's
+browser fallback). Protection responses are reported, never bypassed.
+Personal use, minimal request volume, no content redistribution.
+
+**Opt-in enablement:** the only source that is NOT part of the empty-list
+"all enabled" default - it joins discovery exclusively when explicitly
+listed (the ABS configured-gate pattern). Disabling it removes new discovery
+results; bookmarks, history and downloads are untouched.
+
+**Playable ground truth:** a book is playable only when its page carries a
+`BookPlayer` track block with at least one track whose URL matches the CDN
+audio pattern (`s*.knigavuhe.org/<n>/audio/.../*.mp3`, range requests
+verified). Two categories never enter discovery:
+- **intro-only pages** (no track block; the full version is delegated to the
+  performer's YouTube channel or Litres);
+- **paid books** (`/paid/book/...`; the embedded track URL is a Litres
+  audiotrial HTML landing page, not audio).
+Neither is presented as playable; the exclusion is verified at page level,
+with a card-level prefilter (stats blocks / `/paid/` hrefs).
+
+**URL rotation:** `player_data.url_refresh` rotates CDN audio URLs (~61h
+window). Chapter URLs are re-fetched per detail load; downloads refresh on a
+4xx via the repository and re-enqueue once; copies refresh before staging.
+
+**Capabilities:** search (title/series/author in one box, `page` pagination,
+~10 cards/page), book details with per-chapter MP3s and durations, series
+pages with verbatim `bookitem_serie_index` position labels (including
+fractional), author/narrator/genre listing pages, the `/genres/` index
+(static 23-genre vocabulary, slug tokens), and an RSS recent-additions feed
+used for getNewReleases. Language is Russian throughout (`language = "ru"`;
+the language facet filters honestly). Ratings/popularity exist on the site
+and are deliberately not consumed.
+
+**Cross-provider series (with akniga):** a followed series gains a persisted
+partner identity only through the conservative matcher - normalized name
+match AND corroborating authors (token sets; anthologies need a shared
+author; missing authors never merge; same-name-different-author never
+merges). Discovered by probing the akniga name-as-slug series page (from
+Knigavuhe) or the Knigavuhe search + page header (from akniga); disabled
+sources are never probed. Merged listings dedupe on the verified enrichment
+workKey, interleave by position label when labels exist, and otherwise group
+by provider with per-row provider labels - order is never invented.
+
+**Known limitations:** no publication year on book pages (stays unknown);
+the Discworld series page truncates its listing in static HTML (a JS
+show-more loads the rest; merges never claim completeness); the series-page
+JSON-LD `hasPart` undercounts the visible listing (the visible cards are the
+source of truth); mid-session rotation on 100+ hour books is a shared
+exposure with akniga (the media queue is built once per play).
+
 ## Unified Catalogue & Discover (v0.1.0)
 
 The full design lives in `UNIFIED_DISCOVER_DESIGN.md` (rev 2) and the
@@ -105,7 +161,8 @@ shipped behaviour.
 **Source management (replaces the default source).** Settings > "Audiobook
 sources" toggles discovery per source. An empty enablement list means all
 eligible sources (lenient migration default); the private Audiobookshelf
-server is eligible only when a URL is configured. Discovery never sends a
+server is eligible only when a URL is configured; Knigavuhe (v0.2.0) is
+opt-in and never part of the default. Discovery never sends a
 request to a disabled source; existing downloads, personal history and active
 playback are retained when a source is disabled. Turning discovery off leaves
 the server connection and copy destination intact.
