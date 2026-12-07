@@ -3,34 +3,35 @@ package org.readaloud.app.ui.screens.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
-import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.Recommendation
+import org.readaloud.app.domain.model.RecommendationEngine
+import org.readaloud.app.domain.model.RecommendationReason
+import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.SeriesMerge
 import org.readaloud.app.domain.model.Shelf
-import org.readaloud.app.domain.model.ShelfItem
-import org.readaloud.app.domain.model.ShelfState
-import org.readaloud.app.domain.model.ShelfType
-import org.readaloud.app.domain.model.SourcePreference
-import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -38,41 +39,28 @@ import org.readaloud.app.domain.repository.SavedSearchRepository
 import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.R
-import org.readaloud.app.service.PlaybackService
-import java.util.Locale
+import org.readaloud.app.data.repository.SeriesCrossResolver
 import javax.inject.Inject
 
 /**
- * Home tab state: hero card (current/last-played book with lock-screen-style
- * controls), continue-listening list, and new releases for the preferred source.
- *
- * Playback state comes from a MediaController connected to PlaybackService -
- * the same single source of truth the player and mini-player use.
+ * Home tab state: continue-listening list, and new releases for the preferred
+ * source. The lanes are rebuilt by the pure [buildHomeShelves]; the
+ * mini-player is the control surface for the current book.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val bookRepository: BookRepository,
     private val playbackRepository: PlaybackRepository,
     private val settingsRepository: SettingsRepository,
     private val followRepository: FollowRepository,
     private val seriesRepository: SeriesRepository,
     private val entitySearchRepository: EntitySearchRepository,
     private val savedSearchRepository: SavedSearchRepository,
-    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
-    private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
+    private val discoveryRepository: DiscoveryRepository,
+    private val seriesCrossResolver: SeriesCrossResolver,
 ) : ViewModel() {
 
     data class HomeUiState(
-        val heroBook: Book? = null,
-        val heroPosition: PlaybackPosition? = null,
-        val heroChapterIndex: Int? = null,
-        val heroChapterCount: Int = 0,
-        val isPlaying: Boolean = false,
-        val heroPositionMs: Long = 0,
-        val heroDurationMs: Long = 0,
-        val connected: Boolean = false,
-        val skipIntervalSeconds: Int = 30,
         val continueItems: List<ContinueItem> = emptyList(),
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
@@ -101,12 +89,12 @@ class HomeViewModel @Inject constructor(
         /** Shelf types the listener hid (preferences); the explore lane checks it. */
         val hiddenShelves: List<String> = emptyList(),
         /** RecommendationEngine output for the Recommended lane (Phase 15). */
-        val recommendations: List<org.readaloud.app.domain.model.Recommendation> = emptyList(),
+        val recommendations: List<Recommendation> = emptyList(),
     )
 
     /** One pinned saved search and its rerun preview (text + source scope). */
     data class PinnedShelfState(
-        val search: org.readaloud.app.domain.model.SavedSearch,
+        val search: SavedSearch,
         val books: List<Book> = emptyList(),
         val loading: Boolean = true,
         val error: Boolean = false,
@@ -117,7 +105,7 @@ class HomeViewModel @Inject constructor(
 
     // Recommendation signals (plan Task 15.2): all follow kinds, finished
     // recordings, the current book, and the listener's own preferences.
-    private var lastFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+    private var lastFollows: List<Follow> = emptyList()
     private var finishedKeys: Set<String> = emptySet()
     private var lastCurrentKey: String? = null
     private var preferredLanguages: List<String> = emptyList()
@@ -125,16 +113,7 @@ class HomeViewModel @Inject constructor(
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
 
-    private var controller: MediaController? = null
-    private var pollJob: Job? = null
-
     init {
-        viewModelScope.launch {
-            playbackRepository.observeAllPositions().collect { positions ->
-                val latest = positions.maxByOrNull { it.updatedAt }
-                refreshHero(latest)
-            }
-        }
         viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
             // UNFILTERED (listening history is never erased); the list
@@ -147,7 +126,6 @@ class HomeViewModel @Inject constructor(
         }
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(skipIntervalSeconds = settings.skipIntervalSeconds) }
                 requestNewReleases()
             }
         }
@@ -178,7 +156,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
                 finishedKeys = items.filter { it.isFinished }
-                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
+                    .map { RecommendationEngine.key(it.book) }
                     .toSet()
                 recomputeShelves()
             }
@@ -212,14 +190,13 @@ class HomeViewModel @Inject constructor(
                 rebuildPinnedShelves(pinned)
             }
         }
-        connectController()
     }
 
-    private var lastPinned: List<org.readaloud.app.domain.model.SavedSearch> = emptyList()
+    private var lastPinned: List<SavedSearch> = emptyList()
     private var pinnedJob: Job? = null
 
 
-    private fun rebuildPinnedShelves(pinned: List<org.readaloud.app.domain.model.SavedSearch>) {
+    private fun rebuildPinnedShelves(pinned: List<SavedSearch>) {
         pinnedJob?.cancel()
         if (pinned.isEmpty()) {
             _uiState.update { it.copy(pinnedShelves = emptyList()) }
@@ -255,7 +232,7 @@ class HomeViewModel @Inject constructor(
                     // path with its stored semantics (design 8): facets,
                     // language and sort survive the rerun.
                     discoveryRepository.search(
-                        org.readaloud.app.domain.model.DiscoveryQuery(
+                        DiscoveryQuery(
                             text = p.query.text,
                             sources = scope,
                             genres = p.query.genres,
@@ -265,13 +242,13 @@ class HomeViewModel @Inject constructor(
                             duration = p.query.durationFacet,
                             listening = p.query.listeningFacet,
                             sort = when (p.query.sort) {
-                                org.readaloud.app.domain.model.BrowseSort.NEWEST ->
-                                    org.readaloud.app.domain.model.DiscoverySort.RECENT
-                                org.readaloud.app.domain.model.BrowseSort.TITLE ->
-                                    org.readaloud.app.domain.model.DiscoverySort.TITLE
-                                org.readaloud.app.domain.model.BrowseSort.AUTHOR ->
-                                    org.readaloud.app.domain.model.DiscoverySort.AUTHOR
-                                null -> org.readaloud.app.domain.model.DiscoverySort.RELEVANCE
+                                BrowseSort.NEWEST ->
+                                    DiscoverySort.RECENT
+                                BrowseSort.TITLE ->
+                                    DiscoverySort.TITLE
+                                BrowseSort.AUTHOR ->
+                                    DiscoverySort.AUTHOR
+                                null -> DiscoverySort.RELEVANCE
                             },
                             page = 0,
                             pageSize = 10,
@@ -302,7 +279,7 @@ class HomeViewModel @Inject constructor(
         rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
     }
 
-    private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+    private var lastSeriesFollows: List<Follow> = emptyList()
 
     /** Rebuilds the series lane from the current follows and local state. */
     private suspend fun rebuildSeriesLane() {
@@ -337,7 +314,7 @@ class HomeViewModel @Inject constructor(
                         )
                     }.getOrNull().orEmpty()
                 }.orEmpty()
-                val books = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerBooks)
+                val books = SeriesMerge.merge(ownBooks, partnerBooks)
                 if (books.isEmpty()) null
                 else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
             }.getOrNull()
@@ -413,55 +390,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun refreshHero(latest: PlaybackPosition?) {
-        if (latest == null) {
-            _uiState.update {
-                it.copy(heroBook = null, heroPosition = null, heroChapterIndex = null, heroChapterCount = 0)
-            }
-            return
-        }
-        val details = bookRepository.getCachedDetails(latest.bookId, latest.bookSource)
-        val chapterIndex = details?.chapters?.indexOfFirst { it.id == latest.chapterId } ?: -1
-        _uiState.update {
-            it.copy(
-                heroBook = details?.book,
-                heroPosition = latest,
-                heroChapterIndex = if (chapterIndex >= 0) chapterIndex else null,
-                heroChapterCount = details?.chapters?.size ?: 0,
-            )
-        }
-    }
-
-    private fun connectController() {
-        viewModelScope.launch {
-            runCatching {
-                val token = SessionToken(context, android.content.ComponentName(context, PlaybackService::class.java))
-                MediaController.Builder(context, token).buildAsync().await()
-            }.onSuccess { c ->
-                controller = c
-                _uiState.update { it.copy(connected = true) }
-                startPositionPolling()
-            }
-        }
-    }
-
-    private fun startPositionPolling() {
-        pollJob?.cancel()
-        pollJob = viewModelScope.launch {
-            while (true) {
-                delay(POLL_MS)
-                val c = controller ?: break
-                _uiState.update {
-                    it.copy(
-                        isPlaying = c.isPlaying,
-                        heroPositionMs = c.currentPosition.coerceAtLeast(0),
-                        heroDurationMs = c.duration.coerceAtLeast(0),
-                    )
-                }
-            }
-        }
-    }
-
     private var lastFeedSources: List<BookSource>? = null
     private var lastFeedUrl: String? = null
     private var lastExploreSources: List<BookSource>? = null
@@ -508,7 +436,7 @@ class HomeViewModel @Inject constructor(
         loadExploreGenres(sources)
         val result = runCatching {
             discoveryRepository.search(
-                org.readaloud.app.domain.model.DiscoveryQuery(
+                DiscoveryQuery(
                     page = 0,
                     pageSize = NEW_RELEASES_PAGE_SIZE,
                 ),
@@ -541,17 +469,17 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(exploreLoading = true) }
         val options = mutableListOf<Pair<String, String>>()
         if (BookSource.LIBRIVOX in sources) {
-            options += org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+            options += CatalogGenres.LIBRIVOX_VERIFIED
                 .map { it to it }
         }
         if (BookSource.AKNINGA in sources) {
             // Token = the section slug (the routing vocabulary); label = the
             // site's own name.
-            options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
+            options += CatalogGenres.AKNINGA_SECTIONS
         }
         if (BookSource.KNIGAVUHE in sources) {
             // Static vocabulary (finding 13): token = slug, label = site name.
-            options += org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES
+            options += CatalogGenres.KNIGAVUHE_GENRES
         }
         if (BookSource.ABS_SERVER in sources) {
             options += runCatching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
@@ -567,153 +495,48 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Rebuild the Home lanes from the current continue list and new-releases feed.
-     * Phase 11 ships Continue Listening and Recently Available; the series,
-     * following, recommendation, and saved-search lanes arrive with their phases.
-     * Each lane carries independent state so one failed remote lane never hides the
-     * others (product doc section 3.4).
+     * Rebuild the Home lanes from the current continue list and new-releases
+     * feed through the pure shelf builder; the state keeps the recommendation
+     * list alongside the ordered shelves.
      */
     private fun recomputeShelves() {
         _uiState.update { s ->
-            // Recommendation candidates: the accessible catalogue already in
-            // state (new releases feed + personal history). The engine is pure;
-            // no fetch happens per render.
-            // Design 4.2 classification (ACCEPTED, plan review finding 12):
-            // candidates ride the lane collector's removal filter, so a removed
-            // book is not re-recommended; the completedKeys/lastCurrentKey
-            // suppression is unchanged (a removed FINISHED book stays
-            // suppressed through it).
-            val recCandidates = (s.newReleases + s.continueItems.map { it.book })
-                .distinctBy { org.readaloud.app.domain.model.RecommendationEngine.key(it) }
-            val recommendations = if (recCandidates.isEmpty()) {
-                emptyList()
-            } else {
-                org.readaloud.app.domain.model.RecommendationEngine.plan(
-                    recCandidates,
-                    org.readaloud.app.domain.model.RecommendationSignals(
-                        follows = lastFollows,
-                        preferredLanguages = preferredLanguages,
-                        completedKeys = finishedKeys,
-                        currentBookKey = lastCurrentKey,
-                        dismissedKeys = dismissedKeys,
-                    ),
-                )
-            }
-            val shelves = buildList {
-                if (s.continueItems.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            type = ShelfType.CONTINUE_LISTENING,
-                            items = s.continueItems.map { ci ->
-                                ShelfItem(
-                                    book = ci.book,
-                                    progressFraction = ci.progressFraction,
-                                    isResume = true,
-                                )
-                            },
-                            state = ShelfState.SUCCESS,
-                        ),
-                    )
-                }
-                val recentState = when {
-                    s.newReleases.isNotEmpty() -> ShelfState.SUCCESS
-                    s.newReleasesError -> ShelfState.ERROR
-                    s.newReleasesLoading -> ShelfState.LOADING
-                    else -> ShelfState.EMPTY
-                }
-                // Show the lane while loading/errored/empty too, so its state is
-                // visible and retryable; hide only a genuinely empty success.
-                if (s.newReleases.isNotEmpty() || s.newReleasesLoading || s.newReleasesError) {
-                    add(
-                        Shelf(
-                            type = ShelfType.RECENTLY_AVAILABLE,
-                            items = s.newReleases.map { ShelfItem(book = it) },
-                            state = recentState,
-                            // The feed is paginated; the lane shows a bounded
-                            // page, so it is the one lane with a See all target.
-                            seeAll = true,
-                        ),
-                    )
-                }
-                if (recommendations.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            type = ShelfType.RECOMMENDED,
-                            items = recommendations.map { rec ->
-                                ShelfItem(
-                                    book = rec.book,
-                                    reasonLabel = reasonLabelFor(rec.reason),
-                                )
-                            },
-                            state = ShelfState.SUCCESS,
-                        ),
-                    )
-                }
-                s.pinnedShelves.forEach { pinned ->
-                    add(
-                        Shelf(
-                            type = ShelfType.SAVED_SEARCH,
-                            items = pinned.books.map { ShelfItem(book = it) },
-                            state = when {
-                                pinned.books.isNotEmpty() -> ShelfState.SUCCESS
-                                pinned.error -> ShelfState.ERROR
-                                pinned.loading -> ShelfState.LOADING
-                                else -> ShelfState.EMPTY
-                            },
-                            savedSearchId = pinned.search.id,
-                            titleOverride = pinned.search.name,
-                        ),
-                    )
-                }
-                if (s.continueSeries.isNotEmpty() || s.continueSeriesLoading || s.continueSeriesError) {
-                    add(
-                        Shelf(
-                            type = ShelfType.CONTINUE_SERIES,
-                            items = s.continueSeries.map { planned ->
-                                ShelfItem(
-                                    book = planned.book,
-                                    seriesLabel = planned.seriesName,
-                                    seriesId = planned.seriesId,
-                                )
-                            },
-                            state = when {
-                                s.continueSeries.isNotEmpty() -> ShelfState.SUCCESS
-                                s.continueSeriesError -> ShelfState.ERROR
-                                else -> ShelfState.LOADING
-                            },
-                        ),
-                    )
-                }
-            }
-            // Shelf preferences (show/hide/reorder): hidden types drop out,
-            // an explicit order re-sorts the lanes; both never touch data.
-            var ordered = shelves
-            if (shelfOrder.isNotEmpty()) {
-                val rank: (ShelfType) -> Int = { type ->
-                    val i = shelfOrder.indexOf(type.name)
-                    if (i < 0) Int.MAX_VALUE else i
-                }
-                ordered = ordered.sortedBy { rank(it.type) }
-            }
-            if (hiddenShelves.isNotEmpty()) {
-                ordered = ordered.filterNot { it.type.name in hiddenShelves }
-            }
-            s.copy(shelves = ordered, recommendations = recommendations)
+            val (shelves, recommendations) = buildHomeShelves(
+                inputs = HomeShelfInputs(
+                    continueItems = s.continueItems,
+                    newReleases = s.newReleases,
+                    newReleasesLoading = s.newReleasesLoading,
+                    newReleasesError = s.newReleasesError,
+                    pinnedShelves = s.pinnedShelves,
+                    continueSeries = s.continueSeries,
+                    continueSeriesLoading = s.continueSeriesLoading,
+                    continueSeriesError = s.continueSeriesError,
+                    follows = lastFollows,
+                    preferredLanguages = preferredLanguages,
+                    finishedKeys = finishedKeys,
+                    currentBookKey = lastCurrentKey,
+                    dismissedKeys = dismissedKeys,
+                    hiddenShelves = hiddenShelves,
+                    shelfOrder = shelfOrder,
+                ),
+                reasonLabel = ::reasonLabelFor,
+            )
+            s.copy(shelves = shelves, recommendations = recommendations)
         }
     }
 
     /** Localized reason label for the recommendation card. */
-    private fun reasonLabelFor(reason: org.readaloud.app.domain.model.RecommendationReason): String =
+    private fun reasonLabelFor(reason: RecommendationReason): String =
         when (reason) {
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedAuthor ->
+            is RecommendationReason.FollowedAuthor ->
                 context.getString(R.string.rec_reason_author)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedNarrator ->
+            is RecommendationReason.FollowedNarrator ->
                 context.getString(R.string.rec_reason_narrator)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedGenre ->
+            is RecommendationReason.FollowedGenre ->
                 context.getString(R.string.rec_reason_genre)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedSeries ->
+            is RecommendationReason.FollowedSeries ->
                 context.getString(R.string.rec_reason_series)
-            is org.readaloud.app.domain.model.RecommendationReason.PreferredLanguage ->
+            is RecommendationReason.PreferredLanguage ->
                 context.getString(R.string.rec_reason_language)
         }
 
@@ -744,53 +567,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { rebuildSeriesLane() }
     }
 
-    // --- Hero controls ---
-
-    fun onPlayPause() {
-        val state = _uiState.value
-        val book = state.heroBook ?: return
-        val c = controller
-        if (c == null || c.mediaItemCount == 0) {
-            val pos = state.heroPosition
-            PlaybackService.startPlayback(
-                context = context,
-                bookId = book.id,
-                source = book.source,
-                chapterId = pos?.chapterId,
-                startPositionMs = pos?.positionMs ?: -1L,
-            )
-            return
-        }
-        if (c.isPlaying) c.pause() else c.play()
-    }
-
-    fun onSeek(positionMs: Long) {
-        controller?.seekTo(positionMs.coerceAtLeast(0))
-    }
-
-    fun onSkipBack() {
-        val c = controller ?: return
-        val target = (c.currentPosition - _uiState.value.skipIntervalSeconds * 1000L).coerceAtLeast(0)
-        c.seekTo(target)
-    }
-
-    fun onSkipForward() {
-        val c = controller ?: return
-        val interval = _uiState.value.skipIntervalSeconds * 1000L
-        val target = c.currentPosition + interval
-        c.seekTo(if (c.duration > 0) target.coerceAtMost(c.duration) else target)
-    }
-
-    override fun onCleared() {
-        pollJob?.cancel()
-        controller?.release()
-        controller = null
-        super.onCleared()
-    }
-
     private companion object {
-        const val POLL_MS = 500L
-
         /** Browse preview depth for the federated Recently Available lane. */
         const val NEW_RELEASES_PAGE_SIZE = 20
     }

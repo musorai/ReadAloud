@@ -6,197 +6,61 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
-import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.BrowseSort
-import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.DiscoveryFocus
+import org.readaloud.app.domain.model.DiscoveryMode
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.DiscoverySort
+import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.IaAudioType
+import org.readaloud.app.domain.model.ListeningFacet
+import org.readaloud.app.domain.model.NarrationType
+import org.readaloud.app.domain.model.SavedSearchQuery
+import org.readaloud.app.domain.model.mergePageOutcomes
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.ExpandedDiscoveryRepository
+import org.readaloud.app.domain.repository.SavedSearchRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+import java.io.IOException
 import javax.inject.Inject
-
-enum class SearchStatus { Idle, Loading, Success, Error }
-
-/**
- * Transient language facet for discovery (design 5.3): PREFERRED applies the
- * stored listening languages, ALL overrides filtering, SELECTED narrows to an
- * explicit set. A preference, not a query filter, stays in settings; this is
- * the per-session choice.
- */
-enum class LanguageFacetMode { PREFERRED, ALL, SELECTED }
-
-/** Error kinds mapped to localized strings in the UI (ViewModels stay context-free). */
-enum class SearchErrorKind { NETWORK, GENERIC }
-
-/**
- * Browse-mode ordering. [queryBlank] false means a text query is active and the
- * server's relevance order must stay untouched. Pure so unit tests can exercise it.
- */
-internal fun sortedBrowse(
-    books: List<Book>,
-    sort: BrowseSort,
-    queryBlank: Boolean,
-): List<Book> = when (sort) {
-    BrowseSort.NEWEST -> books
-    BrowseSort.TITLE ->
-        if (queryBlank) books.sortedBy { it.title.lowercase() } else books
-    BrowseSort.AUTHOR ->
-        if (queryBlank) books.sortedBy { it.author.lowercase() } else books
-}
-
-data class SearchUiState(
-    val source: BookSource = BookSource.LIBRIVOX,
-    val query: String = "",
-    /** Selected genres (multi-select). Empty = text search / browse mode. */
-    val activeGenres: Set<String> = emptySet(),
-    val status: SearchStatus = SearchStatus.Idle,
-    val books: List<Book> = emptyList(),
-    val errorKind: SearchErrorKind? = null,
-    val canLoadMore: Boolean = false,
-    val isLoadingMore: Boolean = false,
-    val bookmarkedKeys: Set<String> = emptySet(),
-    /** Search field lives in the top bar (morph pattern); false = hidden. */
-    val searchVisible: Boolean = false,
-    val browseSort: BrowseSort = BrowseSort.NEWEST,
-    /** A server URL is configured; the dropdown offers the server source only then. */
-    val serverConfigured: Boolean = false,
-    /** Sources enabled for discovery (settings); the dropdown offers these only. */
-    val enabledSources: List<BookSource> = BookSource.entries.toList(),
-    /** No source enabled: the screen shows a manage-sources notice, not a spinner. */
-    val zeroSourcesEnabled: Boolean = false,
-    /**
-     * Internet Archive audio-type preference (owner decision 2026-12-06).
-     * AUDIOBOOKS ranks tagged audiobooks first and appends untagged audio;
-     * PODCASTS filters to IA's podcast subject marker. Query-mode only.
-     */
-    val iaAudioType: org.readaloud.app.domain.model.IaAudioType =
-        org.readaloud.app.domain.model.IaAudioType.ALL,
-    /**
-     * Entity-grouped results for the active text query (Phase 12), null when the
-     * source has no entity search or the query is not a text search. Failures are
-     * carried per source; a failing source never blanks the others.
-     */
-    val entityResults: org.readaloud.app.domain.model.EntitySearchResults? = null,
-    /** Per-source outcomes of the last federated query (coverage banner). */
-    val outcomes: List<org.readaloud.app.domain.model.SourceOutcome> = emptyList(),
-    /** The query was scoped to disabled or unconfigured sources (design 7.1). */
-    val scopeNote: String? = null,
-    /** A facet cannot be enforced everywhere (design 5.3 coverage note). */
-    val coverageNote: String? = null,
-    /** Transient source facet; empty = all enabled sources. */
-    val sourceScope: List<BookSource> = emptyList(),
-    /** Transient language facet (design 5.3); PREFERRED is the default. */
-    val languageMode: LanguageFacetMode = LanguageFacetMode.PREFERRED,
-    val languageSelected: List<String> = emptyList(),
-    /** Result grouping; type tabs narrow results, not providers. */
-    val focus: org.readaloud.app.domain.model.DiscoveryFocus =
-        org.readaloud.app.domain.model.DiscoveryFocus.ALL,
-    /** Browse vocabulary union across the enabled sources (genre chips). */
-    val genreOptions: List<Pair<String, String>> = emptyList(),
-    /** Local facets filtered the merged page (design 5.3 coverage honesty). */
-    val localFacetCoverage: Boolean = false,
-    /** Results served from cache while offline; never labelled confirmed live. */
-    val resultsCached: Boolean = false,
-    /** Filter-sheet facets (design 5.3); defaults mean "no filter". */
-    val durationFacet: org.readaloud.app.domain.model.DurationFacet =
-        org.readaloud.app.domain.model.DurationFacet.ANY,
-    val listeningFacet: org.readaloud.app.domain.model.ListeningFacet =
-        org.readaloud.app.domain.model.ListeningFacet.ANY,
-    /** HUMAN excludes synthetic and keeps unknown; null keeps everything. */
-    val narrationFacet: NarrationType? = null,
-    val sortFacet: org.readaloud.app.domain.model.DiscoverySort =
-        org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
-    /** Recent queries: local, bounded, clearable (design 5.2 autocomplete v1). */
-    val recentQueries: List<String> = emptyList(),
-    /**
-     * Discovery mode (design 5.4): AVAILABLE (default, availability-first) or
-     * EXPANDED (explicit user action only - never automatic, including on
-     * source failure). Switching back removes the metadata-only results.
-     */
-    val discoveryMode: org.readaloud.app.domain.model.DiscoveryMode =
-        org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
-    /** Metadata-only works for the expanded query, in a distinct section. */
-    val expandedWorks: List<org.readaloud.app.domain.model.MetadataWork> = emptyList(),
-    val expandedLoading: Boolean = false,
-    /** The external metadata service failed; recording results are retained. */
-    val expandedFailed: Boolean = false,
-    /** One-time disclosure dialog on first expanded use (per-query consent). */
-    val showExpansionDisclosure: Boolean = false,
-    /** Personal-only scope: confirm before the query leaves for a public service. */
-    val showPrivateScopeConfirm: Boolean = false,
-) {
-    /** Count of non-default facets for the Filters chip summary. */
-    fun activeFacetCount(): Int {
-        var n = 0
-        if (languageMode != LanguageFacetMode.PREFERRED) n++
-        if (sourceScope.isNotEmpty()) n++
-        if (activeGenres.isNotEmpty()) n++
-        if (durationFacet != org.readaloud.app.domain.model.DurationFacet.ANY) n++
-        if (listeningFacet != org.readaloud.app.domain.model.ListeningFacet.ANY) n++
-        if (narrationFacet != null) n++
-        if (sortFacet != org.readaloud.app.domain.model.DiscoverySort.RELEVANCE) n++
-        return n
-    }
-    fun isBookmarked(book: Book) = bookmarkKey(book) in bookmarkedKeys
-
-    /**
-     * Display order for the list. Browse mode (blank query) applies [browseSort]
-     * over the books loaded so far; new pages merge in and re-sort. Text queries
-     * keep relevance order untouched.
-     */
-    /**
-     * Display order. Federated browse merges per-source feeds; the persisted
-     * browse sort applies to the merged list (text queries keep merge order).
-     */
-    fun displayBooks(): List<Book> =
-        if (sortFacet == org.readaloud.app.domain.model.DiscoverySort.RELEVANCE) {
-            sortedBrowse(books, browseSort, query.isBlank())
-        } else {
-            books
-        }
-
-    companion object {
-        const val PAGE_SIZE = 20
-        fun bookmarkKey(book: Book) = "${book.source.name}:${book.id}"
-    }
-}
-
-/**
- * Verified-working genre names only - the LibriVox API 500s on unknown genres
- * (Mystery, Adventure, Children, Thriller, Fantasy, Horror, Classic, Travel,
- * Crime, Essay, Short Story, Play, Novel all confirmed 500 on 2026-12-05).
- * This list is the verified set from live probes; re-probe before extending.
- */
-/** Alias kept for callers; the canonical list lives in the domain. */
-val VERIFIED_GENRES: List<String>
-    get() = org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
-
-/**
- * akniga.org sections (slug -> display label). Labels are the site's own Russian
- * names - shown in the original language, not translated. Scraped from
- * https://akniga.org/sections/ on 2026-12-05; section pages use the same card
- * structure as search with pagination at /section/{slug}/pageN/.
- */
-val AKNINGA_SECTIONS: List<Pair<String, String>> =
-    org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
     private val bookRepository: BookRepository,
-    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
-    private val savedSearchRepository: org.readaloud.app.domain.repository.SavedSearchRepository,
-    private val entitySearchRepository: org.readaloud.app.domain.repository.EntitySearchRepository,
-    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
-    private val expandedDiscoveryRepository:
-        org.readaloud.app.domain.repository.ExpandedDiscoveryRepository,
+    private val settingsRepository: SettingsRepository,
+    private val savedSearchRepository: SavedSearchRepository,
+    private val entitySearchRepository: EntitySearchRepository,
+    private val discoveryRepository: DiscoveryRepository,
+    private val expandedDiscoveryRepository: ExpandedDiscoveryRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    /** The federated execution path: query building and page fetches. */
+    private val session = SearchSession(
+        discoveryRepository = discoveryRepository,
+        entitySearchRepository = entitySearchRepository,
+        settingsRepository = settingsRepository,
+    )
+
+    /** Expanded-discovery consent gates and the external metadata query. */
+    private val expansion = SearchExpansionController(
+        state = _uiState,
+        session = session,
+        settingsRepository = settingsRepository,
+        expandedDiscoveryRepository = expandedDiscoveryRepository,
+    )
 
     private var searchJob: Job? = null
     private var currentPage = 0
@@ -221,7 +85,7 @@ class SearchViewModel @Inject constructor(
         // and browse respect enablement; with zero sources nothing is queried.
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
-                val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
+                val enabled = DiscoveryScope.enabledSources(settings)
                 val first = !sourceInitialized
                 if (first) sourceInitialized = true
                 // State updates BEFORE any load/retry: the load guards read
@@ -246,7 +110,9 @@ class SearchViewModel @Inject constructor(
                     lastDiscoverySig = sig
                     retry()
                 }
-                refreshGenreOptions(enabled)
+                viewModelScope.launch {
+                    _uiState.update { it.copy(genreOptions = session.genreOptions(enabled)) }
+                }
             }
         }
         viewModelScope.launch {
@@ -354,34 +220,7 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch {
             savedSearchRepository.save(
                 name = name,
-                query = org.readaloud.app.domain.model.SavedSearchQuery(
-                    text = state.query.trim(),
-                    entityType = org.readaloud.app.domain.model.EntityType.BOOKS,
-                    // A single-source transient scope persists as an explicit
-                    // scope; "all enabled" persists as null and resolves at
-                    // run time (design 8).
-                    source = state.sourceScope.singleOrNull(),
-                    genres = state.activeGenres.toList(),
-                    sort = state.browseSort,
-                    // The saved search stores the effective query semantics
-                    // (design 8): mode, facets, language and sort.
-                    discoveryMode = state.discoveryMode,
-                    durationFacet = state.durationFacet,
-                    listeningFacet = state.listeningFacet,
-                    languages = if (state.languageMode == LanguageFacetMode.SELECTED) {
-                        state.languageSelected
-                    } else {
-                        emptyList()
-                    },
-                    languagesAll = state.languageMode == LanguageFacetMode.ALL,
-                    discoverySort = if (state.sortFacet ==
-                        org.readaloud.app.domain.model.DiscoverySort.RELEVANCE
-                    ) {
-                        null
-                    } else {
-                        state.sortFacet.name
-                    },
-                ),
+                query = SavedSearchMapper.toQuery(state),
             )
         }
     }
@@ -392,36 +231,9 @@ class SearchViewModel @Inject constructor(
      * saved scope stays scoped; the repository intersects it with enablement
      * and explains a disabled scope instead of broadening.
      */
-    fun onRerunSavedQuery(query: org.readaloud.app.domain.model.SavedSearchQuery) {
+    fun onRerunSavedQuery(query: SavedSearchQuery) {
         sourceInitialized = true
-        val languages = query.languages.ifEmpty {
-            query.language?.let { listOf(it) } ?: emptyList()
-        }
-        _uiState.update {
-            it.copy(
-                searchVisible = true,
-                sourceScope = query.source?.let { s -> listOf(s) } ?: emptyList(),
-                // Design 8: the saved search restores its discovery mode.
-                // Legacy saves decode to AVAILABLE; an expanded save reruns
-                // expanded (the repository still gates a personal-only scope
-                // behind an explicit confirmation).
-                discoveryMode = query.discoveryMode,
-                expandedWorks = emptyList(),
-                expandedFailed = false,
-                durationFacet = query.durationFacet,
-                listeningFacet = query.listeningFacet,
-                narrationFacet = query.narrationType,
-                sortFacet = query.discoverySort?.let {
-                    org.readaloud.app.domain.model.DiscoverySort.fromStored(it)
-                } ?: org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
-                languageMode = when {
-                    query.languagesAll -> LanguageFacetMode.ALL
-                    languages.isNotEmpty() -> LanguageFacetMode.SELECTED
-                    else -> LanguageFacetMode.PREFERRED
-                },
-                languageSelected = languages,
-            )
-        }
+        _uiState.update(SavedSearchMapper.stateUpdate(query))
         searchJob?.cancel()
         if (query.genres.isNotEmpty()) {
             // Genre mode: restore the saved selection and search it.
@@ -474,19 +286,19 @@ class SearchViewModel @Inject constructor(
     }
 
     /** Type tabs narrow results client-side; they never re-query or re-scope. */
-    fun onFocusChanged(focus: org.readaloud.app.domain.model.DiscoveryFocus) {
+    fun onFocusChanged(focus: DiscoveryFocus) {
         _uiState.update { it.copy(focus = focus) }
     }
 
     // --- Filter sheet facets (design 5.3) ---
 
-    fun onDurationFacetChanged(facet: org.readaloud.app.domain.model.DurationFacet) {
+    fun onDurationFacetChanged(facet: DurationFacet) {
         if (_uiState.value.durationFacet == facet) return
         _uiState.update { it.copy(durationFacet = facet) }
         retry()
     }
 
-    fun onListeningFacetChanged(facet: org.readaloud.app.domain.model.ListeningFacet) {
+    fun onListeningFacetChanged(facet: ListeningFacet) {
         if (_uiState.value.listeningFacet == facet) return
         _uiState.update { it.copy(listeningFacet = facet) }
         retry()
@@ -499,7 +311,7 @@ class SearchViewModel @Inject constructor(
         retry()
     }
 
-    fun onSortFacetChanged(sort: org.readaloud.app.domain.model.DiscoverySort) {
+    fun onSortFacetChanged(sort: DiscoverySort) {
         if (_uiState.value.sortFacet == sort) return
         _uiState.update { it.copy(sortFacet = sort) }
         retry()
@@ -511,10 +323,10 @@ class SearchViewModel @Inject constructor(
                 languageMode = LanguageFacetMode.PREFERRED,
                 languageSelected = emptyList(),
                 sourceScope = emptyList(),
-                durationFacet = org.readaloud.app.domain.model.DurationFacet.ANY,
-                listeningFacet = org.readaloud.app.domain.model.ListeningFacet.ANY,
+                durationFacet = DurationFacet.ANY,
+                listeningFacet = ListeningFacet.ANY,
                 narrationFacet = null,
-                sortFacet = org.readaloud.app.domain.model.DiscoverySort.RELEVANCE,
+                sortFacet = DiscoverySort.RELEVANCE,
             )
         }
         retry()
@@ -540,7 +352,7 @@ class SearchViewModel @Inject constructor(
     }
 
     /** IA type chips: re-run the active text query with the new preference. */
-    fun onIaAudioTypeSelected(type: org.readaloud.app.domain.model.IaAudioType) {
+    fun onIaAudioTypeSelected(type: IaAudioType) {
         if (_uiState.value.iaAudioType == type) return
         searchJob?.cancel()
         _uiState.update { it.copy(iaAudioType = type) }
@@ -573,9 +385,9 @@ class SearchViewModel @Inject constructor(
      * confirmation when the current scope is personal-only. AVAILABLE always
      * returns with one action and keeps the query and facets.
      */
-    fun onDiscoveryModeSelected(mode: org.readaloud.app.domain.model.DiscoveryMode) {
+    fun onDiscoveryModeSelected(mode: DiscoveryMode) {
         if (mode == _uiState.value.discoveryMode) return
-        if (mode == org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE) {
+        if (mode == DiscoveryMode.AVAILABLE) {
             // One action back: metadata-only results are removed; the query,
             // facets and recording results are untouched.
             _uiState.update { it.copy(discoveryMode = mode, expandedWorks = emptyList(), expandedFailed = false) }
@@ -590,13 +402,13 @@ class SearchViewModel @Inject constructor(
                 _uiState.update { it.copy(showExpansionDisclosure = true) }
                 return@launch
             }
-            if (isPersonalOnlyScope()) {
+            if (expansion.isPersonalOnlyScope()) {
                 // Design 5.4: a personal-only query must not silently become
                 // a public bibliographic search; confirm the scope expansion.
                 _uiState.update { it.copy(showPrivateScopeConfirm = true) }
                 return@launch
             }
-            runExpansion(confirmedPrivateScope = false)
+            expansion.runExpansion(confirmedPrivateScope = false)
         }
     }
 
@@ -605,10 +417,10 @@ class SearchViewModel @Inject constructor(
         _uiState.update { it.copy(showExpansionDisclosure = false) }
         viewModelScope.launch {
             settingsRepository.setExpansionDisclosureAccepted(true)
-            if (isPersonalOnlyScope()) {
+            if (expansion.isPersonalOnlyScope()) {
                 _uiState.update { it.copy(showPrivateScopeConfirm = true) }
             } else {
-                runExpansion(confirmedPrivateScope = false)
+                expansion.runExpansion(confirmedPrivateScope = false)
             }
         }
     }
@@ -618,7 +430,7 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 showExpansionDisclosure = false,
-                discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                discoveryMode = DiscoveryMode.AVAILABLE,
             )
         }
     }
@@ -626,65 +438,14 @@ class SearchViewModel @Inject constructor(
     /** Confirms the personal-scope expansion: the query may leave externally. */
     fun onPrivateScopeConfirm() {
         _uiState.update { it.copy(showPrivateScopeConfirm = false) }
-        viewModelScope.launch { runExpansion(confirmedPrivateScope = true) }
+        viewModelScope.launch { expansion.runExpansion(confirmedPrivateScope = true) }
     }
 
     fun onPrivateScopeDismiss() {
         _uiState.update {
             it.copy(
                 showPrivateScopeConfirm = false,
-                discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
-            )
-        }
-    }
-
-    /** True when the effective scope contains only the personal server. */
-    private suspend fun isPersonalOnlyScope(): Boolean {
-        val s = _uiState.value
-        val enabled = org.readaloud.app.domain.model.DiscoveryScope
-            .enabledSources(settingsRepository.settings.first())
-        val scope = if (s.sourceScope.isEmpty()) enabled else enabled.filter { it in s.sourceScope }
-        return scope.isNotEmpty() && scope.all { it == BookSource.ABS_SERVER }
-    }
-
-    /**
-     * Runs the expanded query against the external metadata service with the
-     * current recording results: verified title matches belong with their
-     * recordings, and the outcome decides "none in your sources" versus
-     * "check incomplete". A failure never blanks the recording results.
-     */
-    private suspend fun runExpansion(confirmedPrivateScope: Boolean) {
-        val s = _uiState.value
-        if (s.query.isBlank()) return
-        _uiState.update { it.copy(discoveryMode = org.readaloud.app.domain.model.DiscoveryMode.EXPANDED, expandedLoading = true) }
-        val available = org.readaloud.app.domain.model.DiscoveryResults(
-            books = s.books,
-            outcomes = s.outcomes,
-        )
-        val query = baseQuery(text = s.query)
-        val result = runCatching {
-            expandedDiscoveryRepository.expand(query, available, confirmedPrivateScope)
-        }.getOrNull()
-        if (result == null) {
-            // External failure: recording results stay; partial-coverage note.
-            _uiState.update {
-                it.copy(expandedLoading = false, expandedFailed = true)
-            }
-            return
-        }
-        if (result.scopeBlocked) {
-            // The repository refuses a personal-only scope without explicit
-            // expansion: confirm first (never silently external).
-            _uiState.update {
-                it.copy(expandedLoading = false, showPrivateScopeConfirm = true)
-            }
-            return
-        }
-        _uiState.update {
-            it.copy(
-                expandedLoading = false,
-                expandedFailed = result.failed,
-                expandedWorks = result.works,
+                discoveryMode = DiscoveryMode.AVAILABLE,
             )
         }
     }
@@ -720,7 +481,7 @@ class SearchViewModel @Inject constructor(
         // sources whose own vocabulary carries it and reports the rest as
         // unsupported (design 5.3: never silently unfiltered).
         runDiscovery(
-            baseQuery(genres = genres),
+            session.baseQuery(_uiState.value, genres = genres),
             page = page,
             append = append,
         )
@@ -731,12 +492,12 @@ class SearchViewModel @Inject constructor(
      * the load-more path used to append feed pages to search results here).
      */
     private suspend fun search(query: String, page: Int = 0) {
-        runDiscovery(baseQuery(text = query), page = page, append = page > 0)
+        runDiscovery(session.baseQuery(_uiState.value, text = query), page = page, append = page > 0)
     }
 
     private suspend fun loadNewReleases() {
         if (_uiState.value.zeroSourcesEnabled) return // notice instead of a query
-        runDiscovery(baseQuery(), page = 0, append = false)
+        runDiscovery(session.baseQuery(_uiState.value), page = 0, append = false)
     }
 
     /**
@@ -746,7 +507,7 @@ class SearchViewModel @Inject constructor(
      * caller's job, so the newest query always wins.
      */
     private suspend fun runDiscovery(
-        query: org.readaloud.app.domain.model.DiscoveryQuery,
+        query: DiscoveryQuery,
         page: Int,
         append: Boolean,
     ) {
@@ -769,120 +530,55 @@ class SearchViewModel @Inject constructor(
                 )
             }
         }
-        runCatching {
-            discoveryRepository.search(query.copy(page = page))
-        }.onSuccess { results ->
-            _uiState.update { s ->
-                val merged = if (append) {
-                    (s.books + results.books).distinctBy { b -> SearchUiState.bookmarkKey(b) }
-                } else {
-                    results.books
-                }
-                val allFailed = results.allFailed && !append
-                s.copy(
-                    status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
-                    errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
-                    books = merged,
-                    // Append pages merge outcomes: a source whose books are
-                    // already on screen is never reported unavailable by a
-                    // later page's failure (mergePageOutcomes).
-                    outcomes = if (append) {
-                        org.readaloud.app.domain.model.mergePageOutcomes(s.outcomes, results.outcomes)
+        session.execute(query, page)
+            .onSuccess { results ->
+                _uiState.update { s ->
+                    val merged = if (append) {
+                        (s.books + results.books).distinctBy { b -> SearchUiState.bookmarkKey(b) }
                     } else {
-                        results.outcomes
-                    },
-                    scopeNote = results.scopeNote,
-                    coverageNote = results.coverageNote,
-                    entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
-                    localFacetCoverage = results.localFacetCoverage,
-                    resultsCached = results.cached,
-                    canLoadMore = results.hasMore,
-                    isLoadingMore = false,
-                )
+                        results.books
+                    }
+                    val allFailed = results.allFailed && !append
+                    s.copy(
+                        status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
+                        errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
+                        books = merged,
+                        // Append pages merge outcomes: a source whose books are
+                        // already on screen is never reported unavailable by a
+                        // later page's failure (mergePageOutcomes).
+                        outcomes = if (append) {
+                            mergePageOutcomes(s.outcomes, results.outcomes)
+                        } else {
+                            results.outcomes
+                        },
+                        scopeNote = results.scopeNote,
+                        coverageNote = results.coverageNote,
+                        entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
+                        localFacetCoverage = results.localFacetCoverage,
+                        resultsCached = results.cached,
+                        canLoadMore = results.hasMore,
+                        isLoadingMore = false,
+                    )
+                }
+                currentPage = page
+                // An already-expanded query refreshes its metadata-only section
+                // with the fresh results; expansion itself is never automatic.
+                if (!append && _uiState.value.discoveryMode == DiscoveryMode.EXPANDED) {
+                    expansion.runExpansion(confirmedPrivateScope = false)
+                }
+            }.onFailure { e ->
+                _uiState.update {
+                    it.copy(
+                        status = SearchStatus.Error,
+                        errorKind = errorKindOf(e),
+                        isLoadingMore = false,
+                    )
+                }
             }
-            currentPage = page
-            // An already-expanded query refreshes its metadata-only section
-            // with the fresh results; expansion itself is never automatic.
-            if (!append && _uiState.value.discoveryMode ==
-                org.readaloud.app.domain.model.DiscoveryMode.EXPANDED
-            ) {
-                runExpansion(confirmedPrivateScope = false)
-            }
-        }.onFailure { e ->
-            _uiState.update {
-                it.copy(
-                    status = SearchStatus.Error,
-                    errorKind = errorKindOf(e),
-                    isLoadingMore = false,
-                )
-            }
-        }
-    }
-
-    /** Builds the common query intent from the current session state. */
-    private suspend fun baseQuery(
-        text: String = "",
-        genres: List<String> = emptyList(),
-    ): org.readaloud.app.domain.model.DiscoveryQuery {
-        val s = _uiState.value
-        val settings = settingsRepository.settings.first()
-        val languages = when (s.languageMode) {
-            LanguageFacetMode.PREFERRED -> settings.preferredLanguages
-            LanguageFacetMode.ALL -> emptyList()
-            LanguageFacetMode.SELECTED -> s.languageSelected
-        }
-        return org.readaloud.app.domain.model.DiscoveryQuery(
-            text = text,
-            focus = if (text.isBlank() && genres.isEmpty()) {
-                org.readaloud.app.domain.model.DiscoveryFocus.ALL
-            } else {
-                s.focus
-            },
-            sources = s.sourceScope,
-            languages = languages,
-            languagesAll = s.languageMode == LanguageFacetMode.ALL,
-            genres = genres,
-            narration = s.narrationFacet,
-            duration = s.durationFacet,
-            listening = s.listeningFacet,
-            sort = s.sortFacet,
-            pageSize = SearchUiState.PAGE_SIZE,
-            iaAudioType = s.iaAudioType,
-        )
-    }
-
-    /**
-     * Browse vocabulary union across the enabled sources (genre chips): each
-     * chip is a real filter for at least one source, so nothing is offered
-     * that no catalogue can honour (design 5.1).
-     */
-    private fun refreshGenreOptions(sources: List<BookSource>) {
-        viewModelScope.launch {
-            val options = mutableListOf<Pair<String, String>>()
-            if (BookSource.LIBRIVOX in sources) {
-                options += org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
-                    .map { it to it }
-            }
-            if (BookSource.AKNINGA in sources) {
-                options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
-            }
-            if (BookSource.KNIGAVUHE in sources) {
-                // Static vocabulary (finding 13): slug tokens, site labels.
-                options += org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES
-            }
-            if (BookSource.ABS_SERVER in sources) {
-                options += runCatching {
-                    entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER)
-                }.getOrDefault(emptyList()).map { it to it }
-            }
-            _uiState.update {
-                it.copy(genreOptions = options.distinctBy { pair -> pair.first.lowercase() })
-            }
-        }
     }
 
     private fun errorKindOf(e: Throwable): SearchErrorKind = when {
-        e is java.io.IOException -> SearchErrorKind.NETWORK
+        e is IOException -> SearchErrorKind.NETWORK
         else -> SearchErrorKind.GENERIC
     }
 
