@@ -139,10 +139,14 @@ class PlaybackServiceIntegrationTest {
      *   `PlaybackService.loadAndPlay`, run after the queue is set and
      *   `playWhenReady` is made true. A new restore call proves the whole load
      *   finished, so nothing in the service writes to the player afterwards.
-     * - the FIRST item's media id names the queue. The service starts playing
-     *   the queue as soon as it is set up, so by the time the controller is
-     *   connected the CURRENT item may already be the second chapter; the
-     *   first item does not move.
+     *   That restore COUNT is what identifies the queue as THIS test's load:
+     *   the media id cannot tell queues apart, because every LIBRIVOX test
+     *   here builds a queue whose first item is also `playbook-ch1`.
+     * - the media id is therefore only a shape check, and against the FIRST
+     *   item, not the current one. The service starts playing the queue as
+     *   soon as it is set up, so by the time the controller is connected the
+     *   CURRENT item may already be the second chapter; the first item does
+     *   not move.
      */
     private fun startQueue(
         bookId: String = "playbook",
@@ -155,6 +159,12 @@ class PlaybackServiceIntegrationTest {
         waitUntil { repo.restoreCalls.size > restoresBefore }
         controller = connectController(context)
         try {
+            // The service deliberately stays alive across the class, so it
+            // keeps the speed the test before set: reset to 1x, or 2x left
+            // behind by playPauseAndSpeed would run every later test's 3-second
+            // track in half the time its comment (and its waits) assume.
+            onMain { controller.setPlaybackSpeed(1f) }
+            waitUntil { controller.playbackParameters.speed == 1f }
             waitUntil { controller.getMediaItemAt(0).mediaId == firstChapterId }
         } catch (t: Throwable) {
             releaseController()
@@ -227,6 +237,10 @@ class PlaybackServiceIntegrationTest {
             onMain { controller.setPlaybackSpeed(2f) }
             assertEquals(2f, onMain { controller.playbackParameters.speed }, 0.01f)
         } finally {
+            // Put the player back to 1x even on failure: the service outlives
+            // this test and would keep 2x for every test after it. (startQueue
+            // also resets the speed; this is the test owning its own change.)
+            runCatching { onMain { controller.setPlaybackSpeed(1f) } }
             releaseController()
         }
     }

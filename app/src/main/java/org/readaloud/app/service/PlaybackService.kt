@@ -120,7 +120,6 @@ class PlaybackService : MediaSessionService() {
             }
 
             ACTION_STOP -> {
-                playbackSessionHolder.clear()
                 // Media3's own way to end the service at once: it withdraws the
                 // grace period during which an idle player keeps the service in
                 // the foreground. While that period is pending, a notification
@@ -128,7 +127,12 @@ class PlaybackService : MediaSessionService() {
                 // calls startForegroundService() on the service - and so brings
                 // a service that was just stopped back as a new instance.
                 pauseAllPlayersAndStopSelf()
+                // player.stop() triggers the final position save (STATE_IDLE),
+                // so clear the holder only AFTER it: the holder set still
+                // guards the row while that save lands (the trash refuses a
+                // permanent delete of a session-held book).
                 mediaSession?.player?.stop()
+                playbackSessionHolder.clear()
             }
         }
         return super.onStartCommand(intent, flags, startId)

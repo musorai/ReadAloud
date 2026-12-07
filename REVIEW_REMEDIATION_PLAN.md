@@ -72,7 +72,9 @@ Section 7 records the main changes.
   function, usable in suspend and non-suspend code, that rethrows
   `CancellationException` except a `TimeoutCancellationException` thrown by
   a nested `withTimeout` (that one is a failure, not the caller's
-  cancellation) (A21, B30).
+  cancellation) (A21, B30). It decides by exception class, so do not wrap
+  `catching` in `withTimeout` and rely on the rethrow: an outer timeout
+  comes back as a failure and only cancels at the next suspension point.
 - **HTTP clients.** One bare base client owns the connection pool and
   dispatcher (no interceptors, no call timeout). Purpose-built clients derive
   from it with explicit interceptor sets (F6.6). Call timeouts are set per
@@ -219,6 +221,9 @@ decision, 7 December 2026).
      `HiltWorkerFactory` and a `SynchronousExecutor`.
    - Replace `Thread.sleep` waits (`AvailableRecordingsE2ETest`,
      `UnifiedSearchE2ETest`) with `waitUntil` on a concrete condition.
+   - As built: `FakePersistenceModuleTest`, `WorkManagerTestRuleTest` and
+     `WorkManagerTestRuleIsolationTest` prove the isolation; the settings and
+     secrets DataStores are pinned on `FakeHolder` as well (F0 review).
 4. **Helpers (A21, B30).** `catching {}` per rule 0.2, with unit tests for
    caller cancellation (rethrown), nested timeout (captured) and ordinary
    errors. `suspend fun Call.await(): Response` on `enqueue` +
@@ -230,7 +235,11 @@ decision, 7 December 2026).
    for the rest.
 5. **Flaky playback test (T6).** In `PlaybackServiceIntegrationTest`, wait
    for the media id of the queue under test (never `mediaItemCount > 0`)
-   and for `playWhenReady` to settle before `pause()`.
+   and for `playWhenReady` to settle before `pause()`. As built: every test
+   starts at 1x speed, and `ACTION_STOP` uses Media3
+   `pauseAllPlayersAndStopSelf()`, which ends Media3's post-stop foreground
+   grace period; without it the grace-period notification update re-created
+   the service after a test class's teardown and crashed the process.
 6. **Live ABS verification (D5, A17, A30).** Against a scratch library on
    the owner's server, record into `app/src/test/fixtures/abs/`:
    - `GET /api/libraries/{id}/items?filter=...` result counts with raw vs
@@ -383,7 +392,8 @@ decision, 7 December 2026).
    - Exit and STOP: save, then `playbackSessionHolder.clear()`, inside one
      `NonCancellable` job on an application-scoped `CoroutineScope`, so a
      permanent delete can never slip between them and resurrect the row.
-     The final ABS push runs in the same job.
+     The final ABS push runs in the same job. The STOP path keeps
+     `pauseAllPlayersAndStopSelf()` (F0.5), or the teardown crash returns.
    - `touchLastPlayed` on play start, exposed through `PlaybackRepository`
      (the service never uses a DAO directly).
    - A `ProgressReporter` seam for F3.7's ABS coordinate mapping.
