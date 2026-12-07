@@ -33,6 +33,9 @@ sealed class Screen(val route: String) {
     /** Phase 15: the consolidated updates feed, pushed from Library. */
     data object Updates : Screen("updates")
 
+    /** Continue-listing removal (design 2.2): the trash, pushed from Library. */
+    data object Trash : Screen("trash")
+
     /** Phase 11 completion: a lane's full list ("See all"), pushed from Home. */
     data object ShelfList : Screen("shelf-list/{shelfType}") {
         fun createRoute(shelfType: String): String = "shelf-list/$shelfType"

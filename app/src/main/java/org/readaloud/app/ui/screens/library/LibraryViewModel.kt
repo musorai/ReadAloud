@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,6 +61,15 @@ class LibraryViewModel @Inject constructor(
     val settings: StateFlow<org.readaloud.app.domain.model.AppSettings> =
         settingsRepository.settings
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), org.readaloud.app.domain.model.AppSettings())
+
+    /**
+     * The trash badge counts position rows (design 2.2), matching the trash
+     * list; the entry is hidden at zero.
+     */
+    val trashCount: StateFlow<Int> =
+        playbackRepository.observeTrashed()
+            .map { it.size }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** Sync queue-label helper: gated jobs show "Waiting for Wi-Fi". */
     fun isWaitingForWifi(copy: org.readaloud.app.domain.model.ServerCopy): Boolean {

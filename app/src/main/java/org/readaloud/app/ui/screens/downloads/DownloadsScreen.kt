@@ -139,7 +139,9 @@ fun DownloadsScreen(
     }
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.testTag(DownloadsTags.SNACKBAR),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .testTag(DownloadsTags.SNACKBAR),
         )
     }
 }

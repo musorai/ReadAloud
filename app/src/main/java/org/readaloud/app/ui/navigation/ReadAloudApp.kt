@@ -56,6 +56,7 @@ import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.series.SeriesDetailScreen
 import org.readaloud.app.ui.screens.work.WorkScreen
 import org.readaloud.app.ui.screens.settings.SettingsScreen
+import org.readaloud.app.ui.screens.trash.TrashScreen
 import org.readaloud.app.ui.screens.updates.UpdatesScreen
 
 /**
@@ -89,7 +90,11 @@ fun ReadAloudApp(
     val isFollowing = currentRoute == Screen.Following.route
     val isSavedSearches = currentRoute == Screen.SavedSearches.route
     val isUpdates = currentRoute == Screen.Updates.route
-    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches && !isUpdates
+    val isTrash = currentRoute == Screen.Trash.route
+    // The trash is a pushed management screen (like Following/SavedSearches/
+    // Updates): excluded from the bottom bar.
+    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches && !isUpdates &&
+        !isTrash
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -153,6 +158,7 @@ fun ReadAloudApp(
                                     Screen.Following.route -> stringResource(R.string.following_title)
                                     Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
                                     Screen.Updates.route -> stringResource(R.string.updates_title)
+                                    Screen.Trash.route -> stringResource(R.string.trash_title)
                                     else -> stringResource(R.string.app_name)
                                 }
                             )
@@ -160,6 +166,7 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isSettings || isFollowing || isSavedSearches || isUpdates ||
+                            isTrash ||
                             currentRoute == Screen.Entity.route ||
                             currentRoute == Screen.ShelfList.route
                         ) {
@@ -304,6 +311,7 @@ fun ReadAloudApp(
                     onFollowingClick = { navController.navigate(Screen.Following.route) },
                     onSavedSearchesClick = { navController.navigate(Screen.SavedSearches.route) },
                     onUpdatesClick = { navController.navigate(Screen.Updates.route) },
+                    onTrashClick = { navController.navigate(Screen.Trash.route) },
                 )
             }
             composable(Screen.Settings.route) {
@@ -314,6 +322,11 @@ fun ReadAloudApp(
             }
             composable(Screen.Updates.route) {
                 UpdatesScreen(
+                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                )
+            }
+            composable(Screen.Trash.route) {
+                TrashScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                 )
             }

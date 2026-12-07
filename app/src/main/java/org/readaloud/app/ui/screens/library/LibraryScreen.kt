@@ -61,6 +61,8 @@ import org.readaloud.app.ui.screens.downloads.DownloadsScreen
 
 object LibraryTags {
     const val SNACKBAR = "library.snackbar"
+    const val TRASH = "library.trash"
+    const val TRASH_BADGE = "library.trashBadge"
     const val ROW = "library.row"
     const val REMOVE = "library.remove"
     const val TAB_ALL = "library.tabAll"
@@ -85,9 +87,11 @@ fun LibraryScreen(
     onFollowingClick: () -> Unit = {},
     onSavedSearchesClick: () -> Unit = {},
     onUpdatesClick: () -> Unit = {},
+    onTrashClick: () -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val trashCount by viewModel.trashCount.collectAsStateWithLifecycle()
     // Continue-listing removal (design 2.1): LibraryScreen and DownloadsScreen
     // gain the SnackbarHost for the undo snackbar (neither had one).
     val snackbarHostState = remember { SnackbarHostState() }
@@ -136,6 +140,25 @@ fun LibraryScreen(
                 modifier = Modifier.testTag(LibraryTags.UPDATES),
             ) {
                 Text(stringResource(R.string.library_updates), maxLines = 1)
+            }
+            // Trash entry (design 2.2): numeric-only badge, hidden at zero -
+            // the entry row already fits three entries tightly and once
+            // squeezed in another locale.
+            TextButton(
+                onClick = onTrashClick,
+                modifier = Modifier.testTag(LibraryTags.TRASH),
+            ) {
+                Text(stringResource(R.string.trash_title), maxLines = 1)
+                if (trashCount > 0) {
+                    Text(
+                        text = trashCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .testTag(LibraryTags.TRASH_BADGE),
+                    )
+                }
             }
         }
 
@@ -267,7 +290,9 @@ fun LibraryScreen(
     }
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.testTag(LibraryTags.SNACKBAR),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .testTag(LibraryTags.SNACKBAR),
         )
     }
 }

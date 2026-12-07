@@ -202,6 +202,24 @@
     <string name="home_skip_undo">Отменить</string>
     <string name="home_remove_from_continue">Убрать из списка «Продолжить прослушивание»</string>
     <string name="home_removed">Убрано</string>
+    <string name="trash_title">Корзина</string>
+    <string name="trash_count">%1$d в корзине</string>
+    <string name="trash_empty">Корзина пуста</string>
+    <string name="trash_empty_trash">Очистить корзину</string>
+    <string name="trash_restore">Восстановить</string>
+    <string name="trash_delete_permanently">Удалить навсегда</string>
+    <string name="trash_cancel">Отмена</string>
+    <string name="trash_delete_confirm_title">Удалить навсегда?</string>
+    <string name="trash_delete_confirm_body">Сохранённая позиция будет стёрта. Это действие нельзя отменить.</string>
+    <plurals name="trash_empty_confirm_count">
+        <item quantity="one">%1$d книга будет удалена навсегда. Это действие нельзя отменить.</item>
+        <item quantity="few">%1$d книги будут удалены навсегда. Это действие нельзя отменить.</item>
+        <item quantity="many">%1$d книг будут удалены навсегда. Это действие нельзя отменить.</item>
+        <item quantity="other">%1$d книг будут удалены навсегда. Это действие нельзя отменить.</item>
+    </plurals>
+    <string name="trash_kept_notice">Книга, всё ещё загруженная в плеере, сохранена.</string>
+    <string name="trash_blocked">Всё ещё загружено в плеере</string>
+    <string name="trash_removed_at">Убрано %1$s</string>
     <string name="home_explore_genres">Жанры</string>
     <string name="home_recommended">Рекомендуем вам</string>
     <string name="rec_not_interested">Не интересно</string>
