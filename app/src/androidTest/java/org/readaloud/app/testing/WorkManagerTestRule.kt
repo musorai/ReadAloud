@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkQuery
 import androidx.work.impl.WorkManagerImpl
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -39,8 +40,9 @@ import org.junit.runners.model.Statement
  *
  * Every use gets a fresh in-memory work database (that is what the test
  * helper builds), so a test starts from an empty queue whatever an earlier
- * test enqueued. After the test everything it left is cancelled, the
- * database is closed and WorkManager is back to "not initialized".
+ * test enqueued. After the test everything it left is cancelled, the teardown
+ * waits (bounded) until no worker is RUNNING any more, then the database is
+ * closed and WorkManager is back to "not initialized".
  *
  * `SynchronousExecutor` makes the *scheduling* synchronous, not the worker:
  * a `CoroutineWorker` runs `doWork()` on `Dispatchers.Default`, and the
@@ -93,6 +95,13 @@ class WorkManagerTestRule : TestRule {
                         // outlives the database it writes to. A failure here
                         // must not hide the failure of the test itself.
                         workManager.cancelAllWork().result.get()
+                        // cancelAllWork flips the states in the work database
+                        // at once, but a CoroutineWorker inside doWork() keeps
+                        // running until it observes the stop at its next
+                        // suspension point. Closing the database under such a
+                        // worker crashes it ("database already closed"), so
+                        // wait until nothing is RUNNING before the close.
+                        awaitNoRunningWork(workManager)
                     } catch (cleanup: Throwable) {
                         failure?.addSuppressed(cleanup) ?: throw cleanup
                     } finally {
@@ -107,6 +116,32 @@ class WorkManagerTestRule : TestRule {
             .setWorkerFactory(workerFactory)
             .setExecutor(SynchronousExecutor())
             .build()
+
+    /**
+     * Waits (bounded) until no [WorkInfo] is RUNNING. A cancelled
+     * `CoroutineWorker` finishes only once its coroutine reaches the next
+     * suspension point, so this is what separates "marked cancelled" from
+     * "the worker is out of `doWork()`" (see the teardown above).
+     *
+     * @throws AssertionError when a worker is still RUNNING after [timeoutMs]
+     */
+    private fun awaitNoRunningWork(workManager: WorkManager, timeoutMs: Long = 5_000) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            if (workManager.getWorkInfos(
+                    WorkQuery.Builder.fromStates(listOf(WorkInfo.State.RUNNING)).build(),
+                ).get().isEmpty()
+            ) return
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) {
+                throw AssertionError(
+                    "a worker is still RUNNING ${timeoutMs}ms after cancelAllWork; " +
+                        "the work database would be closed under it",
+                )
+            }
+            SystemClock.sleep(minOf(POLL_INTERVAL_MS, remaining))
+        }
+    }
 
     /**
      * Closes the database of the WorkManager currently installed (a no-op
