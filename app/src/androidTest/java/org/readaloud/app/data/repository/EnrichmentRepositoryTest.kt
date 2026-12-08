@@ -61,7 +61,7 @@ class EnrichmentRepositoryTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(OpenLibraryApi::class.java)
-        repository = EnrichmentRepositoryImpl(api, database.enrichmentDao(), FakeHolder.settingsRepository)
+        repository = EnrichmentRepositoryImpl(api, database.enrichmentDao(), FakeHolder.settingsRepository, Long.MAX_VALUE)
     }
 
     @After
@@ -156,5 +156,71 @@ class EnrichmentRepositoryTest {
         // Private identifiers never leave the device with the query.
         assertFalse(path.contains("secret-id-123"))
         assertFalse(path.contains("LIBRIVOX"))
+    }
+
+    // --- M51: empty-lookup caching, the record TTL, the placeholder author ---
+
+    private fun repo(ttlMillis: Long) = EnrichmentRepositoryImpl(
+        Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().build())
+            .addConverterFactory(
+                Json { ignoreUnknownKeys = true }
+                    .asConverterFactory("application/json".toMediaType()),
+            )
+            .build()
+            .create(OpenLibraryApi::class.java),
+        database.enrichmentDao(),
+        FakeHolder.settingsRepository,
+        ttlMillis,
+    )
+
+    @Test
+    fun anEmptyLookupIsCachedAndDoesNotReQuery() = runTest {
+        val shortTtl = repo(ttlMillis = Long.MAX_VALUE)
+        server.enqueue(
+            MockResponse().setBody("""{"numFound":0,"docs":[]}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        enableEnrichment()
+        assertNull("an empty lookup reads as no record", shortTtl.lookup(book()))
+        assertEquals(1, server.requestCount)
+        // The NONE record ends the next lookup without a request (M51).
+        assertNull(shortTtl.lookup(book()))
+        assertEquals("the cached empty lookup", 1, server.requestCount)
+        val stored = database.enrichmentDao().get("LIBRIVOX:secret-id-123")
+        assertEquals("NONE", stored?.confidence)
+    }
+
+    @Test
+    fun anExpiredRecordIsReLookedUp() = runTest {
+        // TTL 0: every stored record is already stale.
+        val zeroTtl = repo(ttlMillis = 0)
+        enableEnrichment()
+        server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))
+        server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))
+        val first = zeroTtl.lookup(book())
+        assertEquals("OL40762735W", first?.workKey)
+        val second = zeroTtl.lookup(book())
+        assertEquals("re-looked-up after the TTL", "OL40762735W", second?.workKey)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun thePlaceholderAuthorUnknownIsNeverQueried() = runTest {
+        enableEnrichment()
+        server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))
+        val iaBook = Book(
+            id = "ia-unknown",
+            source = BookSource.INTERNET_ARCHIVE,
+            title = "Metamorphosis",
+            author = "Unknown", // IA's placeholder
+        )
+        repository.lookup(iaBook)
+        val request = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertTrue(request != null)
+        val path = request!!.path.orEmpty()
+        assertTrue(path.contains("title=Metamorphosis"))
+        assertFalse("the placeholder never becomes an author query", path.contains("author="))
     }
 }

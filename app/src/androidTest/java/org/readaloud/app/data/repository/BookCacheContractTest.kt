@@ -233,7 +233,7 @@ class BookCacheContractTest {
         val api = retrofit<InternetArchiveApi>()
         val repo = InternetArchiveBookRepository(
             api, database.bookDao(), database.chapterDao(), bookCache, onlineMonitor,
-            FakeHolder.settingsRepository, targetContext, json,
+            FakeHolder.settingsRepository, json, targetContext,
         )
         val details = repo.getBookDetails("ia1", BookSource.INTERNET_ARCHIVE)
         // Only the incoming chapter is visible: the stale downloaded row
@@ -247,7 +247,7 @@ class BookCacheContractTest {
     fun aknigaDetailsPreserveUserOwnedData() = runBlocking {
         seedUserOwned("akniga1", "AKNINGA", listOf("akniga1-ch0"), listOf("akniga1-ch9"))
         val base = server.url("/").toString().trimEnd('/')
-        val client = AknigaHttpClient(AknigaCrypto(), json, base)
+        val client = AknigaHttpClient(AknigaCrypto(), json, base, okhttp3.OkHttpClient())
         val repo = AknigaBookRepository(
             AknigaScraper(client, json), client, database.bookDao(),
             database.chapterDao(), bookCache, database.searchCacheDao(), json,
@@ -267,10 +267,11 @@ class BookCacheContractTest {
             listOf("most-trollejj-tr9999"),
         )
         val base = server.url("/").toString().trimEnd('/')
-        val client = KnigavuheHttpClient(base)
+        val client = KnigavuheHttpClient(base, okhttp3.OkHttpClient())
         val repo = KnigavuheBookRepository(
             KnigavuheScraper(client, json, base), client, database.bookDao(),
             database.chapterDao(), bookCache, database.searchCacheDao(), json,
+            org.readaloud.app.data.repository.KnigavuheSearchPageMemo(),
         )
         val details = repo.getBookDetails("most-trollejj", BookSource.KNIGAVUHE)
         assertEquals(

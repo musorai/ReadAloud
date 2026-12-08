@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
-
 /**
  * HTTP session for akniga.org: cookie persistence, security key extraction,
  * player token issuance, and book data retrieval.
@@ -48,14 +47,22 @@ class AknigaHttpClient internal constructor(
     private val crypto: AknigaCrypto,
     private val json: Json,
     internal val baseUrl: String,
+    base: OkHttpClient,
 ) {
 
     @Inject
-    constructor(crypto: AknigaCrypto, json: Json) : this(crypto, json, BASE_URL)
+    constructor(crypto: AknigaCrypto, json: Json, base: OkHttpClient) :
+        this(crypto, json, BASE_URL, base)
 
     private val cookieJar = ScraperCookieJar()
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    /** Exposed (internal) for the F6.6 client-graph test. */
+    internal val client: OkHttpClient = base.newBuilder()
+        // F6.6: derived from the bare base client (shared pool/dispatcher),
+        // with THIS site's own cookie jar. No shared RetryInterceptor (the
+        // client's own throttled flows decide about repeats) and no ReadAloud
+        // User-Agent - the browser UA goes on every request individually,
+        // because akniga answers a non-browser UA with 403/"Hacking attemp!".
         .cookieJar(cookieJar)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

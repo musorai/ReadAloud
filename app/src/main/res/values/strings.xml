@@ -38,6 +38,7 @@
     <string name="search_no_results">No results</string>
     <string name="search_retry">Retry</string>
     <string name="search_error_network">Network error. Check your connection and try again.</string>
+    <string name="search_error_rate_limited">The catalogue is limiting requests right now. Try again in a minute.</string>
     <string name="search_error_generic">Something went wrong. Try again.</string>
     <string name="search_loading">Searching…</string>
     <string name="search_add_bookmark">Add bookmark</string>

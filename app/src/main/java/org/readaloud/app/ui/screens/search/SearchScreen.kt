@@ -312,6 +312,7 @@ fun SearchScreen(
                             text = stringResource(
                                 when (state.errorKind) {
                                     SearchErrorKind.NETWORK -> R.string.search_error_network
+                                    SearchErrorKind.RATE_LIMITED -> R.string.search_error_rate_limited
                                     else -> R.string.search_error_generic
                                 }
                             ),

@@ -2,6 +2,7 @@ package org.readaloud.app.data.remote.knigavuhe
 
 import java.io.File
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +21,7 @@ class KnigavuheScraperTest {
 
     private val scraper = KnigavuheScraper(
         // Parse-only tests never touch the network; the client is unused.
-        KnigavuheHttpClient(),
+        KnigavuheHttpClient(KnigavuheHttpClient.BASE_URL, OkHttpClient()),
         Json { ignoreUnknownKeys = true },
     )
 

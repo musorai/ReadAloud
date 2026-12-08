@@ -1,5 +1,7 @@
 package org.readaloud.app.data.remote.akniga
 
+import okhttp3.OkHttpClient
+
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -35,7 +37,7 @@ class AknigaHttpClientTest {
         server = MockWebServer()
         server.start()
         val base = server.url("/").toString().trimEnd('/')
-        client = AknigaHttpClient(AknigaCrypto(), Json { ignoreUnknownKeys = true }, base)
+        client = AknigaHttpClient(AknigaCrypto(), Json { ignoreUnknownKeys = true }, base, OkHttpClient())
     }
 
     @After

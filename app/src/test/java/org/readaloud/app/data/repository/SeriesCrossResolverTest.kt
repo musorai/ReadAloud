@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -93,8 +94,8 @@ class SeriesCrossResolverTest {
         )
         // Both scrapers point at the same MockWebServer; the dispatcher tells
         // the two providers' pages apart by path.
-        val kvClient = KnigavuheHttpClient(base)
-        val akClient = AknigaHttpClient(AknigaCrypto(), json, base)
+        val kvClient = KnigavuheHttpClient(base, OkHttpClient())
+        val akClient = AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient())
         resolver = SeriesCrossResolver(
             knigavuheScraper = KnigavuheScraper(kvClient, json, base),
             aknigaScraper = AknigaScraper(akClient, json),
@@ -202,8 +203,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         val scopedResolver = SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsOnly,
         )
@@ -259,8 +260,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         return SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsRepo,
         )

@@ -2,6 +2,7 @@ package org.readaloud.app.data.remote.knigavuhe
 
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -30,7 +31,7 @@ class KnigavuheHttpClientTest {
         server = MockWebServer()
         server.start()
         base = server.url("/").toString().trimEnd('/')
-        client = KnigavuheHttpClient(base)
+        client = KnigavuheHttpClient(base, OkHttpClient())
     }
 
     @After

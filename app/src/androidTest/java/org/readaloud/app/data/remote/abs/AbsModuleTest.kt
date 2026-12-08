@@ -9,20 +9,29 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.hilt.EntryPoint
 import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.readaloud.app.data.remote.RetryInterceptor
+import org.readaloud.app.data.remote.akniga.AknigaHttpClient
+import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
+import org.readaloud.app.di.ApiQualified
+import org.readaloud.app.di.DownloadQualified
+import org.readaloud.app.di.NetworkModule
 
 /**
- * Regression: the ABS Retrofit/AbsApi must run on the @AbsQualified client that
- * carries the auth interceptor, not the shared app client. A previous wiring
- * sent every ABS request without the Bearer header (401 loops against a real
- * server) because provideAbsRetrofit injected the unqualified client; MockWebServer
- * cannot catch that because it does not enforce auth, so the graph itself is
- * asserted here via an EntryPoint (test-class member injection proved unreliable
- * in this project's Hilt test setup).
+ * The F6.6 HTTP client topology, pinned by the graph itself: ONE bare base
+ * client (no interceptors, no call timeout), and every derived client with its
+ * explicit interceptor set - API (retry + ReadAloud UA + debug logging + per-
+ * call timeout), ABS (auth only, NO retry), scrapers (own cookie jars, no
+ * shared retry, no ReadAloud UA), downloads (UA only, no call timeout). A
+ * wrong interceptor set breaks akniga (UA), Knigavuhe (retry on challenges) or
+ * uploads (retry resends uploads), so this is asserted from the live graph via
+ * an EntryPoint (test-class member injection proved unreliable in this
+ * project's Hilt test setup).
  */
 @HiltAndroidTest
 class AbsModuleTest {
@@ -36,7 +45,17 @@ class AbsModuleTest {
         @AbsQualified
         fun absClient(): OkHttpClient
 
-        fun sharedClient(): OkHttpClient
+        fun baseClient(): OkHttpClient
+
+        @ApiQualified
+        fun apiClient(): OkHttpClient
+
+        @DownloadQualified
+        fun downloadClient(): OkHttpClient
+
+        fun aknigaClient(): AknigaHttpClient
+
+        fun knigavuheClient(): KnigavuheHttpClient
     }
 
     @Test
@@ -44,15 +63,152 @@ class AbsModuleTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val entryPoint = EntryPointAccessors.fromApplication(context, AbsClientsEntryPoint::class.java)
         val absClient = entryPoint.absClient()
-        val sharedClient = entryPoint.sharedClient()
-        assertNotSame("ABS must not share the app OkHttpClient", sharedClient, absClient)
+        val baseClient = entryPoint.baseClient()
+        assertNotSame("ABS must not share the bare base OkHttpClient", baseClient, absClient)
         assertTrue(
             "ABS client must carry the auth interceptor",
             absClient.interceptors.any { it is AbsAuthInterceptor },
         )
         assertFalse(
-            "shared client must not carry the ABS auth interceptor",
-            sharedClient.interceptors.any { it is AbsAuthInterceptor },
+            "base client must not carry the ABS auth interceptor",
+            baseClient.interceptors.any { it is AbsAuthInterceptor },
         )
+    }
+
+    @Test
+    fun baseClientIsBare() {
+        val entryPoint = entryPoint()
+        val base = entryPoint.baseClient()
+        assertEquals(
+            "the bare base client carries NO interceptors (F6.6)",
+            0,
+            base.interceptors.size,
+        )
+        assertEquals("no network interceptors on the base", 0, base.networkInterceptors.size)
+        assertEquals(
+            "NO call timeout on the base (audio bodies read for as long as they take)",
+            0,
+            base.callTimeoutMillis,
+        )
+    }
+
+    @Test
+    fun apiClientHasRetryUserAgentDebugLoggingAndPerCallTimeout() {
+        val api = entryPoint().apiClient()
+        assertNotSame("derived from the base, not equal to it", entryPoint().baseClient(), api)
+        assertTrue(
+            "API client carries the RetryInterceptor",
+            api.interceptors.any { it is RetryInterceptor },
+        )
+        assertTrue(
+            "API client carries the ReadAloud User-Agent interceptor",
+            api.interceptors.any { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
+        )
+        assertTrue(
+            "API client carries the per-call timeout interceptor",
+            api.interceptors.any { it is org.readaloud.app.di.NetworkModule.ApiCallTimeout },
+        )
+        assertEquals(
+            "the call timeout lives on the CALL, not the client",
+            0,
+            api.callTimeoutMillis,
+        )
+        // F6.5/S1: the logging interceptor exists ONLY in debug builds.
+        val hasLogging = api.interceptors.any { it is okhttp3.logging.HttpLoggingInterceptor }
+        assertEquals(org.readaloud.app.BuildConfig.DEBUG, hasLogging)
+        assertEquals(
+            "the API client retries (an explicit interceptor set)",
+            1,
+            api.interceptors.count { it is RetryInterceptor },
+        )
+    }
+
+    @Test
+    fun downloadClientCarriesOnlyTheUserAgent() {
+        val downloads = entryPoint().downloadClient()
+        assertNotSame(entryPoint().baseClient(), downloads)
+        assertEquals(
+            "downloads carry exactly ONE interceptor: the UA",
+            1,
+            downloads.interceptors.size,
+        )
+        assertTrue(
+            "the one download interceptor is the User-Agent",
+            downloads.interceptors[0] is org.readaloud.app.di.NetworkModule.UserAgentInterceptor,
+        )
+        assertEquals(
+            "no retry on downloads (a resumed Range request must not restart)",
+            0,
+            downloads.interceptors.count { it is RetryInterceptor },
+        )
+        assertEquals(
+            "NO call timeout on downloads (OkHttp's call timeout covers the whole body)",
+            0,
+            downloads.callTimeoutMillis,
+        )
+    }
+
+    @Test
+    fun absClientHasNoRetryAndNoCallTimeout() {
+        val abs = entryPoint().absClient()
+        assertEquals(
+            "ABS carries the auth interceptor ONLY",
+            1,
+            abs.interceptors.size,
+        )
+        assertTrue(
+            "the one ABS interceptor is the auth interceptor",
+            abs.interceptors[0] is AbsAuthInterceptor,
+        )
+        assertEquals("no call timeout on ABS (uploads)", 0, abs.callTimeoutMillis)
+    }
+
+    @Test
+    fun scraperClientsDeriveFromTheBaseWithTheirOwnCookieJarAndNoRetry() {
+        val entry = entryPoint()
+        val base = entry.baseClient()
+        val akniga = entry.aknigaClient().client
+        val knigavuhe = entry.knigavuheClient().client
+        for (scraper in listOf("akniga" to akniga, "knigavuhe" to knigavuhe)) {
+            val (name, client) = scraper
+            assertNotSame("$name derives from the bare base", base, client)
+            assertTrue(
+                "$name has its own cookie jar",
+                client.cookieJar != base.cookieJar,
+            )
+            assertEquals(
+                "$name carries NO interceptors (no shared retry, no ReadAloud UA -" +
+                    " the browser UA goes on every request)",
+                0,
+                client.interceptors.size,
+            )
+            assertEquals("$name has no client-wide call timeout", 0, client.callTimeoutMillis)
+        }
+        assertNotSame(
+            "the scrapers never share a cookie jar (F5.5)",
+            akniga.cookieJar,
+            knigavuhe.cookieJar,
+        )
+        // No client is another: four distinct derived clients + the base.
+        val all = listOf(
+            base, entry.apiClient(), entry.downloadClient(), entry.absClient(), akniga, knigavuhe,
+        )
+        assertEquals("every client is a distinct instance", all.size, all.toSet().size)
+    }
+
+    @Test
+    fun noClientCarriesAbsAuthExceptAbs() {
+        val entry = entryPoint()
+        for (client in listOf(entry.baseClient(), entry.apiClient(), entry.downloadClient())) {
+            assertTrue(
+                "only the ABS client authenticates",
+                client.interceptors.none { it is AbsAuthInterceptor },
+            )
+        }
+    }
+
+    private fun entryPoint(): AbsClientsEntryPoint {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        return EntryPointAccessors.fromApplication(context, AbsClientsEntryPoint::class.java)
     }
 }

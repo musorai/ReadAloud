@@ -60,12 +60,17 @@ class LibriVoxBookRepository @Inject constructor(
      * language preference re-filters cached entries without a refetch. Filtering is
      * applied at the return boundary. LibriVox has no server-side language filter
      * (verified 2026-12-06), so this is client-side.
+     *
+     * F6.3 (H30): the query's language override wins over the stored preference
+     * (null override = settings default; empty override = all languages), and
+     * tags compare by primary subtag (DiscoveryFilters).
      */
-    private suspend fun List<Book>.filtered(): List<Book> {
+    private suspend fun List<Book>.filtered(languageOverride: List<String>?): List<Book> {
         val settings = settingsRepository.settings.first()
+        val langs = languageOverride ?: settings.preferredLanguages
         return org.readaloud.app.domain.model.DiscoveryFilters.applyBooks(
             this,
-            settings.preferredLanguages,
+            langs,
             settings.narrationPreference,
         )
     }
@@ -78,7 +83,10 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return SourcePage(books = deserialize(cached.resultsJson).filtered(), fromCache = true)
+            return SourcePage(
+                books = deserialize(cached.resultsJson).filtered(query.languageOverride),
+                fromCache = true,
+            )
         }
 
         if (!networkMonitor.isCurrentlyOnline()) {
@@ -87,7 +95,10 @@ class LibriVoxBookRepository @Inject constructor(
             // ERROR - never an empty page that reads as "no such books".
             val stale = cached?.let { deserialize(it.resultsJson) }
                 ?: throw org.readaloud.app.domain.model.OfflineException()
-            return SourcePage(books = stale.filtered(), fromCache = true)
+            return SourcePage(
+                books = stale.filtered(query.languageOverride),
+                fromCache = true,
+            )
         }
 
         val (books, fullPage) = if (query.genre != null) {
@@ -127,7 +138,7 @@ class LibriVoxBookRepository @Inject constructor(
             )
         )
         return SourcePage(
-            books = books.filtered(),
+            books = books.filtered(query.languageOverride),
             fullPage = fullPage,
             nextCursor = if (fullPage) (query.page + 1).toString() else null,
         )
@@ -162,14 +173,20 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return SourcePage(books = deserialize(cached.resultsJson).filtered(), fromCache = true)
+            return SourcePage(
+                books = deserialize(cached.resultsJson).filtered(null),
+                fromCache = true,
+            )
         }
         if (!networkMonitor.isCurrentlyOnline()) {
             // Offline short-circuit (review remediation F5.0): cached page or
             // an offline error, never an empty page.
             val stale = cached?.let { deserialize(it.resultsJson) }
                 ?: throw org.readaloud.app.domain.model.OfflineException()
-            return SourcePage(books = stale.filtered(), fromCache = true)
+            return SourcePage(
+                books = stale.filtered(null),
+                fromCache = true,
+            )
         }
         // Newest-first uploads are dominated by in-progress projects without cover
         // art; scan a wide window and curate down to books that have covers.
@@ -198,7 +215,7 @@ class LibriVoxBookRepository @Inject constructor(
             )
         )
         return SourcePage(
-            books = books.filtered(),
+            books = books.filtered(null),
             fullPage = fullPage,
             nextCursor = if (fullPage) (page + 1).toString() else null,
         )

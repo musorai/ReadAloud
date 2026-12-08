@@ -44,14 +44,20 @@ import java.util.concurrent.TimeUnit
 @Singleton
 class KnigavuheHttpClient internal constructor(
     internal val baseUrl: String,
+    base: OkHttpClient,
 ) {
 
     @Inject
-    constructor() : this(BASE_URL)
+    constructor(base: OkHttpClient) : this(BASE_URL, base)
 
     private val cookieJar = ScraperCookieJar()
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    /** Exposed (internal) for the F6.6 client-graph test. */
+    internal val client: OkHttpClient = base.newBuilder()
+        // F6.6: derived from the bare base client (shared pool/dispatcher),
+        // with THIS site's own cookie jar (never shared with akniga - F5.5).
+        // No shared RetryInterceptor and no ReadAloud UA; the browser UA goes
+        // on every request individually.
         .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)

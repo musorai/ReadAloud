@@ -13,7 +13,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import okhttp3.OkHttpClient
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
+import org.readaloud.app.testing.FakeBookCache
+import org.readaloud.app.testing.FakeBookDao
+import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
@@ -39,15 +43,18 @@ class KnigavuheEntityHandlerTest {
         server.start()
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
-        val client = KnigavuheHttpClient(base)
+        val client = KnigavuheHttpClient(base, OkHttpClient())
         val scraper = KnigavuheScraper(client, json, base)
+        val bookDao = FakeBookDao()
+        val chapterDao = FakeChapterDao()
         // F5.4: entity pages validate through the REAL repository path (the
         // dispatcher serves playable pages, so listed books validate).
         val repository = KnigavuheBookRepository(
             scraper,
             client,
-            FakeBookDao(),
-            FakeChapterDao(),
+            bookDao,
+            chapterDao,
+            FakeBookCache(bookDao, chapterDao),
             FakeSearchCacheDao(),
             json,
             KnigavuheSearchPageMemo(),
@@ -172,40 +179,6 @@ class KnigavuheEntityHandlerTest {
     // --- Minimal fake DAOs for the validating repository (the
     // KnigavuheBookRepositoryTest pattern; never touched by these tests). ---
 
-    private class FakeBookDao : org.readaloud.app.data.local.db.dao.BookDao {
-        val books = mutableMapOf<String, org.readaloud.app.data.local.db.entity.BookEntity>()
-        override suspend fun upsert(book: org.readaloud.app.data.local.db.entity.BookEntity) {
-            books["${book.source}:${book.id}"] = book
-        }
-        override suspend fun getById(bookId: String, source: String) = books["$source:$bookId"]
-        override fun observeBookmarks(): kotlinx.coroutines.flow.Flow<List<org.readaloud.app.data.local.db.entity.BookEntity>> =
-            kotlinx.coroutines.flow.flowOf(emptyList())
-        override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
-        override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
-        override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
-        override suspend fun delete(bookId: String, source: String) {}
-        override fun observeBookmarkCount(): kotlinx.coroutines.flow.Flow<Int> = kotlinx.coroutines.flow.flowOf(0)
-    }
-
-    private class FakeChapterDao : org.readaloud.app.data.local.db.dao.ChapterDao {
-        val chapters = mutableListOf<org.readaloud.app.data.local.db.entity.ChapterEntity>()
-        override suspend fun upsertAll(chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>) {
-            this.chapters.removeAll { c -> chapters.any { it.id == c.id && it.bookSource == c.bookSource } }
-            this.chapters.addAll(chapters)
-        }
-        override fun observeChapters(bookId: String, source: String) =
-            kotlinx.coroutines.flow.flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
-        override suspend fun getChapters(bookId: String, source: String) =
-            chapters.filter { it.bookId == bookId && it.bookSource == source }
-        override suspend fun getChapter(chapterId: String) = chapters.firstOrNull { it.id == chapterId }
-        override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
-        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {}
-        override suspend fun countDownloaded(bookId: String, source: String) = 0
-        override suspend fun deleteForBook(bookId: String, source: String) {}
-        override fun observeAllDownloaded() = kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.entity.ChapterEntity>())
-        override fun observeAllChapters() = kotlinx.coroutines.flow.flowOf(chapters)
-        override fun observeBooksWithDownloads() = kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.entity.BookEntity>())
-    }
 
     private class FakeSearchCacheDao : org.readaloud.app.data.local.db.dao.SearchCacheDao {
         val cache = mutableMapOf<String, org.readaloud.app.data.local.db.entity.SearchCacheEntity>()

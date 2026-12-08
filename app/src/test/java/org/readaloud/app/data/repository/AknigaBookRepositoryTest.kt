@@ -1,8 +1,6 @@
 package org.readaloud.app.data.repository
 
 import java.io.File
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.Dispatcher
@@ -17,12 +15,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.readaloud.app.data.local.db.dao.BookDao
-import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
-import org.readaloud.app.data.local.db.entity.BookEntity
-import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import okhttp3.OkHttpClient
+import org.readaloud.app.testing.FakeBookCache
+import org.readaloud.app.testing.FakeBookDao
+import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.data.remote.akniga.AknigaCrypto
 import org.readaloud.app.data.remote.akniga.AknigaHttpClient
 import org.readaloud.app.data.remote.akniga.AknigaScraper
@@ -60,42 +58,6 @@ class AknigaBookRepositoryTest {
     private var tokenBody: String? = null
     private var bookPageBody: String? = null
 
-    private class FakeBookDao : BookDao {
-        val books = mutableMapOf<String, BookEntity>()
-        override suspend fun upsert(book: BookEntity) {
-            books["${book.source}:${book.id}"] = book
-        }
-        override suspend fun getById(bookId: String, source: String): BookEntity? =
-            books["$source:$bookId"]
-        override fun observeBookmarks(): Flow<List<BookEntity>> = flowOf(emptyList())
-        override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
-        override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
-        override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
-        override suspend fun delete(bookId: String, source: String) {}
-        override fun observeBookmarkCount(): Flow<Int> = flowOf(0)
-    }
-
-    private class FakeChapterDao : ChapterDao {
-        val chapters = mutableListOf<ChapterEntity>()
-        override suspend fun upsertAll(chapters: List<ChapterEntity>) {
-            this.chapters.removeAll { c -> chapters.any { it.id == c.id && it.bookSource == c.bookSource } }
-            this.chapters.addAll(chapters)
-        }
-        override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> =
-            flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
-        override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> =
-            chapters.filter { it.bookId == bookId && it.bookSource == source }
-        override suspend fun getChapter(chapterId: String): ChapterEntity? =
-            chapters.firstOrNull { it.id == chapterId }
-        override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
-        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {}
-        override suspend fun countDownloaded(bookId: String, source: String): Int = 0
-        override suspend fun deleteForBook(bookId: String, source: String) {}
-        override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = flowOf(emptyList())
-        override fun observeAllChapters(): Flow<List<ChapterEntity>> = flowOf(chapters)
-        override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = flowOf(emptyList())
-    }
-
     private class FakeSearchCacheDao : SearchCacheDao {
         val cache = mutableMapOf<String, SearchCacheEntity>()
         override suspend fun getFresh(key: String, minCachedAt: Long): SearchCacheEntity? =
@@ -115,13 +77,16 @@ class AknigaBookRepositoryTest {
         server.start()
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
-        val client = AknigaHttpClient(AknigaCrypto(), json, base)
+        val client = AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient())
         cacheDao = FakeSearchCacheDao()
+        val bookDao = FakeBookDao()
+        val chapterDao = FakeChapterDao()
         repository = AknigaBookRepository(
             scraper = AknigaScraper(client, json),
             httpClient = client,
-            bookDao = FakeBookDao(),
-            chapterDao = FakeChapterDao(),
+            bookDao = bookDao,
+            chapterDao = chapterDao,
+            bookCache = FakeBookCache(bookDao, chapterDao),
             searchCacheDao = cacheDao,
             json = json,
         )

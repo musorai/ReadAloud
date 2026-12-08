@@ -135,6 +135,7 @@ class SeriesAbsE2ETest {
                     org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                         org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                        okhttp3.OkHttpClient(),
                     ),
                     kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                 ),

@@ -2,18 +2,20 @@ package org.readaloud.app.data.remote.internetarchive.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Internet Archive API DTOs, verified against the live endpoints on 2026-12-06.
  *
  * advancedsearch.php returns {response:{numFound,start,docs:[...]}}; the metadata
  * API returns {metadata:{...},files:[...]}. IA fields are strings where you might
- * expect numbers (size, length), and some (creator) are string-or-array, so they
- * are parsed leniently.
+ * expect numbers (size, length), and identity fields (title, creator, language,
+ * description) are string-OR-array depending on how the item was catalogued
+ * (review remediation H32/F6.2), so they are parsed leniently as [JsonElement]
+ * and flattened with [iaStrings]/[iaJoined].
  */
 @Serializable
 data class IASearchResponse(val response: IASearchBody = IASearchBody())
@@ -28,10 +30,12 @@ data class IASearchBody(
 @Serializable
 data class IADoc(
     val identifier: String = "",
-    val title: String? = null,
-    val creator: String? = null,
-    /** ISO 639-2 code as indexed by IA, e.g. "eng", "deu". */
-    val language: String? = null,
+    /** String or array of strings (H32). */
+    val title: JsonElement? = null,
+    /** String or array of strings (H32). */
+    val creator: JsonElement? = null,
+    /** ISO 639-2 code(s) as indexed by IA, e.g. "eng", ["ger", "deu"]. */
+    val language: JsonElement? = null,
     val downloads: Long? = null,
     @SerialName("publicdate") val publicDate: String? = null,
     /** advancedsearch returns year as a JSON number; metadata as needed elsewhere.
@@ -43,6 +47,22 @@ data class IADoc(
 fun IADoc.yearInt(): Int? =
     (year as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
 
+/**
+ * The string values of a string-or-array JSON field (H32): a bare string
+ * becomes a one-element list, an array keeps its string elements, anything
+ * else (null, object, numbers) is empty. Never null itself, so callers chain.
+ */
+fun JsonElement?.iaStrings(): List<String> = when (this) {
+    null -> emptyList()
+    is JsonPrimitive -> if (isString) listOf(content) else emptyList()
+    is JsonArray -> jsonArray.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+    else -> emptyList()
+}
+
+/** The field joined for display ("A, B"); null when it carries no strings. */
+fun JsonElement?.iaJoined(): String? =
+    iaStrings().filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() }
+
 @Serializable
 data class IAMetadataResponse(
     val metadata: IAMetadata = IAMetadata(),
@@ -52,26 +72,19 @@ data class IAMetadataResponse(
 @Serializable
 data class IAMetadata(
     val identifier: String = "",
-    val title: String? = null,
+    /** String or array of strings (H32). */
+    val title: JsonElement? = null,
     /** IA creator can be a JSON string or an array of strings. */
     val creator: JsonElement? = null,
-    val language: String? = null,
+    /** String or array of 639-2 codes (H32). */
+    val language: JsonElement? = null,
     val licenseurl: String? = null,
-    val description: String? = null,
+    /** String or array (IA packs multi-paragraph notes as arrays, H32). */
+    val description: JsonElement? = null,
 )
 
 /** Display string from a string-or-array JSON value. */
-fun IAMetadata.creatorName(): String? {
-    val el = creator ?: return null
-    val texts = when {
-        el is JsonPrimitive && el.isString -> listOf(el.content)
-        el is kotlinx.serialization.json.JsonArray -> el.jsonArray.mapNotNull {
-            (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content
-        }
-        else -> emptyList()
-    }
-    return texts.filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() }
-}
+fun IAMetadata.creatorName(): String? = creator.iaJoined()
 
 @Serializable
 data class IAFile(
@@ -83,5 +96,11 @@ data class IAFile(
     /** Duration in seconds as a string, e.g. "2465.80". */
     val length: String? = null,
     val title: String? = null,
+    /** The file's position inside the item, as IA stores it: a STRING ("1", "2").
+     *  The chapter order for M6; null on files (derivatives) that carry none. */
+    val track: String? = null,
     val tracks: Int? = null,
 )
+
+/** The parsed [IAFile.track]; null when absent or not a number. */
+fun IAFile.trackInt(): Int? = track?.trim()?.toIntOrNull()

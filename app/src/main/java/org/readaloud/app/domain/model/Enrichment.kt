@@ -3,11 +3,14 @@ package org.readaloud.app.domain.model
 /**
  * How confident an enrichment match is (plan Task 16.1/16.2). An ambiguous
  * match stays UNLINKED: the record exists (with provenance) but carries no
- * work identity, and nothing merges on a guess.
+ * work identity, and nothing merges on a guess. NONE records a lookup that
+ * found nothing usable - it is cached (M51) so the same book does not re-query
+ * the provider until the record expires, but the UI treats it as no record.
  */
 enum class EnrichmentConfidence {
     EXACT,
     AMBIGUOUS,
+    NONE,
     ;
 
     companion object {

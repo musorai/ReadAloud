@@ -104,7 +104,9 @@ class KnigavuheBookRepository @Inject constructor(
             return@catching false
         }
         val resolvedAt = System.currentTimeMillis()
-        page.tracks.forEach { track ->
+        // M9: only PLAYABLE tracks carry live audio URLs - a broken track's
+        // stored URL must not be refreshed with the dead one.
+        KnigavuheScraper.playableTracks(page.tracks).forEach { track ->
             chapterDao.updateAudioUrl("$bookId-tr${track.id}", track.url, resolvedAt)
         }
         true

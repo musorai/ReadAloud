@@ -14,6 +14,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveApi
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveQuery
 import org.readaloud.app.data.remote.internetarchive.toBook
@@ -45,16 +46,34 @@ class InternetArchiveBookNotfoundException(bookId: String) : Exception("Internet
  * permission.
  */
 @Singleton
-class InternetArchiveBookRepository @Inject constructor(
+class InternetArchiveBookRepository internal constructor(
     private val api: InternetArchiveApi,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     private val bookCache: BookCache,
-    private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor,
+    private val networkMonitor: NetworkMonitor,
     private val settingsRepository: SettingsRepository,
-    @ApplicationContext private val context: Context,
     private val json: Json,
+    /** Null in production: the manifest comes from the context's assets. */
+    private val context: Context?,
+    /** JVM-test seam: the manifest JSON itself (the asset's exact content). */
+    private val manifestText: String?,
 ) : BookRepository {
+
+    @Inject
+    constructor(
+        api: InternetArchiveApi,
+        bookDao: BookDao,
+        chapterDao: ChapterDao,
+        bookCache: BookCache,
+        networkMonitor: NetworkMonitor,
+        settingsRepository: SettingsRepository,
+        json: Json,
+        @ApplicationContext context: Context,
+    ) : this(
+        api, bookDao, chapterDao, bookCache, networkMonitor, settingsRepository, json,
+        context, null,
+    )
 
     private val manifest: EligibilityManifest by lazy { loadManifest() }
 
@@ -65,11 +84,16 @@ class InternetArchiveBookRepository @Inject constructor(
     /** (term|language) -> tagged hit count for the audiobooks-first merge. */
     private var taggedCountCache: Pair<String, Int>? = null
 
-    private fun loadManifest(): EligibilityManifest = catching {
-        context.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
-            json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
+    private fun loadManifest(): EligibilityManifest {
+        if (manifestText != null) {
+            return json.decodeFromString(EligibilityManifest.serializer(), manifestText)
         }
-    }.getOrDefault(EligibilityManifest())
+        return catching {
+            context!!.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
+                json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
+            }
+        }.getOrDefault(EligibilityManifest())
+    }
 
     override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.INTERNET_ARCHIVE) {
@@ -212,15 +236,33 @@ class InternetArchiveBookRepository @Inject constructor(
 
         val restOffset = maxOf(0, offset - taggedTotal)
         val slack = restOffset % pageSize
-        val (restDocs, restTotal) = fetchDocsResult(
-            InternetArchiveQuery.buildWithExtras(
-                collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
-            ),
+        // H29 (F6.1): every fetch uses rows = pageSize. When the requested
+        // slice spans the boundary between two source pages (constant
+        // misalignment of the rest index against the merged window), page k
+        // AND page k+1 are fetched and the window sliced out - never rows
+        // beyond the page size. Failures propagate (F5.0).
+        val restQuery = InternetArchiveQuery.buildWithExtras(
+            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
+        )
+        val (firstDocs, restTotal) = fetchDocsResult(
+            restQuery,
             restOffset / pageSize,
-            need + slack,
+            pageSize,
             emptyList(),
         )
-        val restBooks = restDocs
+        val restDocs = if (slack + need > pageSize && firstDocs.size >= pageSize) {
+            // The window crosses into the next source page (a short page
+            // means the index is exhausted - nothing to fetch).
+            fetchDocsResult(
+                restQuery,
+                restOffset / pageSize + 1,
+                pageSize,
+                emptyList(),
+            ).first
+        } else {
+            emptyList()
+        }
+        val restBooks = (firstDocs + restDocs)
             .drop(slack)
             .take(need)
             .map { it.toBook() }
@@ -235,14 +277,22 @@ class InternetArchiveBookRepository @Inject constructor(
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         require(source == BookSource.INTERNET_ARCHIVE) { "InternetArchiveBookRepository cannot load $source" }
+        // M8: a blank identifier can never resolve to an item - a not-found
+        // error, not a network round-trip with an empty path segment.
+        if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
         if (networkMonitor.isCurrentlyOnline()) {
             try {
-                val details = api.metadata(bookId).toBookDetails()
+                val details = api.metadata(bookId).toBookDetails(bookId)
                 // Cache and return the persisted rows (F1.3): user-owned
                 // fields and download state survive the re-cache.
                 return bookCache.cache(details.book, details.chapters)
             } catch (e: IOException) {
                 // fall through to cache
+            } catch (e: retrofit2.HttpException) {
+                // A metadata 404 is a definite miss: the item does not exist
+                // (or was removed). Anything else is a real failure.
+                if (e.code() == 404) throw InternetArchiveBookNotfoundException(bookId)
+                throw e
             }
         }
         val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()

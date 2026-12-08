@@ -24,6 +24,11 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
     private val connectivityManager =
         context.getSystemService(ConnectivityManager::class.java)
 
+    /** INTERNET alone is true behind a captive portal; VALIDATED (M3) means traffic actually flows. */
+    private fun NetworkCapabilities.usable(): Boolean =
+        hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
     override val isOnline: Flow<Boolean> = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -35,7 +40,7 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                trySend(capabilities.usable())
             }
         }
         val request = NetworkRequest.Builder()
@@ -49,7 +54,7 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
     override fun isCurrentlyOnline(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return capabilities.usable()
     }
 
     override fun isOnWifi(): Boolean {

@@ -42,15 +42,18 @@ object LanguageTags {
      */
     private val CODE_ALIASES = mapOf(
         "eng" to "en", "ger" to "de", "deu" to "de", "fra" to "fr", "fre" to "fr",
-        "rus" to "ru", "pol" to "pl", "spa" to "es", "est" to "es", "ita" to "it",
+        "rus" to "ru", "pol" to "pl", "spa" to "es", "est" to "et", "ita" to "it",
         "por" to "pt", "jpn" to "ja", "chi" to "zh", "zho" to "zh", "ara" to "ar",
         "hin" to "hi", "ben" to "bn", "tam" to "ta", "tel" to "te", "urd" to "ur",
         "ukr" to "uk", "ces" to "cs", "cze" to "cs", "nld" to "nl", "dut" to "nl",
         "swe" to "sv", "nor" to "no", "dan" to "da", "fin" to "fi", "ell" to "el",
         "gre" to "el", "tur" to "tr", "heb" to "he", "kor" to "ko", "kat" to "ka",
         "hye" to "hy", "arm" to "hy", "bul" to "bg", "ron" to "ro", "rum" to "ro",
-        "hun" to "hu", "ell2" to "el", "lav" to "lv", "lit" to "lt", "est2" to "et",
+        "hun" to "hu", "lav" to "lv", "lit" to "lt",
     )
+    // Review remediation M5: "est" is Estonian (ISO 639-2), mapped to "et" -
+    // it wrongly mapped to Spanish ("es") before. The junk "*2" keys ("ell2",
+    // "est2") are deleted: no source emits them.
 
     /**
      * LibriVox returns language as an English display name ("German", "French");
@@ -93,10 +96,27 @@ object LanguageTags {
         return LanguageTag(tag = primary + suffix, native = trimmed)
     }
 
+    /**
+     * The primary subtag of a language tag ("en-US" -> "en"); a tag with no
+     * suffix is its own primary. Comparison by primary subtag (review
+     * remediation F6.3): a recording tagged "en-US" satisfies an "en"
+     * preference, and vice versa.
+     */
+    fun primarySubtag(tag: String?): String? =
+        tag?.trim()?.split("-", "_")?.firstOrNull { it.isNotBlank() }?.lowercase(Locale.ROOT)
+
+    /** True when [tag]'s primary subtag equals [preference]'s primary subtag. */
+    fun matchesPrimary(tag: String?, preference: String): Boolean {
+        val a = primarySubtag(tag) ?: return false
+        return a == primarySubtag(preference)
+    }
+
     /** Human-readable language name for a normalised tag, via the platform locale. */
     fun displayName(tag: String?): String? {
         if (tag.isNullOrBlank()) return null
-        return runCatching { Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault()) }
+        return org.readaloud.app.util.catching {
+            Locale.forLanguageTag(tag).getDisplayName(Locale.getDefault())
+        }
             .getOrNull()
             ?.takeIf { it.isNotBlank() && it != tag }
     }

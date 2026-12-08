@@ -1,6 +1,7 @@
 package org.readaloud.app.data.remote.akniga
 
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,7 +16,7 @@ import java.io.File
 class AknigaScraperTest {
 
     private val scraper = AknigaScraper(
-        httpClient = AknigaHttpClient(AknigaCrypto(), Json { ignoreUnknownKeys = true }),
+        httpClient = AknigaHttpClient(AknigaCrypto(), Json { ignoreUnknownKeys = true }, AknigaHttpClient.BASE_URL, OkHttpClient()),
         json = Json { ignoreUnknownKeys = true },
     )
 

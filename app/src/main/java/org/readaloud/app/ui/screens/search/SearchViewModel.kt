@@ -30,7 +30,7 @@ enum class SearchStatus { Idle, Loading, Success, Error }
 enum class LanguageFacetMode { PREFERRED, ALL, SELECTED }
 
 /** Error kinds mapped to localized strings in the UI (ViewModels stay context-free). */
-enum class SearchErrorKind { NETWORK, GENERIC }
+enum class SearchErrorKind { NETWORK, RATE_LIMITED, GENERIC }
 
 /**
  * Browse-mode ordering. [queryBlank] false means a text query is active and the
@@ -882,6 +882,7 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun errorKindOf(e: Throwable): SearchErrorKind = when {
+        e is org.readaloud.app.data.remote.RateLimitException -> SearchErrorKind.RATE_LIMITED
         e is java.io.IOException -> SearchErrorKind.NETWORK
         else -> SearchErrorKind.GENERIC
     }

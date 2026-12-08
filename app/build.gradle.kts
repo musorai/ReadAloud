@@ -81,6 +81,9 @@ android {
 
     buildFeatures {
         compose = true
+        // F6.5 (S1): release logging is gated on BuildConfig.DEBUG, which
+        // needs the BuildConfig class generated.
+        buildConfig = true
     }
 
     packaging {
