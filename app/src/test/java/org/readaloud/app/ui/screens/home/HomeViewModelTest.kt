@@ -61,16 +61,20 @@ class HomeViewModelTest {
     // --- Minimal fakes (the ViewModel is Context-free since the review) ---
 
     private class StubPlaybackRepository : PlaybackRepository {
+        val continueItemsState =
+            MutableStateFlow<List<org.readaloud.app.domain.model.ContinueItem>>(emptyList())
+        val positionsState = MutableStateFlow<List<PlaybackPosition>>(emptyList())
+
         override fun observePosition(bookId: String, source: BookSource): Flow<PlaybackPosition?> =
             kotlinx.coroutines.flow.flowOf(null)
         override suspend fun getPosition(bookId: String, source: BookSource): PlaybackPosition? = null
         override suspend fun savePosition(position: PlaybackPosition) = Unit
         override suspend fun clearPosition(bookId: String, source: BookSource) = Unit
-        override suspend fun getMostRecentPosition(): PlaybackPosition? = null
-        override fun observeAllPositions(): Flow<List<PlaybackPosition>> =
-            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun getMostRecentPosition(): PlaybackPosition? =
+            positionsState.value.maxByOrNull { it.updatedAt }
+        override fun observeAllPositions(): Flow<List<PlaybackPosition>> = positionsState
         override fun observeContinueListening(includeFinished: Boolean): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
-            kotlinx.coroutines.flow.flowOf(emptyList())
+            continueItemsState
         override suspend fun removeFromContinue(bookId: String, source: BookSource) = Unit
         override suspend fun restoreFromContinue(bookId: String, source: BookSource) = Unit
         override suspend fun permanentlyDelete(bookId: String, source: BookSource) = Unit
@@ -183,12 +187,25 @@ class HomeViewModelTest {
     }
 
     private class StubEntitySearchRepository : EntitySearchRepository {
-        override fun supports(source: BookSource): Boolean = false
+        /** Sources whose booksFor serves [seriesBooks]; entity search on. */
+        var supported: Set<BookSource> = emptySet()
+
+        /** Listing per source (F8.5 tests); KNIGAVUHE/ABS series targets. */
+        var seriesBooks: Map<BookSource, List<Book>> = emptyMap()
+
+        /** Every booksFor target, in order - the "no network" probe. */
+        val booksForCalls = mutableListOf<EntityRefTarget>()
+
+        override fun supports(source: BookSource): Boolean = source in supported
         override suspend fun search(query: String, source: BookSource): EntitySearchResults =
             EntitySearchResults()
 
-        override suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage =
-            org.readaloud.app.domain.model.EntityBooksPage()
+        override suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage {
+            booksForCalls.add(target)
+            return org.readaloud.app.domain.model.EntityBooksPage(
+                books = seriesBooks[target.source].orEmpty(),
+            )
+        }
         override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
     }
 
@@ -375,5 +392,111 @@ class HomeViewModelTest {
                 discoveryRepository.searchCalls.size,
             )
         }
+    }
+
+    // --- Continue Your Series (F8.5/H25, B5, B6) ---
+
+    private fun kvFollow() = Follow(
+        id = "SERIES:KNIGAVUHE:kh",
+        type = FollowEntityType.SERIES,
+        source = BookSource.KNIGAVUHE,
+        externalId = "kh",
+        displayName = "Химеролог",
+        followedAt = 1L,
+        // The persisted partner keeps the resolver off the network in this
+        // JVM test (its probe path is covered by SeriesCrossResolverTest).
+        partner = SeriesPartner(BookSource.AKNINGA, "Химеролог", "Химеролог", 1L),
+    )
+
+    private fun seedSeriesLane() {
+        entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
+        entitySearchRepository.seriesBooks = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
+                Book("kv2", BookSource.KNIGAVUHE, "Книга 2", "Сапфир", seriesPosition = "2."),
+            ),
+            BookSource.AKNINGA to listOf(
+                Book("ak1", BookSource.AKNINGA, "Ак книга", "Сапфир"),
+            ),
+        )
+    }
+
+    @Test
+    fun positionSavesReplanWithoutRefetchingTheListings() = runTest {
+        // F8.5 (B5): a position save re-plans from the CACHED candidates -
+        // no listing refetch - and an unfinished current book hides its
+        // series; clearing it brings the row back, still without a refetch.
+        seedSeriesLane()
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        // Own + partner listing fetched exactly once.
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+
+        // The listener starts kv1 (unfinished): the row hides, no refetch.
+        playbackRepository.positionsState.value = listOf(
+            PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 1_000, 1L),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+        assertTrue(viewModel.uiState.value.continueSeries.isEmpty())
+
+        // The position clears: the row returns from the cache alone.
+        playbackRepository.positionsState.value = emptyList()
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
+
+    @Test
+    fun retrySeriesLaneRefetchesTheListings() = runTest {
+        seedSeriesLane()
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+
+        // F8.5 (H25): the lane's Retry bypasses the cache and refetches.
+        viewModel.onRetrySeriesLane()
+        testScheduler.advanceUntilIdle()
+        assertEquals(4, entitySearchRepository.booksForCalls.size)
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
+
+    @Test
+    fun aPartnerVolumeMatchingAFinishedOwnLabelIsSuppressed() = runTest {
+        // B6/K3.5: the partner's "1." is the already-read story of own
+        // "1." - suppressed before planning; the plan goes to kv2.
+        entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
+        entitySearchRepository.seriesBooks = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
+                Book("kv2", BookSource.KNIGAVUHE, "Книга 2", "Сапфир", seriesPosition = "2."),
+            ),
+            BookSource.AKNINGA to listOf(
+                Book("ak1", BookSource.AKNINGA, "Ак книга", "Сапфир", seriesPosition = "1."),
+            ),
+        )
+        playbackRepository.continueItemsState.value = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир"),
+                position = PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 60_000, 1L),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+
+        val planned = viewModel.uiState.value.continueSeries
+        assertEquals(1, planned.size)
+        assertEquals("kv2", planned.single().book.id)
     }
 }

@@ -93,18 +93,31 @@ class KnigavuheSeriesE2ETest {
         )
     }
 
-    /** Own (labelled) + partner (unlabelled, as akniga pages are) listings. */
+    /** Own (labelled) + partner listings; the partner is unlabelled, as real
+     *  akniga pages are, unless [partnerLabelled] models a labelled cycle. */
     private fun seedSeriesBooks(
         ownFinished: Boolean = false,
+        partnerLabelled: Boolean = false,
     ) {
         FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            android.util.Log.d(
+                "F8SeriesE2E",
+                "booksFor source=${target.source} id=${target.id} partnerLabelled=$partnerLabelled",
+            )
             when {
                 target.source == BookSource.KNIGAVUHE -> listOf(
                     Book(id = "kv1", source = BookSource.KNIGAVUHE, title = "Книга 1", author = "Сапфир", seriesPosition = "1.", language = "ru"),
                     Book(id = "kv2", source = BookSource.KNIGAVUHE, title = "Книга 2", author = "Сапфир", seriesPosition = "2.", language = "ru"),
                 )
                 target.source == BookSource.AKNINGA -> listOf(
-                    Book(id = "ak1", source = BookSource.AKNINGA, title = "Идеальный мир для Химеролога. Книга 1", author = "Сапфир Олег", language = "ru"),
+                    Book(
+                        id = "ak1",
+                        source = BookSource.AKNINGA,
+                        title = "Идеальный мир для Химеролога. Книга 1",
+                        author = "Сапфир Олег",
+                        seriesPosition = if (partnerLabelled) "3." else null,
+                        language = "ru",
+                    ),
                 )
                 else -> emptyList()
             }
@@ -127,20 +140,46 @@ class KnigavuheSeriesE2ETest {
 
     @Test
     fun continueYourSeriesPlansAcrossSources() {
-        // Design 4: "Continue Your Series should find the next eligible
-        // instalment across enabled sources". Both followed-source volumes
-        // are finished: the next plan must be the PARTNER's volume.
-        // Seed the playback state BEFORE the follow: the lane rebuilds on the
-        // follows emission and reads finished items at that moment.
-        seedSeriesBooks(ownFinished = true)
+        // Design 4 / K3.5, F8.5 re-derivation (T2): the partner volume carries
+        // a position label ("3."), so the interleave is the evidenced order -
+        // with own volumes "1." and "2." finished, the next instalment comes
+        // ACROSS sources from the partner. (The old expectation planned the
+        // partner's unlabelled volume 1 after two finished own volumes - a
+        // different narration's volume 1 is a wrong "next".)
+        seedSeriesBooks(ownFinished = true, partnerLabelled = true)
         seedFollowWithPartner()
+        android.util.Log.d("F8SeriesE2E", "continueYourSeries seeded, starting activity waits")
 
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
-        composeRule.waitUntil(timeoutMillis = 8000) {
+        // The home screen first, then the lane: in a multi-class batch the
+        // activity launch overlaps the previous tests' teardowns, and the
+        // lane's first fetch can land well after the screen is up - every
+        // wait here is generous and anchored to stable content.
+        composeRule.awaitTag("nav.home", timeoutMs = 8000)
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES", timeoutMs = 20000)
+        composeRule.waitUntil(timeoutMillis = 20000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // The finished own-source volumes never come back.
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv1").assertDoesNotExist()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv2").assertDoesNotExist()
+    }
+
+    @Test
+    fun anUnlabelledPartnerIsNotGuessedAsTheNext() {
+        // K3.5: akniga pages are unlabelled, so the merge is provider-grouped
+        // and the partner's order is ambiguous against the own one. With the
+        // own volumes exhausted the lane offers no guess at all - the series
+        // page is where the provider-grouped listing is picked explicitly.
+        seedSeriesBooks(ownFinished = true, partnerLabelled = false)
+        seedFollowWithPartner()
+
+        composeRule.awaitTag("nav.home")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
+                .fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1").assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv1").assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv2").assertDoesNotExist()
     }
@@ -151,10 +190,12 @@ class KnigavuheSeriesE2ETest {
         // carries its provider label (never a same-name implied identity).
         seedFollowWithPartner()
         seedSeriesBooks()
-        // Knigavuhe is opt-in: the search row requires explicit enablement.
+        // The search needs Knigavuhe explicitly enabled (opt-in); the partner
+        // merge needs akniga enabled too (F8.5: a disabled partner's source
+        // withholds the partner's rows - anEnabledPartnerMerges covers that).
         FakeHolder.settingsRepository.state.value =
             org.readaloud.app.domain.model.AppSettings(
-                enabledSources = listOf("KNIGAVUHE"),
+                enabledSources = listOf("KNIGAVUHE", "AKNINGA"),
             )
         FakeHolder.bookRepository.detailsToReturn = BookDetails(
             book = kvBook,

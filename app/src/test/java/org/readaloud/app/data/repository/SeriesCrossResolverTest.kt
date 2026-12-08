@@ -48,6 +48,10 @@ class SeriesCrossResolverTest {
     private lateinit var followRepo: FakeFollowRepo
     private val requestedPaths = mutableListOf<String>()
 
+    /** When set, akniga's series probe answers 500 (probe FAILURE, not a
+     *  verified non-match - the resolver must tell the two apart). */
+    private var failAkniga = false
+
     private class FakeFollowRepo : FollowRepository {
         val state = MutableStateFlow<List<Follow>>(emptyList())
         val partnerCalls = mutableListOf<Triple<String, String, SeriesPartner?>>()
@@ -106,6 +110,9 @@ class SeriesCrossResolverTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 requestedPaths.add(path)
+                if (failAkniga && path.startsWith("/series/")) {
+                    return MockResponse().setResponseCode(500)
+                }
                 val body = when {
                     // Knigavuhe's own series page (slug khimerolog).
                     path.contains("khimerolog") -> fixture("knigavuhe", "series_khimerolog.html")
@@ -236,6 +243,38 @@ class SeriesCrossResolverTest {
         assertEquals(BookSource.KNIGAVUHE, partner!!.source)
         assertEquals("khimerolog", partner.externalId)
         assertEquals("Химеролог", partner.name)
+    }
+
+    @Test
+    fun aPersistedPartnerIsNotUsedWhenItsSourceIsDisabled() {
+        // F8.5: the enablement gate covers the PERSISTED partner - a partner
+        // on a source the user has since disabled is not used, and its
+        // listing is never fetched.
+        val follow = kvFollow().copy(
+            partner = SeriesPartner(BookSource.AKNINGA, "Химеролог", "Химеролог", 1L),
+        )
+        val scoped = resolverWithEnabledSources("KNIGAVUHE")
+        requestedPaths.clear()
+        val partner = runBlocking { scoped.resolvePartner(follow) }
+        assertNull(partner)
+        assertTrue("a disabled partner source is never queried", requestedPaths.isEmpty())
+        assertTrue(followRepo.partnerCalls.isEmpty())
+    }
+
+    @Test
+    fun aFailedProbeIsNotCachedAsANonMatch() {
+        // F8.8: only VERIFIED non-matches are cached. A failed probe (500)
+        // leaves no verdict, so the next resolution retries the network and
+        // can still resolve the partner.
+        failAkniga = true
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow()) })
+        val seriesCallsAfterFailure = requestedPaths.count { it.startsWith("/series/") }
+        assertTrue(seriesCallsAfterFailure > 0)
+
+        failAkniga = false
+        val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
+        assertTrue("the retry re-probed and resolved, got $partner", partner != null)
+        assertTrue(requestedPaths.count { it.startsWith("/series/") } > seriesCallsAfterFailure)
     }
 
     /** A resolver over a settings store with the given enabled_sources value. */

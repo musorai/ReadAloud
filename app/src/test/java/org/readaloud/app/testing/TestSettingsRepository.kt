@@ -57,6 +57,10 @@ class TestSettingsRepository(settings: AppSettings = AppSettings()) :
         store.setExpansionDisclosureAccepted(accepted)
     override suspend fun setShelfHidden(types: List<String>) = store.setShelfHidden(types)
     override suspend fun setShelfOrder(types: List<String>) = store.setShelfOrder(types)
+
+    override suspend fun lastDigestAt(): Long? = store.lastDigestAt()
+
+    override suspend fun setLastDigestAt(epochMs: Long) = store.setLastDigestAt(epochMs)
     override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) =
         store.setUpdateNotificationsEnabled(enabled)
     override suspend fun setMutedUpdateTypes(types: List<String>) =
