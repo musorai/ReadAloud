@@ -194,6 +194,8 @@
     <string name="search_entity_partial">Some sources are unavailable</string>
     <string name="entity_empty">No books found</string>
     <string name="entity_unsupported">This source does not support entity pages</string>
+    <string name="entity_load_failed">This page could not be loaded. Check your connection and try again.</string>
+    <string name="series_load_failed">The series listing could not be loaded. Check your connection and try again.</string>
     <string name="series_missing_header">Missing instalments</string>
     <string name="series_missing_volume">Volume %1$d is not in the catalogue</string>
     <string name="series_find_book">Find book</string>
@@ -337,4 +339,6 @@
     <string name="entity_series">Series</string>
     <string name="entity_series_count">%1$d books</string>
     <string name="discover_cached_results">Showing cached results - the device is offline.</string>
+    <string name="discover_from_cache_note">Some results come from the local cache.</string>
+    <string name="discover_partial_sources">Some sources returned only partial pages.</string>
 </resources>

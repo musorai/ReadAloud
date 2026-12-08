@@ -19,11 +19,12 @@ import org.readaloud.app.domain.model.EntitySearchResults
  *
  * Entity PAGES (review remediation F5.4) apply exactly the search path's
  * honesty rule - the card prefilter plus playable validation within the
- * budget, through [KnigavuheBookRepository.validatedEntityBooks]: rows not
+ * budget, through [KnigavuheBookRepository.validatedEntityEntries]: rows not
  * validated in budget are OMITTED, so an unverified book is never shown on an
- * entity page or planned as a next volume. The booksFor signature carries no
- * partial flag, so the omission is the honesty; the underlying page state is
- * reported by the search path's SourcePage.
+ * entity page or planned as a next volume. [booksFor] PROPAGATES failures
+ * (F5 review fix 4): a dead page is an error the screen names, never "no
+ * books"; the underlying page state is reported by the search path's
+ * SourcePage.
  *
  * Card refs ([search]) need no validation - a card's author/series links are
  * evidence in themselves - and reuse the parsed first search page from

@@ -115,6 +115,19 @@ fun SeriesDetailScreen(
                 )
             }
 
+            state.loadFailed -> {
+                // F5 review fix 4: a failed listing is a NAMED error, never
+                // an empty series.
+                Text(
+                    text = stringResource(R.string.series_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .testTag("seriesDetail.loadFailed"),
+                )
+            }
+
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     // K3 (provider design 4): a merged listing labels every

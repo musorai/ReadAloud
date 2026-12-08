@@ -39,6 +39,8 @@ data class SeriesDetailUiState(
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
+    val loadFailed: Boolean = false,
 )
 
 /**
@@ -78,7 +80,17 @@ class SeriesDetailViewModel @Inject constructor(
         } else {
             viewModelScope.launch {
                 val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
-                var fetched = entitySearchRepository.booksFor(target)
+                // F5 review fix 4: a failed listing is a NAMED error - the old
+                // uncaught throw killed the loader coroutine, leaving the
+                // screen spinning or reading as an empty series.
+                val primary = org.readaloud.app.util.catching {
+                    entitySearchRepository.booksFor(target)
+                }
+                if (primary.isFailure) {
+                    _uiState.update { it.copy(loading = false, loadFailed = true) }
+                    return@launch
+                }
+                var fetched = primary.getOrDefault(emptyList())
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
                 // per SeriesMerge, with workKey-verified dedupe. Resolution

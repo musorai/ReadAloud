@@ -154,7 +154,10 @@ class AknigaBookRepositoryTest {
             repository.search(SearchQuery(query = "cached", source = BookSource.AKNINGA))
         }
         assertTrue(second.fromCache)
-        assertFalse(second.fullPage) // a cache hit never invents a continuation
+        // F5 review fix 3: the cache hit carries the STORED continuation
+        // flags (fullPage + cursor), so load-more keeps working offline.
+        assertTrue(second.fullPage)
+        assertEquals("1", second.nextCursor)
         assertEquals(afterFirst, requestedPaths.size)
     }
 

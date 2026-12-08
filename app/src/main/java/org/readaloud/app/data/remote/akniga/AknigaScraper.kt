@@ -153,9 +153,10 @@ class AknigaScraper @Inject constructor(
      */
     suspend fun seriesList(name: String): AknigaSeriesPage? = withContext(Dispatchers.IO) {
         val url = "${httpClient.baseUrl}/series/${encode(name)}/"
-        catching {
-            parseSeriesPage(httpClient.fetchHtml(url))
-        }.getOrNull()
+        // F5 review fix 4: a FETCH failure propagates (the caller reports the
+        // dead page instead of an empty series); null now means only "the page
+        // parsed and holds no series books".
+        parseSeriesPage(httpClient.fetchHtml(url))
     }
 
     /**
@@ -180,6 +181,11 @@ class AknigaScraper @Inject constructor(
         val books = mutableListOf<AknigaSeriesBook>()
         val seen = mutableSetOf<String>()
         for (card in cards) {
+            // F5 review fix 6: subscription-only cards ("Подписка") are
+            // excluded here exactly as parseCard excludes them from search -
+            // the audio is not part of a normal session (K1.6/F5.3).
+            val preview = card.selectFirst("span.caption__article-preview")?.text()?.trim()
+            if (preview == SUBSCRIPTION_MARKER) continue
             val bookId = card.attr("data-bid").takeIf { it.isNotBlank() && it != "0" }
                 ?: continue
             if (!seen.add(bookId)) continue

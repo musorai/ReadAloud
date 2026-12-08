@@ -2,10 +2,8 @@ package org.readaloud.app.data.remote.knigavuhe
 
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -120,19 +118,48 @@ class KnigavuheHttpClient internal constructor(
      * Concurrency-capped parallel fetch (review finding 2): up to
      * [maxParallel] in flight, each with the retry policy above. Failures
      * map to null so callers can report partial coverage honestly.
+     *
+     * Review fixes 14 (a challenge cancels the rest of the batch: the edge is
+     * blocking us - hammering on invites a block) and F5-review 1 (the batch
+     * respects [deadlineAt]: when the budget runs out the results collected
+     * SO FAR are returned, the never-attempted URLs are simply absent - the
+     * caller marks them incomplete, never "all failed").
      */
     suspend fun fetchHtmlBatch(
         urls: Collection<String>,
         maxParallel: Int = MAX_PARALLEL,
-    ): Map<String, String?> = coroutineScope {
-        val semaphore = Semaphore(maxParallel)
-        urls.distinct().map { url ->
-            async {
-                url to semaphore.withPermit {
-                    catching { fetchHtml(url) }.getOrNull()
+        deadlineAt: Long? = null,
+    ): Map<String, String> {
+        val results = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val remaining = deadlineAt?.let { it - System.currentTimeMillis() }?.coerceAtLeast(0L)
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(remaining ?: Long.MAX_VALUE) {
+                kotlinx.coroutines.coroutineScope {
+                    val semaphore = Semaphore(maxParallel)
+                    urls.distinct().forEach { url ->
+                        launch {
+                            semaphore.withPermit {
+                                try {
+                                    results[url] = fetchHtml(url)
+                                } catch (e: KnigavuheChallengeException) {
+                                    // A protection answer cancels the WHOLE
+                                    // batch (review fix 14): the exception
+                                    // escapes and tears the siblings down.
+                                    throw e
+                                } catch (_: KnigavuheException) {
+                                    results[url] = "" // attempted, failed (ConcurrentHashMap allows no nulls)
+                                } catch (_: java.io.IOException) {
+                                    results[url] = ""
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        }.awaitAll().toMap()
+        } catch (e: KnigavuheChallengeException) {
+            throw e
+        }
+        return results // whatever arrived within the budget; absent key = never attempted
     }
 
     /** Drops persisted DDoS-Guard cookies for THIS site only. */

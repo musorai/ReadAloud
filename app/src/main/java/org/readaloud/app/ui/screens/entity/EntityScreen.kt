@@ -109,6 +109,19 @@ fun EntityScreen(
                 )
             }
 
+            state.loadFailed -> {
+                // F5 review fix 4: a dead page is an error the screen names,
+                // never an empty list that reads as "nothing here".
+                Text(
+                    text = stringResource(R.string.entity_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .testTag("entity.loadFailed"),
+                )
+            }
+
             state.books.isEmpty() -> {
                 Text(
                     text = stringResource(R.string.entity_empty),

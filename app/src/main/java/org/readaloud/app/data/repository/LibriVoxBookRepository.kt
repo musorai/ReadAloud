@@ -83,8 +83,13 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
+            // F5 review fix 3: the envelope carries the page's continuation
+            // flags, so a cache hit keeps load-more working.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
             return SourcePage(
-                books = deserialize(cached.resultsJson).filtered(query.languageOverride),
+                books = envelope.books.filtered(query.languageOverride),
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
                 fromCache = true,
             )
         }
@@ -93,10 +98,13 @@ class LibriVoxBookRepository @Inject constructor(
             // Offline short-circuit (review remediation F5.0): stale cache
             // beats an error screen, but nothing cached means an offline
             // ERROR - never an empty page that reads as "no such books".
-            val stale = cached?.let { deserialize(it.resultsJson) }
-                ?: throw org.readaloud.app.domain.model.OfflineException()
+            val stale = cached?.let {
+                org.readaloud.app.data.local.CachedPageEnvelope.decode(json, it.resultsJson)
+            } ?: throw org.readaloud.app.domain.model.OfflineException()
             return SourcePage(
-                books = stale.filtered(query.languageOverride),
+                books = stale.books.filtered(query.languageOverride),
+                fullPage = stale.fullPage,
+                nextCursor = stale.nextCursor,
                 fromCache = true,
             )
         }
@@ -133,7 +141,10 @@ class LibriVoxBookRepository @Inject constructor(
                 key = cacheKey,
                 source = query.source.name,
                 query = query.query,
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, fullPage,
+                    if (fullPage) (query.page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
@@ -173,18 +184,25 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
+            // F5 review fix 3: the envelope keeps the cached page's flags.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
             return SourcePage(
-                books = deserialize(cached.resultsJson).filtered(null),
+                books = envelope.books.filtered(null),
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
                 fromCache = true,
             )
         }
         if (!networkMonitor.isCurrentlyOnline()) {
             // Offline short-circuit (review remediation F5.0): cached page or
             // an offline error, never an empty page.
-            val stale = cached?.let { deserialize(it.resultsJson) }
-                ?: throw org.readaloud.app.domain.model.OfflineException()
+            val stale = cached?.let {
+                org.readaloud.app.data.local.CachedPageEnvelope.decode(json, it.resultsJson)
+            } ?: throw org.readaloud.app.domain.model.OfflineException()
             return SourcePage(
-                books = stale.filtered(null),
+                books = stale.books.filtered(null),
+                fullPage = stale.fullPage,
+                nextCursor = stale.nextCursor,
                 fromCache = true,
             )
         }
@@ -210,7 +228,10 @@ class LibriVoxBookRepository @Inject constructor(
                 key = cacheKey,
                 source = BookSource.LIBRIVOX.name,
                 query = "",
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, fullPage,
+                    if (fullPage) (page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
@@ -249,7 +270,7 @@ class LibriVoxBookRepository @Inject constructor(
         }
 
     private fun deserialize(resultsJson: String): List<Book> =
-        json.decodeFromString(ListSerializer(Book.serializer()), resultsJson)
+        org.readaloud.app.data.local.CachedPageEnvelope.decode(json, resultsJson).books
 
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"

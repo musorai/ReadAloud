@@ -191,6 +191,11 @@ data class DiscoveryResults(
     val hasMore: Boolean = false,
     /** Results served from cache (offline); never labelled confirmed live. */
     val cached: Boolean = false,
+    /** F5 review fix 2: cache HITS while online, noted separately from offline. */
+    val fromCache: Boolean = false,
+    /** F5 review fix 8: at least one source's PAGE reported itself partial
+     *  (distinct from the computed [partial], which judges whole sources). */
+    val partialPages: Boolean = false,
     /** Set when the requested scope intersected to nothing (disabled sources). */
     val scopeNote: String? = null,
     /** Coverage note when a facet cannot be enforced everywhere (design 5.3). */

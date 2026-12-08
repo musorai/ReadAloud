@@ -101,6 +101,10 @@ data class SearchUiState(
     val localFacetCoverage: Boolean = false,
     /** Results served from cache while offline; never labelled confirmed live. */
     val resultsCached: Boolean = false,
+    /** F5 review fix 2: cache HITS while online (noted, not "offline"). */
+    val resultsFromCache: Boolean = false,
+    /** F5 review fix 8: at least one source's page reported itself partial. */
+    val partialSources: Boolean = false,
     /** Filter-sheet facets (design 5.3); defaults mean "no filter". */
     val durationFacet: org.readaloud.app.domain.model.DurationFacet =
         org.readaloud.app.domain.model.DurationFacet.ANY,
@@ -764,6 +768,8 @@ class SearchViewModel @Inject constructor(
                     coverageNote = null,
                     localFacetCoverage = false,
                     resultsCached = false,
+                    resultsFromCache = false,
+                    partialSources = false,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
                 )
@@ -796,6 +802,8 @@ class SearchViewModel @Inject constructor(
                     entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
                     localFacetCoverage = results.localFacetCoverage,
                     resultsCached = results.cached,
+                    resultsFromCache = results.fromCache,
+                    partialSources = results.partialPages,
                     canLoadMore = results.hasMore,
                     isLoadingMore = false,
                 )

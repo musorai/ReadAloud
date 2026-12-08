@@ -52,7 +52,9 @@ class KnigavuheBookRepositoryTest {
     private lateinit var server: MockWebServer
     private lateinit var repository: KnigavuheBookRepository
     private lateinit var cacheDao: FakeSearchCacheDao
-    private val requestedPaths = mutableListOf<String>()
+    // Parallel validation fetches append from several threads (fetchHtmlBatch).
+    private val requestedPaths =
+        java.util.Collections.synchronizedList(mutableListOf<String>())
     private val capturedHeaders = mutableListOf<Map<String, String>>()
 
     /** Overridable per test: the search page bodies keyed by the page param. */
@@ -305,6 +307,59 @@ class KnigavuheBookRepositoryTest {
     // --- F5.4 honesty: validation failures, partial pages, the cache ---
 
     @Test
+    fun budgetExhaustionIsPartialNeverUnavailable() {
+        // F5 review fix 1: a validation budget that is already spent leaves
+        // the candidates unvalidated - a PARTIAL page, never allFailed (the
+        // old path threw UnavailableException for a slow page).
+        defaultSearchPage = syntheticSearchPage(listOf(card("x1", "X One", stats = true)))
+        val page = search("budget gone", deadlineAt = System.currentTimeMillis())
+        assertTrue(page.partial)
+        assertTrue(page.books.isEmpty())
+        assertFalse(page.fromCache)
+    }
+
+    @Test
+    fun cacheHitKeepsLoadMoreFlags() {
+        // F5 review fix 3: the cached envelope carries fullPage and the
+        // cursor, so a cache hit does not end load-more.
+        val cards = (1..10).map { card("s$it", "Book $it", stats = true) }
+        searchPages = mapOf(1 to syntheticSearchPage(cards))
+        val playable = fixture("book_most_trolley.html")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/book/") -> MockResponse().setBody(playable)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    else -> MockResponse()
+                        .setBody(searchPages[1].orEmpty())
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val first = runBlocking {
+            repository.search(
+                SearchQuery(query = "load more", source = BookSource.KNIGAVUHE, page = 0, pageSize = 10),
+            )
+        }
+        assertEquals(10, first.books.size)
+        assertTrue(first.fullPage)
+        assertEquals("1", first.nextCursor)
+        val requestsAfterFirst = requestedPaths.size
+        val second = runBlocking {
+            repository.search(
+                SearchQuery(query = "load more", source = BookSource.KNIGAVUHE, page = 0, pageSize = 10),
+            )
+        }
+        assertTrue(second.fromCache)
+        assertEquals(first.books.map { it.id }, second.books.map { it.id })
+        assertTrue("the cached page keeps its fullPage verdict", second.fullPage)
+        assertEquals("the cached page keeps its cursor", "1", second.nextCursor)
+        assertEquals("a cache hit fetches nothing", requestsAfterFirst, requestedPaths.size)
+    }
+
+    @Test
     fun failedValidationReturnsPartialAndSkipsTheCache() {
         // F5.4: SOME candidates fail to validate -> the validated books come
         // back with partial = true and the cache stays untouched; an
@@ -383,15 +438,12 @@ class KnigavuheBookRepositoryTest {
                 }
             }
         }
-        val outcome = catching {
-            search("deadline query", deadlineAt = System.currentTimeMillis() + 400)
-        }
-        assertTrue("expired deadline raises unavailable", outcome.isFailure)
-        assertTrue(
-            "expected KnigavuheUnavailableException, got ${outcome.exceptionOrNull()}",
-            outcome.exceptionOrNull() is KnigavuheBookRepository.KnigavuheUnavailableException,
-        )
-        assertTrue("a failed page never lands in the cache", cacheDao.cache.isEmpty())
+        // F5 review fix 1: an expired deadline is a PARTIAL page now, never
+        // an UnavailableException - the old behavior called a slow page dead.
+        val page = search("deadline query", deadlineAt = System.currentTimeMillis() + 400)
+        assertTrue("expired deadline reports partial", page.partial)
+        assertTrue(page.books.isEmpty())
+        assertTrue("a partial page never lands in the cache", cacheDao.cache.isEmpty())
     }
 
     @Test

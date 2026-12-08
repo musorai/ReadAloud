@@ -79,6 +79,9 @@ class KnigavuheBookRepository @Inject constructor(
     private val searchPageMemo: KnigavuheSearchPageMemo,
 ) : BookRepository {
 
+    /** Verified-playable pages (F5 review fix 5): repeat validations cost no requests. */
+    private val playablePageMemo = KnigavuhePlayablePageMemo()
+
     class KnigavuheUnavailableException(message: String) : IOException(message)
 
     /**
@@ -119,7 +122,15 @@ class KnigavuheBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         searchCacheDao.getAny(cacheKey)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                return SourcePage(books = deserialize(cached.resultsJson), fromCache = true)
+                // F5 review fix 3: the cached envelope carries fullPage and the
+                // cursor, so a cache hit keeps load-more working.
+                val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+                return SourcePage(
+                    books = envelope.books,
+                    fullPage = envelope.fullPage,
+                    nextCursor = envelope.nextCursor,
+                    fromCache = true,
+                )
             }
         }
 
@@ -133,7 +144,9 @@ class KnigavuheBookRepository @Inject constructor(
                     key = cacheKey,
                     source = BookSource.KNIGAVUHE.name,
                     query = query.query,
-                    resultsJson = json.encodeToString(ListSerializer(Book.serializer()), fetched.books),
+                    resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                        json, fetched.books, fetched.fullPage, fetched.nextCursor,
+                    ),
                     cachedAt = System.currentTimeMillis(),
                 ),
             )
@@ -226,7 +239,11 @@ class KnigavuheBookRepository @Inject constructor(
             page++
         }
         return FetchedBooks(
-            books = collected.take(query.pageSize),
+            // F5 review fix 9: EVERYTHING validated in the loop is returned.
+            // The old collected.take(pageSize) silently dropped the extra
+            // validated books while the cursor had already skipped their
+            // source pages - they could never be shown again.
+            books = collected,
             fullPage = fullPage && !partial && !exhausted,
             partial = partial,
             // When the loop exits healthy, [page] already points at the next
@@ -240,7 +257,9 @@ class KnigavuheBookRepository @Inject constructor(
      * (card, parsed page) pairs whose pages were fetched, parsed and verified
      * playable; [incomplete] when at least one candidate could not be
      * validated in budget; [allFailed] when NO candidate could (throttling or
-     * a dead edge).
+     * a dead edge). Budget EXHAUSTION is [incomplete], never [allFailed]
+     * (F5 review fix 1): a slow page is a partial page, not an unavailable
+     * source.
      */
     private class Validation(
         val entries: List<Pair<KnigavuheSearchResult, KnigavuheBookPage>>,
@@ -248,42 +267,71 @@ class KnigavuheBookRepository @Inject constructor(
         val allFailed: Boolean,
     )
 
-    /**
-     * Ground-truth validation (findings 1-2): fetch the candidate book pages
-     * with the concurrency-capped batch within the shared [deadline] and keep
-     * only pages whose tracks carry a CDN audio URL with error == 0.
-     */
+    /** Per-call cap on entity/validation fetches (F5 review fix 5). */
     private suspend fun validateAndMap(
         cards: List<KnigavuheSearchResult>,
         deadline: Long,
+    ): Validation = validateAndMap(cards, deadline, candidates_cap = MAX_VALIDATION_CANDIDATES)
+
+    private suspend fun validateAndMap(
+        cards: List<KnigavuheSearchResult>,
+        deadline: Long,
+        candidates_cap: Int,
     ): Validation {
-        val candidates = cards.filter { !it.paid && it.hasStatsBlock }
+        val candidates = cards.filter { !it.paid && it.hasStatsBlock }.take(candidates_cap)
         if (candidates.isEmpty()) return Validation(emptyList(), incomplete = false, allFailed = false)
         val remaining = deadline - System.currentTimeMillis()
         if (remaining <= 0) {
-            return Validation(emptyList(), incomplete = true, allFailed = true)
+            // Budget already gone: nothing validated in this batch - a PARTIAL
+            // outcome, never an unavailable one (F5 review fix 1).
+            return Validation(emptyList(), incomplete = true, allFailed = false)
         }
-        val pages: Map<String, String?>? = withTimeoutOrNull(remaining) {
-            httpClient.fetchHtmlBatch(candidates.map { it.url })
-        }
-        if (pages == null) {
-            // Budget exhausted (the site is throttling): nothing validated in
-            // this batch - the caller decides between partial and unavailable.
-            return Validation(emptyList(), incomplete = true, allFailed = true)
-        }
-        val entries = mutableListOf<Pair<KnigavuheSearchResult, KnigavuheBookPage>>()
-        var failures = 0
+        // The batch returns whatever arrived within the budget; URLs that
+        // were never attempted are absent, attempted-but-failed URLs carry ""
+        // (F5 review fix 1). Verified-playable pages reuse the memo, so
+        // repeat validations (Home's continue-series refresh) cost no
+        // requests (F5 review fix 5).
+        val memoHits = mutableListOf<Pair<KnigavuheSearchResult, KnigavuheBookPage>>()
+        val toFetch = mutableListOf<KnigavuheSearchResult>()
         for (card in candidates) {
-            val html = pages[card.url] ?: run { failures++; continue } // failed fetch: unvalidated
+            val cachedPage = playablePageMemo.get(card.bookId)
+            if (cachedPage != null) {
+                memoHits.add(card to cachedPage)
+            } else {
+                toFetch.add(card)
+            }
+        }
+        val pages: Map<String, String> =
+            httpClient.fetchHtmlBatch(toFetch.map { it.url }, deadlineAt = deadline)
+        val entries = mutableListOf<Pair<KnigavuheSearchResult, KnigavuheBookPage>>()
+        entries.addAll(memoHits)
+        var failures = 0
+        var missing = 0 // never attempted: the budget ran out mid-batch
+        for (card in toFetch) {
+            if (!pages.containsKey(card.url)) {
+                missing++
+                continue
+            }
+            val html = pages[card.url]
+            if (html.isNullOrEmpty()) {
+                failures++ // attempted and failed: unvalidated
+                continue
+            }
             val page = catching { scraper.parseBookPage(html, card.url) }.getOrNull()
                 ?: run { failures++; continue } // unparseable page: unvalidated
             if (!page.playable) continue // verified NOT playable: a real exclusion
+            playablePageMemo.put(card.bookId, page)
             entries.add(card to page)
         }
+        val incomplete = failures > 0 || missing > 0
+        // allFailed only when EVERY candidate was attempted and none
+        // validated - a genuine dead edge, not a budget cut.
+        val allFailed = missing == 0 && toFetch.isNotEmpty() && failures == toFetch.size &&
+            memoHits.isEmpty()
         return Validation(
             entries = entries,
-            incomplete = failures > 0,
-            allFailed = failures == candidates.size,
+            incomplete = incomplete,
+            allFailed = allFailed,
         )
     }
 
@@ -368,7 +416,14 @@ class KnigavuheBookRepository @Inject constructor(
         val cacheKey = "${BookSource.KNIGAVUHE.name}:rss:$page"
         searchCacheDao.getAny(cacheKey)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                return SourcePage(books = deserialize(cached.resultsJson), fromCache = true)
+                // F5 review fix 3: the envelope keeps the cached page's flags.
+                val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+                return SourcePage(
+                    books = envelope.books,
+                    fullPage = envelope.fullPage,
+                    nextCursor = envelope.nextCursor,
+                    fromCache = true,
+                )
             }
         }
         val items = catching { scraper.recentReleases() }.fold(
@@ -392,7 +447,9 @@ class KnigavuheBookRepository @Inject constructor(
                     key = cacheKey,
                     source = BookSource.KNIGAVUHE.name,
                     query = "",
-                    resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                    resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                        json, books, false, null,
+                    ),
                     cachedAt = System.currentTimeMillis(),
                 ),
             )
@@ -502,7 +559,11 @@ class KnigavuheBookRepository @Inject constructor(
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"
 
     private companion object {
-        const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (akniga parity)
+        /** Per-call cap on entity/validation fetches (F5 review fix 5): a
+     *  runaway page cannot turn into unbounded requests; the observed series
+     *  sizes (largest fixture: 25 cards) stay inside it. */
+    private const val MAX_VALIDATION_CANDIDATES = 30
+    const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (akniga parity)
         const val CARD_PAGE_SIZE = 10 // observed source page size (fixtures 2026-12-07)
         const val MAX_PAGES_PER_CALL = 3 // bounded over-fetch (finding 10)
         /**

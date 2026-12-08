@@ -24,6 +24,8 @@ data class EntityUiState(
     val isFollowed: Boolean = false,
     /** True when the source does not support entity pages (never silently broadened). */
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the page fetch failed - an error, never "no books". */
+    val loadFailed: Boolean = false,
     /**
      * Series exposure (unified catalogue design 6): the series the books
      * carry, derived from the provider's own attribution - never invented.
@@ -68,12 +70,21 @@ class EntityViewModel @Inject constructor(
             _uiState.update { it.copy(loading = false, unsupported = true) }
         } else {
             viewModelScope.launch {
-                val books = entitySearchRepository.booksFor(target)
-                _uiState.update {
-                    it.copy(
-                        loading = false,
-                        books = books,
-                        series = deriveSeries(books),
+                // F5 review fix 4: a dead page is a NAMED error, never an
+                // empty list that reads as "nothing here".
+                val fetched = org.readaloud.app.util.catching {
+                    entitySearchRepository.booksFor(target)
+                }
+                _uiState.update { state ->
+                    fetched.fold(
+                        onSuccess = { books ->
+                            state.copy(
+                                loading = false,
+                                books = books,
+                                series = deriveSeries(books),
+                            )
+                        },
+                        onFailure = { state.copy(loading = false, loadFailed = true) },
                     )
                 }
             }

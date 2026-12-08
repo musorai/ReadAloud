@@ -1095,7 +1095,7 @@ private fun FederatedBanner(
     }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
     if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
-        !state.resultsCached
+        !state.resultsCached && !state.resultsFromCache && !state.partialSources
     ) return
     Column(
         modifier = Modifier
@@ -1126,6 +1126,25 @@ private fun FederatedBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag(SearchTags.CACHE_NOTE),
+            )
+        }
+        if (state.resultsFromCache && !state.resultsCached) {
+            // F5 review fix 2: cache hits while ONLINE are their own note -
+            // the cached flag claimed the device was offline.
+            Text(
+                text = stringResource(R.string.discover_from_cache_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.CACHE_NOTE}.online"),
+            )
+        }
+        if (state.partialSources) {
+            // F5 review fix 8: a source's partial page says so.
+            Text(
+                text = stringResource(R.string.discover_partial_sources),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.partial"),
             )
         }
         if (failures.isNotEmpty()) {

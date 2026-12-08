@@ -44,7 +44,7 @@ class LibriVoxBookRepositoryTest {
     private var online = true
     private var feedBody: String? = null
     private var respond404 = false
-    private val requestCount = intArrayOf(0)
+    private val requestCount = java.util.concurrent.atomic.AtomicInteger()
 
     private class FakeSearchCacheDao : SearchCacheDao {
         val cache = mutableMapOf<String, SearchCacheEntity>()
@@ -68,14 +68,14 @@ class LibriVoxBookRepositoryTest {
     @Before
     fun setup() {
         server = MockWebServer()
-        requestCount[0] = 0
+        requestCount.set(0)
         online = true
         respond404 = false
         feedBody = null
         cacheDao = FakeSearchCacheDao()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                requestCount[0]++
+                requestCount.incrementAndGet()
                 if (respond404) {
                     return MockResponse()
                         .setResponseCode(404)
@@ -137,10 +137,10 @@ class LibriVoxBookRepositoryTest {
         val first = search()
         assertEquals(2, first.books.size)
         // Page 0 fires the title AND the author query (the prefix merge).
-        assertEquals(2, requestCount[0])
+        assertEquals(2, requestCount.get())
         val second = search()
         assertTrue(second.fromCache)
-        assertEquals("no further request within the TTL", 2, requestCount[0])
+        assertEquals("no further request within the TTL", 2, requestCount.get())
     }
 
     @Test
@@ -148,11 +148,11 @@ class LibriVoxBookRepositoryTest {
         respond404 = true
         val page = search()
         assertEquals(0, page.books.size)
-        assertEquals(2, requestCount[0])
+        assertEquals(2, requestCount.get())
         // The empty page is cached too: repeated no-hit queries do not re-hit.
         val again = search()
         assertEquals(0, again.books.size)
-        assertEquals(2, requestCount[0])
+        assertEquals(2, requestCount.get())
     }
 
     @Test
@@ -164,7 +164,7 @@ class LibriVoxBookRepositoryTest {
         } catch (expected: OfflineException) {
             // the honest error: an empty page would read as "no such books"
         }
-        assertEquals(0, requestCount[0])
+        assertEquals(0, requestCount.get())
     }
 
     @Test
@@ -178,7 +178,7 @@ class LibriVoxBookRepositoryTest {
         val page = search()
         assertTrue(page.fromCache)
         assertEquals(2, page.books.size)
-        assertEquals("the stale cache short-circuits the network", 2, requestCount[0])
+        assertEquals("the stale cache short-circuits the network", 2, requestCount.get())
     }
 
     @Test

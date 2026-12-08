@@ -106,6 +106,32 @@ class AknigaScraperTest {
     }
 
     @Test
+    fun `series page skips subscription cards`() {
+        // F5 review fix 6: parseSeriesPage applies the same "Подписка" filter
+        // as parseCard - a subscription-only volume is never a series member
+        // (the audio is not part of a normal session, K1.6/F5.3).
+        val html = """
+            <html><body>
+            <h1>Тестовая Серия</h1>
+            <div class="content__main__articles--series-item" data-id="1" data-bid="2001">
+              <a href="https://akniga.org/test-series-kniga-1">link</a>
+              <h2 class="caption__article-main">Автор Первый – Тестовая Серия. Книга 1</h2>
+            </div>
+            <div class="content__main__articles--series-item" data-id="2" data-bid="2002">
+              <span class="caption__article-preview">Подписка</span>
+              <a href="https://akniga.org/test-series-kniga-2">link</a>
+              <h2 class="caption__article-main">Автор Первый – Тестовая Серия. Книга 2</h2>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val page = scraper.parseSeriesPage(html)
+        assertNotNull(page)
+        assertEquals("Тестовая Серия", page!!.name)
+        assertEquals("the subscription card is not a member", 1, page.books.size)
+        assertEquals("2001", page.books.single().id)
+    }
+
+    @Test
     fun `series page parses name and book cards`() {
         // F5.1 (finding C5): ONLY the series cards are read - data-bid is the
         // id, author/title come from the caption via splitAuthorTitle - so

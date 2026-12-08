@@ -102,11 +102,20 @@ class AknigaHttpClient internal constructor(
             .header("Accept", "text/html,application/xhtml+xml")
             .header("Accept-Language", "ru,en;q=0.8")
             .build()
-        client.newCall(request).await().use { response ->
+        // F5 review fix 7: through the [newCall] helper, so every listing
+        // request carries the per-call timeout (the direct client.newCall
+        // call bypassed it).
+        newCall(request).await().use { response ->
+            // F5 review fix 12: read the body BEFORE classifying, so a 403
+            // that IS a DDoS-Guard challenge is typed as a challenge, not a
+            // plain HTTP failure.
+            val body = response.body?.string() ?: ""
             if (!response.isSuccessful) {
-                throw challengeOrHttp(response, url)
+                throw challengeOrHttp(response, url, body)
             }
-            val body = response.body?.string() ?: throw AknigaException("Empty body for $url")
+            if (body.isEmpty()) {
+                throw AknigaException("Empty body for $url")
+            }
             if (looksLikeChallenge(body)) {
                 throw AknigaChallengeException("DDoS-Guard challenge page at $url")
             }
@@ -167,6 +176,10 @@ class AknigaHttpClient internal constructor(
                 throw e // a server-side refusal is final
             } catch (e: AknigaHttpException) {
                 throw e // transport-level failures are final here
+            } catch (e: AknigaChallengeException) {
+                // F5 review fix 12: a challenge is FINAL - retrying one hammers
+                // the protection edge (it reads as an attack, not a hiccup).
+                throw e
             } catch (e: AknigaException) {
                 // Key may have rotated; drop caches and retry once with a
                 // fresh key (still inside the session lock).

@@ -194,8 +194,9 @@ class EnrichmentRepositoryTest {
 
     @Test
     fun anExpiredRecordIsReLookedUp() = runTest {
-        // TTL 0: every stored record is already stale.
-        val zeroTtl = repo(ttlMillis = 0)
+        // Negative TTL: every stored record is already stale - guaranteed
+        // re-lookup (a 0 TTL could race a same-millisecond hit).
+        val zeroTtl = repo(ttlMillis = -1000)
         enableEnrichment()
         server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))
         server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))

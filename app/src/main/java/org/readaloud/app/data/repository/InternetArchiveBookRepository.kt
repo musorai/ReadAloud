@@ -190,6 +190,9 @@ class InternetArchiveBookRepository internal constructor(
         val offset = page * pageSize
         val cacheKey = term.orEmpty() + "|" + langClause
         val taggedClause = listOf(InternetArchiveQuery.audiobookTaggedClause())
+        // F5 review fix 18: a failed tagged-count probe no longer silently
+        // drops the page to rest-only - the page reports itself PARTIAL.
+        var taggedCountFailed = false
         val taggedTotal = catching {
             val cached = taggedCountCache?.takeIf { it.first == cacheKey }?.second
             if (cached != null) {
@@ -204,7 +207,10 @@ class InternetArchiveBookRepository internal constructor(
                     page = 1,
                 ).response.numFound.also { taggedCountCache = cacheKey to it }
             }
-        }.getOrDefault(0)
+        }.getOrElse {
+            taggedCountFailed = true
+            0
+        }
 
         val taggedTo = minOf(offset + pageSize, taggedTotal)
         val taggedBooks = if (taggedTo > offset) {
@@ -229,8 +235,9 @@ class InternetArchiveBookRepository internal constructor(
             val fullPage = taggedTotal > offset + taggedBooks.size
             return SourcePage(
                 books = taggedBooks,
-                fullPage = fullPage,
-                nextCursor = if (fullPage) (page + 1).toString() else null,
+                fullPage = fullPage && !taggedCountFailed,
+                partial = taggedCountFailed,
+                nextCursor = if (fullPage && !taggedCountFailed) (page + 1).toString() else null,
             )
         }
 
@@ -270,8 +277,9 @@ class InternetArchiveBookRepository internal constructor(
         val fullPage = mergedTotal > offset + taggedBooks.size + restBooks.size
         return SourcePage(
             books = taggedBooks + restBooks,
-            fullPage = fullPage,
-            nextCursor = if (fullPage) (page + 1).toString() else null,
+            fullPage = fullPage && !taggedCountFailed,
+            partial = taggedCountFailed,
+            nextCursor = if (fullPage && !taggedCountFailed) (page + 1).toString() else null,
         )
     }
 

@@ -41,14 +41,20 @@ class DiscoveryFederationTest {
         var throwOnSources: Set<BookSource> = emptySet()
         /** Sources whose page reports fullPage (load-more honesty tests). */
         var fullPageSources: Set<BookSource> = emptySet()
+        /** F5 review fix 8: sources whose page reports itself partial. */
+        var partialSources: Set<BookSource> = emptySet()
+        /** F5 review fix 11: sources whose fetch throws the offline error. */
+        var offlineSources: Set<BookSource> = emptySet()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
             if (query.source in throwOnSources) throw java.io.IOException("boom")
+            if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             searchCalls.add(query)
             val books = searchResults[query.source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
                 fullPage = query.source in fullPageSources,
+                partial = query.source in partialSources,
             )
         }
 
@@ -196,6 +202,37 @@ class DiscoveryFederationTest {
     )
 
     // --- tests ---
+
+    @Test
+    fun offlineSourceIsReportedOfflineNotFailed() = runTest {
+        // F5 review fix 11: OfflineException maps to SourceStatus.OFFLINE -
+        // the coverage banner names the real reason.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+        books.offlineSources = setOf(BookSource.INTERNET_ARCHIVE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val ia = results.outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }
+        assertEquals(SourceStatus.OFFLINE, ia.status)
+        val lv = results.outcomes.first { it.source == BookSource.LIBRIVOX }
+        assertEquals(SourceStatus.OK, lv.status)
+        assertEquals(listOf("a"), results.books.map { it.id })
+    }
+
+    @Test
+    fun partialPageIsAnOkOutcomeThatSaysSo() = runTest {
+        // F5 review fix 8: a source's PARTIAL page keeps its books on screen
+        // and reports the gap - OK with detail "partial", plus the results'
+        // partialPages flag for the coverage note.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+        books.partialSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val lv = results.outcomes.first { it.source == BookSource.LIBRIVOX }
+        assertEquals(SourceStatus.OK, lv.status)
+        assertEquals("partial", lv.detail)
+        assertTrue(results.partialPages)
+        assertEquals(listOf("a"), results.books.map { it.id })
+    }
 
     @Test
     fun mergeInterleavesPerSourcePagesDeterministically() = runTest {

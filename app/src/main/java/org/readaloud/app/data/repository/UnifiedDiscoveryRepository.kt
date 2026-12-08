@@ -143,7 +143,12 @@ class UnifiedDiscoveryRepository @Inject constructor(
             } else {
                 fetches.any { it.books.isNotEmpty() }
             },
-            cached = !networkMonitor.isCurrentlyOnline() || fetches.any { it.fromCache },
+            cached = !networkMonitor.isCurrentlyOnline(),
+            // F5 review fix 2: cache HITS while online are their own note -
+            // the old `cached` flag claimed the device was offline.
+            fromCache = fetches.any { it.fromCache },
+            // F5 review fix 8: partial pages surface as a coverage note.
+            partialPages = fetches.any { it.partial },
             coverageNote = coverageNote(fetches, query),
             localFacetCoverage = localActive,
         )
@@ -202,6 +207,8 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val outcome: SourceOutcome,
         val fullPage: Boolean,
         val fromCache: Boolean = false,
+        /** F5 review fix 8: the page knew it was incomplete; the outcome reports it. */
+        val partial: Boolean = false,
     )
 
     private suspend fun fetchSource(
@@ -221,7 +228,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
         }
         return fetched?.fold(
             onSuccess = { it },
-            onFailure = { failed(SourceStatus.FAILED, it.message ?: "Search failed") },
+            onFailure = { t ->
+                // F5 review fix 11: the device being offline is its own
+                // outcome, not a generic failure.
+                when (t) {
+                    is org.readaloud.app.domain.model.OfflineException ->
+                        failed(SourceStatus.OFFLINE, "offline")
+                    else -> failed(SourceStatus.FAILED, t.message ?: "Search failed")
+                }
+            },
         ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
     }
 
@@ -246,23 +261,45 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
             // Review remediation M13: ONE validation deadline covers every
             // selected genre, carried on the query (Knigavuhe consumes it).
+            // F5 review fix 1: a genre that fails AFTER earlier ones succeeded
+            // makes the page PARTIAL (its books still show), not FAILED; the
+            // pages' cache flags OR together (F5 review fix 16).
             val deadline = System.currentTimeMillis() + GENRE_VALIDATION_BUDGET_MS
             val books = mutableListOf<Book>()
             val seen = mutableSetOf<String>()
             var fullPage = false
+            var partial = false
+            var fromCache = false
+            var anyGenreSucceeded = false
+            var lastFailure: String? = null
             for (genre in enforced) {
-                val page = bookRepository.search(
-                    SearchQuery(
-                        query = "",
-                        source = source,
-                        genre = genre,
-                        page = query.page,
-                        pageSize = query.pageSize,
-                        languageOverride = languageOverride(query),
-                        deadlineAt = deadline,
-                    ),
-                )
+                val page = try {
+                    bookRepository.search(
+                        SearchQuery(
+                            query = "",
+                            source = source,
+                            genre = genre,
+                            page = query.page,
+                            pageSize = query.pageSize,
+                            languageOverride = languageOverride(query),
+                            deadlineAt = deadline,
+                        ),
+                    )
+                } catch (t: Throwable) {
+                    if (t is kotlin.coroutines.cancellation.CancellationException) throw t
+                    if (anyGenreSucceeded) {
+                        // Earlier genres produced books: this genre is lost,
+                        // the page stays honest about the gap.
+                        partial = true
+                        lastFailure = t.message ?: genre
+                        continue
+                    }
+                    throw t
+                }
+                anyGenreSucceeded = true
                 fullPage = fullPage || page.fullPage
+                partial = partial || page.partial
+                fromCache = fromCache || page.fromCache
                 for (book in page.books) {
                     if (seen.add("${book.source.name}:${book.id}")) books.add(book)
                 }
@@ -271,9 +308,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 books = postFilterLanguage(books, query),
                 entityRefs = emptyList(),
                 entityFailures = emptyList(),
-                outcome = SourceOutcome(source, SourceStatus.OK),
+                outcome = when {
+                    books.isEmpty() && partial ->
+                        SourceOutcome(source, SourceStatus.FAILED, lastFailure ?: "genre pages incomplete")
+                    partial -> SourceOutcome(source, SourceStatus.OK, "partial")
+                    else -> SourceOutcome(source, SourceStatus.OK)
+                },
                 fullPage = fullPage,
-                fromCache = false,
+                fromCache = fromCache,
+                partial = partial,
             )
         }
 
@@ -327,11 +370,18 @@ class UnifiedDiscoveryRepository @Inject constructor(
             books = filtered,
             entityRefs = entityRefs,
             entityFailures = entityFailures,
-            outcome = SourceOutcome(source, SourceStatus.OK),
+            // F5 review fix 8: a source's PARTIAL page is an OK outcome that
+            // says so - the books on screen are real, the gaps are named.
+            outcome = if (page.partial) {
+                SourceOutcome(source, SourceStatus.OK, "partial")
+            } else {
+                SourceOutcome(source, SourceStatus.OK)
+            },
             // Review remediation F5.0: fullPage is the source page's own
             // verdict; fromCache flows through for honest caching labels.
             fullPage = page.fullPage,
             fromCache = page.fromCache,
+            partial = page.partial,
         )
     }
 

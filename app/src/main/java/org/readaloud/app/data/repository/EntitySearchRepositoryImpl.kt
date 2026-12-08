@@ -70,12 +70,14 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // posture: akniga's supportsEntitySearch stays false - flipping it
         // would enable the entity fan-out K3 does not implement, and the
         // dispatch above would misroute). Only the series listing is read.
+        // F5 review fix 4: failures THROW - the old swallowing turned a dead
+        // page into "no books", which reads as an empty series.
         if (target.source == BookSource.AKNINGA && target.kind == EntityPageKind.SERIES) {
-            return catching { aknigaSeriesBooks(target) }.getOrDefault(emptyList())
+            return aknigaSeriesBooks(target)
         }
         if (!supports(target.source)) return emptyList()
         if (target.source == BookSource.KNIGAVUHE) {
-            return catching { knigavuheHandler.booksFor(target) }.getOrDefault(emptyList())
+            return knigavuheHandler.booksFor(target)
         }
         val filter = when (target.kind) {
             // The server filter uses the dot syntax; names are URL-encoded with
@@ -85,31 +87,30 @@ class EntitySearchRepositoryImpl @Inject constructor(
             EntityPageKind.NARRATOR -> "narrators.${target.name}"
             EntityPageKind.GENRE -> "genres.${target.name}"
         }
-        val libraryId = effectiveLibraryId() ?: return emptyList()
+        val libraryId = effectiveLibraryId()
+            ?: throw IllegalStateException("No library selected")
         // Series membership orders by the server's CAST(sequence) ordering;
         // everything else lists by recency.
         val sort = if (target.kind == EntityPageKind.SERIES) "sequence" else "addedAt"
-        return catching {
-            client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
-                .results
-                .map { item ->
-                    val meta = item.media?.metadata ?: item.mediaMetadata
-                    // For series pages the membership label matters: carry the
-                    // book's own series link verbatim (fractional/unknown stay
-                    // as the provider gives them; nothing is coerced).
-                    val seriesLink = meta?.series?.firstOrNull()
-                    Book(
-                        id = item.id,
-                        source = target.source,
-                        title = meta?.title ?: item.id,
-                        author = meta?.authorName.orEmpty(),
-                        coverUrl = client.coverUrl(item.id),
-                        seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
-                        seriesId = seriesLink?.id,
-                        seriesPosition = seriesLink?.sequence,
-                    )
-                }
-        }.getOrDefault(emptyList())
+        return client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
+            .results
+            .map { item ->
+                val meta = item.media?.metadata ?: item.mediaMetadata
+                // For series pages the membership label matters: carry the
+                // book's own series link verbatim (fractional/unknown stay
+                // as the provider gives them; nothing is coerced).
+                val seriesLink = meta?.series?.firstOrNull()
+                Book(
+                    id = item.id,
+                    source = target.source,
+                    title = meta?.title ?: item.id,
+                    author = meta?.authorName.orEmpty(),
+                    coverUrl = client.coverUrl(item.id),
+                    seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
+                    seriesId = seriesLink?.id,
+                    seriesPosition = seriesLink?.sequence,
+                )
+            }
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> = when (source) {

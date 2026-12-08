@@ -84,6 +84,34 @@ class KnigavuheEntityHandlerTest {
     }
 
     @Test
+    fun aDeadValidationFetchRaisesInsteadOfEmptyList() {
+        // F5 review fix 4: the entity page reports the failure through
+        // booksFor (the screen names it) - never a silent "no books".
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    // 404: a typed, never-retried protection/miss answer for
+                    // every candidate's book page.
+                    path.startsWith("/series/") -> MockResponse()
+                        .setBody(File("src/test/fixtures/knigavuhe/series_ploskijj_mir.html").readText())
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        try {
+            runBlocking {
+                handler.booksFor(
+                    EntityRefTarget(EntityPageKind.SERIES, BookSource.KNIGAVUHE, "ploskijj-mir", "Плоский мир"),
+                )
+            }
+            throw AssertionError("expected KnigavuheUnavailableException")
+        } catch (expected: KnigavuheBookRepository.KnigavuheUnavailableException) {
+        }
+    }
+
+    @Test
     fun searchDerivesCardRefsWithSlugIdentities() {
         val results = runBlocking { handler.search("Мост троллей") }
         // Review finding 22: refs come from the cards (author links, Цикл

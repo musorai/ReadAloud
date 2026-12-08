@@ -376,19 +376,23 @@ class KnigavuheScraper internal constructor(
         return array.mapNotNull { element ->
             val obj = catching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
             // A JSON null under player_data is JsonNull, not Kotlin null:
-            // cast, never call (review remediation M9).
+            // cast, never call (review remediation M9). F5 review fix 15:
+            // every field read casts to JsonPrimitive instead of calling
+            // .jsonPrimitive - an object or array in a field must yield null,
+            // not throw out of parseTracks.
             val playerData = obj["player_data"] as? kotlinx.serialization.json.JsonObject
+            fun str(name: String): String? = (obj[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
             KnigavuheTrack(
-                id = obj["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: -1L,
-                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                durationSec = obj["duration_float"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
-                    ?: obj["duration"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull(),
-                error = obj["error"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
-                playerTitle = playerData?.get("title")?.jsonPrimitive?.contentOrNull,
-                playerAuthors = playerData?.get("authors")?.jsonPrimitive?.contentOrNull,
-                playerReaders = playerData?.get("readers")?.jsonPrimitive?.contentOrNull,
-                playerSeries = playerData?.get("series")?.jsonPrimitive?.contentOrNull,
+                id = str("id")?.toLongOrNull() ?: -1L,
+                title = str("title").orEmpty(),
+                url = str("url").orEmpty(),
+                durationSec = (obj["duration_float"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                    ?: str("duration")?.toDoubleOrNull(),
+                error = str("error")?.toIntOrNull() ?: 0,
+                playerTitle = playerData?.get("title")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerAuthors = playerData?.get("authors")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerReaders = playerData?.get("readers")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerSeries = playerData?.get("series")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
             )
         }
     }

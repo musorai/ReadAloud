@@ -69,11 +69,13 @@ class AknigaBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            // Cached pages carry no continuation flags (documented F5.0
-            // decision: the fresh fetch provides fullPage/cursor; a cache hit
-            // never invents one).
+            // F5 review fix 3: the envelope carries the page's continuation
+            // flags, so a cache hit keeps load-more working.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
             return SourcePage(
-                books = deserialize(cached.resultsJson),
+                books = envelope.books,
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
                 fromCache = true,
             )
         }
@@ -90,9 +92,15 @@ class AknigaBookRepository @Inject constructor(
         }.fold(
             onSuccess = { it },
             onFailure = { t ->
-                // Review remediation F5.3: a non-cancellation failure resets
-                // the session (catching rethrows real cancellation).
-                httpClient.invalidateSession()
+                // Review remediation F5.3 + F5 review fix 13: a
+                // NON-cancellation failure resets the session. The
+                // federation's outer withTimeout also lands here (as a
+                // TimeoutCancellationException captured by catching) - a slow
+                // page must not wipe the session, only the listener's real
+                // cancellation and genuine failures may.
+                if (t !is kotlin.coroutines.cancellation.CancellationException) {
+                    httpClient.invalidateSession()
+                }
                 throw t
             },
         )
@@ -103,7 +111,10 @@ class AknigaBookRepository @Inject constructor(
                 key = cacheKey,
                 source = query.source.name,
                 query = query.query,
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, listing.fullPage,
+                    if (listing.fullPage) (query.page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
@@ -211,14 +222,25 @@ class AknigaBookRepository @Inject constructor(
         val cacheKey = "${BookSource.AKNINGA.name}:updated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return SourcePage(books = deserialize(cached.resultsJson), fromCache = true)
+            // F5 review fix 3: the envelope keeps the cached page's flags.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+            return SourcePage(
+                books = envelope.books,
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
+                fromCache = true,
+            )
         }
         // Review remediation F5.0 + F8.2 support: a failed /updated/ fetch
         // throws (after the session reset) - it is never cached as empty.
         val listing = catching { scraper.getUpdated(page) }.fold(
             onSuccess = { it },
             onFailure = { t ->
-                httpClient.invalidateSession()
+                // F5 review fix 13: a cancellation (the federation's timeout
+                // included) never wipes the session.
+                if (t !is kotlin.coroutines.cancellation.CancellationException) {
+                    httpClient.invalidateSession()
+                }
                 throw t
             },
         )
@@ -228,7 +250,10 @@ class AknigaBookRepository @Inject constructor(
                 key = cacheKey,
                 source = BookSource.AKNINGA.name,
                 query = "",
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, listing.fullPage,
+                    if (listing.fullPage) (page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
