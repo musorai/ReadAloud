@@ -46,10 +46,14 @@ class AknigaCrypto @Inject constructor() {
     fun decryptRes(resJson: String): String? {
         for (passphrase in PASSPHRASE_CANDIDATES) {
             val plaintext = tryDecrypt(resJson, passphrase) ?: continue
-            // plaintext is a JSON string containing the URL
-            val url = runCatching {
+            // plaintext is a JSON string containing the URL; a plain string
+            // without JSON structure falls back to itself. kotlinx.serialization
+            // throws SerializationException, an IllegalArgumentException.
+            val url = try {
                 json.parseToJsonElement(plaintext).jsonPrimitive.content
-            }.getOrNull() ?: plaintext
+            } catch (_: IllegalArgumentException) {
+                plaintext
+            }
             if (url.startsWith("http")) return url
         }
         return null
