@@ -13,7 +13,8 @@ import org.readaloud.app.domain.model.UpdateEvent
 /**
  * Task 15.3 delivery rules, pure: per-type mutes affect notifications only
  * (the feed keeps every event), the master switch gates everything, and the
- * digest cadence decides between immediate and deferred summaries.
+ * digest cadence decides between immediate and deferred summaries. F8.1/F8.6
+ * (H22, M49) add the digest pacing and the permission decision.
  */
 class UpdateNotificationRulesTest {
 

@@ -311,7 +311,7 @@ class AknigaHttpClient internal constructor(
                 return AknigaChallengeException("DDoS-Guard challenge at $url (HTTP ${response.code})")
             }
         }
-        return AknigaHttpException("HTTP ${response.code}: ${body.take(80)}")
+        return AknigaHttpException("HTTP ${response.code}: ${body.take(80)}", response.code)
     }
 
     /** DDoS-Guard interstitial markers, same heuristic as the Knigavuhe client. */
@@ -381,8 +381,12 @@ class AknigaHttpClient internal constructor(
     /** A JSON `bStateError` refusal: the site's own message is surfaced. */
     class AknigaRefusalException(message: String) : AknigaException(message)
 
-    /** An HTTP-level failure (403, 500, ...): final, the caller resets the session. */
-    class AknigaHttpException(message: String) : AknigaException(message)
+    /**
+     * An HTTP-level failure (403, 404, 500, ...): final, the caller resets
+     * the session. [code] carries the response code, so a caller can tell a
+     * 404 ("does not exist" - a verdict, not a failure) from the rest.
+     */
+    class AknigaHttpException(message: String, val code: Int = 0) : AknigaException(message)
 
     companion object {
         const val BASE_URL = "https://akniga.org"

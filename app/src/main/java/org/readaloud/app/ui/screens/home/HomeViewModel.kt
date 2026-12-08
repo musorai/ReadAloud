@@ -5,12 +5,20 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
@@ -22,12 +30,14 @@ import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.Recommendation
 import org.readaloud.app.domain.model.RecommendationEngine
 import org.readaloud.app.domain.model.RecommendationReason
 import org.readaloud.app.domain.model.SavedSearch
 import org.readaloud.app.domain.model.SeriesMerge
 import org.readaloud.app.domain.model.Shelf
+import org.readaloud.app.domain.model.WorkState
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
@@ -135,6 +145,44 @@ class HomeViewModel @Inject constructor(
     /** Follows of the SERIES kind on sources with entity listings. */
     private var lastSeriesFollows: List<Follow> = emptyList()
 
+    // --- Continue Your Series (F8.5/H25, B5): cached listings, no fetch per save ---
+
+    /** The followed-series identity a cached candidate set was fetched for
+     *  (follow ids only - partner fields never invalidate the cache). */
+    private data class SeriesLaneIdentity(val followIds: List<String>)
+
+    private data class CachedSeriesCandidates(
+        val identity: SeriesLaneIdentity,
+        val fetchedAt: Long,
+        val candidates: List<ContinueSeriesPlanner.Candidate>,
+    )
+
+    /** The plan's inputs, re-derived without network on every change. */
+    private data class SeriesPlanInputs(
+        val finishedKeys: Set<String>,
+        val currentUnfinishedKey: String?,
+        val readElsewhereKeys: Set<String>,
+        val skippedSeriesIds: Set<String>,
+        /** Enabled source names (F8.5 review round, minor 4): a disabled
+         *  partner's source loses its rows at plan time. */
+        val enabledSourceNames: Set<String> = emptySet(),
+    )
+
+    private var seriesCandidates: CachedSeriesCandidates? = null
+    private var seriesLaneJob: Job? = null
+
+    /**
+     * The identity the running lane job was started for (F8.5 review round,
+     * major 2): the same-identity refresh must never cancel it.
+     */
+    private var seriesLaneRunningIdentity: SeriesLaneIdentity? = null
+
+    /**
+     * The wall clock, injectable for tests (F8.5 review round nit: the TTL
+     * is verified against this, not the system clock).
+     */
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+
     /** Feed change markers: re-run only when the inputs really changed (H21). */
     private var lastFeedSources: List<BookSource>? = null
     private var lastFeedUrl: String? = null
@@ -184,9 +232,39 @@ class HomeViewModel @Inject constructor(
                             it.source == BookSource.AKNINGA
                         )
                 }
-                rebuildSeriesLane()
+                refreshSeriesLane(forceFetch = false)
                 recomputeShelves()
             }
+        }
+        viewModelScope.launch {
+            // F8.5 (B5): planning re-runs WITHOUT network whenever the plan's
+            // inputs change distinctly - finished keys, the current unfinished
+            // key, read-elsewhere marks, skipped series. A five-second
+            // position save changes none of these distinctly; the candidates
+            // always come from the cache and the inputs are re-read from
+            // local state at plan time (never a network path).
+            combine(
+                playbackRepository.observeContinueListening(includeFinished = true),
+                playbackRepository.observeAllPositions(),
+                seriesRepository.observeWorkStates(),
+                settingsRepository.settings,
+                ::deriveSeriesPlanInputs,
+            )
+                .distinctUntilChanged()
+                .collect {
+                    seriesCandidates?.let { cached ->
+                        // F8.5 review round (minor 5 + follow-up minor 2): the
+                        // collector path honors the cache TTL too - a lapsed
+                        // cache refetches instead of planning from stale
+                        // listings, and the TTL path never cancels a running
+                        // same-identity fetch.
+                        if (nowMs() - cached.fetchedAt > SERIES_LANE_TTL_MS) {
+                            refreshSeriesLane(forceFetch = true, respectRunning = true)
+                        } else {
+                            planSeriesLane(cached.candidates, SeriesLaneIdentity(lastSeriesFollows.map { it.id }))
+                        }
+                    }
+                }
         }
         // Finished recordings suppress re-recommendation; the current book and
         // the language/dismiss preferences feed the engine's signals.
@@ -315,87 +393,249 @@ class HomeViewModel @Inject constructor(
         pinnedRetryJobs[id] = viewModelScope.launch { runPinnedSearch(pinned) }
     }
 
-    /** Rebuilds the series lane from the current follows and local state. */
-    private suspend fun rebuildSeriesLane() {
+    /** F8.5 (H25): Retry refetches the candidate listings, bypassing the cache. */
+    fun onRetrySeriesLane() {
+        refreshSeriesLane(forceFetch = true)
+    }
+
+    /**
+     * One rebuild job for the series lane. Refresh rules (F8.5 review round,
+     * major 2, and the follow-up lane-races round): a fetch already running
+     * for THIS identity is never cancelled - a partner persisted mid-fetch
+     * re-emits follows and must not restart the lane, and neither does the
+     * collector's TTL path cancel it; a fresh cache for this identity only
+     * re-plans (cancelling a fetch for a DIFFERENT identity the follow flow
+     * moved away from - A -> B -> A must not stick on loading); only an
+     * identity change, a lapsed cache or an explicit Retry refetches.
+     */
+    private fun refreshSeriesLane(forceFetch: Boolean, respectRunning: Boolean = false) {
+        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id })
+        val runningForSameIdentity = seriesLaneJob?.isActive == true &&
+            seriesLaneRunningIdentity == identity
+        val cacheUsable = !forceFetch &&
+            seriesCandidates?.identity == identity &&
+            nowMs() - (seriesCandidates?.fetchedAt ?: 0L) <= SERIES_LANE_TTL_MS
+        when {
+            runningForSameIdentity && (!forceFetch || respectRunning) -> return
+            cacheUsable -> {
+                // A fresh cache plans from itself, superseding a fetch for a
+                // DIFFERENT identity (the follow flow moved away from it).
+                seriesLaneJob?.cancel()
+                seriesLaneRunningIdentity = identity
+                seriesLaneJob = viewModelScope.launch {
+                    rebuildSeriesLane(forceFetch = false)
+                }
+            }
+            else -> {
+                seriesLaneJob?.cancel()
+                seriesLaneRunningIdentity = identity
+                seriesLaneJob = viewModelScope.launch { rebuildSeriesLane(forceFetch) }
+            }
+        }
+    }
+
+    /**
+     * Rebuilds the series lane. The candidate listings are fetched only when
+     * the SERIES follow identities change (partner fields never invalidate
+     * the cache), when the cache's TTL has lapsed, or on an explicit Retry
+     * (F8.5/H25); every other rebuild plans from the cache without network.
+     */
+    private suspend fun rebuildSeriesLane(forceFetch: Boolean) {
         val follows = lastSeriesFollows
         if (follows.isEmpty()) {
+            seriesCandidates = null
             _uiState.update {
                 it.copy(continueSeries = emptyList(), continueSeriesLoading = false, continueSeriesError = false)
             }
             recomputeShelves()
             return
         }
-        _uiState.update { it.copy(continueSeriesLoading = true) }
-        recomputeShelves()
-        val candidates = follows.mapNotNull { follow ->
-            catching {
-                val ownPage = entitySearchRepository.booksFor(
-                    EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
-                )
-                // Review round 4, item 8: an INCOMPLETE page is unknown
-                // ground truth - a next volume planned from it could name a
-                // book the validation never verified. No suggestion from it.
-                if (ownPage.incomplete) return@catching null
-                val ownBooks = ownPage.books
-                // K3 (provider design 4): the verified cross-provider partner
-                // merges into the candidate listing; the planner then finds
-                // the next eligible instalment across sources. Uncertain
-                // matches never merge (SeriesMerge/Matcher rules).
-                val partner = catching {
-                    seriesCrossResolver.resolvePartner(follow)
-                }.getOrNull()
-                val partnerPage = partner?.let { p ->
-                    catching {
-                        entitySearchRepository.booksFor(
-                            EntityRefTarget(
-                                EntityPageKind.SERIES, p.source, p.externalId, p.name,
-                            ),
-                        )
-                    }.getOrNull()
-                }
-                // Review round 5, minor 2: an incomplete page either side is
-                // unknown ground truth - no next-volume suggestion from it.
-                if (partnerPage?.incomplete == true) return@catching null
-                val partnerBooks = partnerPage?.books.orEmpty()
-                val books = SeriesMerge.merge(ownBooks, partnerBooks)
-                if (books.isEmpty()) null
-                else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
-            }.getOrNull()
-        }
-        // Design 4.2 (UNCHANGED by contract): the planner's finished set and
-        // current book key see removed books - a removed finished instalment
-        // IS finished (excluding it would re-plan it as "the next instalment").
-        val finished = playbackRepository.observeContinueListening(includeFinished = true).first()
-            .filter { it.isFinished }
-            .map { ContinueSeriesPlanner.bookKey(it.book) }
-            .toSet()
-        // Work-level marks keyed per recording map back to book identity; work-key
-        // based marks stay on the series page (no book identity to map here).
-        val readElsewhere = seriesRepository.observeWorkStates().first()
-            .mapNotNull { state ->
-                state.workKey
-                    .takeIf { it.startsWith("rec:") }
-                    ?.removePrefix("rec:")
+        val identity = SeriesLaneIdentity(follows.map { it.id })
+        val cached = seriesCandidates
+        val cacheUsable = !forceFetch && cached != null &&
+            cached.identity == identity &&
+            nowMs() - cached.fetchedAt <= SERIES_LANE_TTL_MS
+        val candidates = if (cacheUsable) {
+            cached.candidates
+        } else {
+            _uiState.update { it.copy(continueSeriesLoading = true, continueSeriesError = false) }
+            recomputeShelves()
+            val fetched = fetchCandidates(follows)
+            // F8.5 review round (minor 8 + follow-up minor 1/2): a listing
+            // set that contains failures is never cached - the failing
+            // follow would stay missing until the TTL. The SUCCESSFUL
+            // candidates still plan (one failing follow must not hide every
+            // row), the failed lanes keep the error/Retry affordance, and
+            // the STALE cache (a previous identity, possibly TTL-lapsed) is
+            // dropped so the collector's TTL path neither replans from it
+            // nor force-cancels a running same-identity fetch.
+            seriesCandidates = null
+            if (fetched.failedFollowIds.isEmpty()) {
+                seriesCandidates = CachedSeriesCandidates(identity, nowMs(), fetched.candidates)
+            } else {
+                _uiState.update { it.copy(continueSeriesLoading = false, continueSeriesError = true) }
             }
-            .toSet()
-        val currentKey = playbackRepository.getMostRecentPosition()
-            ?.let { "${it.bookSource.name}:${it.bookId}" }
-        val skipped = settingsRepository.settings.first().skippedSeriesIds.toSet()
+            fetched.candidates
+        }
+        planSeriesLane(candidates, identity)
+    }
+
+    /**
+     * Follows' listings fetch in parallel under a bounded concurrency limit
+     * (F8.5); a failing lane is isolated (its follow contributes no
+     * candidate; the others survive) and reported, so the caller can refuse
+     * to cache a partially failed set (minor 8). A verified-empty listing is
+     * not a failure - it just yields no candidate.
+     */
+    private data class SeriesLaneOutcome(
+        val followId: String,
+        val candidate: ContinueSeriesPlanner.Candidate?,
+        val failed: Boolean,
+    )
+
+    private suspend fun fetchCandidates(
+        follows: List<Follow>,
+    ): SeriesLaneFetch = coroutineScope {
+        val lanes = Semaphore(SERIES_LANE_CONCURRENCY)
+        val outcomes = follows.map { follow ->
+            async {
+                lanes.withPermit {
+                    val result = catching { buildCandidate(follow) }
+                    SeriesLaneOutcome(
+                        followId = follow.id,
+                        candidate = result.getOrNull(),
+                        failed = result.isFailure,
+                    )
+                }
+            }
+        }.awaitAll()
+        SeriesLaneFetch(
+            candidates = outcomes.mapNotNull { it.candidate },
+            failedFollowIds = outcomes.filter { it.failed }.map { it.followId },
+        )
+    }
+    private data class SeriesLaneFetch(
+        val candidates: List<ContinueSeriesPlanner.Candidate>,
+        val failedFollowIds: List<String>,
+    )
+
+    /**
+     * One follow's merged candidate: the provider's own ordered listing plus
+     * the verified partner's, when the partner's source is still enabled
+     * (F8.5). The already-read partner-volume suppression and the
+     * ambiguous-order rule live in [ContinueSeriesPlanner] (B6/K3.5).
+     */
+    private suspend fun buildCandidate(follow: Follow): ContinueSeriesPlanner.Candidate? {
+        val ownPage = entitySearchRepository.booksFor(
+            EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
+        )
+        // Review round 4, item 8 (F6): an INCOMPLETE page is unknown ground
+        // truth - a next volume planned from it could name a book the
+        // validation never verified. No suggestion from it.
+        if (ownPage.incomplete) return null
+        val ownBooks = ownPage.books
+        val partner = catching {
+            seriesCrossResolver.resolvePartner(follow)
+        }.getOrNull()
+            ?.takeIf { partner ->
+                org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                    partner.source,
+                    settingsRepository.settings.first(),
+                )
+            }
+        val partnerPage = partner
+            ?.let { p ->
+                catching {
+                    entitySearchRepository.booksFor(
+                        EntityRefTarget(EntityPageKind.SERIES, p.source, p.externalId, p.name),
+                    )
+                }.getOrNull()
+            }
+        // Review round 5, minor 2 (F6): an incomplete page either side is
+        // unknown ground truth - no next-volume suggestion from it.
+        if (partnerPage?.incomplete == true) return null
+        val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerPage?.books.orEmpty())
+        if (merged.isEmpty()) return null
+        return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged)
+    }
+
+    /** Plans the lane from the given candidates and the freshly read inputs. */
+    private suspend fun planSeriesLane(
+        candidates: List<ContinueSeriesPlanner.Candidate>,
+        identity: SeriesLaneIdentity,
+    ) {
+        // F8.5 review round (minor 6): while a refetch for a NEW identity is
+        // in flight, a cached set for the PREVIOUS one plans nothing - but a
+        // freshly fetched (uncached) set always plans (minor 1: one failing
+        // follow must not hide the successful rows).
+        seriesCandidates?.let { cached ->
+            if (cached.identity != identity) return
+        }
+        val inputs = computePlanInputs()
+        // F8.5 review round (minor 4): a partner source disabled since the
+        // fetch loses its rows at plan time - the enablement gate at fetch
+        // time cannot retroactively cover a cached listing.
+        val enabled = inputs.enabledSourceNames
+        val plannable = candidates.map { candidate ->
+            candidate.copy(
+                books = candidate.books.filter { book ->
+                    book.source == candidate.source || book.source.name in enabled
+                },
+            )
+        }
         val planned = ContinueSeriesPlanner.plan(
-            candidates = candidates,
-            finishedKeys = finished,
-            readElsewhereKeys = readElsewhere,
-            currentBookKey = currentKey,
-            skippedSeriesIds = skipped,
+            candidates = plannable,
+            finishedKeys = inputs.finishedKeys,
+            readElsewhereKeys = inputs.readElsewhereKeys,
+            currentBookKey = inputs.currentUnfinishedKey,
+            skippedSeriesIds = inputs.skippedSeriesIds,
         )
         _uiState.update {
             it.copy(
                 continueSeries = planned,
                 continueSeriesLoading = false,
-                continueSeriesError = candidates.isEmpty(),
+                continueSeriesError = lastSeriesFollows.isNotEmpty() && plannable.isEmpty(),
             )
         }
         recomputeShelves()
+    }
+
+    /** Reads the plan's inputs directly (before the combine collector spoke). */
+    private suspend fun computePlanInputs(): SeriesPlanInputs {
+        val items = playbackRepository.observeContinueListening(includeFinished = true).first()
+        val positions = playbackRepository.observeAllPositions().first()
+        val workStates = seriesRepository.observeWorkStates().first()
+        val settings = settingsRepository.settings.first()
+        return deriveSeriesPlanInputs(items, positions, workStates, settings)
+    }
+
+    /** The plan inputs derived from local state (the B5 distinct key). */
+    private fun deriveSeriesPlanInputs(
+        items: List<ContinueItem>,
+        positions: List<PlaybackPosition>,
+        workStates: List<WorkState>,
+        settings: AppSettings,
+    ): SeriesPlanInputs {
+        val finished = items.filter { it.isFinished }
+            .map { "${it.book.source.name}:${it.book.id}" }
+            .toSet()
+        return SeriesPlanInputs(
+            finishedKeys = finished,
+            currentUnfinishedKey = positions.maxByOrNull { it.updatedAt }
+                ?.let { "${it.bookSource.name}:${it.bookId}" }
+                ?.takeUnless { key -> key in finished },
+            readElsewhereKeys = workStates
+                .mapNotNull { state ->
+                    state.workKey
+                        .takeIf { it.startsWith("rec:") }
+                        ?.removePrefix("rec:")
+                }
+                .toSet(),
+            skippedSeriesIds = settings.skippedSeriesIds.toSet(),
+            // F8.5 review round (minor 4): source enablement is a plan input -
+            // disabling a partner's source replans without its rows.
+            enabledSourceNames = DiscoveryScope.enabledSources(settings).map { it.name }.toSet(),
+        )
     }
 
     /**
@@ -418,14 +658,15 @@ class HomeViewModel @Inject constructor(
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {
             settingsRepository.addSkippedSeriesId(seriesId)
-            rebuildSeriesLane()
+            // F8.5: a skip re-plans from the cached candidates - no refetch.
+            refreshSeriesLane(forceFetch = false)
         }
     }
 
     fun undoSkipSeries(seriesId: String) {
         viewModelScope.launch {
             settingsRepository.removeSkippedSeriesId(seriesId)
-            rebuildSeriesLane()
+            refreshSeriesLane(forceFetch = false)
         }
     }
 
@@ -640,15 +881,17 @@ class HomeViewModel @Inject constructor(
         requestNewReleases()
     }
 
-    fun onRetrySeriesLane() {
-        viewModelScope.launch { rebuildSeriesLane() }
-    }
-
     private companion object {
         /** Browse preview depth for the federated Recently Available lane. */
         const val NEW_RELEASES_PAGE_SIZE = 20
 
         /** Pinned saved-search lane preview depth. */
         const val PINNED_PAGE_SIZE = 10
+
+        /** Series lane candidate listings refetch after this long (F8.5/H25). */
+        const val SERIES_LANE_TTL_MS = 10L * 60 * 1000
+
+        /** Bounded parallel listing fetches per lane rebuild (F8.5/H25). */
+        const val SERIES_LANE_CONCURRENCY = 3
     }
 }

@@ -159,4 +159,174 @@ class ContinueSeriesPlannerTest {
         )
         assertEquals("li1", planned.single().book.id)
     }
+
+    // --- F8.5 (H25/B6, K3.5): cross-source planning rules ---
+
+    private fun labelled(id: String, source: BookSource, position: String) =
+        book(id, source).copy(seriesPosition = position)
+
+    @Test
+    fun aFinishedCurrentBookStillPlansTheSeries() {
+        // F8.5: currentBookKey suppresses only while the book is UNFINISHED.
+        // The listener finished li1 and is "on" it - the series still offers
+        // its next instalment.
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidateS1),
+            finishedKeys = setOf("ABS_SERVER:li1"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = "ABS_SERVER:li1",
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals("li2", planned.single().book.id)
+    }
+
+    @Test
+    fun anUnfinishedCurrentBookSuppressesItsSeries() {
+        // The listener is inside li2 (unfinished): the series stays hidden.
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidateS1),
+            finishedKeys = emptySet(),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = "ABS_SERVER:li2",
+            skippedSeriesIds = emptySet(),
+        )
+        assertTrue(planned.isEmpty())
+    }
+
+    @Test
+    fun bothSidesLabelledPlansAcrossSources() {
+        // Own "1." and "2." finished; the partner's labelled "3." is the
+        // evidenced next instalment across sources.
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(labelled("ak3", BookSource.AKNINGA, "3."))
+        val merged = SeriesMerge.merge(own, partner)
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("SERIES:KNIGAVUHE:kh", name = "Химеролог", source = BookSource.KNIGAVUHE, books = merged)),
+            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals("ak3", planned.single().book.id)
+    }
+
+    @Test
+    fun anUnlabelledPartnerGroupIsNeverGuessedAsTheNext() {
+        // K3.5: the merge is provider-grouped (akniga is unlabelled), the own
+        // section is exhausted - planning the partner's volume 1 would
+        // surface a different narration of an already-read story. No guess.
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(book("ak1", BookSource.AKNINGA)) // no position label
+        val merged = SeriesMerge.merge(own, partner)
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
+            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertTrue("an ambiguous partner order is not guessed", planned.isEmpty())
+    }
+
+    @Test
+    fun providerGroupedMergePlansFromTheOwnSectionFirst() {
+        // Ambiguous ordering, but the OWN section still has an unfinished
+        // instalment: the honest next comes from the own section, never from
+        // the partner group.
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(book("ak1", BookSource.AKNINGA))
+        val merged = SeriesMerge.merge(own, partner)
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
+            finishedKeys = setOf("KNIGAVUHE:kv1"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals("kv2", planned.single().book.id)
+    }
+
+    @Test
+    fun theMergedInterleaveSurvivesASuppressedPartnerVolume() {
+        // F8.5 review round (major 1): own 1., 2., 4. with the partner's
+        // labelled 3. between them - the merged interleave is the evidenced
+        // order, so with 1 and 2 finished the next is the PARTNER's 3, not
+        // own's 4 (own + partner concatenation would skip ak3).
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+            labelled("kv4", BookSource.KNIGAVUHE, "4."),
+        )
+        val partner = listOf(labelled("ak3", BookSource.AKNINGA, "3."))
+        val merged = SeriesMerge.merge(own, partner)
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
+            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals("ak3", planned.single().book.id)
+    }
+
+    @Test
+    fun aPartnerInProgressOffersItsNextVolume() {
+        // F8.5 review round (minor 9): own exhausted, but the listener is
+        // demonstrably progressing in the partner's provider (ak1 read
+        // elsewhere) - the partner's next volume is offered; a cold partner
+        // (nothing read) still gets no guess.
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(
+            book("ak1", BookSource.AKNINGA),
+            book("ak2", BookSource.AKNINGA),
+        )
+        val merged = SeriesMerge.merge(own, partner) // provider-grouped
+        val inputs: (Set<String>) -> List<ContinueSeriesPlanner.Planned> = { readElsewhere ->
+            ContinueSeriesPlanner.plan(
+                listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
+                finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+                readElsewhereKeys = readElsewhere,
+                currentBookKey = null,
+                skippedSeriesIds = emptySet(),
+            )
+        }
+        // Progressing in the partner provider: the next partner volume is offered.
+        assertEquals("ak2", inputs(setOf("AKNINGA:ak1")).single().book.id)
+        // No progress there: still no guess.
+        assertTrue(inputs(emptySet()).isEmpty())
+    }
+
+    @Test
+    fun anUnlabelledPartnerBookIsSuppressedWhenItsLabelMatchesAFinishedOwnVolume() {
+        // B6: a partner volume carrying the SAME position label as a finished
+        // own volume is the already-read story - suppressed before planning.
+        val own = listOf(
+            labelled("kv1", BookSource.KNIGAVUHE, "1."),
+            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(labelled("ak2", BookSource.AKNINGA, "2."))
+        val merged = SeriesMerge.merge(own, partner) // both labelled: interleave
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
+            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        // ak2 carries finished volume 2's label: suppressed; nothing else is
+        // known - no row at all.
+        assertTrue(planned.isEmpty())
+    }
 }

@@ -45,6 +45,7 @@ object SeriesDetailTags {
     const val LOADING = "seriesDetail.loading"
     const val EMPTY = "seriesDetail.empty"
     const val UNSUPPORTED = "seriesDetail.unsupported"
+    const val RETRY = "seriesDetail.retry"
     const val MISSING_SECTION = "seriesDetail.missingSection"
     const val MISSING_ROW = "seriesDetail.missingRow"
     const val FIND_BOOK = "seriesDetail.findBook"
@@ -117,15 +118,27 @@ fun SeriesDetailScreen(
 
             state.loadFailed -> {
                 // F5 review fix 4: a failed listing is a NAMED error, never
-                // an empty series.
-                Text(
-                    text = stringResource(R.string.series_load_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                // an empty series; F8.8 (M48): the error recovers - Retry.
+                Column(
                     modifier = Modifier
+                        .fillMaxSize()
                         .padding(16.dp)
                         .testTag("seriesDetail.loadFailed"),
-                )
+                ) {
+                    Text(
+                        text = stringResource(R.string.series_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(
+                        onClick = viewModel::retry,
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .testTag(SeriesDetailTags.RETRY),
+                    ) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
             }
 
             else -> {

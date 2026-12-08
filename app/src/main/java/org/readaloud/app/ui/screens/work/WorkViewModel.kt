@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.MetadataAvailability
-import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.util.catching
 import javax.inject.Inject

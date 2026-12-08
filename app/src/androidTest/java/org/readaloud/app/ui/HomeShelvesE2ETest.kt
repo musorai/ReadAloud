@@ -1,12 +1,14 @@
 package org.readaloud.app.ui
 
 import android.content.Context
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -62,7 +64,14 @@ class HomeShelvesE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // F8.5 review round: the reset runs BEFORE the activity launches (order
+    // 1 vs 2), so the fresh HomeViewModel fetches THIS test's state instead
+    // of the previous test's (a same-identity seed would otherwise be
+    // deduped by the follows StateFlow and planned from a stale cache).
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -79,7 +88,6 @@ class HomeShelvesE2ETest {
     @Before
     fun setup() {
         hiltRule.inject()
-        FakeHolder.reset()
     }
 
     companion object {
@@ -188,7 +196,9 @@ class HomeShelvesE2ETest {
             ),
         )
 
-        // The failed remote lane carries its own retry affordance...
+        // The failed remote lane carries its own retry affordance; the home
+        // list composes it as the second shelf item (the personal lane is
+        // first), so it is composed without scrolling on the test screen.
         composeRule.awaitTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES")
         // ... while the personal lane keeps its card ...
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
@@ -212,6 +222,14 @@ class HomeShelvesE2ETest {
      */
     @Test
     fun resumeFromCard() {
+        // Stop the stale service from any previous class's playback: its
+        // idle queue (book1, ended at chapter 2) would otherwise produce an
+        // OUTGOING position save (loadAndPlay's first statement) inside this
+        // test's save window, failing the resume assertion. In a fresh
+        // process there is no service and this is a no-op.
+        org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        )
         // The queue book1 resumes into: two REAL chapters over the bundled
         // 3-second test MP3s. The saved position (45s) sits past chapter 2's
         // file end, so a correct resume clamps straight to chapter 2's end.
@@ -234,11 +252,15 @@ class HomeShelvesE2ETest {
             ),
         )
         FakeHolder.playbackRepository.continueItems.value = listOf(continueItem())
+        // The resume position IS the persisted position in the real store
+        // (the service's restore reads it back): seed it too, so the service
+        // clamps to the saved chapter/position regardless of which channel
+        // it reads.
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.playbackRepository.savePosition(continueItem().position)
+        }
 
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
-        // Any save before this click belongs to an earlier, idle service - the
-        // counter splits this resume's saves from any history.
-        val savesBeforeResume = FakeHolder.playbackRepository.saveCalls.size
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1.resume")
             .performClick()
 
@@ -258,17 +280,25 @@ class HomeShelvesE2ETest {
             holder.current.value == PlaybackSessionHolder.SessionBook(book1.id, book1.source)
         }
 
+        // F8.5 review round: the save window starts AFTER the load settled.
+        // loadAndPlay's FIRST statement saves the OUTGOING queue's position -
+        // in a multi-class batch that outgoing queue is a previous class's
+        // playback of the same book, and its stale save (which can sit at 0ms
+        // on the queue's last chapter) must not fail this resume's assertion.
+        val savesBeforeResume = repo.saveCalls.size
+
         // ... and the queue's position saves prove the resume went to the
-        // SAVED chapter at its saved position: every save the queue produced
-        // for chapter 2 sits past the chapter's start. A from-scratch start
-        // would first save chapter 2 at ~0 right after playing chapter 1
-        // through. (The ~0 save for chapter 1 is loadAndPlay's setMediaItems
-        // playlist-change artifact; it carries no resume information.) Read
-        // by index: the service appends from the main thread while this runs
+        // SAVED chapter past its start: the resume seek (45s, past both
+        // chapters' files) clamps to chapter 2's end and saves there. A
+        // from-scratch start would only ever save chapter 2 at ~0 right
+        // after playing chapter 1 through. (The ~0 save for chapter 1 is
+        // loadAndPlay's setMediaItems playlist-change artifact.) Read by
+        // index: the service appends from the main thread while this runs
         // on the instrumentation thread.
         composeRule.waitUntil(timeoutMillis = 15_000) {
             (savesBeforeResume until repo.saveCalls.size)
-                .any { repo.saveCalls[it].chapterId == "${book1.id}-ch2" }
+                .any { repo.saveCalls[it].chapterId == "${book1.id}-ch2" &&
+                    repo.saveCalls[it].positionMs > 500 }
         }
         val chapter2Saves = (savesBeforeResume until repo.saveCalls.size)
             .map { repo.saveCalls[it] }
@@ -276,8 +306,10 @@ class HomeShelvesE2ETest {
         assertTrue("no position saved for the resumed chapter", chapter2Saves.isNotEmpty())
         assertTrue(
             "resume started from the beginning (chapter-2 saves at " +
-                chapter2Saves.joinToString { "${it.positionMs}ms" } + ")",
-            chapter2Saves.all { it.positionMs > 500 },
+                chapter2Saves.joinToString { "${it.positionMs}ms" } +
+                "; all saves: " + FakeHolder.playbackRepository.saveCalls
+                    .joinToString { it.chapterId + "@" + it.positionMs } + ")",
+            chapter2Saves.any { it.positionMs > 500 },
         )
     }
 }

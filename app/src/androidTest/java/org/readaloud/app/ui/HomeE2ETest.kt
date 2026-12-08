@@ -36,10 +36,33 @@ import org.readaloud.app.ui.screens.miniplayer.MiniPlayerTags
 @MediumTest
 class HomeE2ETest {
 
+    companion object {
+        /**
+         * F8.5 review round: `continueListeningLaneResumeOpensPlayer` starts
+         * the REAL PlaybackService; without this teardown the service keeps
+         * saving positions into the shared fakes during the NEXT class's
+         * tests (its lane waits were polluted in the batch run).
+         */
+        @org.junit.AfterClass
+        @JvmStatic
+        fun stopPlaybackService() {
+            org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
+                androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            )
+        }
+    }
+
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // F8.5 review round: the reset runs BEFORE the activity launches (order
+    // 1 vs 2), so the fresh HomeViewModel fetches THIS test's state instead
+    // of the previous test's (a same-identity seed would otherwise be
+    // deduped by the follows StateFlow and planned from a stale cache).
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -51,7 +74,6 @@ class HomeE2ETest {
 
     @Before
     fun setup() {
-        FakeHolder.reset()
     }
 
     private fun seedPosition(book: Book) {
