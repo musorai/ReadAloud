@@ -7,7 +7,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -122,6 +121,11 @@ class LibraryViewModel @Inject constructor(
         copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
             copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT -> R.string.abs_copying
         copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
+        // The re-check round (minor 6): the chapters-missing state is a
+        // copied-family state - its own label, and no Retry (isRetryable
+        // excludes it; the server badge shows the copied glyph).
+        copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED_CHAPTERS_MISSING ->
+            R.string.abs_copied_chapters_missing
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN -> R.string.abs_failed_pending_scan
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN -> R.string.abs_failed_forbidden
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND -> R.string.abs_failed_not_found
@@ -152,66 +156,20 @@ class LibraryViewModel @Inject constructor(
             .map { it.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    init {
-        // M8: the copy's network constraint is fixed at enqueue, so a Wi-Fi
-        // setting change re-enqueues the copies whose work is still ENQUEUED
-        // (never a RUNNING upload) with the new constraint. Consecutive equal
-        // values are skipped; the initial emission only records the baseline.
-        viewModelScope.launch {
-            var previous: Boolean? = null
-            settingsRepository.settings
-                .map { it.absWifiOnly }
-                .distinctUntilChanged()
-                .collect { wifiOnly ->
-                    if (previous != null && previous != wifiOnly) {
-                        reEnqueueWaitingCopies(wifiOnly)
-                    }
-                    previous = wifiOnly
-                }
-        }
-    }
-
-    /**
-     * M8: re-enqueue every COPYING job whose copy work is ENQUEUED (not
-     * RUNNING) with the new network constraint.
-     */
-    private suspend fun reEnqueueWaitingCopies(wifiOnly: Boolean) {
-        val workManager = androidx.work.WorkManager.getInstance(context)
-        serverCopyRepository.observeCopies().first()
-            .filter { it.status == org.readaloud.app.domain.model.CopyStatus.COPYING }
-            .forEach { copy ->
-                val pending = workManager
-                    .getWorkInfosForUniqueWork(
-                        org.readaloud.app.data.download.AbsCopyWorker.workName(copy.bookKey),
-                    ).get()
-                    .filter { !it.state.isFinished }
-                if (pending.isNotEmpty() && pending.all { it.state == androidx.work.WorkInfo.State.ENQUEUED }) {
-                    org.readaloud.app.data.download.AbsCopyWorker.enqueue(
-                        context = context,
-                        bookKey = copy.bookKey,
-                        bookId = copy.bookId,
-                        source = copy.source,
-                        title = copy.title,
-                        author = copy.author,
-                        keepLocal = false,
-                        wifiOnly = wifiOnly,
-                        replace = true,
-                    )
-                }
-            }
-    }
-
     fun retryCopyFor(bookKey: String) {
         copyQueue.value.firstOrNull { it.copy.bookKey == bookKey }?.let { retryCopy(it.copy) }
     }
 
-
-
     fun retryCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         viewModelScope.launch {
             val wifiOnly = settingsRepository.settings.first().absWifiOnly
-            // Retry writes COPYING so the queue shows the job immediately.
-            serverCopyRepository.upsert(copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING))
+            // The re-check round (blocker 1): the marker-protecting mark. A
+            // row that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status
+            // - the enqueue below starts a worker run that READS the row and
+            // goes poll-only, so no Retry can produce a second upload.
+            serverCopyRepository.markCopyingUnlessSent(
+                copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING),
+            )
             org.readaloud.app.data.download.AbsCopyWorker.enqueue(
                 context = context,
                 bookKey = copy.bookKey,
@@ -227,7 +185,22 @@ class LibraryViewModel @Inject constructor(
 
     fun cancelCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         org.readaloud.app.data.download.AbsCopyWorker.cancel(context, copy.bookKey)
-        viewModelScope.launch { serverCopyRepository.delete(copy.bookKey) }
+        viewModelScope.launch {
+            // The re-check round (blocker 2): a marker row survives an
+            // app-requested cancel - deleting an UPLOAD_SENT or
+            // FAILED_PENDING_SCAN row invites a duplicate upload while the
+            // first send may still be scanning. A marker row ends
+            // FAILED_PENDING_SCAN; only a COPYING row is deleted.
+            if (copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
+                copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
+            ) {
+                serverCopyRepository.upsert(
+                    copy.copy(status = org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN),
+                )
+            } else {
+                serverCopyRepository.delete(copy.bookKey)
+            }
+        }
     }
 
     val rows: StateFlow<List<LibraryRow>> =

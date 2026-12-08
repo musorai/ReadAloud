@@ -688,6 +688,29 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
         copies.update { it.filterNot { c -> c.bookKey == bookKey } }
     }
 
+    override suspend fun markCopyingUnlessSent(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+    ): Boolean {
+        // The same marker rule as the Room implementation: UPLOAD_SENT and
+        // FAILED_PENDING_SCAN keep their status (the test graph has no SQL,
+        // so the check-then-write runs on the StateFlow's atomic update).
+        var marked = false
+        copies.update { current ->
+            val existing = current.firstOrNull { it.bookKey == copy.bookKey }
+            if (existing?.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
+                existing?.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
+            ) {
+                current
+            } else {
+                marked = true
+                (current.filterNot { it.bookKey == copy.bookKey } +
+                    copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING))
+                    .sortedBy { it.bookKey }
+            }
+        }
+        return marked
+    }
+
     fun resetAll() {
         copies.value = emptyList()
     }

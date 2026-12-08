@@ -565,9 +565,16 @@ class ChapterDownloadWorker @AssistedInject constructor(
             return
         }
         val settings = settingsRepository.settings.first()
-        serverCopyRepository.upsert(
+        // Blocker 1 (the re-check round): the marker-protecting mark. A row
+        // that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status - the
+        // enqueue below then starts a poll-only attempt (the worker reads
+        // the row first), never a fresh upload of a book whose send may be
+        // scanning.
+        serverCopyRepository.markCopyingUnlessSent(
             ServerCopy("$source:$bookId", status = CopyStatus.COPYING, bookId = bookId, source = source, title = book.title, author = book.author),
         )
+        // Blocker 1 (item 9): a REPLACE of an ENQUEUED poll-only work item is
+        // harmless now - the replacement reads the protected row and polls.
         AbsCopyWorker.enqueue(
             context = context,
             bookKey = "$source:$bookId",

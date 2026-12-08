@@ -407,6 +407,106 @@ class AbsUploadWorkerTest {
     }
 
 
+    @Test
+    fun stagingFetchFailureNeverMarksUploadSentAndTheRetryRedoesTheLookup() {
+        // Major 4 (the re-check round): the UPLOAD_SENT marker is written
+        // immediately BEFORE the upload - AFTER staging. A staging fetch
+        // failure leaves the row COPYING/FAILED (never UPLOAD_SENT: a book
+        // that was never sent must not read as pending on the server), and a
+        // Retry runs a FRESH lookup (and still never uploads).
+        var searchRequests = 0
+        var uploadRequests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") -> {
+                    searchRequests++
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                }
+                request.path!!.startsWith("/audio/") ->
+                    MockResponse().setResponseCode(404)
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedRemoteChapter("c1", 1)
+
+        enqueueCopy()
+        assertEquals("the cap ends the job as FAILED", WorkInfo.State.FAILED, awaitCopyFinished())
+        val row = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals("a staging failure NEVER marks the row UPLOAD_SENT", CopyStatus.FAILED, row.status)
+        assertEquals("nothing was uploaded", 0, uploadRequests)
+        assertTrue("the lookup ran (bounded)", searchRequests >= 3)
+        assertFalse("the terminal failure deletes the staging", stagingDir().exists())
+
+        // The user Retry: a fresh copy - the lookup runs again, still no upload.
+        val searchesBefore = searchRequests
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertTrue("the Retry redoes the lookup", searchRequests > searchesBefore)
+        assertEquals("still nothing uploaded", 0, uploadRequests)
+    }
+
+    @Test
+    fun appCancelDuringUploadKeepsThePendingScanMarker() {
+        // Blocker 2 (the re-check round): an app-requested cancel AFTER the
+        // send must not delete the row - the deleted marker invited a
+        // duplicate upload while the first send may still be scanning. The
+        // marker row ends FAILED_PENDING_SCAN (only a COPYING row is deleted).
+        var uploads = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    // Hold the response open, so the cancel lands mid-send.
+                    MockResponse().setResponseCode(200).setBody("OK")
+                        .setBodyDelay(4, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedDownloadedChapter("c1", 1)
+
+        enqueueCopy()
+        // The marker is written right before the send.
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status != CopyStatus.UPLOAD_SENT) {
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the row never reached UPLOAD_SENT; last " +
+                    FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status)
+            }
+            meetCopyConstraints(AbsCopyWorker.workName(copyKey))
+            android.os.SystemClock.sleep(20)
+        }
+        AbsCopyWorker.cancel(context, copyKey)
+        assertEquals("the cancelled job ends CANCELLED", WorkInfo.State.CANCELLED, awaitCopyFinished())
+        // The row rewrite happens when the worker's coroutine unwinds (its
+        // finally), a moment AFTER the work state flips to CANCELLED.
+        val rowDeadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status != CopyStatus.FAILED_PENDING_SCAN) {
+            if (android.os.SystemClock.elapsedRealtime() > rowDeadline) {
+                throw AssertionError("the cancelled row never ended FAILED_PENDING_SCAN; last " +
+                    FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status)
+            }
+            android.os.SystemClock.sleep(20)
+        }
+        assertEquals(
+            "the cancelled marker row ends FAILED_PENDING_SCAN, NOT deleted",
+            1,
+            FakeHolder.serverCopyRepository.copies.value.size,
+        )
+
+        // A Retry of that row: poll-only - no second upload.
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals("the retry never re-uploads", 1, uploads)
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+    }
+
     // --- M1: the UPLOAD_SENT marker and the bounded scan poll ---
 
     @Test
@@ -592,7 +692,7 @@ class AbsUploadWorkerTest {
             database.bookDao().cacheMetadata(
                 BookEntity(
                     id = bookId, source = akniga, title = title, author = author,
-                    genre = null, description = null, coverUrl = null, durationMs = null,
+                    genre = null, description = null, coverUrl = null, durationMs = 90_000L,
                 ),
             )
             database.chapterDao().cacheChapters(
@@ -603,10 +703,13 @@ class AbsUploadWorkerTest {
                         title = "Part One", audioUrl = server.url("/audio/akniga.mp3").toString(),
                         durationMs = 60_000L, startOffsetMs = 0L,
                     ),
+                    // The LAST chapter's own duration is unknown: its end must
+                    // fall back to the book's ABSOLUTE duration (90s), never
+                    // start + duration (60 + 90 = 150s would run past it).
                     ChapterEntity(
                         id = "cb-ch1", bookId = bookId, bookSource = akniga, position = 2,
                         title = "Part Two", audioUrl = server.url("/audio/akniga.mp3").toString(),
-                        durationMs = 60_000L, startOffsetMs = 60_000L,
+                        durationMs = null, startOffsetMs = 60_000L,
                     ),
                 ),
             )
@@ -675,6 +778,85 @@ class AbsUploadWorkerTest {
         assertFalse("never the raw-array body", body.trimStart().startsWith("["))
         assertTrue("chapter offsets in seconds", body.contains("\"start\":0.0") && body.contains("\"end\":60.0"))
         assertTrue("the second chapter's offset", body.contains("\"start\":60.0"))
+        assertTrue(
+            "the last chapter's end is the book's ABSOLUTE duration",
+            body.contains("\"end\":90.0"),
+        )
+    }
+
+    @Test
+    fun aknigaChaptersPostIOExceptionRetriesBoundedThenFallsBack() {
+        // Minor 7 (the re-check round): an IOException from the chapters post
+        // is a retryable chapters failure INSIDE the bounded loop - it never
+        // escapes to the outer catch (which would reschedule), and the bound
+        // ends COPIED_CHAPTERS_MISSING. The upload itself happened exactly
+        // once.
+        val akniga = BookSource.AKNINGA.name
+        val copyKeyAkniga = "$akniga:$bookId"
+        runBlocking {
+            database.bookDao().cacheMetadata(
+                BookEntity(
+                    id = bookId, source = akniga, title = title, author = author,
+                    genre = null, description = null, coverUrl = null, durationMs = 90_000L,
+                ),
+            )
+            database.chapterDao().cacheChapters(
+                bookId, akniga,
+                listOf(
+                    ChapterEntity(
+                        id = "cb-ch0", bookId = bookId, bookSource = akniga, position = 1,
+                        title = "Part One", audioUrl = server.url("/audio/akniga.mp3").toString(),
+                        durationMs = 90_000L, startOffsetMs = 0L,
+                    ),
+                ),
+            )
+        }
+        var uploads = 0
+        var chapterAttempts = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200)
+                        .setBody(if (uploads == 0) searchJson(null) else searchJson("akniga-item"))
+                request.path!!.startsWith("/audio/") ->
+                    MockResponse().setResponseCode(200).setBody(okioBuffer(ByteArray(16) { 5 }))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                request.path!!.contains("/chapters") -> {
+                    chapterAttempts++
+                    // The server reads the post and dies before answering:
+                    // an IOException inside the bounded loop.
+                    MockResponse()
+                        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = copyKeyAkniga,
+            bookId = bookId,
+            source = akniga,
+            title = title,
+            author = author,
+            keepLocal = false,
+            wifiOnly = false,
+        )
+        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished(AbsCopyWorker.workName(copyKeyAkniga)))
+        assertEquals("the upload happened exactly once", 1, uploads)
+        assertTrue(
+            "the chapters post retried the bounded loop",
+            chapterAttempts >= copyBackoff.chaptersAttempts,
+        )
+        val copy = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals(
+            "the bound ends COPIED_CHAPTERS_MISSING",
+            CopyStatus.COPIED_CHAPTERS_MISSING,
+            copy.status,
+        )
+        assertEquals("akniga-item", copy.itemId)
     }
 
     @Test

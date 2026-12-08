@@ -206,13 +206,6 @@ class AbsCopyWorker @AssistedInject constructor(
                 }
             }
 
-            // M1: the row is marked UPLOAD_SENT BEFORE the request is sent,
-            // so every ambiguity after this point is handled by the lookup
-            // poll and no attempt or user Retry can upload twice.
-            serverCopyRepository.upsert(
-                ServerCopy(bookKey, status = CopyStatus.UPLOAD_SENT, bookId = bookId, source = source, title = title, author = author),
-            )
-
             // Stage and name the upload files. akniga (D3): the book's ONE
             // audio file uploads ONCE (every chapter shares it); other
             // sources upload ONE file per distinct audio URL (chapters
@@ -234,7 +227,11 @@ class AbsCopyWorker @AssistedInject constructor(
                     file = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(first.id)}.audio")
                     val stagedAlready = file.exists() && file.length() > 0
                     if (!stagedAlready && fetchToFile(first.audioUrl, file) == null) {
-                        return@withContext retryOrFail(bookKey, title, author, bookId, source)
+                        val result = retryOrFail(bookKey, title, author, bookId, source)
+                        // A cap-out is a terminal state (the staging goes); a
+                        // retry keeps the staging for the rescheduled attempt.
+                        terminal = runAttemptCount >= MAX_RETRIES
+                        return@withContext result
                     }
                 }
                 files.add(uploadFileName(0, title, first.audioUrl) to file)
@@ -254,12 +251,26 @@ class AbsCopyWorker @AssistedInject constructor(
                         staged = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         val stagedAlready = staged.exists() && staged.length() > 0
                         if (!stagedAlready && fetchToFile(chapter.audioUrl, staged) == null) {
-                            return@withContext retryOrFail(bookKey, title, author, bookId, source)
+                            val result = retryOrFail(bookKey, title, author, bookId, source)
+                            // A cap-out is a terminal state (the staging goes);
+                            // a retry keeps the staging for the rescheduled attempt.
+                            terminal = runAttemptCount >= MAX_RETRIES
+                            return@withContext result
                         }
                     }
                     files.add(uploadFileName(index, chapter.title, chapter.audioUrl) to staged)
                 }
             }
+
+            // M1 (moved on the re-check round): the row is marked UPLOAD_SENT
+            // right before the request is sent - AFTER staging - so a staging
+            // fetch failure or a process death during the fetch never leaves
+            // a book that was never sent marked as pending on the server.
+            // Every ambiguity after this point is handled by the lookup poll
+            // and no attempt or user Retry can upload twice.
+            serverCopyRepository.upsert(
+                ServerCopy(bookKey, status = CopyStatus.UPLOAD_SENT, bookId = bookId, source = source, title = title, author = author),
+            )
 
             // M1: the send. EVERY answer below is handled through the
             // UPLOAD_SENT marker (poll the lookup), never a second upload.
@@ -320,9 +331,13 @@ class AbsCopyWorker @AssistedInject constructor(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: IOException) {
-            retryOrFail(bookKey, title, author, bookId, source)
+            val result = retryOrFail(bookKey, title, author, bookId, source)
+            terminal = runAttemptCount >= MAX_RETRIES
+            return@withContext result
         } catch (e: Exception) {
-            retryOrFail(bookKey, title, author, bookId, source)
+            val result = retryOrFail(bookKey, title, author, bookId, source)
+            terminal = runAttemptCount >= MAX_RETRIES
+            return@withContext result
         } finally {
             // Staging SURVIVES retries (a staged file is reused) and is
             // deleted only in a terminal state or an APP-REQUESTED cancel
@@ -331,16 +346,22 @@ class AbsCopyWorker @AssistedInject constructor(
             // the rescheduled attempt. The row cleanup for an app-requested
             // cancel happens here too (M6).
             withContext(NonCancellable) {
-                // getStopReason() is API 31+: below that Android does not
-                // report stop reasons at all, so no app-cancel cleanup can be
-                // detected (the M3 reschedule cases must still keep the row).
-                val appCancelled = android.os.Build.VERSION.SDK_INT >= 31 &&
-                    stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+                val appCancelled = stopReasonIsAppCancel()
                 if (terminal || appCancelled) {
                     catching { verifiedStagingDir(bookKey).deleteRecursively() }
                 }
                 if (appCancelled) {
-                    catching { serverCopyRepository.delete(bookKey) }
+                    // M6 + the re-check round: deleting an UPLOAD_SENT or
+                    // FAILED_PENDING_SCAN row invites a duplicate upload while
+                    // the first send may still be scanning - a marker row ends
+                    // FAILED_PENDING_SCAN (a Retry turns back into a lookup
+                    // poll). Only a COPYING row is forgotten.
+                    val row = catching { serverCopyRepository.get(bookKey) }.getOrNull()
+                    if (row?.status == CopyStatus.UPLOAD_SENT || row?.status == CopyStatus.FAILED_PENDING_SCAN) {
+                        catching { serverCopyRepository.upsert(row.copy(status = CopyStatus.FAILED_PENDING_SCAN)) }
+                    } else {
+                        catching { serverCopyRepository.delete(bookKey) }
+                    }
                 }
             }
         }
@@ -405,9 +426,16 @@ class AbsCopyWorker @AssistedInject constructor(
         val bookDuration = bookDao.getById(bookId, chapters.firstOrNull()?.bookSource ?: "")?.durationMs
         val body = chapters.map { chapter ->
             val startSec = chapter.startOffsetMs / 1000.0
-            val duration = chapter.durationMs
-                ?: (if (chapter.position == chapters.last().position) bookDuration else null)
-            val endSec = (chapter.startOffsetMs + (duration ?: 0L)) / 1000.0
+            // The re-check round (minor 5): the LAST chapter's end, when its
+            // own duration is unknown, is the BOOK duration - an absolute
+            // end, not start + duration (which would run past the file).
+            val isLast = chapter.position == chapters.last().position
+            val endMs = when {
+                chapter.durationMs != null -> chapter.startOffsetMs + chapter.durationMs
+                isLast && bookDuration != null -> bookDuration
+                else -> chapter.startOffsetMs
+            }
+            val endSec = endMs / 1000.0
             AbsChapterUpload(
                 index = chapter.position - 1,
                 start = startSec,
@@ -417,13 +445,20 @@ class AbsCopyWorker @AssistedInject constructor(
         }
         repeat(backoff.chaptersAttempts) { attempt ->
             if (isStopped) return false
-            val response = absClient.postChapters(itemId, body)
-            when (response.code()) {
-                200 -> {
+            // The re-check round (minor 7): an IOException from the post is a
+            // retryable chapters failure exactly like the 500 - caught and
+            // retried inside the bounded loop, ending COPIED_CHAPTERS_MISSING
+            // after the bound (never a second upload through the outer catch).
+            val response = catching { absClient.postChapters(itemId, body) }.getOrNull()
+            when {
+                response == null -> {
+                    // IOException (or another transport failure): retryable.
+                }
+                response.code() == 200 -> {
                     response.body()?.close()
                     return true
                 }
-                500, 404 -> response.body()?.close()
+                response.code() == 500 || response.code() == 404 -> response.body()?.close()
                 else -> {
                     // Any other code stops the loop (the D3 fallback applies).
                     response.body()?.close()
@@ -436,6 +471,17 @@ class AbsCopyWorker @AssistedInject constructor(
         }
         return false
     }
+
+    /**
+     * The re-check round (minor 8): WorkManager 2.12's `getStopReason()` is a
+     * plain field read - the `@RequiresApi(31)` on it is lint-only metadata
+     * (checked with javap) - and WorkManager itself sets
+     * STOP_REASON_CANCELLED_BY_APP, so the field is read on ALL API levels:
+     * the app-cancel cleanup must work on API 29-30 too.
+     */
+    @android.annotation.SuppressLint("NewApi")
+    private fun stopReasonIsAppCancel(): Boolean =
+        stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
 
     /**
      * The upload part name: `NNN - <sanitized title>.<ext>` (F4.8). NNN is the
@@ -648,7 +694,17 @@ class AbsCopyWorker @AssistedInject constructor(
         if (runAttemptCount < MAX_RETRIES) {
             Result.retry()
         } else {
-            failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+            // The re-check round: a cap-out must never write FAILED over the
+            // UPLOAD_SENT marker - the send may already be on the server
+            // pending its scan, and a FAILED row would invite a duplicate
+            // upload. A marker row ends FAILED_PENDING_SCAN (a Retry turns
+            // back into a lookup poll); only a fresh COPYING row ends FAILED.
+            val row = bookKey?.let { key -> catching { serverCopyRepository.get(key) }.getOrNull() }
+            if (row?.status == CopyStatus.UPLOAD_SENT || row?.status == CopyStatus.FAILED_PENDING_SCAN) {
+                pendingScan(bookKey, title, author, bookId, source)
+            } else {
+                failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+            }
         }
 
     companion object {

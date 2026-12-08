@@ -2,6 +2,7 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +39,15 @@ class BookDetailE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * The copy-to-server flow enqueues real WorkManager work (blocker 1, the
+     * re-check round); the shared test rule provides the test WorkManager
+     * (and tears it down again after every test).
+     */
     @get:Rule(order = 1)
+    val workManagerRule = org.readaloud.app.testing.WorkManagerTestRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     /**
@@ -233,5 +243,46 @@ class BookDetailE2ETest {
         // The label flipped to Resume: the collector saw the saved position
         // without a reload of the detail screen.
         composeRule.onNodeWithTag(BookDetailTags.PLAY).assertTextContains("Resume")
+    }
+    /**
+     * Blocker 1 (the re-check round): "Copy to server" goes through the
+     * REAL onCopyToServer, whose markCopyingUnlessSent must keep a
+     * FAILED_PENDING_SCAN row's marker - the row is NEVER reset to COPYING
+     * (the enqueued attempt reads the row and goes poll-only).
+     */
+    @Test
+    fun copyToServerOnAPendingScanRowKeepsTheMarker() {
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.serverCopyRepository.upsert(
+                org.readaloud.app.domain.model.ServerCopy(
+                    bookKey = "LIBRIVOX:book1",
+                    status = org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN,
+                    bookId = "book1",
+                    source = "LIBRIVOX",
+                    title = "Test Book One",
+                ),
+            )
+            FakeHolder.settingsRepository.state.value =
+                FakeHolder.settingsRepository.state.value.copy(absUrl = "http://10.0.2.2:1/")
+        }
+        openFirstBook()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(BookDetailTags.COPY_SERVER).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(BookDetailTags.COPY_SERVER).performClick()
+        // The marker-protecting mark runs synchronously in the ViewModel
+        // scope: the row keeps its marker (the old unconditional upsert
+        // clobbered it to COPYING here).
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            kotlinx.coroutines.runBlocking {
+                FakeHolder.serverCopyRepository.get("LIBRIVOX:book1") != null
+            }
+        }
+        kotlinx.coroutines.runBlocking {
+            assertEquals(
+                org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN,
+                FakeHolder.serverCopyRepository.get("LIBRIVOX:book1")?.status,
+            )
+        }
     }
 }

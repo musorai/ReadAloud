@@ -246,7 +246,12 @@ class BookDetailViewModel @Inject constructor(
     private suspend fun enqueueCopy(keepLocal: Boolean) {
         val details = _uiState.value.details ?: return
         val settings = settingsRepository.settings.first()
-        serverCopyRepository.upsert(
+        // Blocker 1 (the re-check round): the marker-protecting mark. A row
+        // that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status - the
+        // enqueue below starts a worker run that reads the row and goes
+        // poll-only, so a repeated "Copy to server" taps cannot upload a
+        // duplicate while the first send is still scanning.
+        serverCopyRepository.markCopyingUnlessSent(
             org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
         )
         org.readaloud.app.data.download.AbsCopyWorker.enqueue(
