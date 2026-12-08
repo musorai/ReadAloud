@@ -40,7 +40,11 @@ class RoomServerCopyRepository @Inject constructor(
     private fun ServerCopyEntity.toDomain() = ServerCopy(
         bookKey = bookKey,
         itemId = itemId,
-        status = runCatching { CopyStatus.valueOf(status) }.getOrDefault(CopyStatus.FAILED),
+        status = try {
+            CopyStatus.valueOf(status)
+        } catch (_: IllegalArgumentException) {
+            CopyStatus.FAILED
+        },
         copiedAt = copiedAt,
         bookId = bookId,
         source = source,

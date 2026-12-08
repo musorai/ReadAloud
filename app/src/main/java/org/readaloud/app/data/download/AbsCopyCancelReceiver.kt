@@ -21,7 +21,10 @@ class AbsCopyCancelReceiver : BroadcastReceiver() {
         AbsCopyWorker.cancel(context, bookKey)
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            runCatching { serverCopyRepository.delete(bookKey) }
+            // A suspend repository call with an unknown failure mode: catching
+            // (rule 0.2) captures the failure and still lets the receiver
+            // finish. Nothing cancels this ad-hoc scope.
+            org.readaloud.app.util.catching { serverCopyRepository.delete(bookKey) }
             pendingResult.finish()
         }
     }

@@ -39,6 +39,14 @@ class ShelfListViewModel @Inject constructor(
 
     private var page = 0
 
+    /**
+     * F7.1 (H16): every load belongs to a generation. A newer request
+     * cancels and supersedes the older one, and an older result that still
+     * completes is dropped - it never overwrites fresher state.
+     */
+    private var loadGeneration = 0L
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     init {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
@@ -62,17 +70,22 @@ class ShelfListViewModel @Inject constructor(
 
     private fun loadPage(append: Boolean) {
         val target = if (append) page + 1 else 0
-        viewModelScope.launch {
+        val generation = ++loadGeneration
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update {
                 if (append) it.copy(isLoadingMore = true)
                 else it.copy(loading = true, error = false)
             }
-            runCatching {
+            org.readaloud.app.util.catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(page = target),
                 )
             }
                 .onSuccess { results ->
+                    // Stale result dropped (H16): a superseded load never
+                    // writes, not even a books merge.
+                    if (generation != loadGeneration) return@onSuccess
                     page = target
                     _uiState.update { s ->
                         val merged = if (append) {
@@ -90,6 +103,7 @@ class ShelfListViewModel @Inject constructor(
                     }
                 }
                 .onFailure {
+                    if (generation != loadGeneration) return@onFailure
                     _uiState.update { s ->
                         s.copy(loading = false, isLoadingMore = false, error = !append || s.books.isEmpty())
                     }
