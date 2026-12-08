@@ -26,10 +26,12 @@ interface NotificationPermission {
 
 /**
  * The production decision, exactly what [UpdateNotifier] checked inline
- * before: the POST_NOTIFICATIONS runtime permission on API 33+, AND
- * [NotificationManagerCompat.areNotificationsEnabled] - the Android 10-12
- * system-settings switch, which on 13+ is also false when the listener
- * turned the app's notifications off while the permission stayed granted.
+ * before. Pre-13 it is IDENTICAL to the old behavior: there is no runtime
+ * request, so [NotificationManagerCompat.areNotificationsEnabled] - the
+ * system-settings notifications switch - decides alone. On 13+ it is
+ * EQUIVALENT to the POST_NOTIFICATIONS runtime check: the system toggle
+ * grants and revokes that permission, so the switch and the grant move
+ * together.
  */
 @Singleton
 class AndroidNotificationPermission @Inject constructor(

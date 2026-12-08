@@ -37,9 +37,13 @@ import org.readaloud.app.ui.screens.player.PlayerTags
 
 /**
  * E2E: the Home shelf register rows (docs/e2e-testing.md Phase 11, control
- * matrix). The lanes are the register's "HomeShelvesE2ETest" rows this
- * package owns; the shelf-management and removal rows live in the existing
- * Home/Shelf tests.
+ * matrix) named in REVIEW_REMEDIATION_PLAN task F10.1: sharedCardAcrossLanes,
+ * laneErrorIsolation and resumeFromCard. The class's OTHER register rows
+ * (coldStart, offlineUsable, completionUpdatesShelf, lastPlayedOrder,
+ * filterDoesNotHideHistory, sourceSwitchReloadsLanes, unicodeRtlLongTitle,
+ * accessibleLabels) are written nowhere - the cold-start intent is partially
+ * covered by HomeE2ETest (under different method names); the rest are
+ * uncovered and stay listed for the end-of-program register pass.
  *
  * Playback is started the way the app really does it from a Home card: the
  * resume action fires [org.readaloud.app.service.PlaybackService.startPlayback]
@@ -76,6 +80,23 @@ class HomeShelvesE2ETest {
     fun setup() {
         hiltRule.inject()
         FakeHolder.reset()
+    }
+
+    /**
+     * The resume test leaves the REAL service with a loaded queue. Stop it
+     * here, with the Media3 settle dance, so its final position save and
+     * notification re-assert land inside THIS class instead of a later
+     * class's fakes - and drop the audio the test copied into app storage.
+     */
+    @org.junit.AfterClass
+    fun stopPlaybackServiceAndCleanUp() {
+        org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+        )
+        java.io.File(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>().filesDir,
+            "test-audio",
+        ).deleteRecursively()
     }
 
     /** The personal-lane item for book1, saved at chapter 2. */

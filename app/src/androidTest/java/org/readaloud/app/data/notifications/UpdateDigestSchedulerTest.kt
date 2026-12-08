@@ -22,6 +22,7 @@ import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.UpdateDigest
 import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.FakeHolderResetRule
 import org.readaloud.app.testing.WorkManagerTestRule
 
 /**
@@ -51,23 +52,10 @@ class UpdateDigestSchedulerTest {
 
     /**
      * Review follow-up (a): the fakes reset BEFORE the WorkManager rule
-     * installs its fresh instance. Rules run their statements outermost
-     * first (lowest order first), and `@Before` runs inside them all - so a
-     * plain `@Before` reset ran AFTER the install and left a millisecond
-     * window in which a reschedule coroutine left over from an earlier class
-     * could land in this test's fresh WorkManager. This rule cancels and
-     * joins that scope first; nothing stale can survive into the install.
+     * installs its fresh instance - see [FakeHolderResetRule].
      */
     @get:Rule(order = 1)
-    val resetBeforeWorkManager: org.junit.rules.TestRule =
-        org.junit.rules.TestRule { base, _ ->
-            object : org.junit.runners.model.Statement() {
-                override fun evaluate() {
-                    FakeHolder.reset()
-                    base.evaluate()
-                }
-            }
-        }
+    val resetBeforeWorkManager = FakeHolderResetRule()
 
     @get:Rule(order = 2)
     val workManagerRule = WorkManagerTestRule()

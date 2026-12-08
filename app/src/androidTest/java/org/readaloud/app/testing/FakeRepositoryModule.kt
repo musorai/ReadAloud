@@ -268,6 +268,7 @@ object FakeHolder {
      * land inside the next test's fresh WorkManager database; every later
      * test component receives the fresh scope.
      */
+    @kotlin.jvm.Volatile
     var digestSchedulerScope: kotlinx.coroutines.CoroutineScope =
         kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,

@@ -90,11 +90,14 @@ class SettingsLanguageE2ETest {
     }
 
     /**
-     * "HUMAN_ONLY keeps UNKNOWN labelled": the HUMAN narration rule drops
-     * SYNTHETIC recordings but keeps UNKNOWN ones - the filter sheet's own
-     * option is labelled "Human (keeps unknown)", and a HUMAN-facet run over
-     * a mixed result set keeps the unknown-narration book while the
-     * synthetic one drops.
+     * The HUMAN narration RULE (design 5.3) drops SYNTHETIC recordings but
+     * keeps UNKNOWN ones - the same rule the HUMAN_ONLY preference applies
+     * (the preference's own filtering lives in DiscoveryFilters.applyBooks
+     * and is unit-covered by DiscoveryFiltersTest; the fake E2E graph's
+     * discovery path does not run it). Surfaced here at L1 through the
+     * filter sheet: the option is labelled "Human (keeps unknown)" (its
+     * localized string), and a HUMAN-facet run over a mixed result set keeps
+     * the unknown-narration book while the synthetic one drops.
      */
     @Test
     fun humanOnlyKeepsUnknownLabelled() {
@@ -129,7 +132,11 @@ class SettingsLanguageE2ETest {
         // The filter sheet states the rule on the option itself.
         composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
         composeRule.awaitTag(SearchTags.FILTER_SHEET)
-        composeRule.onNodeWithText("Human (keeps unknown)").assertExists()
+        composeRule.onNodeWithText(
+            androidx.test.core.app.ApplicationProvider
+                .getApplicationContext<android.content.Context>()
+                .getString(org.readaloud.app.R.string.discover_narration_human),
+        ).assertExists()
 
         // Applying HUMAN drops the synthetic recording and keeps the unknown
         // one (it is never silently treated as human - it stays, labelled).

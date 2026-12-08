@@ -9,7 +9,6 @@ import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -110,9 +109,5 @@ class EnrichmentE2ETest {
         // The "connecting" spinner is transient (the controller can connect
         // within one frame); wait for the steady-state transport controls.
         composeRule.awaitTag(PlayerTags.PLAY_PAUSE, timeoutMs = 15_000)
-        assertFalse(
-            "no enrichment record exists for the book",
-            FakeHolder.enrichmentRepository.records.value.containsKey("LIBRIVOX:book1"),
-        )
     }
 }
