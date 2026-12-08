@@ -290,48 +290,54 @@ class LibriVoxBookRepositoryTest {
 
     // --- Review: a slow author query degrades the page to PARTIAL ---
 
-    @Test
-    fun aSlowAuthorQueryDropsTheEnrichmentAndMarksThePagePartial() {
-        // The title query answers at once; the author query stalls FAR beyond
-        // the 1s test budget: the enrichment is dropped and the page is
-        // marked PARTIAL - the whole repository stays inside the federation's
-        // per-source timeout instead of being reported "unavailable".
-        val slowServer = MockWebServer()
-        slowServer.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return when {
-                    request.requestUrl!!.queryParameter("title") != null ->
-                        MockResponse().setBody(twoBooks("first"))
-                            .setHeader("Content-Type", "application/json")
-                    else -> MockResponse().setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
-                        .setBody("""{"books":[]}""")
+    /** Fake API: the title query lands at once; the author query hangs. */
+    private class SlowAuthorApi : LibriVoxApi {
+        var authorCalls = 0
+        var authorCancelled = false
+        override suspend fun getBooks(
+            title: String?, author: String?, genre: String?, id: String?,
+            format: String, extended: Int, coverart: Int, limit: Int,
+            offset: Int, sort_order: String?,
+        ): org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed {
+            if (author != null) {
+                authorCalls++
+                try {
+                    kotlinx.coroutines.delay(60_000)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    authorCancelled = true
+                    throw e
                 }
             }
+            return org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed(
+                books = listOf(
+                    org.readaloud.app.data.remote.librivox.dto.LibriVoxBookDto(
+                        id = "t1", title = "Title Book", language = "English",
+                    ),
+                ),
+            )
         }
-        slowServer.start()
-        try {
-            val json = Json { ignoreUnknownKeys = true }
-            val api = Retrofit.Builder()
-                .baseUrl(slowServer.url("/"))
-                .client(OkHttpClient())
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                .build()
-                .create(LibriVoxApi::class.java)
-            val slowRepo = makeRepository(api, authorBudgetMs = 1_000L)
-            kotlinx.coroutines.runBlocking {
-                val page = slowRepo.search(
-                    SearchQuery(query = "copperfield", source = BookSource.LIBRIVOX, pageSize = 2),
-                )
-                assertTrue("the dropped enrichment is reported", page.partial)
-                assertTrue(page.fullPage)
-            }
-        } finally {
-            try {
-                slowServer.shutdown()
-            } catch (_: java.io.IOException) {
-                // the stalled response's queue can outlive the shutdown budget
-            }
-        }
+    }
+
+    @Test
+    fun aSlowAuthorQueryIsCancelledAtTheBudgetAndMarksThePagePartial() = runTest {
+        // Review A1: withTimeoutOrNull only stops the WAIT - the async author
+        // child must be CANCELLED explicitly, or coroutineScope keeps the
+        // whole search alive until the author call ends (a 30s stall). With
+        // virtual time the search returns AT the budget (~1s), not at the
+        // author's 60s stall.
+        cacheDao.cache.clear()
+        val fakeApi = SlowAuthorApi()
+        val slowRepo = makeRepository(fakeApi, authorBudgetMs = 2_000L)
+        val started = testScheduler.currentTime
+        val page = slowRepo.search(
+            SearchQuery(query = "copperfield", source = BookSource.LIBRIVOX, pageSize = 2),
+        )
+        val elapsed = testScheduler.currentTime - started
+        assertTrue("returned at ~the budget, took ${elapsed}ms virtual", elapsed in 900..2_500)
+        assertTrue("the page is PARTIAL", page.partial)
+        assertTrue("the title books kept showing", page.books.isNotEmpty())
+        assertEquals(1, fakeApi.authorCalls)
+        assertTrue("the author child was cancelled", fakeApi.authorCancelled)
     }
 
     @Test

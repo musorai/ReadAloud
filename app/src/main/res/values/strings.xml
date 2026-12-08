@@ -311,9 +311,11 @@
     <string name="discover_filter_languages">Languages</string>
     <string name="discover_languages_preferred">Preferred</string>
     <string name="discover_languages_all">All languages</string>
-    <string name="discover_partial">%1$d of %2$d sources searched · %3$s unavailable</string>
+    <string name="discover_partial">%1$d of %2$d sources searched</string>
     <string name="source_timed_out_note">%1$s did not respond in time</string>
     <string name="source_unavailable_note">%1$s is unavailable</string>
+    <string name="source_needs_connection_note">%1$s needs a connection</string>
+    <string name="source_rate_limited_note">%1$s is rate limiting requests</string>
     <string name="discover_scope_note">This search is scoped to disabled or unconfigured sources.</string>
     <string name="discover_manage_sources">Manage sources</string>
     <string name="discover_genre_coverage">Genre filtering applies only to sources that support it.</string>

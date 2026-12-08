@@ -120,10 +120,15 @@ object InternetArchiveQuery {
         "(collection:(${AUDIOBOOK_COLLECTIONS.joinToString(" OR ")}) OR " +
             "subject:(audiobooks OR audiobook))"
 
-    /** Negative clauses: items NOT identified as audiobooks (Solr exclusions). */
+    /**
+     * Negative clauses: items NOT identified as audiobooks (Solr exclusions).
+     * Review A6: the AUDIOBOOKS mode's rest tail ALSO excludes podcasts -
+     * Audiobooks = tagged first, then untagged non-podcast audio. The "All
+     * audio" mode keeps everything untagged (podcasts included).
+     */
     fun audiobookRestExclusions(): List<String> =
         AUDIOBOOK_COLLECTIONS.map { "-collection:$it" } +
-            listOf("-subject:audiobooks", "-subject:audiobook")
+            listOf("-subject:audiobooks", "-subject:audiobook", "-subject:podcast")
 
     /** Positive clause: items identified as podcasts. */
     fun podcastClause(): String = "subject:(podcast)"

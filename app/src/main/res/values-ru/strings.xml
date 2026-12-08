@@ -315,9 +315,11 @@
     <string name="discover_filter_languages">Языки</string>
     <string name="discover_languages_preferred">Предпочтительные</string>
     <string name="discover_languages_all">Все языки</string>
-    <string name="discover_partial">Просмотрено %1$d из %2$d источников · недоступно: %3$s</string>
+    <string name="discover_partial">Просмотрено %1$d из %2$d источников</string>
     <string name="source_timed_out_note">%1$s не ответил вовремя</string>
     <string name="source_unavailable_note">%1$s недоступен</string>
+    <string name="source_needs_connection_note">%1$s требует подключения</string>
+    <string name="source_rate_limited_note">%1$s ограничивает частоту запросов</string>
     <string name="discover_scope_note">Поиск ограничен отключёнными или не настроенными источниками.</string>
     <string name="discover_manage_sources">Управление источниками</string>
     <string name="discover_genre_coverage">Фильтр по жанру применяется только к источникам, которые его поддерживают.</string>

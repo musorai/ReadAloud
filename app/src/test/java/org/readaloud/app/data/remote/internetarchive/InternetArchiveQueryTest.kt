@@ -160,14 +160,14 @@ class InternetArchiveQueryTest {
         val exclusions = InternetArchiveQuery.audiobookRestExclusions()
         assertEquals(
             listOf("-collection:librivoxaudio", "-collection:folksoundomy_audiobooks",
-                "-subject:audiobooks", "-subject:audiobook"),
+                "-subject:audiobooks", "-subject:audiobook", "-subject:podcast"),
             exclusions,
         )
         val q = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, exclusions)
         assertEquals(
             "(title:(\"hobbit\") OR creator:(\"hobbit\") OR series:(\"hobbit\")) AND mediatype:audio" +
                 " -collection:librivoxaudio -collection:folksoundomy_audiobooks" +
-                " -subject:audiobooks -subject:audiobook",
+                " -subject:audiobooks -subject:audiobook -subject:podcast",
             q,
         )
     }

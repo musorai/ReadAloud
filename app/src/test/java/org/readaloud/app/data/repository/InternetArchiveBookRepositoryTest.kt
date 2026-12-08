@@ -88,7 +88,9 @@ class InternetArchiveBookRepositoryTest {
                 rowsSeen.add(rows)
                 rawQueries.add(request.path.orEmpty())
                 val page = url.queryParameter("page")!!.toInt()
-                if (failTaggedCount && rows == 1 && q.contains("subject:(audiobooks")) {
+                // Review A5: the count probe is gone - the tagged PAGE
+                // fetch is what fails now (any rows).
+                if (failTaggedCount && q.contains("subject:(audiobooks")) {
                     return MockResponse().setResponseCode(500)
                 }
                 // The indices as the fixture defines them: slices by
@@ -235,8 +237,9 @@ class InternetArchiveBookRepositoryTest {
         assertEquals(listOf("r4", "r5"), page3.books.map { it.id })
         assertFalse("the merged index ends here", page3.fullPage)
         assertNull(page3.nextCursor)
-        // H29: no fetch ever asks for rows beyond the page size.
-        assertEquals(setOf(1, 2), rowsSeen)
+        // H29: no fetch asks for rows beyond the page size - and review A5
+        // removed the rows=1 count probe entirely.
+        assertEquals(setOf(2), rowsSeen)
     }
 
     @Test

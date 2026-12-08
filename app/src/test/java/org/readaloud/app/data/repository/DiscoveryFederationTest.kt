@@ -58,8 +58,11 @@ class DiscoveryFederationTest {
         var searchScript: Map<BookSource, List<org.readaloud.app.domain.model.SourcePage>> = emptyMap()
         /** Review: sources whose search suspends forever (drives TIMED_OUT). */
         var hangSources: Set<BookSource> = emptySet()
+        /** Review A7: per-source virtual delay (ms) before the answer. */
+        var delaySources: Map<BookSource, Long> = emptyMap()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
+            delaySources[query.source]?.let { kotlinx.coroutines.delay(it) }
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             if (query.source in rateLimitedSources) {
@@ -424,6 +427,31 @@ class DiscoveryFederationTest {
             .groupBy({ it.source }, { it.page })
         assertEquals(setOf(0, 5), pagesBySource[BookSource.KNIGAVUHE]?.toSet())
         assertEquals(setOf(0, 1), pagesBySource[BookSource.LIBRIVOX]?.toSet())
+    }
+
+    @Test
+    fun eachSourceRunsOnItsOwnBudgetWithVirtualTime() = runTest {
+        // Review A7: LibriVox answers at virtual 10s - INSIDE its 15s budget,
+        // while IA (default 8s budget) times out at the same moment. One
+        // global budget would have dropped LibriVox's answer.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE")),
+        )
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv1", BookSource.LIBRIVOX)),
+        )
+        books.delaySources = mapOf(BookSource.LIBRIVOX to 10_000L)
+        books.hangSources = setOf(BookSource.INTERNET_ARCHIVE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(
+            SourceStatus.TIMED_OUT,
+            results.outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }.status,
+        )
+        assertEquals(
+            SourceStatus.OK,
+            results.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        assertEquals(listOf("lv1"), results.books.map { it.id })
     }
 
     @Test

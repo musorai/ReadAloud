@@ -162,9 +162,21 @@ class LibriVoxBookRepository internal constructor(
                 val authorBooks = if (authorDeferred != null) {
                     val remaining = searchStartedAt + authorEnrichmentBudgetMs -
                         System.currentTimeMillis() - AUTHOR_ENRICHMENT_MARGIN_MS
-                    withTimeoutOrNull(remaining.coerceAtLeast(MIN_AUTHOR_WAIT_MS)) {
+                    val landed = withTimeoutOrNull(remaining.coerceAtLeast(MIN_AUTHOR_WAIT_MS)) {
                         authorDeferred.await()
-                    } ?: run { partial = true; emptyList() }
+                    }
+                    if (landed == null) {
+                        // Review A1: withTimeoutOrNull only stops the WAIT -
+                        // the async author child keeps running and the outer
+                        // coroutineScope waits for IT. Cancel the call so the
+                        // search returns at the budget (the Retrofit suspend
+                        // call cancels the OkHttp call).
+                        authorDeferred.cancel()
+                        partial = true
+                        emptyList()
+                    } else {
+                        landed
+                    }
                 } else {
                     emptyList()
                 }
@@ -174,18 +186,23 @@ class LibriVoxBookRepository internal constructor(
             }
         }
 
-        searchCacheDao.upsert(
-            SearchCacheEntity(
-                key = cacheKey,
-                source = query.source.name,
-                query = query.query,
-                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
-                    json, books, fullPage,
-                    if (fullPage) (query.page + 1).toString() else null,
+        // Review A2: a PARTIAL page (the author enrichment was dropped) is
+        // never cached - the envelope would serve the incomplete page as a
+        // complete cache hit for the TTL. The next search re-fetches.
+        if (!partial) {
+            searchCacheDao.upsert(
+                SearchCacheEntity(
+                    key = cacheKey,
+                    source = query.source.name,
+                    query = query.query,
+                    resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                        json, books, fullPage,
+                        if (fullPage) (query.page + 1).toString() else null,
+                    ),
+                    cachedAt = System.currentTimeMillis(),
                 ),
-                cachedAt = System.currentTimeMillis(),
             )
-        )
+        }
         return SourcePage(
             books = books.filtered(query.languageOverride),
             fullPage = fullPage,
