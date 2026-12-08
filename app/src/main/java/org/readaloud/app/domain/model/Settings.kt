@@ -115,7 +115,9 @@ data class AppSettings(
     val enabledSources: List<String> = emptyList(),
 ) {
     companion object {
-        const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1024 * 1024 * 1024 // 2 GB
+        // M30: decimal gigabytes, the SAME unit the Settings chips use, so the
+        // default (2 GB) is one of the chips and the chip row reflects it.
+        const val DEFAULT_CACHE_LIMIT_BYTES = 2L * 1_000_000_000 // 2 GB
     }
 }
 

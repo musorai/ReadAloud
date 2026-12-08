@@ -401,21 +401,17 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
     }
 
-    /** Explicit, reversible skip: hides the series row until un-skipped. */
+    /** Explicit, reversible skip: hides the series row until un-skipped (M29: one edit). */
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            if (seriesId !in current) {
-                settingsRepository.setSkippedSeriesIds(current + seriesId)
-            }
+            settingsRepository.addSkippedSeriesId(seriesId)
             rebuildSeriesLane()
         }
     }
 
     fun undoSkipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            settingsRepository.setSkippedSeriesIds(current - seriesId)
+            settingsRepository.removeSkippedSeriesId(seriesId)
             rebuildSeriesLane()
         }
     }
@@ -611,8 +607,9 @@ class HomeViewModel @Inject constructor(
     fun dismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys + key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations((current + key).distinct())
+            // One single-edit repository write (re-check MINOR-6): the old
+            // read-then-write could drop a concurrent dismissal.
+            settingsRepository.addDismissedRecommendation(key)
             recomputeShelves()
         }
     }
@@ -620,8 +617,7 @@ class HomeViewModel @Inject constructor(
     fun undoDismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys - key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations(current - key)
+            settingsRepository.removeDismissedRecommendation(key)
             recomputeShelves()
         }
     }

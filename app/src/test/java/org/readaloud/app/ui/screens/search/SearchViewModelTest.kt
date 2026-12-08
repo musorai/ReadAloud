@@ -101,9 +101,6 @@ class SearchViewModelTest {
         override suspend fun setSkipIntervalSeconds(seconds: Int) = error("unused")
         override suspend fun setCacheLimitBytes(bytes: Long) = error("unused")
         override suspend fun setAutoCleanup(enabled: Boolean) = error("unused")
-        override suspend fun setAbsUrl(url: String) {
-            state.update { it.copy(absUrl = url) }
-        }
         override suspend fun setAbsLibraryId(id: String) = error("unused")
         override suspend fun setAbsFolderId(id: String) = error("unused")
         override suspend fun setAbsWifiOnly(enabled: Boolean) = error("unused")
@@ -115,12 +112,25 @@ class SearchViewModelTest {
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) =
             error("unused")
         override suspend fun setSkippedSeriesIds(ids: List<String>) = error("unused")
-        override suspend fun setDismissedRecommendations(keys: List<String>) = error("unused")
+        override suspend fun addDismissedRecommendation(key: String) = error("unused")
+        override suspend fun removeDismissedRecommendation(key: String) = error("unused")
+        override suspend fun restoreShelfDefaults() = error("unused")
         override suspend fun setEnrichmentEnabled(enabled: Boolean) = error("unused")
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
             state.update { it.copy(expansionDisclosureAccepted = accepted) }
         }
-        override suspend fun setShelfHidden(types: List<String>) = error("unused")
+        override suspend fun setShelfHidden(typeName: String, visible: Boolean) = error("unused")
+        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) = error("unused")
+        override suspend fun addSkippedSeriesId(id: String) = error("unused")
+        override suspend fun removeSkippedSeriesId(id: String) = error("unused")
+        override suspend fun addPreferredLanguage(tag: String) = error("unused")
+        override suspend fun removePreferredLanguage(tag: String) = error("unused")
+        override suspend fun clearPreferredLanguages() = error("unused")
+        override suspend fun clearHiddenShelves() = error("unused")
+        override suspend fun moveShelf(typeName: String, up: Boolean) = error("unused")
+        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = error("unused")
+        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) = error("unused")
+        override suspend fun clearAbsConnection() = error("unused")
         override suspend fun setShelfOrder(types: List<String>) = error("unused")
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = error("unused")
         override suspend fun setMutedUpdateTypes(types: List<String>) = error("unused")

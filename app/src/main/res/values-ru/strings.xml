@@ -135,6 +135,14 @@
     <string name="settings_abs_bad_credentials">Сервер отклонил учётные данные.</string>
     <string name="settings_abs_unreachable">Сервер недоступен.</string>
     <string name="settings_abs_connected">Подключено к %1$s</string>
+    <string name="settings_abs_connecting">Подключение…</string>
+    <string name="settings_abs_disconnected">Отключено.</string>
+    <string name="settings_abs_insecure_pending">Ожидание подтверждения подключения без шифрования.</string>
+    <string name="settings_abs_session_expired">Сессия на сервере истекла. Войдите снова.</string>
+    <string name="settings_abs_sign_in_again">Войти снова</string>
+    <string name="settings_abs_insecure_title">Подключиться без шифрования?</string>
+    <string name="settings_abs_insecure_text">Не удалось подключиться к серверу по защищённому соединению (HTTPS). Можно подключиться без шифрования (HTTP), но тогда пароль будет передан в открытом виде. Делайте это только в доверенной сети.</string>
+    <string name="settings_abs_insecure_confirm">Подключиться без шифрования</string>
     <string name="settings_abs_library">Библиотека</string>
     <string name="settings_abs_pick">Выбрать</string>
     <string name="settings_abs_folder">Папка загрузки</string>

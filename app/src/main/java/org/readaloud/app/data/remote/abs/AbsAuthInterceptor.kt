@@ -17,8 +17,10 @@ class AbsAuthInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val token = tokenHolder.token.value
         val request = chain.request().newBuilder()
-        val absHost = hostHolder.host.value
-        if (!token.isNullOrBlank() && absHost != null && chain.request().url.host == absHost) {
+        // F3.2 (H9): full base-URL match (scheme, host, port, path prefix), not
+        // a bare host comparison — a token must not leak to another port,
+        // another scheme or a same-named path on a foreign host.
+        if (!token.isNullOrBlank() && hostHolder.matches(chain.request().url)) {
             request.header("Authorization", "Bearer $token")
         }
         return chain.proceed(request.build())

@@ -82,21 +82,24 @@ class HomeShelvesE2ETest {
         FakeHolder.reset()
     }
 
-    /**
-     * The resume test leaves the REAL service with a loaded queue. Stop it
-     * here, with the Media3 settle dance, so its final position save and
-     * notification re-assert land inside THIS class instead of a later
-     * class's fakes - and drop the audio the test copied into app storage.
-     */
-    @org.junit.AfterClass
-    fun stopPlaybackServiceAndCleanUp() {
-        org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
-            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
-        )
-        java.io.File(
-            androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>().filesDir,
-            "test-audio",
-        ).deleteRecursively()
+    companion object {
+        /**
+         * The resume test leaves the REAL service with a loaded queue. Stop it
+         * here, with the Media3 settle dance, so its final position save and
+         * notification re-assert land inside THIS class instead of a later
+         * class's fakes - and drop the audio the test copied into app storage.
+         */
+        @JvmStatic
+        @org.junit.AfterClass
+        fun stopPlaybackServiceAndCleanUp() {
+            org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
+                androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            )
+            java.io.File(
+                androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>().filesDir,
+                "test-audio",
+            ).deleteRecursively()
+        }
     }
 
     /** The personal-lane item for book1, saved at chapter 2. */

@@ -53,6 +53,14 @@ interface AbsApi {
     @PATCH
     suspend fun progressUpdate(@Url url: String, @Body body: AbsProgressBatch): Response<ResponseBody>
 
+    /**
+     * D3 (F4.8 prerequisite): the server reads a raw array as `400 Bad Request`;
+     * the chapters must ride in an object body `{"chapters":[...]}` (recorded
+     * live in `app/src/test/fixtures/abs/live/chapters_*.json`).
+     */
+    @POST
+    suspend fun postChapters(@Url url: String, @Body body: AbsChaptersBody): Response<ResponseBody>
+
     @GET
     suspend fun downloadItem(@Url url: String): Response<ResponseBody>
 

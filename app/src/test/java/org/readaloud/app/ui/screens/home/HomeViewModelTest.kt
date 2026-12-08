@@ -132,7 +132,6 @@ class HomeViewModelTest {
         override suspend fun setSkipIntervalSeconds(seconds: Int) = Unit
         override suspend fun setCacheLimitBytes(bytes: Long) = Unit
         override suspend fun setAutoCleanup(enabled: Boolean) = Unit
-        override suspend fun setAbsUrl(url: String) = Unit
         override suspend fun setAbsLibraryId(id: String) = Unit
         override suspend fun setAbsFolderId(id: String) = Unit
         override suspend fun setAbsWifiOnly(enabled: Boolean) = Unit
@@ -143,10 +142,23 @@ class HomeViewModelTest {
         }
         override suspend fun setNarrationPreference(preference: NarrationPreference) = Unit
         override suspend fun setSkippedSeriesIds(ids: List<String>) = Unit
-        override suspend fun setDismissedRecommendations(keys: List<String>) = Unit
+        override suspend fun addDismissedRecommendation(key: String) = Unit
+        override suspend fun removeDismissedRecommendation(key: String) = Unit
+        override suspend fun restoreShelfDefaults() = Unit
         override suspend fun setEnrichmentEnabled(enabled: Boolean) = Unit
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) = Unit
-        override suspend fun setShelfHidden(types: List<String>) = Unit
+        override suspend fun setShelfHidden(typeName: String, visible: Boolean) = Unit
+        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) = Unit
+        override suspend fun addSkippedSeriesId(id: String) = Unit
+        override suspend fun removeSkippedSeriesId(id: String) = Unit
+        override suspend fun addPreferredLanguage(tag: String) = Unit
+        override suspend fun removePreferredLanguage(tag: String) = Unit
+        override suspend fun clearPreferredLanguages() = Unit
+        override suspend fun clearHiddenShelves() = Unit
+        override suspend fun moveShelf(typeName: String, up: Boolean) = Unit
+        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = Unit
+        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) = Unit
+        override suspend fun clearAbsConnection() = Unit
         override suspend fun setShelfOrder(types: List<String>) = Unit
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = Unit
         override suspend fun setMutedUpdateTypes(types: List<String>) = Unit
