@@ -39,6 +39,9 @@ import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.R
 import org.readaloud.app.service.PlaybackService
+import org.readaloud.app.service.sendOneShotPlayBook
+import org.readaloud.app.service.sendPlayBook
+import org.readaloud.app.util.catching
 import java.util.Locale
 import javax.inject.Inject
 
@@ -138,10 +141,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
             // UNFILTERED (listening history is never erased); the list
-            // surfaces filter. This collector is one of the two filtering
-            // list surfaces (the other is the Library rows merge).
-            playbackRepository.observeContinueListening().collect { items ->
-                _uiState.update { it.copy(continueItems = items.filter { it.position.removedAt == null }) }
+            // surfaces filter. ONE collection backs BOTH the continue lane
+            // and the finished-suppression set (F2.8, M18): the JOIN-backed
+            // flow is collected once and fans into both states.
+            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
+                finishedKeys = items.filter { it.isFinished }
+                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
+                    .toSet()
+                _uiState.update {
+                    it.copy(
+                        continueItems = items.filter {
+                            it.position.removedAt == null && !it.isFinished
+                        },
+                    )
+                }
                 recomputeShelves()
             }
         }
@@ -174,15 +187,8 @@ class HomeViewModel @Inject constructor(
         // the language/dismiss preferences feed the engine's signals.
         // Design 4.2 (UNCHANGED by contract): a removed FINISHED book stays
         // finished - the suppression set keeps seeing removed books, else a
-        // removed book would be re-recommended or re-planned.
-        viewModelScope.launch {
-            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
-                finishedKeys = items.filter { it.isFinished }
-                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
-                    .toSet()
-                recomputeShelves()
-            }
-        }
+        // removed book would be re-recommended or re-planned. (Since F2.8 the
+        // finished keys ride in the ONE continue collection above.)
         viewModelScope.launch {
             // Design 4.2 (UNCHANGED by contract): the current-book key sees
             // removed books - a removed book still playing must keep
@@ -752,13 +758,28 @@ class HomeViewModel @Inject constructor(
         val c = controller
         if (c == null || c.mediaItemCount == 0) {
             val pos = state.heroPosition
-            PlaybackService.startPlayback(
-                context = context,
-                bookId = book.id,
-                source = book.source,
-                chapterId = pos?.chapterId,
-                startPositionMs = pos?.positionMs ?: -1L,
-            )
+            // F2.4: the request travels as the PLAY_BOOK session command
+            // through our own controller; without a connection yet, one-shot.
+            viewModelScope.launch {
+                if (c != null) {
+                    catching {
+                        c.sendPlayBook(
+                            bookId = book.id,
+                            source = book.source,
+                            chapterId = pos?.chapterId,
+                            positionMs = pos?.positionMs ?: -1L,
+                        )
+                    }
+                } else {
+                    sendOneShotPlayBook(
+                        context = context,
+                        bookId = book.id,
+                        source = book.source,
+                        chapterId = pos?.chapterId,
+                        positionMs = pos?.positionMs ?: -1L,
+                    )
+                }
+            }
             return
         }
         if (c.isPlaying) c.pause() else c.play()

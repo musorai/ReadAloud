@@ -67,6 +67,9 @@
 
     <!-- Player -->
     <string name="player_not_playing">Not playing</string>
+    <string name="player_error_connection_lost">Connection lost</string>
+    <string name="player_error_playback">Playback failed</string>
+    <string name="player_retry">Retry</string>
     <string name="player_chapter_label">Chapter %1$d of %2$d: %3$s</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>

@@ -18,8 +18,12 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.service.PlaybackErrorHolder
 import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.service.PlaybackSessionHolder
+import org.readaloud.app.service.sendOneShotPlayBook
+import org.readaloud.app.service.sendPlayBook
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /**
@@ -42,6 +46,7 @@ class MiniPlayerViewModel @Inject constructor(
     private val playbackRepository: PlaybackRepository,
     private val bookRepository: BookRepository,
     private val playbackSessionHolder: PlaybackSessionHolder,
+    private val playbackErrorHolder: PlaybackErrorHolder,
 ) : ViewModel() {
 
     data class MiniPlayerState(
@@ -53,6 +58,8 @@ class MiniPlayerViewModel @Inject constructor(
         val isPlaying: Boolean = false,
         val positionMs: Long = 0,
         val durationMs: Long = 0,
+        /** The service's classified error (F2.3); null once recovered/cleared. */
+        val errorKind: PlaybackErrorHolder.Kind? = null,
     )
 
     private val _state = MutableStateFlow(MiniPlayerState())
@@ -96,12 +103,19 @@ class MiniPlayerViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            runCatching {
+            catching {
                 val token = SessionToken(context, android.content.ComponentName(context, PlaybackService::class.java))
                 MediaController.Builder(context, token).buildAsync().await()
             }.onSuccess { c ->
                 controller = c
                 startPositionPolling()
+            }
+        }
+        // F2.3: the mini-player mirrors the service's classified error (the
+        // banner with Retry also lives on the player screen).
+        viewModelScope.launch {
+            playbackErrorHolder.error.collect { error ->
+                _state.update { it.copy(errorKind = error?.kind) }
             }
         }
     }
@@ -135,19 +149,58 @@ class MiniPlayerViewModel @Inject constructor(
             // position - identity and position from the same source (design
             // 4.5: no identity/position mix-ups). Starting playback restores a
             // removed book at the play-start choke point (design 4.4).
+            // F2.4: the request travels as the PLAY_BOOK session command
+            // through our own controller; without a connection yet, one-shot.
             viewModelScope.launch {
                 val pos = playbackRepository.getPosition(bookId, source)
-                PlaybackService.startPlayback(
-                    context = context,
-                    bookId = bookId,
-                    source = source,
-                    chapterId = pos?.chapterId,
-                    startPositionMs = pos?.positionMs ?: -1L,
-                )
+                if (c != null) {
+                    catching {
+                        c.sendPlayBook(
+                            bookId = bookId,
+                            source = source,
+                            chapterId = pos?.chapterId,
+                            positionMs = pos?.positionMs ?: -1L,
+                        )
+                    }
+                } else {
+                    sendOneShotPlayBook(
+                        context = context,
+                        bookId = bookId,
+                        source = source,
+                        chapterId = pos?.chapterId,
+                        positionMs = pos?.positionMs ?: -1L,
+                    )
+                }
             }
             return
         }
         if (c.isPlaying) c.pause() else c.play()
+    }
+
+    /** Retry (F2.3): resume the paused position, or restart the errored book. */
+    fun onRetry() {
+        val error = playbackErrorHolder.error.value
+        playbackErrorHolder.clear()
+        _state.update { it.copy(errorKind = null) }
+        viewModelScope.launch {
+            val c = controller
+            if (c != null && c.mediaItemCount > 0) {
+                // The position survived the pause: prepare and play.
+                catching {
+                    c.prepare()
+                    c.play()
+                }
+            } else if (error?.bookId != null && error.source != null) {
+                val pos = playbackRepository.getPosition(error.bookId, error.source)
+                sendOneShotPlayBook(
+                    context = context,
+                    bookId = error.bookId,
+                    source = error.source,
+                    chapterId = pos?.chapterId,
+                    positionMs = pos?.positionMs ?: -1L,
+                )
+            }
+        }
     }
 
     override fun onCleared() {

@@ -96,11 +96,27 @@ data class Chapter(
     val audioUrl: String,
     val durationMs: Long? = null,
     val startOffsetMs: Long = 0,
+    /**
+     * Local file of a downloaded chapter (review remediation plan F2.1):
+     * network mappers leave it null; the download worker writes it to the
+     * chapter row and `getBookDetails` returns it back through the BookCache
+     * read-back (F1.3). The player prefers it over [audioUrl] when the file
+     * exists.
+     */
+    val localPath: String? = null,
 )
 
 data class BookDetails(
     val book: Book,
     val chapters: List<Chapter>,
+    /**
+     * True when the details came from the local cache rather than the source
+     * (review remediation plan F2.2: the router's offline / failure fallback).
+     * Detail and player surfaces may hint at it; playback treats a cached
+     * chapter list like a fresh one because downloaded chapters carry their
+     * [Chapter.localPath].
+     */
+    val fromCache: Boolean = false,
 )
 
 /**

@@ -1,11 +1,19 @@
 package org.readaloud.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import org.readaloud.app.di.AbsRepository
+import org.readaloud.app.di.AknigaRepository
+import org.readaloud.app.di.InternetArchiveRepository
+import org.readaloud.app.di.KnigavuheRepository
+import org.readaloud.app.di.LibriVoxRepository
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.util.catching
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -13,14 +21,27 @@ import javax.inject.Singleton
  * Routes [BookRepository] calls to the per-source implementation. Bookmarks and
  * cached books live in shared Room tables, so those are source-agnostic and served
  * by either delegate.
+ *
+ * The detail fallback lives HERE, in one place (review remediation plan F2.2,
+ * finding A28 - the per-repository fallbacks were divergent: akniga and
+ * Knigavuhe had none, the ABS catch was bypassed by `AbsUnreachableException`,
+ * and LibriVox/IA skipped `HttpException`). The delegates take the
+ * repositories by interface (source qualifiers in DI), so JVM tests can build
+ * the router.
+ *
+ * - Offline: cached details come back at once, without a network wait.
+ * - Online failure (any non-cancellation cause): cached details with chapters
+ *   stand in, flagged [BookDetails.fromCache]; without a cached fallback the
+ *   original error propagates (a 404 must not masquerade as a cache hit).
  */
 @Singleton
 class BookRepositoryRouter @Inject constructor(
-    private val librivox: LibriVoxBookRepository,
-    private val akniga: AknigaBookRepository,
-    private val audiobookshelf: org.readaloud.app.data.remote.abs.AbsBookRepository,
-    private val internetArchive: InternetArchiveBookRepository,
-    private val knigavuhe: KnigavuheBookRepository,
+    @LibriVoxRepository private val librivox: BookRepository,
+    @AknigaRepository private val akniga: BookRepository,
+    @AbsRepository private val audiobookshelf: BookRepository,
+    @InternetArchiveRepository private val internetArchive: BookRepository,
+    @KnigavuheRepository private val knigavuhe: BookRepository,
+    private val networkMonitor: NetworkMonitor,
 ) : BookRepository {
 
     private fun repo(source: BookSource): BookRepository = when (source) {
@@ -33,8 +54,20 @@ class BookRepositoryRouter @Inject constructor(
 
     override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)
 
-    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
-        repo(source).getBookDetails(bookId, source)
+    override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        if (!networkMonitor.isCurrentlyOnline()) {
+            // Offline: cached details immediately (no timeout wait).
+            return cachedDetails(bookId, source)
+                ?: throw BookUnavailableOfflineException(bookId, source)
+        }
+        return catching { repo(source).getBookDetails(bookId, source) }
+            .getOrElse { error ->
+                cachedDetails(bookId, source)
+                    ?.takeIf { it.chapters.isNotEmpty() }
+                    ?.copy(fromCache = true)
+                    ?: throw error
+            }
+    }
 
     override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
         repo(source).getNewReleases(source, page)
@@ -49,4 +82,16 @@ class BookRepositoryRouter @Inject constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource) =
         librivox.getCachedDetails(bookId, source)
+
+    /**
+     * The shared Room read-back (F1.3): user-owned fields, download state and
+     * the local paths of downloaded chapters ride along. The delegates keep
+     * these rows in shared tables, so any one of them serves the read.
+     */
+    private suspend fun cachedDetails(bookId: String, source: BookSource): BookDetails? =
+        librivox.getCachedDetails(bookId, source)?.copy(fromCache = true)
+
+    /** Offline and nothing cached: an IOException so detail screens map it to the network error kind. */
+    class BookUnavailableOfflineException(bookId: String, source: BookSource) :
+        IOException("Book $bookId (${source.name}) is unavailable offline")
 }

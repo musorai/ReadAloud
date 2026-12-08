@@ -78,6 +78,14 @@ class BookDetailViewModel @Inject constructor(
 
     init {
         load()
+        // F2.6 (H4): the Resume affordance reflects the LATEST position -
+        // a DAO-backed Flow, so returning from the player shows where
+        // playback actually got to, not the position of screen entry.
+        viewModelScope.launch {
+            playbackRepository.observePosition(bookId, source).collect { position ->
+                _uiState.update { it.copy(resumePosition = position) }
+            }
+        }
         viewModelScope.launch {
             bookRepository.getBookmarks().collect { bookmarks ->
                 _uiState.update {
@@ -251,13 +259,12 @@ class BookDetailViewModel @Inject constructor(
                     // Design 4.2 (UNCHANGED by contract): the detail page does
                     // not reflect trash state; playing from it restores the
                     // book (the play-start choke point), so resume info keeps
-                    // seeing removed books.
-                    val position = playbackRepository.getPosition(bookId, source)
+                    // seeing removed books. The resume position itself rides
+                    // in the observePosition collector above (F2.6).
                     _uiState.update {
                         it.copy(
                             status = DetailStatus.Success,
                             details = details,
-                            resumePosition = position,
                         )
                     }
                     lookupEnrichment(details.book)

@@ -4,48 +4,68 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import androidx.core.content.ContextCompat
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
-import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readaloud.app.data.local.RoomBookCache
+import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.data.remote.librivox.LibriVoxApi
+import org.readaloud.app.data.repository.BookRepositoryRouter
+import org.readaloud.app.data.repository.LibriVoxBookRepository
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.service.PlaybackErrorHolder.Kind
 import org.readaloud.app.testing.FakeHolder
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.serialization.json.Json
+import retrofit2.Retrofit
+import okhttp3.MediaType.Companion.toMediaType
+import javax.inject.Inject
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Integration test of the REAL playback pipeline (plan Phase 7, system rows):
- * PlaybackService + ExoPlayer + MediaController against bundled test MP3s
- * served from file:// URLs. This is the closest automated equivalent of the
- * notification/lock-screen media key rows (those route through the same
- * MediaSession; see docs/e2e-testing.md manual register for hardware tests).
+ * Integration test of the REAL playback pipeline (plan Phase 7, system rows;
+ * review remediation plan F2.9): PlaybackService + ExoPlayer + MediaController
+ * against bundled test MP3s (file://) and MockWebServer streams (http://).
  *
- * MediaController must be touched from the thread that created it (main);
- * every controller operation therefore goes through [onMain], which posts to
- * the main looper and blocks the instrumentation thread on a latch (the main
- * thread stays free to process player events).
+ * F2.4: the app-to-service channel is the custom PLAY_BOOK/STOP session
+ * commands through the test's OWN connected controller - the intent actions
+ * are gone. MediaController must be touched from the thread that created it
+ * (main); controller operations go through [onMain], and the command SENDS go
+ * through [sendPlayBook]/[sendStop] which launch (not block) on main, so the
+ * session reply can never deadlock the looper.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -112,13 +132,33 @@ class PlaybackServiceIntegrationTest {
         }
     }
 
-    private fun startService(bookId: String = "playbook", source: BookSource = BookSource.LIBRIVOX) {
-        val intent = Intent(context, PlaybackService::class.java).apply {
-            action = PlaybackService.ACTION_PLAY_BOOK
-            putExtra(PlaybackService.EXTRA_BOOK_ID, bookId)
-            putExtra(PlaybackService.EXTRA_SOURCE, source.name)
+    private fun audioDirFile(name: String): String =
+        File(context.filesDir, "test-audio/$name").absolutePath
+
+    /**
+     * Sends PLAY_BOOK through the given controller (F2.4): launches on main
+     * and suspends - it never BLOCKS the looper, so the session's reply (wherever
+     * it is posted) can always be delivered.
+     */
+    private fun sendPlayBook(
+        bookId: String = "playbook",
+        source: BookSource = BookSource.LIBRIVOX,
+        chapterId: String? = null,
+        positionMs: Long = -1L,
+        playWhenReady: Boolean = true,
+        target: MediaController = controller,
+    ) {
+        sendScope.launch {
+            catchingSend {
+                target.sendPlayBook(bookId, source, chapterId, positionMs, playWhenReady)
+            }
         }
-        ContextCompat.startForegroundService(context, intent)
+    }
+
+    private fun sendStop(target: MediaController = controller) {
+        sendScope.launch {
+            catchingSend { target.sendStop() }
+        }
     }
 
     /**
@@ -128,35 +168,28 @@ class PlaybackServiceIntegrationTest {
      * Why not `mediaItemCount > 0`: the service deliberately stays running
      * between tests (see [releaseController]), so the previous test's queue is
      * still loaded when the next test starts and that condition holds for the
-     * stale queue. The start command is a system round trip (the service start
-     * is delivered by the system, after the test has already posted its own
-     * controller work), so under load it can land while the test is already
-     * issuing player commands, and its `playWhenReady = true` then overrides a
-     * pause the test just sent.
-     *
-     * Two concrete facts make the wait unambiguous:
-     * - `playbackRepository.restoreFromContinue` is the LAST statement of
-     *   `PlaybackService.loadAndPlay`, run after the queue is set and
-     *   `playWhenReady` is made true. A new restore call proves the whole load
-     *   finished, so nothing in the service writes to the player afterwards.
-     *   That restore COUNT is what identifies the queue as THIS test's load:
-     *   the media id cannot tell queues apart, because every LIBRIVOX test
-     *   here builds a queue whose first item is also `playbook-ch1`.
-     * - the media id is therefore only a shape check, and against the FIRST
-     *   item, not the current one. The service starts playing the queue as
-     *   soon as it is set up, so by the time the controller is connected the
-     *   CURRENT item may already be the second chapter; the first item does
-     *   not move.
+     * stale queue. `playbackRepository.restoreFromContinue` is the LAST
+     * statement of `PlaybackService.loadAndPlay`, run after the queue is set
+     * and `playWhenReady` is made true. A new restore call proves the whole
+     * load finished, so nothing in the service writes to the player
+     * afterwards. That restore COUNT identifies the queue as THIS test's load:
+     * the media id cannot tell queues apart, because every LIBRIVOX test here
+     * builds a queue whose first item is also `playbook-ch1`. The media id is
+     * therefore only a shape check, and against the FIRST item, not the
+     * current one.
      */
     private fun startQueue(
         bookId: String = "playbook",
         source: BookSource = BookSource.LIBRIVOX,
         firstChapterId: String = "playbook-ch1",
+        chapterId: String? = null,
+        positionMs: Long = -1L,
     ) {
         val repo = FakeHolder.playbackRepository
         val restoresBefore = repo.restoreCalls.size
-        startService(bookId, source)
-        waitUntil { repo.restoreCalls.size > restoresBefore }
+        // The command channel (F2.4): connect BEFORE the send so the request
+        // has a controller to travel through. Connecting also binds the
+        // service when it is not running.
         controller = connectController(context)
         try {
             // The service deliberately stays alive across the class, so it
@@ -165,7 +198,12 @@ class PlaybackServiceIntegrationTest {
             // track in half the time its comment (and its waits) assume.
             onMain { controller.setPlaybackSpeed(1f) }
             waitUntil { controller.playbackParameters.speed == 1f }
-            waitUntil { controller.getMediaItemAt(0).mediaId == firstChapterId }
+            sendPlayBook(bookId, source, chapterId, positionMs)
+            waitUntil { repo.restoreCalls.size > restoresBefore }
+            // The load finished (restore above); the queue may still be mid-
+            // propagation to this controller, so guard the index access.
+            waitUntil { controller.mediaItemCount > 0 &&
+                controller.getMediaItemAt(0).mediaId == firstChapterId }
         } catch (t: Throwable) {
             releaseController()
             throw t
@@ -206,6 +244,12 @@ class PlaybackServiceIntegrationTest {
         onMain { controller.pause() }
         val listener = listener ?: connectController(context).also { listener = it }
         waitUntil { !listener.playWhenReady && !listener.isPlaying }
+    }
+
+    /** Waits until the service has classified and published an error (F2.3). */
+    private fun awaitPublishedError(timeoutMs: Long = 30_000): PlaybackErrorHolder.PlaybackError {
+        waitUntil(timeoutMs) { FakeHolder.playbackErrorHolder.error.value != null }
+        return FakeHolder.playbackErrorHolder.error.value!!
     }
 
     @Test
@@ -284,7 +328,7 @@ class PlaybackServiceIntegrationTest {
      */
     @Test
     fun aknigaOffsetChaptersClipAtRangeEndsAndAutoAdvance() {
-        val fileA = File(context.filesDir, "test-audio/test-a.mp3").absolutePath
+        val fileA = audioDirFile("test-a.mp3")
         // Both chapters share the 3-second file; ch1 is clipped to 0..2000ms
         FakeHolder.bookRepository.detailsToReturn = BookDetails(
             book = Book(id = "akbook", source = BookSource.AKNINGA, title = "Ak Test", author = "Tester"),
@@ -387,85 +431,567 @@ class PlaybackServiceIntegrationTest {
     }
 
     /**
-     * R1 route (design 4.4 bullet 3): removing the book that is playing right
-     * now does not stop the session; the book sits in the trash with its
-     * position still updating (live progress), and the saves that follow the
-     * removal preserve the removal mark (the R0 invariant, modeled by the
-     * fake's merge). Also proves the holder is set in loadAndPlay.
+     * F2.9 resume request: PLAY_BOOK carries the chapter id and position;
+     * the queue is built with `setMediaItems(items, index, position)` in one
+     * call (F2.5) and playback starts at THAT chapter and position.
      */
     @Test
-    fun removeWhilePlayingKeepsSessionAndSavesPreserveTheMark() {
-        val repo = FakeHolder.playbackRepository
-        val fileA = File(context.filesDir, "test-audio/test-a.mp3").absolutePath
-        val fileB = File(context.filesDir, "test-audio/test-b.mp3").absolutePath
-        // A longer queue (6 chapters over the two ~3s files) so the assertions
-        // below never race the audio ending: the 2-chapter default queue gives
-        // only ~6s of budget, which the connect/save latencies can exhaust.
-        FakeHolder.bookRepository.detailsToReturn = BookDetails(
-            book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
-            chapters = (1..6).map { i ->
-                Chapter(
-                    id = "playbook-ch$i", "playbook", BookSource.LIBRIVOX, i, "Chapter $i",
-                    "file://" + (if (i % 2 == 1) fileA else fileB), 3000,
-                )
-            },
-        )
-        sessionHolder.clear()
-        startQueue()
-        // startQueue waited for THIS test's loadAndPlay to finish (its
-        // restore call), so the holder asserted below was set by it. (The test
-        // graph pins the holder to FakeHolder's global instance - see
-        // FakeRepositoryModule - so the test and the long-lived service share
-        // ONE holder even though Hilt creates a test component per test
-        // method.)
+    fun resumeByChapterIdAndPosition() {
+        startQueue(chapterId = "playbook-ch2", positionMs = 1000)
         try {
-            playFromTheStart()
-
-            // Wait for the first save so the position row exists to be removed.
-            waitUntil(timeoutMs = 15_000) { repo.saveCalls.isNotEmpty() }
-            val savedBeforeRemoval = runBlocking {
-                val stored = repo.getPosition("playbook", BookSource.LIBRIVOX)
-                assertNotNull(stored)
-                repo.removeFromContinue("playbook", BookSource.LIBRIVOX)
-                stored!!
+            waitUntil(timeoutMs = 15_000) {
+                controller.currentMediaItem?.mediaId == "playbook-ch2" &&
+                    controller.currentPosition >= 1000
             }
-            val savesAtRemoval = repo.saveCalls.size
-
-            // The session continues: the queue is intact and playback runs on.
-            assertEquals(6, onMain { controller.mediaItemCount })
-            assertTrue("removal must not stop playback", onMain { controller.isPlaying })
-            // Removal does not touch the session identity.
+            assertEquals("playbook-ch2", onMain { controller.currentMediaItem?.mediaId })
+            val position = onMain { controller.currentPosition }
+            assertTrue("expected position >= 1000ms, was $position", position >= 1000)
             assertEquals(
                 PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX),
                 sessionHolder.current.value,
             )
-
-            // A save after the removal (periodic or transition/ended): the mark
-            // survives and the row keeps being updated - live progress in the
-            // trash (every save stamps a fresh updatedAt).
-            waitUntil(timeoutMs = 15_000) { repo.saveCalls.size > savesAtRemoval }
-            val stored = runBlocking {
-                val after = repo.getPosition("playbook", BookSource.LIBRIVOX)
-                assertNotNull(after)
-                assertNotNull("the save preserved the removal mark", after!!.removedAt)
-                after
-            }
-            assertTrue(
-                "the trash progress is live: expected updatedAt > ${savedBeforeRemoval.updatedAt}," +
-                    " was ${stored.updatedAt}",
-                stored.updatedAt > savedBeforeRemoval.updatedAt,
-            )
-            val trashed = runBlocking { repo.observeTrashed().first { it.isNotEmpty() } }
-            assertTrue(trashed.any { it.bookId == "playbook" && it.removedAt != null })
         } finally {
             releaseController()
         }
     }
 
     /**
+     * F2.3 (D7): a network-class error pauses WITHOUT moving the position and
+     * publishes a retryable NETWORK error. No automatic skipping. The chapter
+     * URL points at a CLOSED port (the server is stopped first): a real
+     * connection failure. (A half-open socket produces PARSING failures from
+     * the container sniffer, which is the decoder/format class, not network.)
+     */
+    @Test
+    fun networkErrorPausesAndKeepsPosition() {
+        MockWebServer().let { server ->
+            server.start()
+            val deadBase = server.url("/").toString()
+            server.shutdown() // the port now refuses connections
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "${deadBase}a.mp3", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${deadBase}b.mp3", 3000),
+                ),
+            )
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue()
+                // The load itself fails to buffer; the service must pause and
+                // publish, not skip.
+                val error = awaitPublishedError()
+                assertEquals(Kind.NETWORK, error.kind)
+                assertTrue("network errors must stay retryable", error.canRetry)
+                waitUntil { !controller.playWhenReady && !controller.isPlaying }
+                assertEquals("no skipping on network errors", "playbook-ch1", onMain { controller.currentMediaItem?.mediaId })
+                val position = onMain { controller.currentPosition }
+                assertTrue("the position must not move: was $position", position == 0L)
+            } finally {
+                releaseController()
+            }
+        }
+    }
+
+    /**
+     * F2.3 (D7): HTTP 403 re-resolves the details ONCE (fresh URLs) and
+     * rebuilds the queue at the same index and position; the rebuild path
+     * never calls restoreFromContinue again (the initial play-start restore
+     * stays the only one).
+     *
+     * Determinism: the FIRST getBookDetails returns chapters whose URL is
+     * permanently 403 (ExoPlayer's own loader retries cannot save it), and
+     * every LATER call returns working file:// URLs - so a resumed playback
+     * proves the rebuild fetched fresh details.
+     */
+    @Test
+    fun http403ReResolvesAndResumesAtTheSamePoint() {
+        MockWebServer().let { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(403)
+            }
+            val base = server.url("/").toString()
+            val bad = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "${base}bad.mp3", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${base}bad.mp3", 3000),
+                ),
+            )
+            val good = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "file://${audioDirFile("test-b.mp3")}", 3000),
+                ),
+            )
+            val swap = SwapDetailsRepository(first = bad, rest = good)
+            FakeHolder.bookRepository.detailsDelegate = swap
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue(chapterId = "playbook-ch1", positionMs = 1000)
+                // The first buffer attempts get the 403; the rebuild re-resolves
+                // (fresh, working URLs) and playback resumes at 1000ms in the
+                // SAME chapter.
+                waitUntil(timeoutMs = 30_000) {
+                    controller.currentMediaItem?.mediaId == "playbook-ch1" &&
+                        controller.currentPosition >= 1000 &&
+                        controller.isPlaying
+                }
+                // getBookDetails ran for the load AND the rebuild (fresh URLs).
+                assertEquals(2, FakeHolder.bookRepository.detailsCalls.size)
+                assertEquals(2, swap.calls.get())
+                // The play-start restore fired exactly once; the rebuild did
+                // not restore again.
+                assertEquals(
+                    1,
+                    FakeHolder.playbackRepository.restoreCalls.count { it == "LIBRIVOX:playbook" },
+                )
+                assertEquals(
+                    PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX),
+                    sessionHolder.current.value,
+                )
+            } finally {
+                FakeHolder.bookRepository.detailsDelegate = null
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /**
+     * F2.3: a book the listener REMOVED mid-play stays removed when its URL
+     * goes stale (403) - the rebuild path neither restores the book nor
+     * touches the session holder. The stale chapter responds 403 after a
+     * delay, so the test can swap in working details while the error is in
+     * flight (the re-resolve must produce fresh, working URLs).
+     */
+    @Test
+    fun removedBookThatHits403StaysRemoved() {
+        MockWebServer().let { server ->
+            server.start()
+            val audio = assetBytes("test-b.mp3")
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse()
+                        .setResponseCode(403)
+                        .setHeadersDelay(2, TimeUnit.SECONDS)
+            }
+            val base = server.url("/").toString()
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${base}b.mp3", 3000),
+                ),
+            )
+            val freshDetails = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "file://${audioDirFile("test-b.mp3")}", 3000),
+                ),
+            )
+            FakeHolder.playbackErrorHolder.clear()
+            val repo = FakeHolder.playbackRepository
+            try {
+                startQueue()
+                playFromTheStart()
+
+                // Remove the book WHILE it is playing (design 4.4 bullet 3).
+                waitUntil(timeoutMs = 15_000) { repo.saveCalls.isNotEmpty() }
+                runBlocking { repo.removeFromContinue("playbook", BookSource.LIBRIVOX) }
+                val restoresAtRemoval = repo.restoreCalls.size
+
+                // Auto-advance into the stale chapter; the 403 (delayed) then
+                // drives the rebuild. Swap in the working details while the
+                // delayed response is in flight. (waitUntil already evaluates
+                // the condition on main; no inner onMain - it would deadlock.)
+                waitUntil(timeoutMs = 25_000) {
+                    controller.currentMediaItem?.mediaId == "playbook-ch2"
+                }
+                FakeHolder.bookRepository.detailsToReturn = freshDetails
+
+                // The rebuild plays on with the fresh URLs.
+                waitUntil(timeoutMs = 25_000) {
+                    controller.isPlaying && controller.currentPosition > 0
+                }
+                assertTrue("the rebuild re-resolved the details", FakeHolder.bookRepository.detailsCalls.size >= 2)
+                assertEquals(
+                    "the rebuild must not restore a removed book",
+                    restoresAtRemoval,
+                    repo.restoreCalls.size,
+                )
+                // The removal mark survived every save since (the trash keeps
+                // live progress; the session keeps playing the removed book).
+                runBlocking {
+                    val stored = repo.getPosition("playbook", BookSource.LIBRIVOX)
+                    assertNotNull(stored)
+                    assertNotNull("a rebuilt book must stay removed", stored!!.removedAt)
+                }
+            } finally {
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /**
+     * F2.3 (D7): decoder/format errors skip the broken chapter, capped at
+     * MAX_CONSECUTIVE_ERRORS - the cap stops playback instead of advancing
+     * into the (good) remainder, and a CONTENT error is published.
+     */
+    @Test
+    fun decoderErrorsSkipAndTheCapStops() {
+        MockWebServer().let { server ->
+            server.start()
+            val garbage = "definitely not an audio container".toByteArray()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "audio/mpeg")
+                        .setBody(garbage.toString(Charsets.ISO_8859_1))
+            }
+            val base = server.url("/").toString()
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+                chapters = listOf(
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "${base}bad1.mp3", 3000),
+                    Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${base}bad2.mp3", 3000),
+                    Chapter("playbook-ch3", "playbook", BookSource.LIBRIVOX, 3, "Chapter Three", "${base}bad3.mp3", 3000),
+                    Chapter("playbook-ch4", "playbook", BookSource.LIBRIVOX, 4, "Chapter Four", "file://${audioDirFile("test-a.mp3")}", 3000),
+                ),
+            )
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue(firstChapterId = "playbook-ch1")
+                // The load sets playWhenReady = true: the parse errors start
+                // immediately, so waiting for isPlaying would race the skips.
+                // bad1 -> skip -> bad2 -> skip -> bad3 -> cap: pause and publish.
+                awaitPublishedError()
+                assertEquals(Kind.CONTENT, FakeHolder.playbackErrorHolder.error.value!!.kind)
+                waitUntil { !controller.playWhenReady && !controller.isPlaying }
+                assertEquals(
+                    "the cap must stop before the good chapter",
+                    "playbook-ch3",
+                    onMain { controller.currentMediaItem?.mediaId },
+                )
+            } finally {
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /**
+     * F2.5 (H3): a book switch saves the OUTGOING book's position (the
+     * pre-switch force save) and never writes 0:00 for the incoming book -
+     * the queue is set with items+index+position in ONE call, and a
+     * playlist-changed transition saves nothing.
+     */
+    @Test
+    fun bookSwitchSavesOutgoingPositionAndNeverZeroForIncoming() {
+        val repo = FakeHolder.playbackRepository
+        startQueue()
+        try {
+            playFromTheStart()
+            pauseAndConfirmOnTheSession()
+            val pausedAt = onMain { controller.currentPosition }
+            // The pause itself saved (onIsPlayingChanged(false)); from here the
+            // player is paused, so only the switch's outgoing save can follow.
+            waitUntil(timeoutMs = 15_000) { hasSaveFor("playbook") }
+            val playbookSavesBeforeSwitch = repo.saveCalls.size
+
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "bookB", source = BookSource.LIBRIVOX, title = "Book B", author = "Tester"),
+                chapters = listOf(
+                    Chapter("bookB-ch1", "bookB", BookSource.LIBRIVOX, 1, "B One", "file://${audioDirFile("test-b.mp3")}", 3000),
+                    Chapter("bookB-ch2", "bookB", BookSource.LIBRIVOX, 2, "B Two", "file://${audioDirFile("test-a.mp3")}", 3000),
+                ),
+            )
+            sendPlayBook(bookId = "bookB", chapterId = "bookB-ch1", positionMs = 1000)
+            waitUntil { hasSaveFor("bookB") }
+
+            // Exactly ONE playbook save followed the switch: the outgoing one.
+            val playbookSaves = repo.saveCalls.filter { it.bookId == "playbook" }
+            assertEquals(
+                "the switch must save the outgoing book exactly once",
+                playbookSavesBeforeSwitch + 1,
+                playbookSaves.size,
+            )
+            assertTrue(
+                "the outgoing save must carry the paused position ($pausedAt), was ${playbookSaves.last().positionMs}",
+                playbookSaves.last().positionMs >= pausedAt - 200,
+            )
+            // The incoming book never gets a 0:00 save on the resumed chapter
+            // (auto-advance into bookB-ch2 legitimately saves a chapter start).
+            assertTrue(
+                repo.saveCalls
+                    .filter { it.bookId == "bookB" && it.chapterId == "bookB-ch1" }
+                    .all { it.positionMs > 0 },
+            )
+        } finally {
+            releaseController()
+        }
+    }
+
+    private fun hasSaveFor(bookId: String): Boolean {
+        val saves = FakeHolder.playbackRepository.saveCalls
+        return (0 until saves.size).any { i -> saves[i].bookId == bookId }
+    }
+
+    /**
+     * F2.5: the exit path saves FIRST and clears the holder AFTER, in one
+     * NonCancellable job - while paused, no periodic save can fake the exit
+     * save, so a new save after STOP is the teardown's.
+     */
+    @Test
+    fun exitSaveLandsBeforeTheHolderClears() {
+        val repo = FakeHolder.playbackRepository
+        startQueue()
+        try {
+            playFromTheStart()
+            // Let playback actually advance, so the paused position is > 0:00
+            // (a pause at 0:00 could not tell a real exit save from a zeroed
+            // one).
+            waitUntil(timeoutMs = 15_000) { controller.currentPosition >= 500 }
+            pauseAndConfirmOnTheSession()
+            // The pause itself saved (onIsPlayingChanged(false)); from here the
+            // player is paused, so only the exit save can follow. The holder
+            // was set by the load and must STILL be set when STOP arrives.
+            waitUntil(timeoutMs = 15_000) { repo.saveCalls.isNotEmpty() }
+            assertEquals(
+                PlaybackSessionHolder.SessionBook("playbook", BookSource.LIBRIVOX),
+                FakeHolder.playbackSessionHolder.current.value,
+            )
+            val savesBeforeStop = repo.saveCalls.size
+            val pausedPosition = onMain { controller.currentPosition }
+
+            sendStop()
+            waitUntil(timeoutMs = 15_000) { FakeHolder.playbackSessionHolder.current.value == null }
+            assertEquals(
+                "exactly the exit save follows the STOP (paused: no periodic saves)",
+                savesBeforeStop + 1,
+                repo.saveCalls.size,
+            )
+            val exitSave = repo.saveCalls.last()
+            assertEquals("playbook", exitSave.bookId)
+            assertTrue(
+                "the exit save must carry the paused position ($pausedPosition), was ${exitSave.positionMs}",
+                exitSave.positionMs >= pausedPosition - 200,
+            )
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
+     * F2.4 (S4/A4): PLAY_BOOK is granted only to THIS app's own controllers.
+     * A single-process instrumented controller always connects as the app's
+     * own package, so the foreign case is asserted against the service's
+     * grant rule directly; the own-package case is additionally proven on the
+     * real wire (every other test here sends PLAY_BOOK over a controller, and
+     * the granted command set is checked below).
+     */
+    @Test
+    fun foreignPackageControllerCannotSendPlayBook() {
+        startQueue()
+        try {
+            val service = PlaybackService.latestInstance
+            assertNotNull("a service instance must be running", service)
+            assertTrue(service!!.grantsAppCommands(context.packageName))
+            assertFalse(service.grantsAppCommands("com.example.foreign"))
+
+            // The own-package controller really holds the custom commands.
+            val commands = onMain { controller.availableSessionCommands }
+            assertTrue(
+                commands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK, Bundle.EMPTY),
+                ),
+            )
+            assertTrue(
+                commands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_STOP, Bundle.EMPTY),
+                ),
+            )
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
+     * F2.1/F2.9 (A3): a DOWNLOADED book plays from file:// while the server
+     * is offline. The details run through the REAL repository chain (router +
+     * LibriVox over MockWebServer + the real BookCache over the pinned test
+     * database), so the local path must survive getBookDetails' read-back.
+     */
+    @Test
+    fun downloadedBookPlaysFromFileWithServerOffline() {
+        MockWebServer().let { server ->
+            server.start()
+            val feed = feedJson(server, bookId = "1111")
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    when {
+                        request.path!!.startsWith("/audiobooks") ->
+                            MockResponse().setResponseCode(200)
+                                .setHeader("Content-Type", "application/json").setBody(feed)
+                        else -> audioResponse(assetBytes("test-a.mp3"))
+                    }
+            }
+            val monitor = ControllableNetworkMonitor(online = true)
+            val database = FakeHolder.database
+            val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+            val api = Retrofit.Builder()
+                .baseUrl(server.url("/"))
+                .client(OkHttpClient())
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(LibriVoxApi::class.java)
+            val realLibrivox = LibriVoxBookRepository(
+                api = api,
+                bookDao = database.bookDao(),
+                chapterDao = database.chapterDao(),
+                bookCache = RoomBookCache(database, database.bookDao(), database.chapterDao()),
+                searchCacheDao = database.searchCacheDao(),
+                networkMonitor = monitor,
+                json = json,
+                settingsRepository = FakeHolder.settingsRepository,
+            )
+            val router = BookRepositoryRouter(
+                realLibrivox,
+                ThrowingBookRepository(),
+                ThrowingBookRepository(),
+                ThrowingBookRepository(),
+                ThrowingBookRepository(),
+                monitor,
+            )
+            FakeHolder.bookRepository.detailsDelegate = router
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                // ONLINE: the real chain fetches, caches, and plays.
+                startQueue(bookId = "1111", firstChapterId = "1111-s1")
+                playFromTheStart()
+                waitUntil { !controller.isPlaying } // 3-second track plays out
+
+                // "Download": the worker's write path, on the same row.
+                runBlocking {
+                    database.chapterDao().updateDownloadStatus(
+                        "1111-s1", true, audioDirFile("test-a.mp3"), System.currentTimeMillis(),
+                    )
+                }
+
+                // OFFLINE: the server dies, the monitor says offline.
+                monitor.online = false
+                server.shutdown()
+                val requestsBefore = -1 // the server cannot answer anymore
+                FakeHolder.playbackErrorHolder.clear()
+
+                sendPlayBook(bookId = "1111", chapterId = "1111-s1", positionMs = 0)
+                waitUntil(timeoutMs = 20_000) {
+                    controller.currentMediaItem?.mediaId == "1111-s1" &&
+                        controller.isPlaying
+                }
+                assertTrue(
+                    "offline playback must publish no error",
+                    FakeHolder.playbackErrorHolder.error.value == null,
+                )
+            } finally {
+                FakeHolder.bookRepository.detailsDelegate = null
+                releaseController()
+                runCatching { server.shutdown() }
+            }
+        }
+    }
+
+    // --- Helpers ---
+
+    private fun assetBytes(name: String): ByteArray {
+        val instrumentationContext =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context
+        return instrumentationContext.assets.open(name).use { it.readBytes() }
+    }
+
+    private fun audioResponse(bytes: ByteArray): MockResponse =
+        MockResponse()
+            .setResponseCode(200)
+            .setHeader("Content-Type", "audio/mpeg")
+            .setBody(okio.Buffer().write(bytes))
+
+    /** Minimal LibriVox feed for the offline-download test; ids match the test's assertions. */
+    private fun feedJson(server: MockWebServer, bookId: String): String {
+        val base = server.url("/").toString()
+        return """
+            {"books":[{
+                "id":"$bookId","title":"Offline Test","language":"English",
+                "totaltimesecs":6,
+                "authors":[{"first_name":"Test","last_name":"Author"}],
+                "genres":[],
+                "sections":[
+                    {"id":"$bookId-s1","section_number":"1","title":"Chapter One",
+                     "listen_url":"${base}a.mp3","playtime":"3","readers":[]},
+                    {"id":"$bookId-s2","section_number":"2","title":"Chapter Two",
+                     "listen_url":"${base}b.mp3","playtime":"3","readers":[]}
+                ]
+            }]}
+        """.trimIndent()
+    }
+
+    /** NetworkMonitor with a mutable online flag (offline-phase tests). */
+    private class ControllableNetworkMonitor(var online: Boolean) : NetworkMonitor {
+        override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+        override fun isCurrentlyOnline(): Boolean = online
+        override fun isOnWifi(): Boolean = true
+    }
+
+    /**
+     * Returns [first] on the first getBookDetails call and [rest] afterwards:
+     * the 403-rebuild test's bad-then-fresh details (the rebuild must observe
+     * fresh URLs; ExoPlayer's own loader retries must not save the load).
+     */
+    private class SwapDetailsRepository(
+        private val first: BookDetails,
+        private val rest: BookDetails,
+    ) : ThrowingBookRepository() {
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+
+        override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+            if (calls.incrementAndGet() == 1) first else rest
+    }
+
+    /** A delegate that always fails: the router's non-LibriVox branches in the offline test. */
+    private open class ThrowingBookRepository : org.readaloud.app.domain.repository.BookRepository {
+        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): List<Book> =
+            throw java.io.IOException("unused in this test")
+
+        override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+            throw java.io.IOException("unused in this test")
+
+        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+            throw java.io.IOException("unused in this test")
+
+        override fun getBookmarks(): kotlinx.coroutines.flow.Flow<List<Book>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+
+        override suspend fun setBookmarked(book: Book, bookmarked: Boolean) = Unit
+
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
+
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = null
+    }
+
+    /** Runs the send on main; failures are swallowed (a dying session is a legal loser). */
+    private suspend fun catchingSend(block: suspend () -> Unit) {
+        org.readaloud.app.util.catching { block() }
+    }
+
+    /**
      * Releases only the controller. The service is deliberately left running
-     * between tests: stopping it per-test races with the next test's startService
-     * (stopSelf is async - a PLAY_BOOK arriving between stopSelf and onDestroy
+     * between tests: stopping it per-test races with the next test's PLAY_BOOK
+     * (stopSelf is async - a request arriving between stopSelf and onDestroy
      * leaves the controller attached to a dying session with an empty queue).
      * Each test's [startQueue] reloads the queue via loadAndPlay, which is
      * idempotent for the same fake book, and waits for that reload before it
@@ -481,6 +1007,10 @@ class PlaybackServiceIntegrationTest {
     companion object {
         private var appContextForTearDown: Context? = null
         private val mainHandler = Handler(Looper.getMainLooper())
+        private var lastController: MediaController? = null
+
+        /** Non-blocking send scope: launches on main, never parks the looper. */
+        private val sendScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
         /** Runs [block] on the main looper and blocks the caller until it completes. */
         private fun <T> onMain(block: () -> T): T {
@@ -524,7 +1054,8 @@ class PlaybackServiceIntegrationTest {
             }
             check(latch.await(20, TimeUnit.SECONDS)) { "controller connection timed out" }
             error[0]?.let { throw it }
-            return holder[0] ?: throw IllegalStateException("controller is null")
+            return holder[0]?.also { lastController = it }
+                ?: throw IllegalStateException("controller is null")
         }
 
         private fun waitUntil(timeoutMs: Long = 20_000, condition: () -> Boolean) {
@@ -533,7 +1064,14 @@ class PlaybackServiceIntegrationTest {
                 if (onMain(condition)) return
                 Thread.sleep(100)
             }
-            assertTrue("condition not met within ${timeoutMs}ms", onMain(condition))
+            val dump = lastController?.let { c ->
+                runCatching {
+                    "controllerConnected=${c.isConnected} items=${c.mediaItemCount}" +
+                        " cur=${c.currentMediaItem?.mediaId} state=${c.playbackState}" +
+                        " playing=${c.isPlaying}"
+                }.getOrDefault("controller gone")
+            } ?: "no controller"
+            assertTrue("condition not met within ${timeoutMs}ms | $dump", onMain(condition))
         }
 
         /**
@@ -542,13 +1080,10 @@ class PlaybackServiceIntegrationTest {
          * is no Hilt component, and a service created now fails its injection,
          * which kills the process.
          *
-         * The stop also has to be timed against Media3. Media3 answers a player
-         * change by re-asserting the foreground service: its notification update
-         * calls startForegroundService() on the service. An update still in flight
-         * when the service has been stopped starts a NEW instance. So the player
-         * is first left paused and Media3's update for that pause is awaited
-         * ([pauseAndLetMedia3Settle]); the service's ACTION_STOP handler then
-         * withdraws the grace period, so nothing re-asserts the service after it.
+         * The stop has to be timed against Media3: the player is first left
+         * paused and Media3's update for that pause is awaited
+         * ([pauseAndLetMedia3Settle]); the STOP command (F2.4) then withdraws
+         * the grace period, so nothing re-asserts the service after it.
          */
         @JvmStatic
         @org.junit.AfterClass
@@ -556,19 +1091,23 @@ class PlaybackServiceIntegrationTest {
             val context = appContextForTearDown ?: return
             appContextForTearDown = null
             if (!serviceIsRunning(context)) return
+            // Best effort: the exit test may have STOPped the service already;
+            // a re-bind here would spawn a service with no Hilt component that
+            // can never play. Whatever fails below, do not fail the class.
             runCatching {
                 val controller = connectController(context)
                 try {
+                    if (onMain { controller.mediaItemCount == 0 }) return
                     pauseAndLetMedia3Settle(context, controller)
+                    sendScope.launch { org.readaloud.app.util.catching { controller.sendStop() } }
+                    val deadline = System.currentTimeMillis() + 10_000
+                    while (System.currentTimeMillis() < deadline && serviceIsRunning(context)) {
+                        Thread.sleep(100)
+                    }
                 } finally {
                     runCatching { onMain { controller.release() } }
                 }
             }
-            val stopIntent = Intent(context, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_STOP
-            }
-            context.startService(stopIntent)
-            context.stopService(stopIntent)
         }
 
         /**

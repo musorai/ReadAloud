@@ -2,7 +2,6 @@ package org.readaloud.app.data.repository
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -193,20 +192,12 @@ class InternetArchiveBookRepository @Inject constructor(
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         require(source == BookSource.INTERNET_ARCHIVE) { "InternetArchiveBookRepository cannot load $source" }
-        if (networkMonitor.isCurrentlyOnline()) {
-            try {
-                val details = api.metadata(bookId).toBookDetails()
-                // Cache and return the persisted rows (F1.3): user-owned
-                // fields and download state survive the re-cache.
-                return bookCache.cache(details.book, details.chapters)
-            } catch (e: IOException) {
-                // fall through to cache
-            }
-        }
-        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            ?: throw InternetArchiveBookNotfoundException(bookId)
-        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
-        return BookDetails(book = cachedBook, chapters = cachedChapters)
+
+        // No offline fallback here (review remediation plan F2.2, A28): the
+        // router owns the single fallback. Cache and return the persisted rows
+        // (F1.3): user-owned fields, download state and local paths survive.
+        val details = api.metadata(bookId).toBookDetails()
+        return bookCache.cache(details.book, details.chapters)
     }
 
     override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {

@@ -59,21 +59,15 @@ class AbsBookRepository @Inject constructor(
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
-        try {
-            val item = client.item(bookId)
-            val details = BookDetails(book = toBook(item), chapters = toChapters(item))
-            // Cache and return the persisted rows (F1.3): user-owned fields and
-            // download state survive the re-cache.
-            val persisted = bookCache.cache(details.book, details.chapters)
-            recordSeriesMembership(item)
-            return persisted
-        } catch (e: IOException) {
-            // Offline fallback: cached book + chapters (downloaded files)
-        }
-        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            ?: throw BookNotfoundException(bookId)
-        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
-        return BookDetails(book = cachedBook, chapters = cachedChapters)
+        // No offline fallback here (review remediation plan F2.2, A28): the
+        // old catch never saw `AbsUnreachableException` anyway; the router's
+        // single fallback now covers it. Cache and return the persisted rows
+        // (F1.3): user-owned fields, download state and local paths survive.
+        val item = client.item(bookId)
+        val details = BookDetails(book = toBook(item), chapters = toChapters(item))
+        val persisted = bookCache.cache(details.book, details.chapters)
+        recordSeriesMembership(item)
+        return persisted
     }
 
     override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =

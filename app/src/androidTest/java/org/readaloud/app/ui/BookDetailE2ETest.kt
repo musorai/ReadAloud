@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +15,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlinx.coroutines.runBlocking
 import org.readaloud.app.MainActivity
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.testing.FakeHolder
@@ -140,5 +145,58 @@ class BookDetailE2ETest {
         openFirstBook()
         composeRule.awaitTag(BookDetailTags.ENRICHMENT)
         composeRule.onNodeWithText("Work OL40762735W · first published 1915 · via openlibrary").assertExists()
+    }
+
+    /**
+     * F2.6 (H4): Resume reflects the LATEST position after Player -> back.
+     * The service saves while playing (the transition into the next chapter
+     * saves the chapter start; the queue end saves the final position), the
+     * detail's observePosition collector picks it up, and the button flips
+     * from "Play" to "Resume".
+     */
+    @Test
+    fun resumeReflectsTheLatestPositionAfterReturningFromThePlayer() {
+        // Real bundled audio: the position must actually advance so a save lands.
+        val instrumentationContext =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val audioDir = java.io.File(context.filesDir, "test-audio")
+        audioDir.mkdirs()
+        instrumentationContext.assets.open("test-a.mp3").use { input ->
+            java.io.File(audioDir, "test-a.mp3").outputStream().use { input.copyTo(it) }
+        }
+        instrumentationContext.assets.open("test-b.mp3").use { input ->
+            java.io.File(audioDir, "test-b.mp3").outputStream().use { input.copyTo(it) }
+        }
+        val fileA = java.io.File(audioDir, "test-a.mp3").absolutePath
+        val fileB = java.io.File(audioDir, "test-b.mp3").absolutePath
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = Book(id = "book1", source = BookSource.LIBRIVOX, title = "Test Book One", author = "Author A"),
+            chapters = listOf(
+                Chapter("book1-ch1", "book1", BookSource.LIBRIVOX, 1, "Chapter One", "file://$fileA", 3000),
+                Chapter("book1-ch2", "book1", BookSource.LIBRIVOX, 2, "Chapter Two", "file://$fileB", 3000),
+            ),
+        )
+
+        openFirstBook()
+        // Fresh book: the primary (tagged) button says Play, not Resume. The
+        // text is asserted on the TAGGED node: other "Play" buttons (other
+        // recordings) exist on the screen.
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).assertTextContains("Play")
+
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE, timeoutMs = 15_000)
+
+        // The service persists progress into the fake repository; the FIRST
+        // save proves a position row now exists to collect.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            FakeHolder.playbackRepository.saveCalls.isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.BACK).performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        // The label flipped to Resume: the collector saw the saved position
+        // without a reload of the detail screen.
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).assertTextContains("Resume")
     }
 }

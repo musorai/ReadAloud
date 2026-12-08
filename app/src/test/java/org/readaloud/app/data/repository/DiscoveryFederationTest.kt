@@ -129,6 +129,7 @@ class DiscoveryFederationTest {
             org.readaloud.app.domain.model.PlaybackPosition? = positions
             .filter { it.removedAt == null }
             .maxByOrNull { it.updatedAt }
+        override suspend fun touchLastPlayed(bookId: String, source: BookSource) {}
     }
 
     private val onlineMonitor = object : NetworkMonitor {

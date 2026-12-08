@@ -67,6 +67,17 @@ class FakeBookRepository : BookRepository {
     val bookmarkedBooks = MutableStateFlow<List<Book>>(emptyList())
     var searchResults: List<Book> = books
     var detailsToReturn: BookDetails? = null
+
+    /** Every getBookDetails call, in order - the F2.3 rebuild assertions count them. */
+    val detailsCalls = mutableListOf<String>()
+
+    /**
+     * Optional FULL delegation slot for getBookDetails (review remediation
+     * plan F2.9): the offline-download E2E runs the REAL router + LibriVox
+     * repository over MockWebServer through this slot; the fake stays only
+     * the injection point the service is wired to.
+     */
+    var detailsDelegate: BookRepository? = null
     var throwOnSearch: Exception? = null
     var throwOnDetails: Exception? = null
     var lastSearchQuery: SearchQuery? = null
@@ -141,6 +152,8 @@ class FakeBookRepository : BookRepository {
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        detailsCalls.add("$source:$bookId")
+        detailsDelegate?.let { return it.getBookDetails(bookId, source) }
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getBookDetails(bookId, source) }
         }
@@ -323,6 +336,13 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun getMostRecentActivePosition(): PlaybackPosition? =
         positionsState.value.values.filter { it.removedAt == null }.maxByOrNull { it.updatedAt }
+
+    /** No-op in the fake: the stamp never feeds a UI assertion. */
+    override suspend fun touchLastPlayed(bookId: String, source: BookSource) {
+        touchCalls.add("$source:$bookId")
+    }
+
+    val touchCalls = mutableListOf<String>()
 }
 
 class FakeDownloadRepository : DownloadRepository {
