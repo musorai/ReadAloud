@@ -188,9 +188,7 @@ class AbsClient @Inject constructor(
     ): AbsItemsResponse = withAuthRetry { base ->
         // The server reads `desc` ('1'/'0'), NOT `sortDesc`; sending sortDesc is
         // silently ignored and the sort direction stays ascending (v0.0.13 fix).
-        // `filter` uses the server's dot syntax (verified 2026-12-06):
-        // filter=authors.<id>, series.<id>, narrators.<name>, genres.<genre>.
-        val filterPart = if (filter != null) "&filter=${filter.encodeUrlComponent()}" else ""
+        val filterPart = if (filter != null) "&filter=${filter.encodedFilterValue()}" else ""
         api.items(
             base + "api/libraries/$libraryId/items?limit=$limit&page=$page&sort=$sort&desc=${if (sortDesc) 1 else 0}$filterPart",
         )
@@ -200,8 +198,16 @@ class AbsClient @Inject constructor(
         api.search(base + "api/libraries/$libraryId/search?q=${query.encodeUrlComponent()}")
     }
 
+    /**
+     * C6: `?expanded=1` is REQUIRED. Without it ABS 2.38 omits `media.tracks`
+     * entirely (only `media.audioFiles` stays), and a tracks-only reader saw
+     * every book as one chapter at file/0, so playback failed. The expanded
+     * response carries tracks with `startOffset`/`duration`/`ino` (recorded in
+     * `app/src/test/fixtures/abs/live/item_*_expanded.json`); `media.chapters`
+     * is present in both shapes for later use (F3.7).
+     */
     suspend fun item(itemId: String): AbsItem = withAuthRetry { base ->
-        api.item(base + "api/items/$itemId")
+        api.item(base + "api/items/$itemId?expanded=1")
     }
 
     /**
@@ -256,6 +262,42 @@ class AbsClient @Inject constructor(
 
     suspend fun downloadItem(itemId: String): Response<ResponseBody> = withAuthRetry { base ->
         api.downloadItem(base + "api/items/$itemId/download")
+    }
+
+    /**
+     * D3 (F4.8 prerequisite, no worker changes here): writes the item's
+     * chapter list. The body MUST be `{"chapters":[{index,start,end,title}]}`
+     * (start/end in seconds) — a raw array answers `400 Bad Request` — and a
+     * success answers `200 {"success":true,"updated":true}`. Returns the raw
+     * [Response] so the copy worker can map status codes (F4.8).
+     */
+    suspend fun postChapters(itemId: String, chapters: List<AbsChapterUpload>): Response<ResponseBody> =
+        withAuthRetry { base ->
+            api.postChapters(base + "api/items/$itemId/chapters", AbsChaptersBody(chapters))
+        }
+
+    /**
+     * F4.8 prerequisite: the pre-upload "already on your server" lookup.
+     * MANDATORY before an upload, because ABS 2.38 answers a duplicate upload
+     * with `200 "OK"` and APPENDS the files to the existing item on the next
+     * scan (fixtures `upload_duplicate_title_author.json`); there is no 409 to
+     * react to. The server-side match runs over the library search envelope
+     * (`/api/libraries/:id/search`), then title (+ author, when given) are
+     * matched case-insensitively client-side. `null` = not on the server.
+     */
+    suspend fun findItemByTitleAuthor(libraryId: String, title: String, author: String): AbsItem? {
+        val wantedTitle = title.trim().lowercase()
+        if (wantedTitle.isEmpty()) return null
+        val wantedAuthor = author.trim().lowercase()
+        return search(libraryId, title).book
+            .map { it.libraryItem }
+            .firstOrNull { item ->
+                val meta = item.media?.metadata ?: item.mediaMetadata
+                val titleMatches = meta?.title?.trim()?.lowercase() == wantedTitle
+                val authorMatches = wantedAuthor.isEmpty() ||
+                    meta?.authorName?.trim()?.lowercase() == wantedAuthor
+                titleMatches && authorMatches
+            }
     }
 
     suspend fun upload(
@@ -347,5 +389,26 @@ class AbsClient @Inject constructor(
 
     private companion object {
         fun String.encodeUrlComponent(): String = java.net.URLEncoder.encode(this, "UTF-8")
+
+        /**
+         * H7 (F3.5): the items filter value must be BASE64-encoded, then
+         * URL-encoded. Recorded live against ABS 2.38.0 (fixtures in
+         * `app/src/test/fixtures/abs/live/`, README section a): a RAW value in
+         * `filter=<group>.<value>` matches nothing in every group (authors,
+         * series, narrators, genres), and a raw Cyrillic value CRASHES the
+         * server process (SQLite "unrecognized token"). The base64 value with
+         * its `=` padding must also be URL-encoded. The `group` prefix before
+         * the first dot stays verbatim; only the value is encoded:
+         * `authors.<id>` -> `authors.MThhNWEy...`, `narrators.<name>` ->
+         * `narrators.TWFyY3VzIFJlZWQ%3D`.
+         */
+        fun String.encodedFilterValue(): String {
+            val dot = indexOf('.')
+            if (dot < 0) return encodeUrlComponent()
+            val group = substring(0, dot)
+            val value = substring(dot + 1)
+            val base64 = java.util.Base64.getEncoder().encodeToString(value.toByteArray(Charsets.UTF_8))
+            return "$group.${base64.encodeUrlComponent()}"
+        }
     }
 }

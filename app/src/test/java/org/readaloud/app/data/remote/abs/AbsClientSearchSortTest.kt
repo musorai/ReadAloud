@@ -92,6 +92,16 @@ class AbsClientSearchSortTest {
     }
 
     @Test
+    fun itemDetailRequestsExpandedSoTracksArePresent() = runTest {
+        // C6: without `?expanded=1` ABS 2.38 omits media.tracks entirely and
+        // every ABS book collapsed to one chapter at file/0 (playback broke).
+        server.enqueue(jsonResponse("""{"id":"li1","media":{"metadata":{"title":"T"}}}"""))
+        client.item("li1")
+        val path = server.takeRequest().path ?: ""
+        assertTrue("item detail must request ?expanded=1, was: $path", path.contains("/api/items/li1?expanded=1"))
+    }
+
+    @Test
     fun searchParsesEntityGroupedEnvelope() = runTest {
         // Real shape recorded from ABS v2.38.0: book hits wrap a libraryItem, and
         // the entity groups are present but empty here. No `results` key exists.

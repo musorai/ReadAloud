@@ -1,7 +1,14 @@
 package org.readaloud.app.data.remote.abs
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonTransformingSerializer
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.add
 
 // DTOs mirroring the Audiobookshelf API (verified against api.audiobookshelf.org
 // and server/routers/ApiRouter.js on 2026-12-06). Unknown keys are ignored by the
@@ -25,21 +32,67 @@ data class AbsLibrary(val id: String = "", val name: String? = null, val folders
 @Serializable
 data class AbsLibrariesResponse(val libraries: List<AbsLibrary> = emptyList())
 
+/** Audio-file metadata; `title` only appears on some track shapes (edited track names). */
 @Serializable
-data class AbsFileMeta(val filename: String? = null, val ext: String? = null, val path: String? = null)
+data class AbsFileMeta(
+    val filename: String? = null,
+    val ext: String? = null,
+    val path: String? = null,
+    val size: Long? = null,
+    val title: String? = null,
+)
 
+/**
+ * One entry of `media.audioFiles` (present in default AND expanded item
+ * responses; recorded live in `app/src/test/fixtures/abs/live/
+ * item_*_default.json`). When the expanded response is unavailable these
+ * files are the fallback chapter source (C6): `index` is 1-based, `ino` is
+ * the file inode as a string on the server (lenient Json coerces it).
+ */
 @Serializable
-data class AbsAudioFile(val metadata: AbsFileMeta? = null)
+data class AbsAudioFile(
+    val index: Int = 0,
+    val ino: Long = 0,
+    val duration: Double? = null,
+    val codec: String? = null,
+    val mimeType: String? = null,
+    val metadata: AbsFileMeta? = null,
+)
 
-@Serializable
-data class AbsTrackMeta(val title: String? = null)
-
+/**
+ * One entry of `media.tracks` — only present WITH `?expanded=1` (C6, live
+ * fixtures `item_*_expanded.json`). `index` is 1-based and ordered;
+ * `startOffset`/`duration` are seconds (F3.7's progress coordinates read
+ * them); `contentUrl` is hostless (`/api/items/:id/file/<ino>`); `ino` is a
+ * string on the server, coerced by the lenient Json config; `metadata` is the
+ * file metadata (`filename`, `ext`, ...). Old server shapes nested an
+ * `audioFile` instead.
+ */
 @Serializable
 data class AbsTrack(
-    val ino: Long = 0,
     val index: Int = 0,
-    val metadata: AbsTrackMeta? = null,
+    val ino: Long = 0,
+    val title: String? = null,
+    val duration: Double? = null,
+    val startOffset: Double? = null,
+    val contentUrl: String? = null,
+    val mimeType: String? = null,
+    val codec: String? = null,
+    val metadata: AbsFileMeta? = null,
     val audioFile: AbsAudioFile? = null,
+)
+
+/**
+ * One entry of `media.chapters` (present with AND without `?expanded=1`;
+ * `start`/`end` are seconds, `id` is the chapter position). Kept for the
+ * playback/progress work (F3.7); not yet mapped into the chapter list.
+ */
+@Serializable
+data class AbsChapter(
+    val id: Int? = null,
+    val start: Double? = null,
+    val end: Double? = null,
+    val title: String? = null,
 )
 
 /**
@@ -55,6 +108,21 @@ data class AbsSeriesLink(
     val sequence: String? = null,
 )
 
+/**
+ * `media.metadata.series` arrives in TWO shapes (recorded live, ABS 2.38.0):
+ * an array of links in item details, and a SINGLE old-format object in the
+ * series-filtered items response (`filter_series_*_b64.json`). Coerce the
+ * object into a one-element list so both parse into the same model.
+ */
+object AbsSeriesLinksSerializer :
+    JsonTransformingSerializer<List<AbsSeriesLink>?>(ListSerializer(AbsSeriesLink.serializer()).nullable) {
+    override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
+        is JsonArray -> element
+        is JsonObject -> buildJsonArray { add(element) }
+        else -> buildJsonArray { }
+    }
+}
+
 @Serializable
 data class AbsMetadata(
     val title: String? = null,
@@ -64,6 +132,7 @@ data class AbsMetadata(
     val genres: List<String>? = null,
     val publishedYear: String? = null,
     /** Series memberships (verified against ABS v2.38.0 media metadata). */
+    @Serializable(with = AbsSeriesLinksSerializer::class)
     val series: List<AbsSeriesLink>? = null,
     /** Raw language code, e.g. "eng" (ISO 639-2 on ABS book metadata). */
     val language: String? = null,
@@ -71,7 +140,12 @@ data class AbsMetadata(
 )
 
 @Serializable
-data class AbsMedia(val metadata: AbsMetadata? = null, val tracks: List<AbsTrack>? = null)
+data class AbsMedia(
+    val metadata: AbsMetadata? = null,
+    val tracks: List<AbsTrack>? = null,
+    val audioFiles: List<AbsAudioFile>? = null,
+    val chapters: List<AbsChapter>? = null,
+)
 
 @Serializable
 data class AbsItem(
@@ -211,6 +285,23 @@ data class AbsProgressUpdate(
 
 @Serializable
 data class AbsProgressBatch(val mediaProgress: List<AbsProgressUpdate> = emptyList())
+
+/** One chapter of the D3 body: `start`/`end` in SECONDS (live fixture shape). */
+@Serializable
+data class AbsChapterUpload(
+    val index: Int,
+    val start: Double,
+    val end: Double,
+    val title: String? = null,
+)
+
+/** D3: `POST /api/items/:id/chapters` takes `{"chapters":[...]}`, NOT a raw array. */
+@Serializable
+data class AbsChaptersBody(val chapters: List<AbsChapterUpload> = emptyList())
+
+/** D3 success body: `{"success": true, "updated": true}` (live fixture). */
+@Serializable
+data class AbsChaptersResult(val success: Boolean? = null, val updated: Boolean? = null)
 
 /** Connection states surfaced in Settings and the browse banner. */
 enum class AbsConnectionStatus {

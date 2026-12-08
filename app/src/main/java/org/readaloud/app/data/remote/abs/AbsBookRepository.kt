@@ -177,32 +177,13 @@ class AbsBookRepository @Inject constructor(
         }
     }
 
+    /**
+     * C6: the chapter list is built by [AbsChapterMapper] from `media.tracks`
+     * (expanded response) with the `media.audioFiles` fallback; see there.
+     */
     private suspend fun toChapters(item: AbsItem): List<Chapter> {
-        val tracks = item.media?.tracks.orEmpty()
-        if (tracks.isEmpty()) {
-            return listOf(
-                Chapter(
-                    id = "${item.id}-0",
-                    bookId = item.id,
-                    bookSource = BookSource.ABS_SERVER,
-                    position = 1,
-                    title = item.media?.metadata?.title ?: item.id,
-                    audioUrl = client.fileUrl(item.id, 0),
-                ),
-            )
-        }
-        return tracks.mapIndexed { index, track ->
-            Chapter(
-                id = "${item.id}-${track.ino}",
-                bookId = item.id,
-                bookSource = BookSource.ABS_SERVER,
-                position = index + 1,
-                title = track.metadata?.title
-                    ?: track.audioFile?.metadata?.filename?.substringBeforeLast('.')
-                    ?: "Chapter ${index + 1}",
-                audioUrl = client.fileUrl(item.id, track.ino),
-            )
-        }
+        val base = client.baseUrl()
+        return AbsChapterMapper.chapters(item) { ino -> base + "api/items/${item.id}/file/$ino" }
     }
 
     private companion object {

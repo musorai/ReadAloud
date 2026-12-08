@@ -130,7 +130,9 @@ class ContinueSeriesE2ETest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
-                val body = if (path.contains("filter=series.s1")) {
+                // F3.5: the filter value is base64- then URL-encoded inside
+                // AbsClient.items ("s1" -> "czE=" -> "czE%3D").
+                val body = if (path.contains("filter=series.czE%3D")) {
                     """
                     {"results":[
                       {"id":"li1","media":{"metadata":{"title":"Volume One","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1"}]}}},
