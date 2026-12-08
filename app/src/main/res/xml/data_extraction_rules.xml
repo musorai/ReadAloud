@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- F9.1 (S2): cloud backup and device transfer (API 31+) must not carry
+     user audio files, copy staging, or the secrets DataStore (the
+     Audiobookshelf token and password live there since F3.9). Settings and
+     the updates baseline stay included. The downloaded files themselves are
+     excluded here; the restored device's download rows are repaired by the
+     F4.6 DownloadReconciler at app start. Paths are relative to the file
+     domain (internal filesDir). The secrets store's tmp sibling is excluded
+     with it: PreferenceDataStoreFactory writes the file through a .tmp
+     sidecar in the same directory. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="copy-staging/" />
+        <exclude domain="file" path="datastore/secrets.preferences_pb" />
+        <exclude domain="file" path="datastore/secrets.preferences_pb.tmp" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="copy-staging/" />
+        <exclude domain="file" path="datastore/secrets.preferences_pb" />
+        <exclude domain="file" path="datastore/secrets.preferences_pb.tmp" />
+    </device-transfer>
+</data-extraction-rules>
