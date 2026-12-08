@@ -96,4 +96,128 @@ class AknigaHttpClientTest {
         assertEquals("/ajax/player/token", paths[1])
         assertEquals("/ajax/b/103663", paths[2])
     }
+
+    // --- F5.3: defensive token parsing, session recovery, typed failures ---
+
+    private fun keyPage() = MockResponse()
+        .setResponseCode(200)
+        .setBody("<html><script>var LIVESTREET_SECURITY_KEY = 'fef6c10df2ec1c3527051208f2be5f1a';</script></html>")
+        .setHeader("Content-Type", "text/html")
+
+    @Test
+    fun `hacking token body resets the key and retries once inside the lock`() = runBlocking {
+        // Attempt 1: key page, token answer "Hacking attemp!" -> the session
+        // resets and ONE retry runs; attempt 2 answers the same -> the typed
+        // exception surfaces with the body excerpt.
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("Hacking attemp! Try again later"))
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("Hacking attemp! Try again later"))
+        val outcome = runCatching {
+            withTimeout(30_000) { client.getToken("103663", server.url("/").toString()) }
+        }
+        assertTrue(outcome.isFailure)
+        assertTrue(
+            "typed exception expected, got ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is AknigaHttpClient.AknigaException,
+        )
+        // key, token, key, token: exactly one recovery retry, inside the lock.
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `non-json token body becomes an exception after one retry`() = runBlocking {
+        // An HTML challenge page in place of the JSON token answer: the
+        // defensive parse refuses it, the key resets, the retry hits HTML
+        // again and the typed exception surfaces.
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("<html><body>nginx error page</body></html>"))
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("<html><body>nginx error page</body></html>"))
+        val outcome = runCatching {
+            withTimeout(30_000) { client.getToken("103663", server.url("/").toString()) }
+        }
+        assertTrue(outcome.isFailure)
+        assertTrue(outcome.exceptionOrNull() is AknigaHttpClient.AknigaException)
+    }
+
+    @Test
+    fun `recovered session succeeds on the retry`() = runBlocking {
+        // The recovery path actually recovers: attempt 1 fails with a Hacking
+        // answer, attempt 2 (fresh key) succeeds.
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("Hacking attemp!"))
+        server.enqueue(keyPage())
+        server.enqueue(
+            MockResponse().setBody("""{"token":"dGVzdHRva2Vu","sMsg":"","bStateError":false}"""),
+        )
+        val token = withTimeout(30_000) { client.getToken("103663", server.url("/").toString()) }
+        assertEquals("dGVzdHRva2Vu", token)
+    }
+
+    @Test
+    fun `bStateError surfaces sMsg and never retries`() = runBlocking {
+        // A JSON error answer is a server-side refusal: sMsg is surfaced and
+        // no second attempt runs (only key + token were requested).
+        server.enqueue(keyPage())
+        server.enqueue(
+            MockResponse().setBody("""{"token":"","sMsg":"Ошибка доступа","bStateError":true}"""),
+        )
+        val outcome = runCatching {
+            withTimeout(30_000) { client.getToken("103663", server.url("/").toString()) }
+        }
+        assertTrue(outcome.isFailure)
+        assertTrue(outcome.exceptionOrNull()!!.message!!.contains("Ошибка доступа"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `403 on the token endpoint is a typed failure`() = runBlocking {
+        // HTTP-level failures are FINAL (no recovery retry): the repository
+        // invalidates the session instead. Exactly two requests leave.
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setResponseCode(403))
+        val outcome = runCatching {
+            withTimeout(30_000) { client.getToken("103663", server.url("/").toString()) }
+        }
+        assertTrue(outcome.isFailure)
+        assertTrue(
+            "typed HTTP failure expected, got ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is AknigaHttpClient.AknigaHttpException,
+        )
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `ddos-guard challenge page is a typed failure`() = runBlocking {
+        // akniga sits behind DDoS-Guard too: a challenge body is reported as
+        // a typed challenge, never bypassed.
+        server.enqueue(
+            MockResponse()
+                .setBody("<html><body>__ddg1 checking your browser before accessing</body></html>")
+                .setHeader("Content-Type", "text/html"),
+        )
+        val outcome = runCatching { client.fetchHtml(server.url("/").toString()) }
+        assertTrue(outcome.isFailure)
+        assertTrue(
+            "typed challenge expected, got ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is AknigaHttpClient.AknigaChallengeException,
+        )
+    }
+
+    @Test
+    fun `getBookData surfaces sMsg when bStateError is set`() = runBlocking {
+        // The book-data endpoint answers a JSON refusal: sMsg lands in the
+        // exception message.
+        server.enqueue(keyPage())
+        server.enqueue(MockResponse().setBody("""{"token":"t","sMsg":"","bStateError":false}"""))
+        server.enqueue(
+            MockResponse().setBody("""{"res":null,"sMsg":"Подписка не активна","bStateError":true}"""),
+        )
+        val outcome = runCatching {
+            withTimeout(30_000) { client.getBookData("103663", server.url("/").toString()) }
+        }
+        assertTrue(outcome.isFailure)
+        assertTrue(outcome.exceptionOrNull()!!.message!!.contains("Подписка не активна"))
+    }
 }

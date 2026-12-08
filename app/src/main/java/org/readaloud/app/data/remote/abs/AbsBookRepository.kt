@@ -15,7 +15,9 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.util.catching
 
 /**
  * Audiobookshelf as a [BookSource]: browse/search/details come from the user's
@@ -33,7 +35,7 @@ class AbsBookRepository @Inject constructor(
     private val seriesRepository: org.readaloud.app.domain.repository.SeriesRepository,
 ) : BookRepository {
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         val id = effectiveLibraryId()
         // Browse (blank query) uses the items envelope {results:[...]}; a text query
         // uses the search envelope {book:[{libraryItem}],...}. The two shapes differ,
@@ -47,11 +49,22 @@ class AbsBookRepository @Inject constructor(
                 org.readaloud.app.domain.model.BrowseSort.TITLE -> "media.metadata.title" to false
                 org.readaloud.app.domain.model.BrowseSort.AUTHOR -> "media.metadata.authorName" to false
             }
-            client.items(id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc)
-                .results.map { toBook(it) }
+            val response = client.items(id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc)
+            val books = response.results.map { toBook(it) }
+            // fullPage from the server's own total (review remediation F5.0),
+            // never from the filtered list size.
+            val fullPage = response.total > query.page * query.pageSize + books.size
+            SourcePage(
+                books = books,
+                fullPage = fullPage,
+                nextCursor = if (fullPage) (query.page + 1).toString() else null,
+            )
         } else {
-            client.search(id, query.query)
-                .book.map { toBook(it.libraryItem) }
+            // The server's search endpoint is unpaginated: one full page, no
+            // continuation.
+            SourcePage(
+                books = client.search(id, query.query).book.map { toBook(it.libraryItem) },
+            )
         }
     }
 
@@ -72,9 +85,19 @@ class AbsBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
-        client.items(effectiveLibraryId(), page = page, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true)
-            .results.map { toBook(it) }
+    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+        val response = client.items(
+            effectiveLibraryId(), page = page, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true,
+        )
+        val books = response.results.map { toBook(it) }
+        // fullPage from the server's own total (review remediation F5.0).
+        val fullPage = response.total > page * PAGE_SIZE + books.size
+        return SourcePage(
+            books = books,
+            fullPage = fullPage,
+            nextCursor = if (fullPage) (page + 1).toString() else null,
+        )
+    }
 
     override fun getBookmarks(): Flow<List<Book>> =
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
@@ -145,7 +168,7 @@ class AbsBookRepository @Inject constructor(
         val meta = item.media?.metadata ?: item.mediaMetadata ?: return
         val links = meta.series.orEmpty()
         if (links.isEmpty()) return
-        runCatching {
+        catching {
             links.forEach { link ->
                 if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
                 val tracked = AbsSeriesMapper.trackedSeries(

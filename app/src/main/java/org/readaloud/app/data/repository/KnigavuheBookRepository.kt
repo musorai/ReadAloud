@@ -22,7 +22,9 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.util.catching
 import java.io.IOException
 
 /**
@@ -33,13 +35,28 @@ import java.io.IOException
  *   is playable when its page carries a track block with at least one track
  *   whose URL matches the CDN audio pattern and error == 0. Paid books
  *   (Litres audiotrial URLs) and intro-only pages (no track block) are
- *   excluded (findings 1-2).
+ *   excluded (findings 1-2). Per-track honesty (review remediation M9): the
+ *   playable verdict, the chapter list and every duration sum use ONLY the
+ *   tracks passing that check - a page with one good track among broken ones
+ *   yields chapters for the good one, never chapters pointing at broken audio.
  * - Card-level prefilter: /paid/book/ cards and cards without the stats
  *   blocks are skipped before validation (the recorded corpus shows both
  *   categories lack them; validation remains the ground truth).
+ * - Result contract (review remediation F5.0/F5.4): `search` and
+ *   `getNewReleases` return a [SourcePage] and count failed validations -
+ *   ANY failure skips the cache; ALL failed raises
+ *   [KnigavuheUnavailableException]; a budget timeout returns the books
+ *   validated so far with `partial = true`. An unverified book is omitted,
+ *   never shown and never planned as a next volume. A failed feed/search
+ *   fetch throws - a failure is never cached as an empty page.
  * - Pagination honesty (finding 10): the source page is over-fetched (bounded)
- *   until [SearchQuery.pageSize] playable books are collected, because the
- *   federation computes fullPage AFTER filtering.
+ *   until [SearchQuery.pageSize] playable books are collected; continuation
+ *   travels in [SourcePage.nextCursor] (the next source page after the ones
+ *   the over-fetch consumed) and [SourcePage.fullPage] (the RAW card page was
+ *   full), so load-more neither skips nor repeats (review remediation M13).
+ * - The validation deadline is [SearchQuery.deadlineAt] when the federation
+ *   provides one (ONE budget shared across selected genres), else the
+ *   repository's own per-call budget (review remediation M13).
  * - Chapter ids are NAMESPACED "{slug}-tr{trackId}" (finding 16: the chapters
  *   table PKs on id alone and LibriVox chapter ids are numeric).
  * - Audio URLs rotate (~61h): details re-fetch the page per load and upsert
@@ -57,6 +74,7 @@ class KnigavuheBookRepository @Inject constructor(
     private val chapterDao: ChapterDao,
     private val searchCacheDao: SearchCacheDao,
     private val json: Json,
+    private val searchPageMemo: KnigavuheSearchPageMemo,
 ) : BookRepository {
 
     class KnigavuheUnavailableException(message: String) : IOException(message)
@@ -67,94 +85,184 @@ class KnigavuheBookRepository @Inject constructor(
      * and by the download worker's rotated-URL refresh; failures return
      * false and callers fall back to the existing policy.
      */
-    suspend fun refreshChapterUrls(bookId: String): Boolean = runCatching {
+    suspend fun refreshChapterUrls(bookId: String): Boolean = catching {
         getBookDetails(bookId, BookSource.KNIGAVUHE)
         true
     }.getOrDefault(false)
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.KNIGAVUHE) {
             "KnigavuheBookRepository cannot search ${query.source}"
         }
         val cacheKey = cacheKey(query)
         searchCacheDao.getAny(cacheKey)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                return deserialize(cached.resultsJson)
+                return SourcePage(books = deserialize(cached.resultsJson), fromCache = true)
             }
         }
 
-        val books = fetchPlayable(query)
-        searchCacheDao.upsert(
-            SearchCacheEntity(
-                key = cacheKey,
-                source = BookSource.KNIGAVUHE.name,
-                query = query.query,
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
-                cachedAt = System.currentTimeMillis(),
-            ),
+        val deadline = query.deadlineAt ?: (System.currentTimeMillis() + VALIDATION_BUDGET_MS)
+        val fetched = fetchPlayable(query, deadline)
+        // Review remediation F5.4: ANY validation failure leaves the cache
+        // untouched - a partial page must not outlive the problem.
+        if (!fetched.partial) {
+            searchCacheDao.upsert(
+                SearchCacheEntity(
+                    key = cacheKey,
+                    source = BookSource.KNIGAVUHE.name,
+                    query = query.query,
+                    resultsJson = json.encodeToString(ListSerializer(Book.serializer()), fetched.books),
+                    cachedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        return SourcePage(
+            books = fetched.books,
+            fullPage = fetched.fullPage,
+            partial = fetched.partial,
+            nextCursor = fetched.nextCursor,
         )
-        return books
     }
+
+    /**
+     * One outcome of the over-fetch loop: the validated books, whether the
+     * RAW card page was full, whether validation left gaps, and the
+     * continuation cursor.
+     */
+    private class FetchedBooks(
+        val books: List<Book>,
+        val fullPage: Boolean,
+        val partial: Boolean,
+        val nextCursor: String?,
+    )
 
     /**
      * Over-fetch loop (finding 10): source pages are ~10 cards; exclusions
      * shrink them. Keep paging (bounded to [MAX_PAGES_PER_CALL]) until
      * [SearchQuery.pageSize] playable books are collected or the source is
-     * exhausted (short card page).
+     * exhausted (short card page). Validation failures stop the loop with
+     * `partial` (F5.4) and never advance the cursor through a broken region.
      */
-    private suspend fun fetchPlayable(query: SearchQuery): List<Book> {
+    private suspend fun fetchPlayable(query: SearchQuery, deadline: Long): FetchedBooks {
         val collected = mutableListOf<Book>()
         val seen = mutableSetOf<String>()
         var page = query.page
         var pagesTried = 0
-        val deadline = System.currentTimeMillis() + VALIDATION_BUDGET_MS
+        var fullPage = false
+        var partial = false
+        var exhausted = false
         while (collected.size < query.pageSize && pagesTried < MAX_PAGES_PER_CALL) {
-            val cards = when {
-                query.genre != null -> scraper.genre(query.genre, page)
-                query.query.isBlank() -> scraper.recentReleases().map { it.toCard() }
-                else -> scraper.search(query.query, page)
-            }
+            val cards = catching {
+                when {
+                    query.genre != null -> scraper.genre(query.genre, page)
+                    query.query.isBlank() -> scraper.recentReleases().map { it.toCard() }
+                    else -> scraper.search(query.query, page).also {
+                        // M13: entity search reuses the parsed first search page.
+                        if (page == 0) searchPageMemo.put(query.query, it)
+                    }
+                }
+            }.fold(
+                onSuccess = { it },
+                onFailure = { t ->
+                    // The card page itself failed (outage, protection): the
+                    // source is unavailable - never a silently empty page.
+                    throw KnigavuheUnavailableException(
+                        "Knigavuhe listing failed: ${t.message}",
+                    )
+                },
+            )
             pagesTried++
-            if (cards.isEmpty()) break // source exhausted
-            val playable = validateAndMap(cards, deadline)
-            for (book in playable) {
+            if (cards.isEmpty()) {
+                exhausted = true
+                break // source exhausted
+            }
+            fullPage = cards.size >= CARD_PAGE_SIZE
+            val validation = validateAndMap(cards, deadline)
+            if (validation.allFailed) {
+                if (collected.isEmpty()) {
+                    throw KnigavuheUnavailableException("Knigavuhe validation failed for every candidate")
+                }
+                // Earlier pages produced books; this page is lost. Return them,
+                // honestly partial, without a continuation (F5.4).
+                partial = true
+                fullPage = false
+                exhausted = true
+                break
+            }
+            if (validation.incomplete) {
+                partial = true
+                exhausted = true // stop paging a source that is struggling
+            }
+            for ((card, page) in validation.entries) {
+                val book = card.toBook(page)
                 if (seen.add("${book.source.name}:${book.id}")) collected.add(book)
             }
-            if (cards.size < CARD_PAGE_SIZE) break // short page: the source has no more
+            if (cards.size < CARD_PAGE_SIZE) {
+                exhausted = true // short page: the source has no more
+                break
+            }
             page++
         }
-        return collected.take(query.pageSize)
+        return FetchedBooks(
+            books = collected.take(query.pageSize),
+            fullPage = fullPage && !partial && !exhausted,
+            partial = partial,
+            // When the loop exits healthy, [page] already points at the next
+            // unread source page; a broken or exhausted source has no cursor.
+            nextCursor = if (fullPage && !partial && !exhausted) page.toString() else null,
+        )
     }
 
     /**
+     * One validation batch's outcome (review remediation F5.4): the
+     * (card, parsed page) pairs whose pages were fetched, parsed and verified
+     * playable; [incomplete] when at least one candidate could not be
+     * validated in budget; [allFailed] when NO candidate could (throttling or
+     * a dead edge).
+     */
+    private class Validation(
+        val entries: List<Pair<KnigavuheSearchResult, KnigavuheBookPage>>,
+        val incomplete: Boolean,
+        val allFailed: Boolean,
+    )
+
+    /**
      * Ground-truth validation (findings 1-2): fetch the candidate book pages
-     * with the concurrency-capped batch and keep only pages whose tracks carry
-     * a CDN audio URL. Budget exhausted = the site is throttling: raise the
-     * unavailable exception so the federation reports the source honestly
-     * (never silently include unvalidated books).
+     * with the concurrency-capped batch within the shared [deadline] and keep
+     * only pages whose tracks carry a CDN audio URL with error == 0.
      */
     private suspend fun validateAndMap(
         cards: List<KnigavuheSearchResult>,
         deadline: Long,
-    ): List<Book> {
+    ): Validation {
         val candidates = cards.filter { !it.paid && it.hasStatsBlock }
-        if (candidates.isEmpty()) return emptyList()
+        if (candidates.isEmpty()) return Validation(emptyList(), incomplete = false, allFailed = false)
         val remaining = deadline - System.currentTimeMillis()
-        val pages = if (remaining <= 0) {
-            throw KnigavuheUnavailableException("Knigavuhe validation budget exhausted")
-        } else {
-            withTimeoutOrNull(remaining) {
-                httpClient.fetchHtmlBatch(candidates.map { it.url })
-            } ?: throw KnigavuheUnavailableException("Knigavuhe validation timed out")
+        if (remaining <= 0) {
+            return Validation(emptyList(), incomplete = true, allFailed = true)
         }
-        val books = mutableListOf<Book>()
+        val pages: Map<String, String?>? = withTimeoutOrNull(remaining) {
+            httpClient.fetchHtmlBatch(candidates.map { it.url })
+        }
+        if (pages == null) {
+            // Budget exhausted (the site is throttling): nothing validated in
+            // this batch - the caller decides between partial and unavailable.
+            return Validation(emptyList(), incomplete = true, allFailed = true)
+        }
+        val entries = mutableListOf<Pair<KnigavuheSearchResult, KnigavuheBookPage>>()
+        var failures = 0
         for (card in candidates) {
-            val html = pages[card.url] ?: continue // failed fetch: unvalidated, excluded
-            val page = runCatching { scraper.parseBookPage(html, card.url) }.getOrNull() ?: continue
-            if (!page.playable) continue
-            books.add(card.toBook(page))
+            val html = pages[card.url] ?: run { failures++; continue } // failed fetch: unvalidated
+            val page = catching { scraper.parseBookPage(html, card.url) }.getOrNull()
+                ?: run { failures++; continue } // unparseable page: unvalidated
+            if (!page.playable) continue // verified NOT playable: a real exclusion
+            entries.add(card to page)
         }
-        return books
+        return Validation(
+            entries = entries,
+            incomplete = failures > 0,
+            allFailed = failures == candidates.size,
+        )
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -169,11 +277,13 @@ class KnigavuheBookRepository @Inject constructor(
         }
         val book = page.toBook(cachedBook)
         // Chapters: namespaced ids (finding 16); fresh URLs replace rotated ones
-        // on every detail load (finding 17). A non-playable page yields no
-        // chapters: the record exists, the audio does not, and nothing implies
-        // it is playable.
+        // on every detail load (finding 17); M9 - only playable tracks become
+        // chapters, so a broken track never points playback at dead audio. A
+        // non-playable page yields no chapters: the record exists, the audio
+        // does not, and nothing implies it is playable.
+        val playable = KnigavuheScraper.playableTracks(page.tracks)
         val chapters = if (page.playable) {
-            page.tracks.mapIndexed { index, track ->
+            playable.mapIndexed { index, track ->
                 Chapter(
                     id = "$bookId-tr${track.id}",
                     bookId = bookId,
@@ -216,33 +326,72 @@ class KnigavuheBookRepository @Inject constructor(
      * Recent additions from the RSS feed (no catalogue pages exist beyond it).
      * Items are subject to the same playable ground truth (finding 11): each
      * item's book page is validated within the budget. The feed has no pages:
-     * page > 0 is empty. Author parsing splits the feed's "Author - Title"
-     * format at the first separator (documented limitation: a title containing
-     * " - " after the author still splits correctly at the FIRST one; a title
-     * without the separator leaves the author unknown).
+     * page > 0 is an empty page with no cursor. Author parsing splits the
+     * feed's "Author - Title" format at the first separator (documented
+     * limitation: a title containing " - " after the author still splits
+     * correctly at the FIRST one; a title without the separator leaves the
+     * author unknown). A failed feed fetch throws (review remediation F5.0,
+     * F8.2 support) - never a cached empty page.
      */
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
         require(source == BookSource.KNIGAVUHE) { "KnigavuheBookRepository cannot list $source releases" }
-        if (page > 0) return emptyList()
+        if (page > 0) return SourcePage(books = emptyList())
         val cacheKey = "${BookSource.KNIGAVUHE.name}:rss:$page"
         searchCacheDao.getAny(cacheKey)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                return deserialize(cached.resultsJson)
+                return SourcePage(books = deserialize(cached.resultsJson), fromCache = true)
             }
         }
-        val items = runCatching { scraper.recentReleases() }.getOrDefault(emptyList())
-        val cards = items.map { it.toCard() }
-        val books = validateAndMap(cards, System.currentTimeMillis() + VALIDATION_BUDGET_MS)
-        searchCacheDao.upsert(
-            SearchCacheEntity(
-                key = cacheKey,
-                source = BookSource.KNIGAVUHE.name,
-                query = "",
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
-                cachedAt = System.currentTimeMillis(),
-            ),
+        val items = catching { scraper.recentReleases() }.fold(
+            onSuccess = { it },
+            onFailure = { t ->
+                httpClient.invalidateSession()
+                throw t
+            },
         )
-        return books
+        val cards = items.map { it.toCard() }
+        val validation = validateAndMap(cards, System.currentTimeMillis() + VALIDATION_BUDGET_MS)
+        if (validation.allFailed) {
+            throw KnigavuheUnavailableException("Knigavuhe validation failed for every feed item")
+        }
+        val books = validation.entries.map { (card, page) -> card.toBook(page) }
+        // F5.4: any validation failure skips the cache; the validated books
+        // come back with partial = true.
+        if (!validation.incomplete) {
+            searchCacheDao.upsert(
+                SearchCacheEntity(
+                    key = cacheKey,
+                    source = BookSource.KNIGAVUHE.name,
+                    query = "",
+                    resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                    cachedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        return SourcePage(
+            books = books,
+            fullPage = false, // the feed has no pages
+            partial = validation.incomplete,
+            nextCursor = null,
+        )
+    }
+
+    /**
+     * Entity-page listing (review remediation F5.4): the search path's exact
+     * rule - card prefilter plus validation within the budget. Rows not
+     * validated are OMITTED (never shown, never planned as a next volume);
+     * [KnigavuheUnavailableException] when nothing validates. Returns the
+     * validated (card, page) pairs so the caller keeps the card-level fields
+     * (e.g. the verbatim series position label) alongside the verified page.
+     */
+    suspend fun validatedEntityEntries(
+        cards: List<KnigavuheSearchResult>,
+    ): List<Pair<KnigavuheSearchResult, KnigavuheBookPage>> {
+        val validation = validateAndMap(cards, System.currentTimeMillis() + VALIDATION_BUDGET_MS)
+        if (validation.allFailed) {
+            throw KnigavuheUnavailableException("Knigavuhe validation failed for every candidate")
+        }
+        return validation.entries
     }
 
     // --- Mappings ---
@@ -257,7 +406,9 @@ class KnigavuheBookRepository @Inject constructor(
         coverUrl = page?.coverUrl ?: coverUrl,
         url = url,
         durationMs = page?.let { p ->
-            p.tracks.mapNotNull { it.durationSec?.times(1000)?.toLong() }.sum().takeIf { it > 0 }
+            // M9: durations sum the PLAYABLE tracks only.
+            KnigavuheScraper.playableTracks(p.tracks)
+                .mapNotNull { it.durationSec?.times(1000)?.toLong() }.sum().takeIf { it > 0 }
         } ?: durationMs,
         language = "ru",
         languageNative = "Русский",
@@ -268,7 +419,7 @@ class KnigavuheBookRepository @Inject constructor(
     )
 
     private fun firstReader(page: KnigavuheBookPage): String? =
-        page.tracks.firstNotNullOfOrNull { track ->
+        KnigavuheScraper.playableTracks(page.tracks).firstNotNullOfOrNull { track ->
             track.playerReaders?.split(",")?.map { it.trim() }?.firstOrNull()?.ifBlank { null }
         }
 
@@ -281,7 +432,8 @@ class KnigavuheBookRepository @Inject constructor(
             genre = genre ?: cached?.genre,
             description = description ?: cached?.description,
             coverUrl = coverUrl ?: cached?.coverUrl,
-            durationMs = tracks.mapNotNull { it.durationSec?.times(1000)?.toLong() }
+            durationMs = KnigavuheScraper.playableTracks(tracks)
+                .mapNotNull { it.durationSec?.times(1000)?.toLong() }
                 .sum().takeIf { it > 0 } ?: cached?.durationMs,
             url = url,
             language = "ru",
@@ -325,9 +477,10 @@ class KnigavuheBookRepository @Inject constructor(
         const val CARD_PAGE_SIZE = 10 // observed source page size (fixtures 2026-12-07)
         const val MAX_PAGES_PER_CALL = 3 // bounded over-fetch (finding 10)
         /**
-         * Validation budget per search/feed call (findings 2, K0.6): measured
-         * book-page fetches are ~0.4s at concurrency 5, so 6s covers the
-         * over-fetch loop with wide margin; exhaustion means throttling.
+         * Validation budget per search/feed call when the query carries none
+         * (findings 2, K0.6, review remediation M13): measured book-page
+         * fetches are ~0.4s at concurrency 5, so 6s covers the over-fetch
+         * loop with wide margin; exhaustion means throttling.
          */
         const val VALIDATION_BUDGET_MS = 6_000L
     }

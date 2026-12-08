@@ -9,27 +9,37 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.util.concurrent.ConcurrentHashMap
+import org.readaloud.app.data.remote.ScraperCookieJar
+import org.readaloud.app.util.await
+import org.readaloud.app.util.catching
 import java.util.concurrent.TimeUnit
 
 /**
  * HTTP session for knigavuhe.org (Книга в Ухе), Knigavuhe provider design 5.
  *
- * The site sits behind DDoS-Guard: cookies are persisted per host, requests
- * carry a realistic browser User-Agent, and protection responses (403/503,
- * challenge pages) are reported as [KnigavuheException] - the integration
- * NEVER bypasses protection (design 3/5). HEAD is not used (the edge answers
- * 501; verified 2026-12-07).
+ * The site sits behind DDoS-Guard: cookies are persisted per host (the client's
+ * OWN [ScraperCookieJar] instance - review remediation F5.5, never shared with
+ * the akniga client, so invalidating one site's session cannot clear the
+ * other's DDoS-Guard cookies), requests carry a realistic browser User-Agent,
+ * and protection responses are reported as TYPED [KnigavuheException]s - the
+ * integration NEVER bypasses protection (design 3/5). HEAD is not used (the
+ * edge answers 501; verified 2026-12-07).
+ *
+ * Retry policy (review remediation F5.6/H27): only transient answers (429, 5xx,
+ * network failures) retry with backoff. A challenge or another protection
+ * answer throws its typed exception on the FIRST attempt - no retry loop ever
+ * runs against the edge.
  *
  * Throttling (review finding 2): unlike AknigaHttpClient's global serial
  * 2s-gap mutex, validation-heavy paths use [fetchHtmlBatch] - a concurrency-
  * capped parallel fetcher. Sequential browsing paths add a small courtesy
  * gap. The budget constants are asserted by the K4 request-budget test.
+ *
+ * Cancellation (review remediation F5.2): requests run through `Call.await()`
+ * with a per-call timeout ([call.timeout]); there is no client-wide
+ * callTimeout. Cancelling the calling coroutine cancels the OkHttp call.
  */
 @Singleton
 class KnigavuheHttpClient internal constructor(
@@ -39,19 +49,7 @@ class KnigavuheHttpClient internal constructor(
     @Inject
     constructor() : this(BASE_URL)
 
-    private val cookieStore = ConcurrentHashMap<String, MutableList<Cookie>>()
-
-    private val cookieJar = object : CookieJar {
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            cookieStore.getOrPut(url.host) { mutableListOf() }.apply {
-                removeAll { old -> cookies.any { it.name == old.name } }
-                addAll(cookies)
-            }
-        }
-
-        override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookieStore[url.host]?.filter { it.expiresAt > System.currentTimeMillis() } ?: emptyList()
-    }
+    private val cookieJar = ScraperCookieJar()
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
@@ -74,30 +72,42 @@ class KnigavuheHttpClient internal constructor(
                         .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
                         .header("Referer", referer)
                         .build()
-                    client.newCall(request).execute().use { response ->
+                    newCall(request).await().use { response ->
                         val body = response.body?.string() ?: ""
                         val code = response.code
                         if (code == 200) {
                             if (looksLikeChallenge(body)) {
-                                throw KnigavuheException("DDoS-Guard challenge page at $url")
+                                // Typed and final: a challenge is never retried
+                                // (review remediation F5.6).
+                                throw KnigavuheChallengeException("DDoS-Guard challenge page at $url")
                             }
                             return@withContext body
                         }
                         if (code == 429 || code >= 500) {
                             lastError = KnigavuheException("HTTP $code at $url")
-                            continue // retry with backoff
+                            return@use // continue the retry loop
                         }
-                        // 403/404/etc: protection or a real miss - report, never bypass.
-                        throw KnigavuheException("HTTP $code at $url")
+                        // 403/404/etc: protection or a real miss - typed,
+                        // reported, never retried (F5.6).
+                        throw KnigavuheProtectionException("HTTP $code at $url")
                     }
+                } catch (e: KnigavuheChallengeException) {
+                    throw e
+                } catch (e: KnigavuheProtectionException) {
+                    throw e
                 } catch (e: KnigavuheException) {
-                    if (e.message?.startsWith("HTTP 4") == true && !e.message!!.startsWith("HTTP 429")) throw e
                     lastError = e
                 } catch (e: java.io.IOException) {
                     lastError = KnigavuheException("Network failure at $url: ${e.message}")
                 }
             }
             throw lastError ?: KnigavuheException("Request failed: $url")
+        }
+
+    /** Per-call timeout (review remediation F5.2); no client-wide callTimeout. */
+    private fun newCall(request: Request): okhttp3.Call =
+        client.newCall(request).apply {
+            timeout().timeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         }
 
     /**
@@ -113,15 +123,15 @@ class KnigavuheHttpClient internal constructor(
         urls.distinct().map { url ->
             async {
                 url to semaphore.withPermit {
-                    runCatching { fetchHtml(url) }.getOrNull()
+                    catching { fetchHtml(url) }.getOrNull()
                 }
             }
         }.awaitAll().toMap()
     }
 
-    /** Drops persisted DDoS-Guard cookies after a blocked response. */
+    /** Drops persisted DDoS-Guard cookies for THIS site only. */
     fun invalidateSession() {
-        cookieStore.clear()
+        cookieJar.clear()
     }
 
     /** DDoS-Guard interstitial markers; none observed in the 2026-12-07 session. */
@@ -131,7 +141,13 @@ class KnigavuheHttpClient internal constructor(
             (head.contains("checking your browser") || head.contains("challenge"))
     }
 
-    class KnigavuheException(message: String) : Exception(message)
+    open class KnigavuheException(message: String) : Exception(message)
+
+    /** A DDoS-Guard interstitial: reported, never retried, never bypassed. */
+    class KnigavuheChallengeException(message: String) : KnigavuheException(message)
+
+    /** A protection/real-miss 4xx answer: reported immediately, never retried. */
+    class KnigavuheProtectionException(message: String) : KnigavuheException(message)
 
     companion object {
         const val BASE_URL = "https://knigavuhe.org"
@@ -141,5 +157,7 @@ class KnigavuheHttpClient internal constructor(
         const val RETRY_BACKOFF_MS = 1_500L
         /** Validation fetches: bounded concurrency, not a serial gap (finding 2). */
         const val MAX_PARALLEL = 5
+        /** Per-call wall bound (review remediation F5.2). */
+        private const val CALL_TIMEOUT_MS = 20_000L
     }
 }

@@ -23,8 +23,10 @@ class AknigaScraperTest {
 
     @Test
     fun `parses search listing cards`() {
-        val results = scraper.parseListing(fixture("search_page.html"))
-        assertEquals(12, results.size)
+        val results = scraper.parseListing(fixture("search_page.html")).results
+        // 12 raw cards; the "Подписка" card (bid 4203) is excluded (F5.3).
+        assertEquals(11, results.size)
+        assertTrue("subscription card excluded", results.none { it.bookId == "4203" })
 
         val first = results.first()
         assertEquals("103663", first.bookId)
@@ -37,8 +39,17 @@ class AknigaScraperTest {
     }
 
     @Test
+    fun `listing page reports raw fullness against the 12-card page`() {
+        // F5.0/M10: fullPage is judged on the RAW card count (12-card pages),
+        // before the subscription exclusion shrinks the parsed list.
+        val page = scraper.parseListing(fixture("search_page.html"))
+        assertTrue("12 raw cards = a full page", page.fullPage)
+        assertEquals(11, page.results.size)
+    }
+
+    @Test
     fun `all parsed results have ids and urls`() {
-        val results = scraper.parseListing(fixture("search_page.html"))
+        val results = scraper.parseListing(fixture("search_page.html")).results
         results.forEach { r ->
             assertTrue(r.bookId.isNotBlank())
             assertTrue(r.url.startsWith("https://akniga.org/"))
@@ -95,25 +106,27 @@ class AknigaScraperTest {
 
     @Test
     fun `series page parses name and book cards`() {
+        // F5.1 (finding C5): ONLY the series cards are read - data-bid is the
+        // id, author/title come from the caption via splitAuthorTitle - so
+        // cross-provider matching gets real authors. The sidebar's "you may
+        // also like" picks (Кристи Агата, Бойер and friends) are NOT series
+        // members: the old parse turned them into a phantom anthology.
         val page = scraper.parseSeriesPage(fixture("series_himerolog.html"))
         assertNotNull(page)
         assertEquals("Химеролог", page!!.name)
-        assertTrue(page.books.isNotEmpty())
-        // The anthology: multiple distinct authors on one listing.
-        val authors = page.books.mapNotNull { it.author }.toSet()
-        assertTrue("anthology authors parsed: $authors", authors.size >= 3)
-        assertTrue(authors.any { it.contains("Сапфир") })
-        assertTrue(authors.any { it.contains("Кристи") })
-        // Titles come from the caption spans; the first entry's alt text
-        // carries "Authors - Title".
-        assertTrue(page.books.any { it.title.contains("Идеальный мир") })
-        assertTrue(page.books.any { it.title.contains("Лернейская Гидра") })
-        // Akniga series pages carry NO position labels (verified): null.
-        assertTrue(page.books.all { it.positionLabel == null })
-        // Sidebar/recommended books are not part of the series: the parse
-        // takes every root-level link on the page, and the fixture's series
-        // section is the listing - the count stays bounded by the page.
-        assertTrue(page.books.size <= 16)
+        assertEquals(1, page.books.size)
+        val book = page.books.single()
+        assertEquals("106252", book.id)
+        assertTrue(book.url.contains("idealnyy-mir-dlya-himerologa"))
+        // The caption "Сапфир Олег, Альтергот Марк – Идеальный мир для
+        // Химеролога. Книга 1" splits at the dash, exactly as parseCard does.
+        assertEquals("Сапфир Олег, Альтергот Марк", book.author)
+        assertEquals("Идеальный мир для Химеролога. Книга 1", book.title)
+        // span.number is NOT a position (F5.1): null until a recorded
+        // multi-volume fixture with a numbering gap proves otherwise.
+        assertNull(book.positionLabel)
+        // Sidebar picks never leak in: no Christie, no Boyer.
+        assertTrue(page.books.none { it.author?.contains("Кристи") == true })
     }
 
     @Test

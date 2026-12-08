@@ -28,6 +28,7 @@ import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 /**
  * The unified catalogue boundary (unified catalogue design section 7): one
@@ -136,11 +137,13 @@ class UnifiedDiscoveryRepository @Inject constructor(
             outcomes = fetches.map { it.outcome },
             entityFailures = fetches.flatMap { it.entityFailures },
             hasMore = if (textMode) {
+                // Review remediation F5.0: fullPage comes from the page's own
+                // raw fullness, never from books.size >= pageSize.
                 fetches.any { it.fullPage }
             } else {
                 fetches.any { it.books.isNotEmpty() }
             },
-            cached = !networkMonitor.isCurrentlyOnline(),
+            cached = !networkMonitor.isCurrentlyOnline() || fetches.any { it.fromCache },
             coverageNote = coverageNote(fetches, query),
             localFacetCoverage = localActive,
         )
@@ -198,6 +201,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure>,
         val outcome: SourceOutcome,
         val fullPage: Boolean,
+        val fromCache: Boolean = false,
     )
 
     private suspend fun fetchSource(
@@ -208,8 +212,12 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
             SourceFetch(emptyList(), emptyList(), emptyList(), SourceOutcome(source, status, detail), false)
         }
-        val fetched = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-            runCatching { doFetch(source, query, settings) }
+        // Review remediation M13: the per-source timeout is raised for
+        // Knigavuhe, whose page includes candidate validation (its budget is
+        // shared across the query's genres, not multiplied per genre).
+        val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
+        val fetched = withTimeoutOrNull(timeout) {
+            catching { doFetch(source, query, settings) }
         }
         return fetched?.fold(
             onSuccess = { it },
@@ -225,7 +233,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
         if (query.genres.isNotEmpty() && query.text.isBlank()) {
-            val vocabulary = runCatching { entitySearchRepository.genreSuggestions(source) }
+            val vocabulary = catching { entitySearchRepository.genreSuggestions(source) }
                 .getOrDefault(emptyList())
             val enforced = query.genres.filter { g ->
                 vocabulary.any { it.equals(g, ignoreCase = true) }
@@ -236,6 +244,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"), false,
                 )
             }
+            // Review remediation M13: ONE validation deadline covers every
+            // selected genre, carried on the query (Knigavuhe consumes it).
+            val deadline = System.currentTimeMillis() + GENRE_VALIDATION_BUDGET_MS
             val books = mutableListOf<Book>()
             val seen = mutableSetOf<String>()
             var fullPage = false
@@ -248,10 +259,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
                         page = query.page,
                         pageSize = query.pageSize,
                         languageOverride = languageOverride(query),
+                        deadlineAt = deadline,
                     ),
                 )
-                fullPage = fullPage || page.size >= query.pageSize
-                for (book in page) {
+                fullPage = fullPage || page.fullPage
+                for (book in page.books) {
                     if (seen.add("${book.source.name}:${book.id}")) books.add(book)
                 }
             }
@@ -261,11 +273,12 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 entityFailures = emptyList(),
                 outcome = SourceOutcome(source, SourceStatus.OK),
                 fullPage = fullPage,
+                fromCache = false,
             )
         }
 
         val text = query.text.trim()
-        val books = if (text.isEmpty()) {
+        val page = if (text.isEmpty()) {
             // Idle browse: the merged feed, each source on its own cursor.
             bookRepository.getNewReleases(source, page = query.page)
         } else {
@@ -281,6 +294,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 ),
             )
         }
+        val books = page.books
         val filtered = if (source == BookSource.INTERNET_ARCHIVE) {
             // IA enforces language natively (639-2 clause); no local post-filter.
             books
@@ -294,7 +308,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         if (text.isNotEmpty() && query.focus != DiscoveryFocus.BOOKS &&
             entitySearchRepository.supports(source)
         ) {
-            val entities = runCatching { entitySearchRepository.search(text, source) }.getOrNull()
+            val entities = catching { entitySearchRepository.search(text, source) }.getOrNull()
             if (entities != null && !entities.isEmpty) {
                 entityRefs = entities.authors + entities.series + entities.narrators + entities.genres
             } else if (entities == null) {
@@ -314,7 +328,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
             entityRefs = entityRefs,
             entityFailures = entityFailures,
             outcome = SourceOutcome(source, SourceStatus.OK),
-            fullPage = books.size >= query.pageSize,
+            // Review remediation F5.0: fullPage is the source page's own
+            // verdict; fromCache flows through for honest caching labels.
+            fullPage = page.fullPage,
+            fromCache = page.fromCache,
         )
     }
 
@@ -351,6 +368,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
+        /** Raised Knigavuhe per-source timeout (review remediation M13): its
+         * page includes candidate validation within the shared genre budget. */
+        const val KNIGAVUHE_TIMEOUT_MS = 15_000L
+        /** ONE validation deadline across the query's selected genres (M13). */
+        const val GENRE_VALIDATION_BUDGET_MS = 6_000L
         const val ENTITY_GROUP_CAP = 20
         const val SHORT_MS = 2L * 60 * 60 * 1000
         const val LONG_MS = 10L * 60 * 60 * 1000

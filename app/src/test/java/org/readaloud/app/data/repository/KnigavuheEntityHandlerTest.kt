@@ -23,8 +23,10 @@ import org.readaloud.app.domain.model.EntityRefTarget
 /**
  * Knigavuhe entity support (K2, review findings 7/13/22): refs are derived
  * from search cards with slug identities and unknown counts (never invented);
- * entity pages read the author/narrator/genre/series listings; series
- * positions stay verbatim. Fixtures recorded 2026-12-07.
+ * entity pages read the author/narrator/genre/series listings and apply the
+ * search path's validation rule (review remediation F5.4): only cards that
+ * pass the prefilter AND validate as playable become rows - series positions
+ * stay verbatim on the rows that survive. Fixtures recorded 2026-12-07.
  */
 class KnigavuheEntityHandlerTest {
 
@@ -39,7 +41,18 @@ class KnigavuheEntityHandlerTest {
         val json = Json { ignoreUnknownKeys = true }
         val client = KnigavuheHttpClient(base)
         val scraper = KnigavuheScraper(client, json, base)
-        handler = KnigavuheEntityHandler(scraper)
+        // F5.4: entity pages validate through the REAL repository path (the
+        // dispatcher serves playable pages, so listed books validate).
+        val repository = KnigavuheBookRepository(
+            scraper,
+            client,
+            FakeBookDao(),
+            FakeChapterDao(),
+            FakeSearchCacheDao(),
+            json,
+            KnigavuheSearchPageMemo(),
+        )
+        handler = KnigavuheEntityHandler(scraper, repository, KnigavuheSearchPageMemo())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -99,7 +112,11 @@ class KnigavuheEntityHandlerTest {
                 EntityRefTarget(EntityPageKind.SERIES, BookSource.KNIGAVUHE, "ploskijj-mir", "Плоский мир"),
             )
         }
-        assertEquals(45, books.size) // 44 labelled + the unlabelled story collection
+        // Review remediation F5.4: entity pages apply the search path's rule -
+        // card prefilter (25 of the fixture's 45 cards carry the stats blocks;
+        // the /litres paid cards do not) plus playable validation. The rows
+        // that survive keep everything the K3 planner needs.
+        assertEquals(25, books.size)
         val labelled = books.filter { it.seriesPosition != null }
         assertTrue(labelled.isNotEmpty())
         assertEquals("1.", labelled.first().seriesPosition)
@@ -107,8 +124,8 @@ class KnigavuheEntityHandlerTest {
         assertTrue(books.any { it.seriesPosition == "4.1." })
         // Series identity comes from the target on series pages.
         assertTrue(books.all { it.seriesId == "ploskijj-mir" && it.seriesName == "Плоский мир" })
-        // The unlabelled anthology keeps a null position: unknown order is
-        // never invented.
+        // The unlabelled story collection keeps a null position: unknown
+        // order is never invented.
         assertTrue(books.any { it.seriesPosition == null })
     }
 
@@ -150,5 +167,55 @@ class KnigavuheEntityHandlerTest {
         )
         // Labels are the site's own and unique within the vocabulary.
         assertEquals(kvBySlug.size, CatalogGenres.KNIGAVUHE_GENRES.map { it.second }.toSet().size)
+    }
+
+    // --- Minimal fake DAOs for the validating repository (the
+    // KnigavuheBookRepositoryTest pattern; never touched by these tests). ---
+
+    private class FakeBookDao : org.readaloud.app.data.local.db.dao.BookDao {
+        val books = mutableMapOf<String, org.readaloud.app.data.local.db.entity.BookEntity>()
+        override suspend fun upsert(book: org.readaloud.app.data.local.db.entity.BookEntity) {
+            books["${book.source}:${book.id}"] = book
+        }
+        override suspend fun getById(bookId: String, source: String) = books["$source:$bookId"]
+        override fun observeBookmarks(): kotlinx.coroutines.flow.Flow<List<org.readaloud.app.data.local.db.entity.BookEntity>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
+        override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
+        override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
+        override suspend fun delete(bookId: String, source: String) {}
+        override fun observeBookmarkCount(): kotlinx.coroutines.flow.Flow<Int> = kotlinx.coroutines.flow.flowOf(0)
+    }
+
+    private class FakeChapterDao : org.readaloud.app.data.local.db.dao.ChapterDao {
+        val chapters = mutableListOf<org.readaloud.app.data.local.db.entity.ChapterEntity>()
+        override suspend fun upsertAll(chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>) {
+            this.chapters.removeAll { c -> chapters.any { it.id == c.id && it.bookSource == c.bookSource } }
+            this.chapters.addAll(chapters)
+        }
+        override fun observeChapters(bookId: String, source: String) =
+            kotlinx.coroutines.flow.flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
+        override suspend fun getChapters(bookId: String, source: String) =
+            chapters.filter { it.bookId == bookId && it.bookSource == source }
+        override suspend fun getChapter(chapterId: String) = chapters.firstOrNull { it.id == chapterId }
+        override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
+        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {}
+        override suspend fun countDownloaded(bookId: String, source: String) = 0
+        override suspend fun deleteForBook(bookId: String, source: String) {}
+        override fun observeAllDownloaded() = kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.entity.ChapterEntity>())
+        override fun observeAllChapters() = kotlinx.coroutines.flow.flowOf(chapters)
+        override fun observeBooksWithDownloads() = kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.entity.BookEntity>())
+    }
+
+    private class FakeSearchCacheDao : org.readaloud.app.data.local.db.dao.SearchCacheDao {
+        val cache = mutableMapOf<String, org.readaloud.app.data.local.db.entity.SearchCacheEntity>()
+        override suspend fun getFresh(key: String, minCachedAt: Long) =
+            cache[key]?.takeIf { it.cachedAt >= minCachedAt }
+        override suspend fun getAny(key: String) = cache[key]
+        override suspend fun upsert(entry: org.readaloud.app.data.local.db.entity.SearchCacheEntity) {
+            cache[entry.key] = entry
+        }
+        override suspend fun deleteExpired(maxAge: Long) {}
+        override suspend fun clear() {}
     }
 }

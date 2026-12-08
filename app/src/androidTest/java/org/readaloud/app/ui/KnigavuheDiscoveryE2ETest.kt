@@ -152,9 +152,11 @@ class KnigavuheDiscoveryE2ETest {
         // Review finding 22: refs are derived from the search cards through
         // the REAL handler (fixtures), with slug identities.
         val base = server.url("/").toString().trimEnd('/')
-        FakeHolder.entitySearchRepository.knigavuheHandler = KnigavuheEntityHandler(
-            KnigavuheScraper(KnigavuheHttpClient(base), Json { ignoreUnknownKeys = true }, base),
-        )
+        FakeHolder.entitySearchRepository.knigavuheHandler =
+            org.readaloud.app.testing.KnigavuheTestStack.handler(
+                json = Json { ignoreUnknownKeys = true },
+                baseUrl = base,
+            )
         FakeHolder.settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings(
             enabledSources = listOf("KNIGAVUHE"),
         )
@@ -250,6 +252,7 @@ class KnigavuheDiscoveryE2ETest {
                 <div class="bookitem_name"><a href="/book/kv-test/" class="bookitem_name">Тестовая книга</a></div>
                 <span class="bookitem_author"><span class="bookitem_author_label">автор</span>
                   <a href="/author/test-author/">Тест Автор</a></span>
+                <span class="bookitem_icon -views"></span>
               </div>
             </div>
             </div></body></html>
@@ -263,6 +266,9 @@ class KnigavuheDiscoveryE2ETest {
             <span class="book_title_elem"><span class="book_title_elem book_title_name">Тестовая книга</span></span>
             <div class="book_genre_pretitle"><a href="/genre/fantastika/">Фантастика и фэнтези</a></div>
             <div class="book_serie_block_title">Цикл «<a href="/series/test-series/">Тестовый цикл</a>»</div>
+            <script>new BookPlayer(99, [
+              {"id":101,"title":"Тест 01","url":"https://s5.knigavuhe.org/1/audio/99/abcdef0123456789/kv-test-01.mp3","error":0,"duration":3600,"duration_float":3600.0}
+            ]);</script>
             </body></html>
         """.trimIndent()
     }

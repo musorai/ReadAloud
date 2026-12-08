@@ -1,6 +1,7 @@
 package org.readaloud.app.data.repository
 
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -12,6 +13,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -25,6 +27,7 @@ import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.util.catching
 
 /**
  * Knigavuhe provider design 6 + review findings 1/2/10/11/16/17: the
@@ -45,6 +48,7 @@ class KnigavuheBookRepositoryTest {
 
     private lateinit var server: MockWebServer
     private lateinit var repository: KnigavuheBookRepository
+    private lateinit var cacheDao: FakeSearchCacheDao
     private val requestedPaths = mutableListOf<String>()
     private val capturedHeaders = mutableListOf<Map<String, String>>()
 
@@ -112,8 +116,10 @@ class KnigavuheBookRepositoryTest {
         val json = Json { ignoreUnknownKeys = true }
         val client = KnigavuheHttpClient(base)
         val scraper = KnigavuheScraper(client, json, base)
+        cacheDao = FakeSearchCacheDao()
         repository = KnigavuheBookRepository(
-            scraper, client, FakeBookDao(), FakeChapterDao(), FakeSearchCacheDao(), json,
+            scraper, client, FakeBookDao(), FakeChapterDao(), cacheDao, json,
+            KnigavuheSearchPageMemo(),
         )
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -149,8 +155,15 @@ class KnigavuheBookRepositoryTest {
 
     private fun fixture(name: String) = File("src/test/fixtures/knigavuhe/$name").readText()
 
-    private fun search(query: String, page: Int = 0) = runBlocking {
-        repository.search(SearchQuery(query = query, source = BookSource.KNIGAVUHE, page = page))
+    private fun search(query: String, page: Int = 0, deadlineAt: Long? = null) = runBlocking {
+        repository.search(
+            SearchQuery(
+                query = query,
+                source = BookSource.KNIGAVUHE,
+                page = page,
+                deadlineAt = deadlineAt,
+            ),
+        )
     }
 
     @Test
@@ -158,7 +171,7 @@ class KnigavuheBookRepositoryTest {
         // This fixture mixes: 2 playable cards (stats blocks), 1 intro-only
         // card (no stats) and 5 paid cards (/paid/ hrefs, no stats).
         defaultSearchPage = fixture("search_gospodin_zima.html")
-        val books = search("Господин Зима")
+        val books = search("Господин Зима").books
         val slugs = books.map { it.id }.toSet()
         assertEquals(setOf("zimnikh-del-master", "gospodin-volmjut-i-franc-benshnejjder"), slugs)
         // The card-level filter skipped them WITHOUT fetching their pages.
@@ -180,7 +193,7 @@ class KnigavuheBookRepositoryTest {
             1 to syntheticSearchPage((1..10).map { card("x$it", "X $it", stats = false) }),
             2 to syntheticSearchPage(listOf(card("x20", "X Twenty", stats = true))),
         )
-        val books = search("anything")
+        val books = search("anything").books
         assertEquals(listOf("x20"), books.map { it.id })
         assertTrue(requestedPaths.any { it.contains("page=2") })
     }
@@ -232,7 +245,7 @@ class KnigavuheBookRepositoryTest {
                 return MockResponse().setResponseCode(404)
             }
         }
-        val outcome = runCatching {
+        val outcome = catching {
             runBlocking { repository.getBookDetails("most-trollejj", BookSource.KNIGAVUHE) }
         }
         assertTrue(outcome.isFailure)
@@ -246,7 +259,7 @@ class KnigavuheBookRepositoryTest {
     fun rssFeedFlowsThroughTheSameValidation() {
         // Review finding 11: feed items carry no playable evidence; each item's
         // book page is validated. Page > 0 is empty (the feed has no pages).
-        val books = runBlocking { repository.getNewReleases(BookSource.KNIGAVUHE, 0) }
+        val books = runBlocking { repository.getNewReleases(BookSource.KNIGAVUHE, 0).books }
         assertEquals(20, books.size) // all fixture items validate playable
         assertTrue(books.all { it.source == BookSource.KNIGAVUHE })
         assertTrue(books.all { it.language == "ru" })
@@ -254,7 +267,7 @@ class KnigavuheBookRepositoryTest {
         val first = books.first()
         assertFalse(first.author.isBlank())
         assertEquals(0, runBlocking {
-            repository.getNewReleases(BookSource.KNIGAVUHE, 1).size
+            repository.getNewReleases(BookSource.KNIGAVUHE, 1).books.size
         })
     }
 
@@ -264,7 +277,9 @@ class KnigavuheBookRepositoryTest {
         val first = search("cached query")
         val requestsAfterFirst = requestedPaths.size
         val second = search("cached query")
-        assertEquals(first.map { it.id }, second.map { it.id })
+        assertEquals(first.books.map { it.id }, second.books.map { it.id })
+        assertTrue("a cache hit is labelled fromCache", second.fromCache)
+        assertFalse(second.partial)
         assertEquals("cache hit serves without new requests", requestsAfterFirst, requestedPaths.size)
     }
 
@@ -275,7 +290,7 @@ class KnigavuheBookRepositoryTest {
         // results - unvalidated means excluded, never silently included.
         defaultSearchPage = syntheticSearchPage(listOf(card("x1", "X One", stats = true)))
         bookPageBody = "<html><body>broken page without a player"
-        val books = search("anything")
+        val books = search("anything").books
         assertTrue("unvalidated book excluded", books.isEmpty())
     }
 
@@ -310,6 +325,150 @@ class KnigavuheBookRepositoryTest {
             assertTrue(path.startsWith("/search/") || path.startsWith("/book/") ||
                 path.startsWith("/paid/") || path.startsWith("/rss/"))
         }
+    }
+
+    // --- F5.4 honesty: validation failures, partial pages, the cache ---
+
+    @Test
+    fun failedValidationReturnsPartialAndSkipsTheCache() {
+        // F5.4: SOME candidates fail to validate -> the validated books come
+        // back with partial = true and the cache stays untouched; an
+        // unverified book is omitted, never shown.
+        val playable = fixture("book_most_trolley.html")
+        searchPages = mapOf(
+            1 to syntheticSearchPage(
+                listOf(card("good1", "Good One", stats = true), card("bad1", "Bad One", stats = true)),
+            ),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                return when {
+                    // fetchHtml raises on 404 without retrying: the batch
+                    // reports null for this candidate, the other validates.
+                    request.path.orEmpty().startsWith("/search/") ->
+                        MockResponse().setBody(searchPages[1].orEmpty())
+                            .setHeader("Content-Type", "text/html; charset=utf-8")
+                    request.path.orEmpty().contains("bad1") -> MockResponse().setResponseCode(404)
+                    else -> MockResponse().setBody(playable)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val page = search("partial query")
+        assertEquals(listOf("good1"), page.books.map { it.id })
+        assertTrue("the page reports its gaps", page.partial)
+        assertFalse(page.fromCache)
+        assertTrue("any failure skips the cache", cacheDao.cache.isEmpty())
+    }
+
+    @Test
+    fun allValidationFailedRaisesUnavailable() {
+        // F5.4: ALL candidates fail -> the source is unavailable (the
+        // federation reports it), never an empty page.
+        searchPages = mapOf(
+            1 to syntheticSearchPage(listOf(card("dead1", "Dead One", stats = true))),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val outcome = catching { search("dead query") }
+        assertTrue(outcome.isFailure)
+        assertTrue(
+            "expected KnigavuheUnavailableException, got ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is KnigavuheBookRepository.KnigavuheUnavailableException,
+        )
+        assertTrue("a failed page never lands in the cache", cacheDao.cache.isEmpty())
+    }
+
+    @Test
+    fun sharedDeadlineBoundsValidation() {
+        // F5.4/M13: the deadline carried on the query (ONE budget across
+        // selected genres) bounds validation. Nothing validated before it
+        // expires = every candidate failed -> the source is unavailable and
+        // the cache stays untouched. (A timeout with books validated on
+        // EARLIER over-fetch pages returns those with partial = true - covered
+        // by failedValidationReturnsPartialAndSkipsTheCache.)
+        defaultSearchPage = fixture("search_most_trolley.html")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                // Search answers at once; every validation fetch stalls past
+                // the deadline, so nothing of THIS batch validates.
+                return if (request.path.orEmpty().startsWith("/search/")) {
+                    MockResponse().setBody(defaultSearchPage)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                } else {
+                    MockResponse().setBodyDelay(3, TimeUnit.SECONDS)
+                        .setBody(fixture("book_most_trolley.html"))
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val outcome = catching {
+            search("deadline query", deadlineAt = System.currentTimeMillis() + 400)
+        }
+        assertTrue("expired deadline raises unavailable", outcome.isFailure)
+        assertTrue(
+            "expected KnigavuheUnavailableException, got ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is KnigavuheBookRepository.KnigavuheUnavailableException,
+        )
+        assertTrue("a failed page never lands in the cache", cacheDao.cache.isEmpty())
+    }
+
+    @Test
+    fun fullSourcePageReportsFullPageAndNextCursor() {
+        // F5.0/M13: fullPage is the RAW card page's verdict (a full 10-card
+        // page whose books were all filtered stays "full"); nextCursor is the
+        // next source page AFTER the over-fetch consumed this one.
+        searchPages = mapOf(
+            1 to syntheticSearchPage(
+                (1..10).map { card("y$it", "Y $it", stats = true) },
+            ),
+        )
+        val page = searchPage(pageSize = 1)
+        assertTrue(page.fullPage)
+        assertEquals("1", page.nextCursor)
+        // A short page exhausts the source: no cursor, not full.
+        searchPages = mapOf(
+            2 to syntheticSearchPage(listOf(card("y99", "Y Ninety-Nine", stats = true))),
+        )
+        val last = searchPage(page = 1)
+        assertFalse(last.fullPage)
+        assertNull(last.nextCursor)
+    }
+
+    private fun searchPage(page: Int = 0, pageSize: Int = 20) = runBlocking {
+        repository.search(
+            SearchQuery(query = "cursor query", source = BookSource.KNIGAVUHE, page = page, pageSize = pageSize),
+        )
+    }
+
+    @Test
+    fun chaptersOnlyComeFromPlayableTracks() {
+        // Review remediation M9: tracks with error != 0 or a non-CDN URL are
+        // skipped - the playable verdict keeps the page playable (one good
+        // track), the chapters list only the good one, and the duration sum
+        // counts only the good one.
+        val oneGoodOneBroken = (
+            "<html><body><span class=\"book_title_name\">Test</span>\n" +
+            "<script>new BookPlayer(7, [\n" +
+            "{\"id\":1,\"title\":\"good\",\"url\":\"https://s3.knigavuhe.org/1/audio/7/abc123/x-1.mp3\",\"error\":0,\"duration\":100,\"duration_float\":100.5},\n" +
+            "{\"id\":2,\"title\":\"broken\",\"url\":\"https://s3.knigavuhe.org/1/audio/7/abc123/x-2.mp3\",\"error\":1,\"duration\":200,\"duration_float\":200.0},\n" +
+            "{\"id\":3,\"title\":\"outside\",\"url\":\"https://cdn.example.org/other.mp3\",\"error\":0,\"duration\":300,\"duration_float\":300.0}\n" +
+            "]);</script></body></html>"
+        )
+        bookPageBody = oneGoodOneBroken
+        val details = runBlocking {
+            repository.getBookDetails("dva-puti", BookSource.KNIGAVUHE)
+        }
+        assertEquals(1, details.chapters.size)
+        assertEquals("dva-puti-tr1", details.chapters[0].id)
+        assertEquals(100_500L, details.chapters[0].durationMs)
+        assertEquals(100_500L, details.book.durationMs)
     }
 
     // --- Synthetic card markup for the pagination test ---

@@ -16,8 +16,19 @@ import org.readaloud.app.domain.model.EntitySearchResults
  * site has no dedicated entity endpoint, so refs are DERIVED from search
  * result cards (author links, Цикл series links, narrator markers, genre
  * links) with slug identities and count = 0 (unknown - never invented).
- * Entity pages read the author/narrator/genre/series listing pages, which
- * share the card structure; series pages carry the verbatim position labels.
+ *
+ * Entity PAGES (review remediation F5.4) apply exactly the search path's
+ * honesty rule - the card prefilter plus playable validation within the
+ * budget, through [KnigavuheBookRepository.validatedEntityBooks]: rows not
+ * validated in budget are OMITTED, so an unverified book is never shown on an
+ * entity page or planned as a next volume. The booksFor signature carries no
+ * partial flag, so the omission is the honesty; the underlying page state is
+ * reported by the search path's SourcePage.
+ *
+ * Card refs ([search]) need no validation - a card's author/series links are
+ * evidence in themselves - and reuse the parsed first search page from
+ * [KnigavuheSearchPageMemo] when the federated text path just fetched it
+ * (review remediation M13).
  *
  * This handler is the Knigavuhe branch of the per-source entity dispatch:
  * the ABS behaviour stays in [EntitySearchRepositoryImpl], and neither
@@ -26,10 +37,12 @@ import org.readaloud.app.domain.model.EntitySearchResults
 @Singleton
 class KnigavuheEntityHandler @Inject constructor(
     private val scraper: KnigavuheScraper,
+    private val repository: KnigavuheBookRepository,
+    private val searchPageMemo: KnigavuheSearchPageMemo,
 ) {
 
     suspend fun search(query: String): EntitySearchResults {
-        val cards = scraper.search(query, page = 0)
+        val cards = searchPageMemo.get(query) ?: scraper.search(query, page = 0)
         fun refs(
             kind: EntityPageKind,
             pick: (KnigavuheSearchResult) -> Pair<String, String>?,
@@ -61,28 +74,48 @@ class KnigavuheEntityHandler @Inject constructor(
             EntityPageKind.GENRE -> scraper.genre(target.id, page = 0)
             EntityPageKind.SERIES -> scraper.seriesCards(target.id)
         }
-        return cards.map { card -> card.toBook(target) }
+        // F5.4: the search path's rule - prefilter plus validation; unverified
+        // rows are omitted, never mapped to books.
+        return repository.validatedEntityEntries(cards).map { (card, page) ->
+            card.toBook(page, target)
+        }
     }
 
-    private fun KnigavuheSearchResult.toBook(target: EntityRefTarget): Book = Book(
+    /**
+     * The validated card+page pair mapped for an entity page: the page carries
+     * the verified metadata, the target context (an entity page's series
+     * identity) overrides the book's own series fields, and the card's
+     * verbatim series position label survives (K3 ordering input).
+     */
+    private fun KnigavuheSearchResult.toBook(
+        page: org.readaloud.app.data.remote.knigavuhe.KnigavuheBookPage,
+        target: EntityRefTarget,
+    ): Book = Book(
         id = bookId,
         source = BookSource.KNIGAVUHE,
-        title = title,
-        author = author,
-        genre = genre,
-        narrator = narrator,
-        coverUrl = coverUrl,
-        description = description,
-        durationMs = durationMs,
+        title = page.title ?: title,
+        author = page.author?.takeIf { it.isNotBlank() } ?: author,
+        genre = page.genre ?: genre,
+        narrator = page.let { p ->
+            org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper.playableTracks(p.tracks)
+                .firstNotNullOfOrNull { track ->
+                    track.playerReaders?.split(",")?.map { it.trim() }?.firstOrNull()?.ifBlank { null }
+                }
+        } ?: narrator,
+        coverUrl = page.coverUrl ?: coverUrl,
+        description = page.description ?: description,
+        durationMs = org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper.playableTracks(page.tracks)
+            .mapNotNull { it.durationSec?.times(1000)?.toLong() }.sum().takeIf { it > 0 },
         url = url,
         language = "ru",
         languageNative = "Русский",
         seriesName = if (target.kind == EntityPageKind.SERIES) target.name
-        else seriesName,
+        else (page.seriesName ?: seriesName),
         seriesId = if (target.kind == EntityPageKind.SERIES) target.id
-        else seriesId,
+        else (page.seriesId ?: seriesId),
         // Position labels stay verbatim ("4.1." stays "4.1."); unknown stays
         // unknown (design 4: never invent an order).
         seriesPosition = serieIndexLabel,
+        addedAt = page.addedAtMs,
     )
 }

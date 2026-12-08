@@ -90,9 +90,13 @@ class KnigavuheHttpClientTest {
 
     @Test
     fun challengePageIsReportedNotBypassed() = runBlocking {
-        // DDoS-Guard interstitial: reported as unavailable, never bypassed.
+        // DDoS-Guard interstitial: reported as a TYPED challenge, never
+        // bypassed, and never retried - review remediation F5.6: exactly one
+        // request leaves the device.
+        var served = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                served++
                 return MockResponse()
                     .setBody("<html><body>__ddg1234 checking your browser ... challenge</body></html>")
                     .setHeader("Content-Type", "text/html")
@@ -101,22 +105,29 @@ class KnigavuheHttpClientTest {
         val outcome = runCatching { client.fetchHtml("$base/book/x/") }
         assertTrue(outcome.isFailure)
         assertTrue(
-            "challenge reported: ${outcome.exceptionOrNull()}",
-            outcome.exceptionOrNull() is KnigavuheHttpClient.KnigavuheException,
+            "typed challenge expected: ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is KnigavuheHttpClient.KnigavuheChallengeException,
         )
+        assertEquals("a challenge is answered once, never retried", 1, served)
     }
 
     @Test
     fun protectionStatusIsReportedNotRetried() = runBlocking {
-        // 403: a protection answer, not a transient failure - reported
-        // immediately (no retry loop against the edge).
+        // 403: a protection answer, not a transient failure - a typed
+        // exception on the FIRST attempt (no retry loop against the edge).
+        var served = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                served++
                 return MockResponse().setResponseCode(403)
             }
         }
         val outcome = runCatching { client.fetchHtml("$base/book/x/") }
         assertTrue(outcome.isFailure)
-        // Reported on the first attempt: no retry loop against the edge.
+        assertTrue(
+            "typed protection expected: ${outcome.exceptionOrNull()}",
+            outcome.exceptionOrNull() is KnigavuheHttpClient.KnigavuheProtectionException,
+        )
+        assertEquals("a protection answer is never retried", 1, served)
     }
 }

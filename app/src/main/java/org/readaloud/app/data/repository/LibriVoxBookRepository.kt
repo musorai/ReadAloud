@@ -21,6 +21,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
 import retrofit2.HttpException
 import java.io.IOException
@@ -34,10 +35,12 @@ import javax.inject.Singleton
  * results with `author=^{q}` results on page 0, deduped by id. Later pages paginate
  * the title query only; the ViewModel dedupes against already-shown items.
  *
- * Caching: successful searches are stored in Room with a 1-hour TTL. When offline,
- * the stale cache is served instead of failing. Empty results (HTTP 404 with an
- * error body) are cached as an empty list too, so repeated no-hit queries don't
- * re-hit the API.
+ * Caching: successful searches are stored in Room with a 1-hour TTL. Offline with
+ * a stale cache, the cache is served with `fromCache = true`; offline with nothing
+ * cached raises [org.readaloud.app.domain.model.OfflineException] - never an empty
+ * page (review remediation F5.0). Empty results (HTTP 404 with an error body) are
+ * a REAL empty page and are cached too, so repeated no-hit queries don't re-hit
+ * the API.
  */
 @Singleton
 class LibriVoxBookRepository @Inject constructor(
@@ -65,7 +68,7 @@ class LibriVoxBookRepository @Inject constructor(
         )
     }
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.LIBRIVOX) {
             "LibriVoxBookRepository cannot search ${query.source}"
         }
@@ -73,23 +76,28 @@ class LibriVoxBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson).filtered()
+            return SourcePage(books = deserialize(cached.resultsJson).filtered(), fromCache = true)
         }
 
         if (!networkMonitor.isCurrentlyOnline()) {
-            // Offline fallback: stale cache beats an error screen
-            return (cached?.let { deserialize(it.resultsJson) } ?: emptyList()).filtered()
+            // Offline short-circuit (review remediation F5.0): stale cache
+            // beats an error screen, but nothing cached means an offline
+            // ERROR - never an empty page that reads as "no such books".
+            val stale = cached?.let { deserialize(it.resultsJson) }
+                ?: throw org.readaloud.app.domain.model.OfflineException()
+            return SourcePage(books = stale.filtered(), fromCache = true)
         }
 
-        val books = if (query.genre != null) {
+        val (books, fullPage) = if (query.genre != null) {
             // Genre browse: only verified-working genre names must be passed (plan Phase 2)
-            fetch {
+            val fetched = fetch {
                 api.getBooks(
                     genre = query.genre,
                     limit = query.pageSize,
                     offset = query.page * query.pageSize,
                 )
             }
+            fetched to (fetched.size >= query.pageSize)
         } else {
             coroutineScope {
                 val titleDeferred = async { fetch { api.getBooks(title = "^${query.query}", limit = query.pageSize, offset = query.page * query.pageSize) } }
@@ -101,7 +109,9 @@ class LibriVoxBookRepository @Inject constructor(
                 }
                 val titleBooks = titleDeferred.await()
                 val authorBooks = authorDeferred?.await().orEmpty()
-                (titleBooks + authorBooks).distinctBy { it.id }
+                // fullPage is the RAW title page's fullness (review remediation
+                // F5.0/F6.3 direction): the merged page shrinks on dedupe.
+                (titleBooks + authorBooks).distinctBy { it.id } to (titleBooks.size >= query.pageSize)
             }
         }
 
@@ -114,7 +124,11 @@ class LibriVoxBookRepository @Inject constructor(
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books.filtered()
+        return SourcePage(
+            books = books.filtered(),
+            fullPage = fullPage,
+            nextCursor = if (fullPage) (query.page + 1).toString() else null,
+        )
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -142,15 +156,19 @@ class LibriVoxBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson).filtered()
+            return SourcePage(books = deserialize(cached.resultsJson).filtered(), fromCache = true)
         }
         if (!networkMonitor.isCurrentlyOnline()) {
-            return (cached?.let { deserialize(it.resultsJson) } ?: emptyList()).filtered()
+            // Offline short-circuit (review remediation F5.0): cached page or
+            // an offline error, never an empty page.
+            val stale = cached?.let { deserialize(it.resultsJson) }
+                ?: throw org.readaloud.app.domain.model.OfflineException()
+            return SourcePage(books = stale.filtered(), fromCache = true)
         }
         // Newest-first uploads are dominated by in-progress projects without cover
         // art; scan a wide window and curate down to books that have covers.
@@ -163,6 +181,9 @@ class LibriVoxBookRepository @Inject constructor(
                 extended = 0,
             )
         }
+        // fullPage is the RAW window's fullness, judged before curation
+        // (review remediation F5.0): curation legitimately shrinks a page.
+        val fullPage = raw.size >= NEW_RELEASES_WINDOW
         // Cache the curated-but-unfiltered set so a language change re-filters
         // without a refetch; filtering is applied at the return boundary.
         val books = curateNewReleases(raw)
@@ -175,7 +196,11 @@ class LibriVoxBookRepository @Inject constructor(
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books.filtered()
+        return SourcePage(
+            books = books.filtered(),
+            fullPage = fullPage,
+            nextCursor = if (fullPage) (page + 1).toString() else null,
+        )
     }
 
     override fun getBookmarks(): Flow<List<Book>> =

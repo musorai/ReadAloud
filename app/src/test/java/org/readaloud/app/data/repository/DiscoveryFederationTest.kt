@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,20 +39,33 @@ class DiscoveryFederationTest {
         var searchResults: Map<BookSource, List<Book>> = emptyMap()
         var browseResults: Map<BookSource, List<Book>> = emptyMap()
         var throwOnSources: Set<BookSource> = emptySet()
+        /** Sources whose page reports fullPage (load-more honesty tests). */
+        var fullPageSources: Set<BookSource> = emptySet()
 
-        override suspend fun search(query: SearchQuery): List<Book> {
+        override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             searchCalls.add(query)
-            return searchResults[query.source] ?: emptyList()
+            val books = searchResults[query.source] ?: emptyList()
+            return org.readaloud.app.domain.model.SourcePage(
+                books = books,
+                fullPage = query.source in fullPageSources,
+            )
         }
 
         override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
             throw UnsupportedOperationException()
 
-        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+        override suspend fun getNewReleases(
+            source: BookSource,
+            page: Int,
+        ): org.readaloud.app.domain.model.SourcePage {
             if (source in throwOnSources) throw java.io.IOException("boom")
             browseCalls.add(source)
-            return browseResults[source] ?: emptyList()
+            val books = browseResults[source] ?: emptyList()
+            return org.readaloud.app.domain.model.SourcePage(
+                books = books,
+                fullPage = source in fullPageSources,
+            )
         }
 
         override fun getBookmarks(): Flow<List<Book>> = flowOf(emptyList())
@@ -463,6 +477,43 @@ class DiscoveryFederationTest {
         )
         val results = unified.search(DiscoveryQuery(text = "t"))
         assertTrue(results.cached)
+    }
+
+    @Test
+    fun failedFetchReportsTheSourceAndOthersSurvive() = runTest {
+        // Review remediation F5.0: a failed fetch throws from the repository;
+        // the federation maps it to the source's outcome - never to an empty
+        // page that reads as "no results".
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)),
+            BookSource.INTERNET_ARCHIVE to listOf(book("x", BookSource.INTERNET_ARCHIVE)),
+        )
+        books.throwOnSources = setOf(BookSource.AKNINGA)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(listOf("a", "x"), results.books.map { it.id })
+        val aknigaOutcome = results.outcomes.single { it.source == BookSource.AKNINGA }
+        assertEquals(SourceStatus.FAILED, aknigaOutcome.status)
+        assertTrue(results.outcomes.filter { it.status == SourceStatus.OK }.map { it.source }
+            .containsAll(listOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE)))
+    }
+
+    @Test
+    fun fullPageDrivesTextModeHasMore() = runTest {
+        // Review remediation F5.0: load-more reads the page's own fullPage
+        // verdict, never books.size >= pageSize - a full source page whose
+        // books were filtered still says "more may exist".
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)),
+        )
+        books.fullPageSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        assertTrue(results.hasMore)
+
+        books.fullPageSources = emptySet()
+        val notFull = discovery.search(DiscoveryQuery(text = "t"))
+        assertFalse(notFull.hasMore)
     }
 
     @Test

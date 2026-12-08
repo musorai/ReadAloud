@@ -32,10 +32,13 @@ import org.readaloud.app.domain.repository.FollowRepository
 
 /**
  * Cross-provider series resolution (Knigavuhe provider design 4, K3) against
- * RECORDED LIVE FIXTURES: the Химеролог anthology on akniga and the
- * khimerolog cycle on Knigavuhe share their first author - the documented
- * comparison case. The conservative rules decide; disabled sources are never
- * probed; a persisted partner short-circuits the network.
+ * RECORDED LIVE FIXTURES: the Химеролог cycle on Knigavuhe and the akniga
+ * series page of the same name share their first author (Олег Сапфир /
+ * Марк Альтергот vs "Сапфир Олег, Альтергот Марк") - the documented
+ * comparison case. (F5.1 premise fix: the akniga side is a co-authored
+ * cycle; the old parse's sidebar leak made it look like an anthology.)
+ * The conservative rules decide; disabled sources are never probed; a
+ * persisted partner short-circuits the network.
  */
 class SeriesCrossResolverTest {
 
@@ -137,10 +140,13 @@ class SeriesCrossResolverTest {
         )
 
     @Test
-    fun knigavuheFollowResolvesTheAknigaAnthologyPartner() {
-        // The documented comparison case: akniga's Химеролог listing is a
-        // multi-author anthology; the Khimerolog cycle shares its first
-        // author (Олег Сапфир / Марк Альтергот) - a verified merge.
+    fun knigavuheFollowResolvesTheAknigaPartner() {
+        // The documented comparison case (F5.1 premise fix): the akniga
+        // Химеролог listing is a co-authored cycle ("Сапфир Олег, Альтергот
+        // Марк" - one author string, several tokens), NOT the multi-author
+        // anthology the old parse manufactured from sidebar leaks. The
+        // Knigavuhe cycle shares its first author (Олег Сапфир / Марк
+        // Альтергот) - a verified merge through the token-sharing branch.
         val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
         assertTrue("partner resolved, got $partner", partner != null)
         assertEquals(BookSource.AKNINGA, partner!!.source)
