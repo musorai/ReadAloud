@@ -33,6 +33,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.util.catching
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -578,9 +579,13 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
         /**
          * Enqueues one unit download (F4.1). KEEP policy prevents duplicate
-         * work. M19: the CONNECTED constraint keeps downloads off dead
-         * networks; nothing here runs without one. Returns the [Operation]
-         * so a chain enqueue can be awaited inside the finalize section.
+         * work - EXCEPT when the only pending work under the unit's unique
+         * name is the book's no-op prune request (minor 2, chain-cancel
+         * round): a cancel followed by an immediate Download must REPLACE the
+         * prune with the download, not KEEP the no-op forever. M19: the
+         * CONNECTED constraint keeps downloads off dead networks; nothing
+         * here runs without one. Returns the [Operation] so a chain enqueue
+         * can be awaited inside the finalize section.
          */
         fun enqueueUnit(
             context: Context,
@@ -590,6 +595,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
             chain: Boolean,
             replace: Boolean = false,
         ): androidx.work.Operation {
+            // Minor 2: REPLACE when every PENDING work item under the unique
+            // name is the prune request; KEEP in every other case (a pending
+            // download stays, finished records are irrelevant to KEEP).
+            val pending = catching {
+                WorkManager.getInstance(context)
+                    .getWorkInfosForUniqueWork(workName(bookId, source, unitKey)).get()
+                    .filter { !it.state.isFinished }
+            }.getOrDefault(emptyList())
+            val onlyPrunePending = pending.isNotEmpty() && pending.all { info ->
+                info.tags.contains(DownloadRepositoryImpl.PRUNE_TAG)
+            }
             val request = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
                 .setInputData(
                     workDataOf(
@@ -609,7 +625,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 .build()
             return WorkManager.getInstance(context).enqueueUniqueWork(
                 workName(bookId, source, unitKey),
-                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                if (replace || onlyPrunePending) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 request,
             )
         }

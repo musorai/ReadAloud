@@ -1,7 +1,9 @@
 package org.readaloud.app.data.download
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -218,7 +220,9 @@ class DownloadRepositoryImpl @Inject constructor(
     /**
      * Deletes the FAILED unique-work records of ONE book: each failed unit's
      * chain is replaced by a no-op [DownloadPruneWorker] request (no download
-     * tags - invisible to the visible-state query). Non-failed records stay.
+     * tags - invisible to the visible-state query; tagged [PRUNE_TAG] so a
+     * later download of the same unit can REPLACE it - minor 2 of the
+     * chain-cancel round).
      */
     private suspend fun pruneBookWork(bookId: String, source: BookSource) {
         catching {
@@ -231,7 +235,19 @@ class DownloadRepositoryImpl @Inject constructor(
                     workManager.enqueueUniqueWork(
                         ChapterDownloadWorker.workName(bookId, source.name, unitKey),
                         ExistingWorkPolicy.APPEND_OR_REPLACE,
-                        OneTimeWorkRequestBuilder<DownloadPruneWorker>().build(),
+                        OneTimeWorkRequestBuilder<DownloadPruneWorker>()
+                            .addTag(PRUNE_TAG)
+                            // The prune waits for connectivity like any other
+                            // book work: it is a trivial no-op, and keeping it
+                            // PENDING for a moment is what lets a following
+                            // enqueueUnit REPLACE it with the real download
+                            // (minor 2 of the chain-cancel round).
+                            .setConstraints(
+                                Constraints.Builder()
+                                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                                    .build(),
+                            )
+                            .build(),
                     )
                 }
         }
@@ -377,4 +393,11 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private fun fileLength(path: String): Long =
         catching { File(path).length() }.getOrDefault(0L)
+
+    companion object {
+        /** The tag of a no-op prune request (minor 2): not a download tag, so
+         *  the visible-state query never sees it, and enqueueUnit can tell a
+         *  pending prune from a pending download. */
+        const val PRUNE_TAG = "download-prune"
+    }
 }

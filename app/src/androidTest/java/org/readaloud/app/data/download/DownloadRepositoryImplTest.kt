@@ -14,7 +14,9 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -63,6 +65,8 @@ class DownloadRepositoryImplTest {
     private lateinit var server: MockWebServer
     private lateinit var repository: DownloadRepositoryImpl
     private lateinit var sessionHolder: PlaybackSessionHolder
+    /** The SAME lock instance the repository holds (the escape test shares it). */
+    private lateinit var downloadLocks: DownloadLocks
 
     private val bookId = "db1"
     private val source = BookSource.LIBRIVOX
@@ -87,12 +91,13 @@ class DownloadRepositoryImplTest {
         server = MockWebServer()
         server.start()
         sessionHolder = PlaybackSessionHolder()
+        downloadLocks = DownloadLocks()
         repository = DownloadRepositoryImpl(
             database.chapterDao(),
             database.bookDao(),
             FakeHolder.settingsRepository,
             sessionHolder,
-            DownloadLocks(),
+            downloadLocks,
             context,
         )
         cleanOwnBookDirs()
@@ -368,16 +373,54 @@ class DownloadRepositoryImplTest {
             "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         val workManager = WorkManager.getInstance(context)
-        // The escape in slow motion: the delete's FIRST cancel has completed,
-        // and THEN a chain member is posted (exactly what an escaping
-        // finalize's awaited enqueue would do).
-        repository.cancelBook(bookId, source)
+        val bookLock = downloadLocks.forBook(bookId, source.name)
+
+        // A marker under the book's tags, constrained so it never runs: its
+        // CANCELLED state is the deterministic signal that the delete's FIRST
+        // cancel (outside the lock) has completed.
+        val marker = OneTimeWorkRequestBuilder<DownloadPruneWorker>()
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
+            )
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        workManager.enqueue(marker)
+
+        // Hold the book lock, THEN run the delete: its first cancel completes
+        // (the marker flips to CANCELLED) and it blocks on the held lock.
+        val lockAcquired = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseLock = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val lockJob = launch {
+            bookLock.withLock {
+                lockAcquired.complete(Unit)
+                releaseLock.await()
+            }
+        }
+        lockAcquired.await()
+        val deleteJob = launch { repository.deleteDownload(bookId, source) }
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val cancelled = catching {
+                workManager.getWorkInfoById(marker.id).get()?.state == WorkInfo.State.CANCELLED
+            }.getOrDefault(false)
+            if (cancelled) break
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the delete's first cancel never completed")
+            }
+            delay(20)
+        }
+
+        // The escape, inside the gated window: the chain member is posted
+        // AFTER the first cancel completed, while the deleter still waits on
+        // the lock - only the SECOND cancel (inside the lock) can remove it.
         ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, "c2", chain = true)
         awaitTagHasEnqueuedWork(workManager, bookId, source.name)
 
-        // The SECOND cancel, submitted inside the per-book lock, is serialized
-        // after that enqueue by WorkManager: it must remove the member.
-        repository.deleteDownload(bookId, source)
+        // The deleter proceeds: its in-lock cancel must reach the member.
+        releaseLock.complete(Unit)
+        lockJob.join()
+        deleteJob.join()
         awaitNoActiveWork(bookId, source)
 
         val rows = database.chapterDao().getChapters(bookId, source.name)
@@ -565,6 +608,77 @@ class DownloadRepositoryImplTest {
         val b2Infos = workManager
             .getWorkInfosForUniqueWork(ChapterDownloadWorker.workName(bookB, source.name, "b-2")).get()
         assertTrue("no work was enqueued for the single retry's next unit", b2Infos.isEmpty())
+    }
+
+    // --- minor 2 (chain-cancel round): a download after a cancel replaces the prune ---
+
+    @Test
+    fun aDownloadAfterACancelReplacesThePendingPrune() = runBlocking {
+        seedBookAndChapters()
+        database.chapterDao().updateAudioUrl(
+            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+        )
+        val workManager = WorkManager.getInstance(context)
+        // The unit fails; the cancel replaces the failed chain with the no-op
+        // prune request, which sits ENQUEUED under the unit's unique name.
+        server.enqueue(MockResponse().setResponseCode(404))
+        val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
+            ExistingWorkPolicy.KEEP,
+            doomed,
+        )
+        awaitFailed(workManager, doomed.id)
+        repository.cancelBook(bookId, source)
+        val pruneInfos = workManager
+            .getWorkInfosForUniqueWork(ChapterDownloadWorker.workName(bookId, source.name, "c2")).get()
+        assertTrue(
+            "the prune sits enqueued under the unit's unique name: ${pruneInfos.map { it.state }}",
+            pruneInfos.any { !it.state.isFinished && it.tags.contains(DownloadRepositoryImpl.PRUNE_TAG) },
+        )
+
+        // An immediate Download of the SAME unit: KEEP must not keep the
+        // prune - the download replaces it and runs.
+        server.enqueue(bytesResponse(ByteArray(24) { 5 }))
+        repository.downloadChapter(
+            org.readaloud.app.domain.model.Chapter(
+                id = "c2", bookId = bookId, bookSource = source, position = 2,
+                title = "Chapter Two", audioUrl = server.url("/audio/c2.mp3").toString(),
+                durationMs = 1000L,
+            ),
+        )
+        val downloadInfos = workManager
+            .getWorkInfosForUniqueWork(ChapterDownloadWorker.workName(bookId, source.name, "c2")).get()
+        assertTrue(
+            "the pending work under the unit's name is the download (not the prune): " +
+                downloadInfos.map { "${it.state}:${it.tags}" },
+            downloadInfos.any { info ->
+                !info.state.isFinished && info.tags.contains(ChapterDownloadWorker.WORK_TAG_ROOT)
+            },
+        )
+        // And the download actually runs to completion.
+        val pending = downloadInfos.first { !it.state.isFinished }
+        WorkManagerTestInitHelper.getTestDriver(context)?.setAllConstraintsMet(pending.id)
+        awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c2"))
+        val target = File(bookDir(), "c2.mp3")
+        runBlocking {
+            val row = database.chapterDao().getChapter("c2")!!
+            assertTrue("the download ran after the cancelled failure", row.isDownloaded)
+            assertEquals(target.absolutePath, row.localPath)
+        }
+        assertEquals(24, target.length())
     }
 
     /** Polls the unique work until it is finished, meeting the CONNECTED constraint (M19) en route. */
