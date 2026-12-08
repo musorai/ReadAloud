@@ -160,9 +160,9 @@ unchanged.
 | Lane | Machine, emulator | Packages, in order |
 |---|---|---|
 | 1 Storage and playback | this Mac, emulator-5554 | F1 -> 0.3.1 release -> F2 -> F4 -> F9.1, F9.2 |
-| 2 Sources | this Mac, RA_Lane2 | F5 (incl. F5.0) -> F6 -> F7.2 -> F8.2-F8.5 |
+| 2 Sources | this Mac, RA_Lane2 | F5 (incl. F5.0) -> F6 -> F8.2-F8.4, F8.6 (scan side), F8.7 -> F7.2 -> F8.5, F8.8 (series page states) |
 | 3 Audiobookshelf | mpro | F3 without F3.5/F3.7 -> F3.5 (after F0.6) -> F3.7 (after F2.5 merges) -> F9.3 |
-| 4 UI and domain | mpro | F7.0 (also removes the dead Home hero code, M17) -> F7.3-F7.10 -> F8.1, F8.6-F8.8 -> F7.11 |
+| 4 UI and domain | mpro | F7.0 (also removes the dead Home hero code, M17) -> F7.3-F7.10 -> F8.1, F8.6 (permission UI), F8.8 (SeriesMerge, SeriesGaps) -> rest of F7.11 |
 | End | this Mac | the rest of F7.1 -> F10 |
 
 Cross-lane waits: F4 needs F3.1, F3.2 and F3.6 merged; F7.2 needs F7.0;
@@ -177,6 +177,13 @@ Rules:
   (rule 0.2); F7.1 then sweeps only what is left.
 - M17 (Home hero removal) moves from F2.8 to F7.0; F2.8 keeps M14, M15, M18.
 - F9.2 (signing) runs in lane 1, because the release key lives on this Mac.
+- Re-assignment (8 December 2026): every `UpdateScanner`/`UpdatesScanWorker`
+  change (F8.2-F8.4, the scan side of F8.6, F8.7) and the series page states
+  of F8.8 belong to lane 2, so two lanes never edit the scanner at once;
+  lane 4 keeps the digest (F8.1), the notification-permission UI (F8.6) and
+  the pure series model fixes (F8.8 SeriesMerge/SeriesGaps). F4 runs in two
+  parts: F4.1-F4.7 now, F4.8-F4.10 after F3 merges. C6 ships with the final
+  release (owner decision).
 - mpro lanes exchange code through work branches on GitHub, deleted after
   merging.
 
