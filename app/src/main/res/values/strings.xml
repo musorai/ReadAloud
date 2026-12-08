@@ -314,6 +314,7 @@
     <string name="discover_mode_available">Available audiobooks</string>
     <string name="discover_mode_expanded">Expanded discovery</string>
     <string name="discover_expand_action">Expand discovery</string>
+    <string name="discover_load_more">Load more</string>
     <string name="discover_expanded_section">More results - metadata only</string>
     <string name="discover_expanded_failed">Metadata service unavailable - showing available recordings only.</string>
     <string name="discover_expanded_work_none">No recording found in your enabled sources</string>

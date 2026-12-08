@@ -1,0 +1,623 @@
+package org.readaloud.app.ui.screens.search
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.flow.update
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DiscoveryFocus
+import org.readaloud.app.domain.model.DiscoveryMode
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryResults
+import org.readaloud.app.domain.model.DiscoverySort
+import org.readaloud.app.domain.model.DownloadDestination
+import org.readaloud.app.domain.model.IaAudioType
+import org.readaloud.app.domain.model.MetadataAvailability
+import org.readaloud.app.domain.model.MetadataWork
+import org.readaloud.app.domain.model.NarrationType
+import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.SavedSearchQuery
+import org.readaloud.app.domain.model.ExpandedDiscoveryResults
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.ExpandedDiscoveryRepository
+import org.readaloud.app.domain.repository.SavedSearchRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+
+/**
+ * JVM ViewModel tests for the F7.3-F7.10 search logic (the F7.11 rows this
+ * package owns): a cancelled search never writes Error, expanded consent
+ * resets on user text, an expanded saved search reruns expanded (B10), the
+ * focus resets on blank queries and genre mode, the saved-search round trip,
+ * the load-more viewport guard and the openWith reset entry.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelTest {
+
+    // --- Fakes ---
+
+    private class FakeBookRepository : BookRepository {
+        val bookmarksFlow = MutableStateFlow<List<Book>>(emptyList())
+        val bookmarks = mutableSetOf<String>()
+
+        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): List<Book> =
+            emptyList()
+
+        override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+            error("unused in this test")
+
+        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
+            emptyList()
+
+        override fun getBookmarks(): Flow<List<Book>> = bookmarksFlow
+
+        override suspend fun setBookmarked(book: Book, isBookmarked: Boolean) {
+            val key = "${book.source.name}:${book.id}"
+            if (isBookmarked) bookmarks.add(key) else bookmarks.remove(key)
+            bookmarksFlow.update { current ->
+                if (isBookmarked) current + book else current.filterNot { it.id == book.id }
+            }
+        }
+
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
+
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? =
+            null
+    }
+
+    private class FakeSettingsRepository : SettingsRepository {
+        val state = MutableStateFlow(
+            org.readaloud.app.domain.model.AppSettings(
+                enabledSources = listOf("LIBRIVOX"),
+                expansionDisclosureAccepted = true,
+            ),
+        )
+        override val settings: Flow<org.readaloud.app.domain.model.AppSettings> = state
+        override suspend fun setEnabledSources(sources: List<String>) {
+            state.update { it.copy(enabledSources = sources) }
+        }
+        override suspend fun setBrowseSort(sort: BrowseSort) {
+            state.update { it.copy(browseSort = sort) }
+        }
+        override suspend fun setPlaybackSpeed(speed: Float) = error("unused")
+        override suspend fun setSkipIntervalSeconds(seconds: Int) = error("unused")
+        override suspend fun setCacheLimitBytes(bytes: Long) = error("unused")
+        override suspend fun setAutoCleanup(enabled: Boolean) = error("unused")
+        override suspend fun setAbsUrl(url: String) {
+            state.update { it.copy(absUrl = url) }
+        }
+        override suspend fun setAbsLibraryId(id: String) = error("unused")
+        override suspend fun setAbsFolderId(id: String) = error("unused")
+        override suspend fun setAbsWifiOnly(enabled: Boolean) = error("unused")
+        override suspend fun setDownloadDestination(destination: DownloadDestination) = error("unused")
+        override suspend fun setRememberDownloadDestination(remember: Boolean) = error("unused")
+        override suspend fun setPreferredLanguages(languages: List<String>) {
+            state.update { it.copy(preferredLanguages = languages) }
+        }
+        override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) =
+            error("unused")
+        override suspend fun setSkippedSeriesIds(ids: List<String>) = error("unused")
+        override suspend fun setDismissedRecommendations(keys: List<String>) = error("unused")
+        override suspend fun setEnrichmentEnabled(enabled: Boolean) = error("unused")
+        override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
+            state.update { it.copy(expansionDisclosureAccepted = accepted) }
+        }
+        override suspend fun setShelfHidden(types: List<String>) = error("unused")
+        override suspend fun setShelfOrder(types: List<String>) = error("unused")
+        override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = error("unused")
+        override suspend fun setMutedUpdateTypes(types: List<String>) = error("unused")
+        override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) = error("unused")
+    }
+
+    private class FakeSavedSearchRepository : SavedSearchRepository {
+        val saved = MutableStateFlow<List<SavedSearch>>(emptyList())
+        private var counter = 0
+        override fun observeSavedSearches(): Flow<List<SavedSearch>> = saved
+        override fun observePinned(): Flow<List<SavedSearch>> = saved
+        override suspend fun get(id: String): SavedSearch? = saved.value.firstOrNull { it.id == id }
+        override suspend fun save(name: String, query: SavedSearchQuery): SavedSearch {
+            val entry = SavedSearch(
+                id = "saved-${++counter}",
+                name = name,
+                query = query,
+                createdAt = 0L,
+            )
+            saved.update { it + entry }
+            return entry
+        }
+        override suspend fun update(saved: SavedSearch) = error("unused")
+        override suspend fun delete(id: String) = error("unused")
+        override suspend fun setPinned(id: String, pinned: Boolean) = error("unused")
+    }
+
+    private class FakeEntitySearchRepository : EntitySearchRepository {
+        override fun supports(source: BookSource): Boolean = false
+        override suspend fun search(
+            query: String,
+            source: BookSource,
+        ): org.readaloud.app.domain.model.EntitySearchResults =
+            org.readaloud.app.domain.model.EntitySearchResults()
+
+        override suspend fun booksFor(
+            target: org.readaloud.app.domain.model.EntityRefTarget,
+        ): List<Book> = emptyList()
+
+        override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
+    }
+
+    private class FakeDiscoveryRepository : DiscoveryRepository {
+        val searchCalls = mutableListOf<DiscoveryQuery>()
+
+        /** The next search suspends forever - drives the cancellation test. */
+        var hangNextSearch = false
+
+        /** Pages for text queries and browse feeds, served in order. */
+        val textPages = ArrayDeque<DiscoveryResults>()
+        val browsePages = ArrayDeque<DiscoveryResults>()
+
+        override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
+            searchCalls.add(query)
+            if (hangNextSearch) {
+                hangNextSearch = false
+                awaitCancellation()
+            }
+            return if (query.text.isNotBlank()) {
+                textPages.removeFirstOrNull()
+            } else {
+                browsePages.removeFirstOrNull()
+            } ?: DiscoveryResults()
+        }
+
+        override suspend fun enabledSources(): List<BookSource> = listOf(BookSource.LIBRIVOX)
+    }
+
+    private class FakeExpandedDiscoveryRepository : ExpandedDiscoveryRepository {
+        val calls = mutableListOf<DiscoveryQuery>()
+        var works: List<MetadataWork> = emptyList()
+
+        /** The next expand suspends forever - drives the cancellation test. */
+        var hangNext = false
+
+        override suspend fun expand(
+            query: DiscoveryQuery,
+            available: DiscoveryResults,
+            confirmedPrivateScope: Boolean,
+        ): ExpandedDiscoveryResults {
+            calls.add(query)
+            if (hangNext) {
+                hangNext = false
+                awaitCancellation()
+            }
+            return ExpandedDiscoveryResults(works = works, failed = false, scopeBlocked = false)
+        }
+    }
+
+    private val bookRepository = FakeBookRepository()
+    private val settingsRepository = FakeSettingsRepository()
+    private val savedSearchRepository = FakeSavedSearchRepository()
+    private val entitySearchRepository = FakeEntitySearchRepository()
+    private val discoveryRepository = FakeDiscoveryRepository()
+    private val expandedDiscoveryRepository = FakeExpandedDiscoveryRepository()
+
+    private lateinit var viewModel: SearchViewModel
+
+    private fun book(id: String) = Book(
+        id = id,
+        source = BookSource.LIBRIVOX,
+        title = "Book $id",
+        author = "Author",
+    )
+
+    private fun work(key: String) = MetadataWork(
+        workKey = key,
+        title = "Work $key",
+        author = "Author",
+        firstPublishYear = null,
+        provider = MetadataWork.PROVIDER_OPEN_LIBRARY,
+        availability = MetadataAvailability.NONE_IN_SOURCES,
+    )
+
+    /** Pages the single viewport event may auto-continue through (B11 cap = 3). */
+    private val MAX_AUTO_CONTINUED_PAGES = 3
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel(): SearchViewModel = SearchViewModel(
+        bookRepository = bookRepository,
+        settingsRepository = settingsRepository,
+        savedSearchRepository = savedSearchRepository,
+        entitySearchRepository = entitySearchRepository,
+        discoveryRepository = discoveryRepository,
+        expandedDiscoveryRepository = expandedDiscoveryRepository,
+    )
+
+    // --- H16/F7.11: a cancelled search never writes Error ---
+
+    @Test
+    fun cancelledSearchNeverWritesError() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // A text search that never returns: the ViewModel hangs inside it.
+        discoveryRepository.hangNextSearch = true
+        viewModel.onQueryChanged("first")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Loading, viewModel.uiState.value.status)
+
+        // Typing more cancels the in-flight search; the cancellation must not
+        // land in the error state (F7.0 review: flags reset, no Error write).
+        viewModel.onQueryChanged("first and more")
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("b2"))),
+        )
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorKind)
+        assertTrue(viewModel.uiState.value.status != SearchStatus.Error)
+        // The new query ran to completion.
+        assertEquals("first and more", discoveryRepository.searchCalls.last().text)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    /**
+     * F7.11 row (F7.10 review): a cancelled search never writes Error AND
+     * never leaves the lane flags stuck. The cancelled call here is an
+     * APPEND and a hung expansion - on pre-fix code the flags stayed true
+     * after the replacement query completed.
+     */
+    @Test
+    fun cancelledAppendAndExpansionResetTheirFlags() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // Page 0 succeeds with more pages on offer.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = (1..5).map { book("p0-$it") }, hasMore = true),
+        )
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+
+        // The page-1 append hangs in flight (isLoadingMore = true).
+        discoveryRepository.hangNextSearch = true
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isLoadingMore)
+
+        // New text cancels the append; the replacement page-0 run completes.
+        viewModel.onQueryChanged("q1 more")
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q1m"))),
+        )
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertFalse("isLoadingMore reset after cancellation", viewModel.uiState.value.isLoadingMore)
+        assertFalse(viewModel.uiState.value.expandedLoading)
+
+        // A hung expansion is cancelled the same way (expansionJob).
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        expandedDiscoveryRepository.hangNext = true
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.expandedLoading)
+
+        viewModel.onQueryChanged("q2")
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q2"))),
+        )
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertFalse("expandedLoading reset after cancellation", viewModel.uiState.value.expandedLoading)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        // The text change already reset the mode (H18).
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+    }
+
+    // --- H18: expanded mode resets on a user text change ---
+
+    @Test
+    fun expandedModeResetsOnNewText() = runTest {
+        viewModel = createViewModel()
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("dune")
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.EXPANDED, viewModel.uiState.value.discoveryMode)
+        assertEquals(1, expandedDiscoveryRepository.calls.size)
+
+        viewModel.onQueryChanged("different")
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        assertTrue(viewModel.uiState.value.expandedFailed.not())
+    }
+
+    @Test
+    fun closingTheSearchResetsTheExpandedMode() = runTest {
+        viewModel = createViewModel()
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("dune")
+        testScheduler.advanceUntilIdle()
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.EXPANDED, viewModel.uiState.value.discoveryMode)
+
+        viewModel.closeSearch()
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        assertEquals("", viewModel.uiState.value.query)
+        // Back on the browse feed.
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    // --- B10: rerunning an expanded saved search comes back expanded ---
+
+    @Test
+    fun expandedSavedSearchRerunsExpanded() = runTest {
+        viewModel = createViewModel()
+        expandedDiscoveryRepository.works = listOf(work("OL9"))
+        viewModel.onRerunSavedQuery(
+            SavedSearchQuery(text = "dune", discoveryMode = DiscoveryMode.EXPANDED),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.EXPANDED, viewModel.uiState.value.discoveryMode)
+        assertEquals("dune", viewModel.uiState.value.query)
+        // The expansion actually ran for the restored query.
+        assertEquals(1, expandedDiscoveryRepository.calls.size)
+        assertEquals("dune", expandedDiscoveryRepository.calls.single().text)
+        assertEquals(1, viewModel.uiState.value.expandedWorks.size)
+    }
+
+    // --- H19: focus resets on a blank query and when genre mode starts ---
+
+    @Test
+    fun focusResetsOnBlankQueryAndGenreMode() = runTest {
+        viewModel = createViewModel()
+        viewModel.onQueryChanged("something")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.AUTHORS)
+        assertEquals(DiscoveryFocus.AUTHORS, viewModel.uiState.value.focus)
+
+        // Blank query resets.
+        viewModel.onQueryChanged("")
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryFocus.ALL, viewModel.uiState.value.focus)
+
+        // Genre mode start resets.
+        viewModel.onQueryChanged("again")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.SERIES)
+        viewModel.onGenreToggled("Drama")
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryFocus.ALL, viewModel.uiState.value.focus)
+        assertEquals(setOf("Drama"), viewModel.uiState.value.activeGenres)
+    }
+
+    // --- M34/M35: the saved-search round trip ---
+
+    @Test
+    fun saveCarriesNarrationFocusAndIaAudioType() = runTest {
+        viewModel = createViewModel()
+        viewModel.onNarrationFacetChanged(NarrationType.HUMAN)
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+        viewModel.onIaAudioTypeSelected(IaAudioType.PODCASTS)
+        testScheduler.advanceUntilIdle()
+        viewModel.onQueryChanged("tolkien")
+        testScheduler.advanceUntilIdle()
+
+        viewModel.saveCurrentSearch("My search")
+        testScheduler.advanceUntilIdle()
+        val saved = savedSearchRepository.saved.value.single().query
+        assertEquals("tolkien", saved.text)
+        assertEquals(NarrationType.HUMAN, saved.narrationType)
+        assertEquals(DiscoveryFocus.BOOKS, saved.focus)
+        assertEquals(IaAudioType.PODCASTS, saved.iaAudioType)
+    }
+
+    @Test
+    fun genreOnlySearchCanBeSaved() = runTest {
+        viewModel = createViewModel()
+        viewModel.onGenreToggled("Drama")
+        testScheduler.advanceUntilIdle()
+        viewModel.saveCurrentSearch("Drama lane")
+        testScheduler.advanceUntilIdle()
+        val saved = savedSearchRepository.saved.value.single().query
+        assertTrue(saved.text.isEmpty())
+        assertEquals(listOf("Drama"), saved.genres)
+    }
+
+    // --- M36: the load-more viewport guard ---
+
+    @Test
+    fun viewportLoadMoreRunsInBooksFocusOnly() = runTest {
+        viewModel = createViewModel()
+        val page0 = DiscoveryResults(
+            books = (1..20).map { book("p0-$it") },
+            hasMore = true,
+        )
+        val page1 = DiscoveryResults(
+            books = (21..40).map { book("p1-$it") },
+            hasMore = true,
+        )
+        discoveryRepository.textPages.addLast(page0)
+        viewModel.onQueryChanged("query")
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryFocus.ALL, viewModel.uiState.value.focus)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // The ALL preview never continues pages on its own.
+        val callsInAll = discoveryRepository.searchCalls.size
+        viewModel.onListViewportChanged(lastVisibleIndex = 40, totalItemsCount = 40)
+        testScheduler.advanceUntilIdle()
+        assertEquals(callsInAll, discoveryRepository.searchCalls.size)
+
+        // BOOKS focus + viewport near the end continues.
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+        discoveryRepository.textPages.addLast(page1)
+        viewModel.onListViewportChanged(lastVisibleIndex = 30, totalItemsCount = 32)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, discoveryRepository.searchCalls.last().page)
+        assertEquals(40, viewModel.uiState.value.books.size)
+    }
+
+    /**
+     * F7.10 review (major 1): a page-0 run retires the previous query's
+     * pagination offer - the viewport event during the in-flight load must
+     * NOT cancel it and append a stale page.
+     */
+    @Test
+    fun viewportDoesNotLoadMoreWhileAPageLoads() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // A completed query leaves canLoadMore = true on the table.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = (1..5).map { book("q1-$it") }, hasMore = true),
+        )
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // The next query hangs on page 0.
+        discoveryRepository.hangNextSearch = true
+        viewModel.onQueryChanged("q2")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Loading, viewModel.uiState.value.status)
+        val callsWhileLoading = discoveryRepository.searchCalls.size
+
+        // The stale offer must not fire: no page-1 append over the in-flight
+        // page 0, and no stuck loading flag.
+        viewModel.onListViewportChanged(lastVisibleIndex = 4, totalItemsCount = 5)
+        testScheduler.advanceUntilIdle()
+        assertEquals(callsWhileLoading, discoveryRepository.searchCalls.size)
+        assertFalse(viewModel.uiState.value.isLoadingMore)
+
+        // The page-0 load is superseded and completes normally on release.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q2-1")), hasMore = false),
+        )
+        viewModel.onQueryChanged("q2 released")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    /**
+     * F7.10 review (major 2): the observer fires ONCE; the ViewModel
+     * continues row-less appends by itself while under the cap, then retires
+     * the offer behind the manual "Load more" action, which resets the cap.
+     */
+    @Test
+    fun emptyAppendsStopAfterTheBound() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+        val same = listOf(book("dup-1"), book("dup-2"))
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = true))
+        viewModel.onQueryChanged("query")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+
+        // One observer event: every page repeats the same books, so the
+        // appends add no visible rows and the ViewModel continues itself up
+        // to the bound.
+        repeat(MAX_AUTO_CONTINUED_PAGES) {
+            discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = true))
+        }
+        viewModel.onListViewportChanged(lastVisibleIndex = 20, totalItemsCount = 22)
+        testScheduler.advanceUntilIdle()
+
+        val pages = discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page }
+        assertEquals(listOf(0, 1, 2, 3), pages)
+        assertTrue("cap hit retires the automatic offer", viewModel.uiState.value.loadMoreBlocked)
+        // One more observer event changes nothing (the offer is retired).
+        viewModel.onListViewportChanged(lastVisibleIndex = 20, totalItemsCount = 22)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(0, 1, 2, 3), discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page })
+
+        // The manual action resets the cap and loads the next page.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = false))
+        viewModel.onManualLoadMore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(0, 1, 2, 3, 4), discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page })
+        assertFalse(viewModel.uiState.value.loadMoreBlocked)
+        assertFalse(viewModel.uiState.value.canLoadMore)
+    }
+
+    // --- F7.10: openWith resets the transient session ---
+
+    @Test
+    fun openWithResetsTransientScopeLanguageSortAndFocus() = runTest {
+        viewModel = createViewModel()
+        viewModel.onLanguageFacetChanged(LanguageFacetMode.SELECTED, listOf("de"))
+        testScheduler.advanceUntilIdle()
+        viewModel.onSortFacetChanged(DiscoverySort.TITLE)
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.AUTHORS)
+        viewModel.onQueryChanged("stale")
+        testScheduler.advanceUntilIdle()
+
+        viewModel.openWith(query = "fresh query")
+        testScheduler.advanceUntilIdle()
+        val state = viewModel.uiState.value
+        assertTrue(state.searchVisible)
+        assertEquals("fresh query", state.query)
+        assertEquals(LanguageFacetMode.PREFERRED, state.languageMode)
+        assertTrue(state.languageSelected.isEmpty())
+        assertEquals(DiscoverySort.RELEVANCE, state.sortFacet)
+        assertEquals(DiscoveryFocus.ALL, state.focus)
+        assertTrue(state.sourceScope.isEmpty())
+        // The hand-off searched the new query, not the stale one.
+        assertEquals("fresh query", discoveryRepository.searchCalls.last().text)
+    }
+
+    @Test
+    fun openWithGenreSelectsInsteadOfToggling() = runTest {
+        viewModel = createViewModel()
+        viewModel.openWith(genre = "Drama")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("Drama"), viewModel.uiState.value.activeGenres)
+        assertTrue(viewModel.uiState.value.searchVisible)
+
+        // The same hand-off again: the genre stays SELECTED (the old toggle
+        // path switched it off).
+        viewModel.openWith(genre = "Drama")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("Drama"), viewModel.uiState.value.activeGenres)
+        assertEquals(
+            listOf("Drama"),
+            discoveryRepository.searchCalls.last().genres,
+        )
+    }
+}

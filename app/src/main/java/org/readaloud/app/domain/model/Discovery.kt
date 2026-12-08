@@ -172,6 +172,14 @@ data class DiscoveryQuery(
     val pageSize: Int = 20,
     /** IA-only audio-type preference (owner decision 2026-12-06). */
     val iaAudioType: IaAudioType = IaAudioType.ALL,
+    /**
+     * Entity groups ride the query only for callers that show them (F7.10
+     * review): the Discover screen always requests them; the Home pinned
+     * lanes and the work-page availability check never do, so they skip the
+     * fan-out entirely. The stored [focus] is view-only and no longer gates
+     * the fetch.
+     */
+    val includeEntities: Boolean = true,
 )
 
 /**

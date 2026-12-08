@@ -163,9 +163,9 @@ class ExploreGenresE2ETest {
         }
         composeRule.onNodeWithTag("${HomeTags.GENRE_CHIP}.Fantasy").performClick()
         // Federated genre search (design 5.1): Discover opens with the genre
-        // selected; the repository routes it to the server, whose own
-        // vocabulary carries the genre.
-        composeRule.awaitTag(SearchTags.OPEN)
+        // selected. F7.10: the hand-off opens the field, so the FIELD tag is
+        // the tab's visible control (the open icon only shows while closed).
+        composeRule.awaitTag(SearchTags.FIELD)
         composeRule.waitUntil(timeoutMillis = 8000) {
             FakeHolder.bookRepository.searchQueries.any {
                 it.source == BookSource.ABS_SERVER && it.genre == "Fantasy"
