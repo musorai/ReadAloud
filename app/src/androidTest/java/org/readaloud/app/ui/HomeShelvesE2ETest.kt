@@ -188,8 +188,11 @@ class HomeShelvesE2ETest {
             ),
         )
 
-        // The failed remote lane carries its own retry affordance...
-        composeRule.awaitTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES")
+        // The failed remote lane carries its own retry affordance (a generous
+        // window: in a multi-class batch the activity launch overlaps the
+        // previous tests' teardowns, and every lane wait here is anchored to
+        // stable content first)...
+        composeRule.awaitTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES", timeoutMs = 12000)
         // ... while the personal lane keeps its card ...
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
             .assertExists()

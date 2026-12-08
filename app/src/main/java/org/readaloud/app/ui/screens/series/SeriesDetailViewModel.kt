@@ -163,6 +163,7 @@ class SeriesDetailViewModel @Inject constructor(
         // the OWN page's incompleteness is the listing's until the partner says
         // otherwise (F6 review round 6, item 2).
         var incomplete = ownPage.incomplete
+        _uiState.update { it.copy(incomplete = incomplete) }
         booksFlow.value = ownPage.books
 
         val follow = followRepository.observeFollows().first().firstOrNull {
@@ -196,8 +197,7 @@ class SeriesDetailViewModel @Inject constructor(
         // (F6 review round 5, minor 2 + review round 6, item 2).
         if (partnerPage.incomplete) incomplete = true
         _uiState.update { it.copy(incomplete = incomplete) }
-        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)
-    }
+        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)    }
 
     fun toggleFollow() {
         val followed = _uiState.value.isFollowed

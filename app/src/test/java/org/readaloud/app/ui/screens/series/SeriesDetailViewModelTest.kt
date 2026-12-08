@@ -18,6 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.readaloud.app.data.remote.akniga.AknigaCrypto
+import org.readaloud.app.data.remote.akniga.AknigaHttpClient
+import org.readaloud.app.data.remote.akniga.AknigaScraper
+import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
+import org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper
 import org.readaloud.app.data.repository.SeriesCrossResolver
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
@@ -126,6 +131,7 @@ class SeriesDetailViewModelTest {
         override fun observeTrashedContinue(): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
             flowOf(emptyList())
         override suspend fun getMostRecentActivePosition(): org.readaloud.app.domain.model.PlaybackPosition? = null
+        override suspend fun touchLastPlayed(bookId: String, source: org.readaloud.app.domain.model.BookSource) = Unit
     }
 
     private class StubSeriesRepository : SeriesRepository {
