@@ -115,6 +115,7 @@ class EntitySearchE2ETest {
         FakeHolder.bookRepository.absDelegate =
             AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            org.readaloud.app.data.local.RoomBookCache(db, db.bookDao(), db.chapterDao()),
             RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
         )
         FakeHolder.entitySearchRepository.delegate =

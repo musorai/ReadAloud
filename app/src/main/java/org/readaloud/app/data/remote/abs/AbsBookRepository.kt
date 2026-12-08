@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.domain.model.Book
@@ -16,6 +17,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.util.catching
 
 /**
  * Audiobookshelf as a [BookSource]: browse/search/details come from the user's
@@ -30,6 +32,7 @@ class AbsBookRepository @Inject constructor(
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val bookCache: BookCache,
     private val seriesRepository: org.readaloud.app.domain.repository.SeriesRepository,
 ) : BookRepository {
 
@@ -59,10 +62,11 @@ class AbsBookRepository @Inject constructor(
         try {
             val item = client.item(bookId)
             val details = BookDetails(book = toBook(item), chapters = toChapters(item))
-            bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-            chapterDao.upsertAll(details.chapters.map { it.toEntity() })
+            // Cache and return the persisted rows (F1.3): user-owned fields and
+            // download state survive the re-cache.
+            val persisted = bookCache.cache(details.book, details.chapters)
             recordSeriesMembership(item)
-            return details
+            return persisted
         } catch (e: IOException) {
             // Offline fallback: cached book + chapters (downloaded files)
         }
@@ -80,7 +84,8 @@ class AbsBookRepository @Inject constructor(
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        bookDao.upsert(book.toEntity())
+        // Ensure the row exists; INSERT OR IGNORE keeps an already-cached book's state.
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 
@@ -152,7 +157,7 @@ class AbsBookRepository @Inject constructor(
         if (links.isEmpty()) return
         // Best-effort derived data (plan Task 13.1): a failure here never fails
         // the detail load, but it still respects coroutine cancellation.
-        org.readaloud.app.util.catching {
+        catching {
             links.forEach { link ->
                 if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
                 val tracked = AbsSeriesMapper.trackedSeries(

@@ -1,0 +1,23 @@
+{
+  "_status": 200,
+  "mediaProgress": [
+    {
+      "id": "414fee53-8d36-408c-b553-b77e17319e3e",
+      "userId": "<USER_ID>",
+      "libraryItemId": "b0cd7203-1f06-406b-8bf8-aabbf15e97cc",
+      "episodeId": null,
+      "mediaItemId": "b68a6a67-0a21-4087-bf35-bbff298efd1d",
+      "mediaItemType": "book",
+      "duration": 24,
+      "progress": 0,
+      "currentTime": 4.2,
+      "isFinished": false,
+      "hideFromContinueListening": false,
+      "ebookLocation": null,
+      "ebookProgress": 0,
+      "lastUpdate": 1796715102175,
+      "startedAt": 1796715102174,
+      "finishedAt": null
+    }
+  ]
+}

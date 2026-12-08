@@ -72,7 +72,9 @@ Section 7 records the main changes.
   function, usable in suspend and non-suspend code, that rethrows
   `CancellationException` except a `TimeoutCancellationException` thrown by
   a nested `withTimeout` (that one is a failure, not the caller's
-  cancellation) (A21, B30).
+  cancellation) (A21, B30). It decides by exception class, so do not wrap
+  `catching` in `withTimeout` and rely on the rethrow: an outer timeout
+  comes back as a failure and only cancels at the next suspension point.
 - **HTTP clients.** One bare base client owns the connection pool and
   dispatcher (no interceptors, no call timeout). Purpose-built clients derive
   from it with explicit interceptor sets (F6.6). Call timeouts are set per
@@ -158,9 +160,9 @@ unchanged.
 | Lane | Machine, emulator | Packages, in order |
 |---|---|---|
 | 1 Storage and playback | this Mac, emulator-5554 | F1 -> 0.3.1 release -> F2 -> F4 -> F9.1, F9.2 |
-| 2 Sources | this Mac, RA_Lane2 | F5 (incl. F5.0) -> F6 -> F7.2 -> F8.2-F8.5 |
+| 2 Sources | this Mac, RA_Lane2 | F5 (incl. F5.0) -> F6 -> F8.2-F8.4, F8.6 (scan side), F8.7 -> F7.2 -> F8.5, F8.8 (series page states) |
 | 3 Audiobookshelf | mpro | F3 without F3.5/F3.7 -> F3.5 (after F0.6) -> F3.7 (after F2.5 merges) -> F9.3 |
-| 4 UI and domain | mpro | F7.0 (also removes the dead Home hero code, M17) -> F7.3-F7.10 -> F8.1, F8.6-F8.8 -> F7.11 |
+| 4 UI and domain | mpro | F7.0 (also removes the dead Home hero code, M17) -> F7.3-F7.10 -> F8.1, F8.6 (permission UI), F8.8 (SeriesMerge, SeriesGaps) -> rest of F7.11 |
 | End | this Mac | the rest of F7.1 -> F10 |
 
 Cross-lane waits: F4 needs F3.1, F3.2 and F3.6 merged; F7.2 needs F7.0;
@@ -175,6 +177,13 @@ Rules:
   (rule 0.2); F7.1 then sweeps only what is left.
 - M17 (Home hero removal) moves from F2.8 to F7.0; F2.8 keeps M14, M15, M18.
 - F9.2 (signing) runs in lane 1, because the release key lives on this Mac.
+- Re-assignment (8 December 2026): every `UpdateScanner`/`UpdatesScanWorker`
+  change (F8.2-F8.4, the scan side of F8.6, F8.7) and the series page states
+  of F8.8 belong to lane 2, so two lanes never edit the scanner at once;
+  lane 4 keeps the digest (F8.1), the notification-permission UI (F8.6) and
+  the pure series model fixes (F8.8 SeriesMerge/SeriesGaps). F4 runs in two
+  parts: F4.1-F4.7 now, F4.8-F4.10 after F3 merges. C6 ships with the final
+  release (owner decision).
 - mpro lanes exchange code through work branches on GitHub, deleted after
   merging.
 
@@ -219,6 +228,9 @@ decision, 7 December 2026).
      `HiltWorkerFactory` and a `SynchronousExecutor`.
    - Replace `Thread.sleep` waits (`AvailableRecordingsE2ETest`,
      `UnifiedSearchE2ETest`) with `waitUntil` on a concrete condition.
+   - As built: `FakePersistenceModuleTest`, `WorkManagerTestRuleTest` and
+     `WorkManagerTestRuleIsolationTest` prove the isolation; the settings and
+     secrets DataStores are pinned on `FakeHolder` as well (F0 review).
 4. **Helpers (A21, B30).** `catching {}` per rule 0.2, with unit tests for
    caller cancellation (rethrown), nested timeout (captured) and ordinary
    errors. `suspend fun Call.await(): Response` on `enqueue` +
@@ -230,7 +242,11 @@ decision, 7 December 2026).
    for the rest.
 5. **Flaky playback test (T6).** In `PlaybackServiceIntegrationTest`, wait
    for the media id of the queue under test (never `mediaItemCount > 0`)
-   and for `playWhenReady` to settle before `pause()`.
+   and for `playWhenReady` to settle before `pause()`. As built: every test
+   starts at 1x speed, and `ACTION_STOP` uses Media3
+   `pauseAllPlayersAndStopSelf()`, which ends Media3's post-stop foreground
+   grace period; without it the grace-period notification update re-created
+   the service after a test class's teardown and crashed the process.
 6. **Live ABS verification (D5, A17, A30).** Against a scratch library on
    the owner's server, record into `app/src/test/fixtures/abs/`:
    - `GET /api/libraries/{id}/items?filter=...` result counts with raw vs
@@ -338,6 +354,12 @@ decision, 7 December 2026).
    ABS catch is bypassed by `AbsUnreachableException`; LibriVox/IA skip
    `HttpException`). A LibriVox 404 maps to `BookNotfoundException`. The
    router takes its repositories by interface so JVM tests can build it.
+   Follow-ups from the F1 re-check: the cached (offline) details still
+   include stale downloaded rows next to their replacements, which
+   Continue Listening counts; filter them the way the online read-back
+   does, or mark them. A Knigavuhe page that is no longer playable returns
+   no chapters, so a book the user already downloaded must fall back to its
+   downloaded chapters instead of stopping playback.
 3. **Error policy (C3, D7, A5, A17).** Rewrite `onPlayerError`:
    - classify by `PlaybackException.errorCode`; for
      `ERROR_CODE_IO_BAD_HTTP_STATUS` read `InvalidResponseCodeException.responseCode`;
@@ -383,7 +405,8 @@ decision, 7 December 2026).
    - Exit and STOP: save, then `playbackSessionHolder.clear()`, inside one
      `NonCancellable` job on an application-scoped `CoroutineScope`, so a
      permanent delete can never slip between them and resurrect the row.
-     The final ABS push runs in the same job.
+     The final ABS push runs in the same job. The STOP path keeps
+     `pauseAllPlayersAndStopSelf()` (F0.5), or the teardown crash returns.
    - `touchLastPlayed` on play start, exposed through `PlaybackRepository`
      (the service never uses a DAO directly).
    - A `ProgressReporter` seam for F3.7's ABS coordinate mapping.
@@ -436,8 +459,17 @@ decision, 7 December 2026).
    one-time migration rewrites a stored scheme-less URL to `http://`.
 4. **Library selection (H8).** Stored `absLibraryId` first; the first
    library only when none is stored (and then persisted).
-5. **Filter encoding (H7).** Per F0.6: base64 then URL-encode in one helper
-   inside `AbsClient.items`; update the MockWebServer matchers.
+5. **Filter encoding (H7) and item tracks (C6).** F0.6 (ABS 2.38.0, local
+   Docker server, fixtures in `app/src/test/fixtures/abs/live/`) confirmed:
+   raw filter values return 0 items (a raw Cyrillic value crashed the
+   server); base64 then URL-encode in one helper inside `AbsClient.items`
+   and update the MockWebServer matchers. New finding C6 (critical):
+   `GET /api/items/{id}` without `?expanded=1` has no `media.tracks`, only
+   `media.audioFiles`; the app reads only `tracks`, so every ABS book falls
+   back to one chapter at `file/0` and playback fails in every shipped
+   version. Request `?expanded=1` (tracks carry `startOffset`, `duration`,
+   `ino`) and fall back to `audioFiles` when `tracks` is absent; contract
+   tests on the live fixtures.
 6. **Auth retry (H11, M27, M28).** `withAuthRetry` also checks
    `Response<T>.code() == 401`; a `Mutex` single-flights re-login and skips
    it when the token changed while waiting; a session generation counter
@@ -504,7 +536,12 @@ decision, 7 December 2026).
    Retry, Cancel. Cancellation targets both the new tag and the legacy
    `book:<id>` tag.
 4. **Delete and cancel (H15).** Builds on F1.6 with the new tags and unit
-   paths.
+   paths. F1's bounded wait cannot see a cancelled worker that is still
+   running (WorkManager marks it CANCELLED before stopping it), so a
+   worker mid-write can recreate the book directory; wait on the work ids
+   until they finish, or make the worker check `isStopped` before creating
+   files. Fix the `DownloadRepositoryImpl` KDoc that still says
+   deleteDownload removes chapter rows.
 5. **Cache limit (H15, A13).** `enforceCacheLimit()` runs after each
    completed unit and once at app start. It skips pinned books, the book
    `PlaybackSessionHolder` holds, books with queued or running work, and the
@@ -549,7 +586,12 @@ decision, 7 December 2026).
    - M22: "Both" passes a copy-after flag through the download chain; the
      worker that finds no next chapter enqueues the copy, which uploads the
      device files (A12).
-   - A pre-upload lookup reports "already on your server".
+   - A pre-upload lookup reports "already on your server". It is
+     mandatory: on ABS 2.38 a duplicate upload returns 200 and appends the
+     files to the existing item (no 409), and two files with the same name
+     in one request collapse to one (F0.6). Chapters are posted as
+     `{"chapters": [{index, start, end, title}]}` to
+     `POST /api/items/{id}/chapters` (D3).
 9. **Library state (M20).** `LibraryViewModel` combines and collects
    settings and the network flow, so "Waiting for Wi-Fi" shows; the copy
    queue names the failure reason.
@@ -700,7 +742,11 @@ decision, 7 December 2026).
    load-more uses the query and page of the results on screen. Per-source
    cursors come from `SourcePage.nextCursor` (F5.0); the merged list is
    re-sorted in the ViewModel on append and de-duplicated by `workKey`
-   across pages.
+   across pages. Since F7.0 a cancelled search no longer writes Error or
+   resets `isLoadingMore`/`expandedLoading` (`catching` rethrows
+   cancellation), so `launchSearch {}` resets both in a `finally` block.
+   F7.0 and F7.3-F7.10 merge together (lane 4 folds the F7.0 review fixes
+   into its second package).
 3. **Expanded consent (H18, B10).** Store the expanded text; any user text
    change or closing search resets the mode to AVAILABLE. Rerunning an
    expanded saved search sets the text and the expanded mode together, so it

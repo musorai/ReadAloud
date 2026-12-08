@@ -45,7 +45,7 @@ class RoomPlaybackRepositoryTest {
         )
         // A book + one chapter so the continue-item join computes progress.
         kotlinx.coroutines.runBlocking {
-            database.bookDao().upsert(
+            database.bookDao().cacheMetadata(
                 BookEntity(
                     id = "b1",
                     source = "LIBRIVOX",
@@ -57,7 +57,9 @@ class RoomPlaybackRepositoryTest {
                     durationMs = 100_000,
                 ),
             )
-            database.chapterDao().upsertAll(
+            database.chapterDao().cacheChapters(
+                "b1",
+                "LIBRIVOX",
                 listOf(
                     ChapterEntity(
                         id = "c1",
@@ -129,13 +131,15 @@ class RoomPlaybackRepositoryTest {
     @Test
     fun trashQueriesListRemovedBooks() = runTest {
         // A second book so the trash has two entries with distinct times.
-        database.bookDao().upsert(
+        database.bookDao().cacheMetadata(
             BookEntity(
                 id = "b2", source = "LIBRIVOX", title = "Book Two", author = "Author B",
                 genre = null, description = null, coverUrl = null, durationMs = 50_000,
             ),
         )
-        database.chapterDao().upsertAll(
+        database.chapterDao().cacheChapters(
+            "b2",
+            "LIBRIVOX",
             listOf(
                 ChapterEntity(
                     id = "c2", bookId = "b2", bookSource = "LIBRIVOX", position = 1,

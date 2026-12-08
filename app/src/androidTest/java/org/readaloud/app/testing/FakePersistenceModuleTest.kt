@@ -94,14 +94,14 @@ class FakePersistenceModuleTest {
 
     @Test
     fun anInjectedDaoAndThePinnedDatabaseAreTheSameTables() = runBlocking {
-        bookDao.upsert(book("book1"))
+        bookDao.insertOrIgnore(book("book1"))
 
         assertEquals("book1", FakeHolder.database.bookDao().getById("book1", "LIBRIVOX")?.id)
     }
 
     @Test
     fun resetEmptiesTheTables() = runBlocking {
-        bookDao.upsert(book("book1"))
+        bookDao.insertOrIgnore(book("book1"))
         playbackPositionDao.upsert(position("book1"))
         assertNotNull(bookDao.getById("book1", "LIBRIVOX"))
         assertNotNull(playbackPositionDao.get("book1", "LIBRIVOX"))

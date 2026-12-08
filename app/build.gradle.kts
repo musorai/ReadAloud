@@ -37,8 +37,8 @@ android {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 21
-        versionName = "0.3.0"
+        versionCode = 22
+        versionName = "0.3.1"
 
         testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
         vectorDrawables {
@@ -92,6 +92,10 @@ android {
     sourceSets {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
+            // The instrumented repository/worker tests serve the recorded live
+            // fixtures from the unit-test fixtures directory (instrumentation
+            // context assets).
+            assets.srcDir("$projectDir/src/test/fixtures")
         }
     }
 

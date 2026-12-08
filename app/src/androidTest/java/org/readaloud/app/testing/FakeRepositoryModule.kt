@@ -37,6 +37,22 @@ object FakeRepositoryModule {
     fun provideBookRepository(): BookRepository = FakeHolder.bookRepository
 
     /**
+     * The F1.3 cache runs REAL over the pinned in-memory database, like the
+     * series repository below: details writes and read-backs hit the same
+     * memory tables every test asserts against.
+     */
+    @Provides
+    @Singleton
+    fun provideBookCache(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.data.local.BookCache =
+        org.readaloud.app.data.local.RoomBookCache(
+            database,
+            database.bookDao(),
+            database.chapterDao(),
+        )
+
+    /**
      * The unified catalogue runs REAL in E2E tests over the fake graph: the
      * fake book repository's per-source maps (resetFederation) drive merge,
      * partial-failure and scope scenarios without a delegate slot.
@@ -137,11 +153,13 @@ object FakeRepositoryModule {
 
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
-    // replaced by this module in tests). The settings and secrets stores are
-    // PINNED like the database: the ABS classes in the graph under test
-    // (AbsClient, AbsConnectionManager, the bootstrap) must see the same
-    // storage across the per-method Hilt components and the long-lived
-    // PlaybackService.
+    // replaced by this module in tests). Both stores are pinned on FakeHolder
+    // like the database: the ABS classes in the graph under test (AbsClient,
+    // AbsConnectionManager, the bootstrap) must see the same storage across
+    // the per-method Hilt components and the long-lived PlaybackService, and
+    // PlaybackService outlives the tests - its injected AbsClient reads the
+    // secrets store, so a per-component in-memory store would leave the
+    // service reading the instance of the test that first started it.
     @Provides
     @Singleton
     fun provideSettingsDataStore(): DataStore<Preferences> = FakeHolder.settingsDataStore
@@ -170,6 +188,7 @@ object FakeRepositoryModule {
     @Singleton
     fun provideAbsSessionBootstrap(): org.readaloud.app.data.remote.abs.AbsSessionBootstrap =
         FakeHolder.absSessionBootstrap
+
 
     @Provides
     @Singleton
@@ -270,6 +289,7 @@ object FakeHolder {
         ),
         settingsDataStore,
     )
+
 
     fun reset() {
         // Persistence: both stores exist for the whole process, so each test
