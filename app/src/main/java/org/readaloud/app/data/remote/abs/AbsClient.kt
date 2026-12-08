@@ -107,15 +107,21 @@ class AbsClient @Inject constructor(
      * the whole operation is mutually exclusive with [invalidateSession] (M1).
      */
     suspend fun commitSession(base: String, username: String, token: String, password: String) {
-        sessionMutex.withLock { commitLocked(base, username, token, password) }
-        // M1: a committed session is a NEW session — bump the generation so a
-        // refreshLibraries that started under the OLD session (e.g. the
-        // restore-time fetch of a previous server) drops its result instead of
-        // overwriting the new session's library state. (Bumped HERE, not in
-        // commitLocked: the silent re-login path commits the SAME session's
-        // refreshed token, and its concurrent flights must still skip via the
-        // generation/token checks, not abort.)
-        sessionGeneration.incrementAndGet()
+        // Review MINOR-1: the generation bump must happen INSIDE the mutex —
+        // after its release a waiting silent re-login (an old-server 401 that
+        // raced the connect) could acquire the lock first and commit the OLD
+        // session over the new one before seeing the bump.
+        sessionMutex.withLock {
+            commitLocked(base, username, token, password)
+            // M1: a committed session is a NEW session — bump the generation so
+            // a refreshLibraries that started under the OLD session (e.g. the
+            // restore-time fetch of a previous server) drops its result instead
+            // of overwriting the new session's library state. (Bumped HERE, not
+            // in commitLocked: the silent re-login path commits the SAME
+            // session's refreshed token, and its concurrent flights must still
+            // skip via the generation/token checks, not abort.)
+            sessionGeneration.incrementAndGet()
+        }
     }
 
     private suspend fun commitLocked(base: String, username: String, token: String, password: String) {
@@ -136,8 +142,13 @@ class AbsClient @Inject constructor(
             prefs[AbsPrefs.USER] = username
             prefs.remove(AbsPrefs.LEGACY_TOKEN)
         }
+        // MINOR-2: whether the NEW token reached the store decides how far
+        // the rollback may go — a saved token whose previous value is unknown
+        // must never end up paired with the old server's URL.
+        var tokenSaved = false
         try {
             secretStore.save(SecretKey.TOKEN, token)
+            tokenSaved = true
             secretStore.save(SecretKey.PASSWORD, password)
         } catch (e: Throwable) {
             // Roll the stores back so no half session stays behind (minor 4):
@@ -148,15 +159,21 @@ class AbsClient @Inject constructor(
             // URL — delete the token (forces re-auth) instead. A token snapshot
             // that could not be READ is skipped entirely: the previous value is
             // unknown, and treating it as absent would delete a working token.
+            var tokenHandled = false // restore or delete CONFIRMED
             when (val previousToken = previousTokenBlob) {
                 is SecretBlobRead.Blob -> {
                     val restored = catching {
                         secretStore.putRawBlob(SecretKey.TOKEN, previousToken.value)
                     }.isSuccess
-                    if (!restored) catching { secretStore.delete(SecretKey.TOKEN) }
+                    if (restored) {
+                        tokenHandled = true
+                    } else {
+                        tokenHandled = catching { secretStore.delete(SecretKey.TOKEN) }.isSuccess
+                    }
                 }
-                SecretBlobRead.Absent -> catching { secretStore.putRawBlob(SecretKey.TOKEN, null) }
-                SecretBlobRead.Unreadable -> Unit
+                SecretBlobRead.Absent -> tokenHandled =
+                    catching { secretStore.putRawBlob(SecretKey.TOKEN, null) }.isSuccess
+                SecretBlobRead.Unreadable -> Unit // skipped: previous value unknown
             }
             when (val previousPassword = previousPasswordBlob) {
                 is SecretBlobRead.Blob ->
@@ -165,7 +182,16 @@ class AbsClient @Inject constructor(
                 SecretBlobRead.Unreadable -> Unit
             }
             dataStore.edit { prefs ->
-                if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
+                if (tokenSaved && !tokenHandled) {
+                    // MINOR-2: the NEW token is still in the store (its save
+                    // succeeded) but neither the restore nor the delete is
+                    // confirmed. Rolling the URL back would pair the old host
+                    // with the new server's token on the next cold start —
+                    // CLEAR the URL instead, forcing a fresh sign-in.
+                    prefs.remove(AbsPrefs.URL)
+                } else {
+                    if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
+                }
                 if (previousUser != null) prefs[AbsPrefs.USER] = previousUser else prefs.remove(AbsPrefs.USER)
                 if (previousLegacy != null) prefs[AbsPrefs.LEGACY_TOKEN] = previousLegacy
             }

@@ -66,18 +66,23 @@ internal object AbsUrls {
 
     /**
      * M3: sanitizes a server-derived id for use as ONE LOCAL FILE NAME part
-     * (`<chapterId>.mp3`, `<chapterId>.audio`). Plain numeric inodes and
-     * normal ids stay byte-identical; path separators and other unsafe
-     * characters become `_`, so a hostile `ino` cannot write outside the
-     * book's download directory.
+     * (`<chapterId>.mp3`, `<chapterId>.audio`). It replaces ONLY path
+     * separators ('/', '\\'), NUL and other control characters with '_' —
+     * everything else (':', spaces, Cyrillic in IA ids like
+     * `identifier:Пролог.mp3`) stays byte-identical, so ids that already
+     * worked keep their files and distinct ids cannot collide (review: the
+     * first version folded any non-ASCII name to the same `____` string,
+     * making chapter 2 resume from chapter 1's file). An exact "." or ".."
+     * maps to "_".
      */
     fun sanitizeFileNamePart(value: String): String {
         val cleaned = buildString {
             for (c in value) {
                 append(
                     when {
-                        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '.' || c == '_' || c == '-' -> c
-                        else -> '_'
+                        c == '/' || c == '\\' -> '_'
+                        c < ' ' || c == '\u0000' -> '_'
+                        else -> c
                     },
                 )
             }

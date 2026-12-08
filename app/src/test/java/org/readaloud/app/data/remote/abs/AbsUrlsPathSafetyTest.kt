@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
 /**
  * Review M3: server-provided ids/inos travel into `/api/items/{id}/file/{ino}`
  * URL paths (path-ENCODED) and into local file names (SANITIZED). Plain
@@ -44,18 +43,25 @@ class AbsUrlsPathSafetyTest {
     }
 
     @Test
-    fun fileNamePartsNeverContainSeparatorsOrTraversal() {
-        assertEquals(".._.._etc_passwd", AbsUrls.sanitizeFileNamePart("../../etc/passwd"))
+    fun fileNamePartsNeutralizeSeparatorsButKeepEverythingElse() {
+        // Only '/', '\\' and control characters are replaced.
         assertEquals("a_b", AbsUrls.sanitizeFileNamePart("a/b"))
-        // A value that would BE a traversal stays a single flat name.
-        val dotdot = AbsUrls.sanitizeFileNamePart("..")
-        assertFalse(dotdot.contains('/'))
-        assertTrue(dotdot != ".." && dotdot != ".")
-        // Round trip: a chapter id with a hostile ino becomes a safe file name.
-        // Dots may remain INSIDE one flat name (no separators = no traversal);
-        // only an exact "."/".." name is special and handled by the sanitizer.
-        val hostile = AbsUrls.sanitizeFileNamePart("b0cd7203-1f06-406b-8bf8-aabbf15e97cc-../x")
-        assertFalse(hostile.contains('/'))
-        assertFalse(hostile == ".." || hostile == ".")
+        assertEquals("a_b", AbsUrls.sanitizeFileNamePart("a\\b"))
+        assertEquals(".._.._etc_passwd", AbsUrls.sanitizeFileNamePart("../../etc/passwd"))
+        assertEquals("_", AbsUrls.sanitizeFileNamePart(".."))
+        assertEquals("_", AbsUrls.sanitizeFileNamePart("."))
+        assertEquals("a_b_c", AbsUrls.sanitizeFileNamePart("a\u0000b\u0007c"))
+
+        // An IA id with ':' and spaces stays byte-identical.
+        val iaId = "catalog.libsyn.com:Some Show Episode 12"
+        assertEquals(iaId, AbsUrls.sanitizeFileNamePart(iaId))
+        // Two non-ASCII names of equal length must stay DISTINCT (review:
+        // the first sanitizer folded both to the same "____" name, so the
+        // download worker resumed chapter 2 from chapter 1's file).
+        val prolog = AbsUrls.sanitizeFileNamePart("id:Пролог.mp3")
+        val epilog = AbsUrls.sanitizeFileNamePart("id:Эпилог.mp3")
+        assertEquals("id:Пролог.mp3", prolog)
+        assertEquals("id:Эпилог.mp3", epilog)
+        assertTrue(prolog != epilog)
     }
 }

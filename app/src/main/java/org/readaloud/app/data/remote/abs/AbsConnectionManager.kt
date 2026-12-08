@@ -78,10 +78,15 @@ class AbsConnectionManager @Inject constructor(
         }
     }
 
-    private val restoreJob: Job = scope.launch {
-        restoreStatusJob.join()
-        if (_state.value.status == AbsConnectionStatus.CONNECTED) {
-            refreshLibraries()
+    // The restore-time library refresh is network work and nothing joins it
+    // (connect waits on [restoreStatusJob] only, review M1) — a plain launch,
+    // not a property.
+    init {
+        scope.launch {
+            restoreStatusJob.join()
+            if (_state.value.status == AbsConnectionStatus.CONNECTED) {
+                refreshLibraries()
+            }
         }
     }
 

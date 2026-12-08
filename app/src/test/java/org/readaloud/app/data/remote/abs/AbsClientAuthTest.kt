@@ -8,7 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,6 +21,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -258,6 +261,78 @@ class AbsClientAuthTest {
         // The URL/user rolled back; the in-memory holder keeps the OLD token
         // (a failed commit never publishes new credentials).
         assertEquals(base, dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_url")))
+        assertEquals("tok1", tokenHolder.token.value)
+    }
+
+    /**
+     * Review MINOR-2 (a): an UNREADABLE token snapshot skips the restore, so
+     * when the token save already succeeded the NEW token would sit under the
+     * OLD URL after the rollback. The URL must therefore be CLEARED (forcing
+     * a fresh sign-in), never rolled back to the old host in that state.
+     */
+    @Test
+    fun unreadableTokenSnapshotWithSavedTokenClearsTheUrlInsteadOfRollingItBack() = runTest {
+        // A working session: URL committed, tok1/pass1 stored.
+        server.enqueue(jsonResponse("""{"user":{"token":"tok1"}}"""))
+        val base = client.normalize(server.url("/").toString())
+        val tok1 = client.authenticate(base, "user", "pass1")
+        client.commitSession(base, "user", tok1, "pass1")
+
+        // A store whose FIRST read fails: rawBlob(TOKEN) -> Unreadable
+        // (rawBlob(PASSWORD), the second read, still works).
+        val flaky = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+            by secretsStore {
+            var failFirstRead = false
+            override val data: kotlinx.coroutines.flow.Flow<androidx.datastore.preferences.core.Preferences> =
+                flow {
+                    if (failFirstRead) {
+                        failFirstRead = false
+                        throw java.io.IOException("read hiccup")
+                    }
+                    emit(secretsStore.data.first())
+                }
+
+        }
+        // The cipher fails on the SECOND encrypt: the token save succeeds, the
+        // password save fails -> rollback with a saved token, unknown previous.
+        val countingCipher = object : org.readaloud.app.data.local.prefs.SecretCipher {
+            private val delegate = org.readaloud.app.data.local.prefs.JvmSecretCipher()
+            private var encrypts = 0
+            override fun encrypt(plain: ByteArray): ByteArray {
+                encrypts += 1
+                if (encrypts >= 2) throw java.security.GeneralSecurityException("keystore gone")
+                return delegate.encrypt(plain)
+            }
+
+            override fun decrypt(blob: ByteArray): ByteArray = delegate.decrypt(blob)
+        }
+        val brokenStore = org.readaloud.app.data.local.prefs.SecureSecretStore(flaky, countingCipher)
+        val brokenJson = Json { ignoreUnknownKeys = true }
+        val brokenApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder)).build())
+            .addConverterFactory(brokenJson.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val brokenClient = AbsClient(brokenApi, brokenJson, dataStore, tokenHolder, hostHolder, brokenStore)
+        flaky.failFirstRead = true
+        try {
+            brokenClient.commitSession(base, "user", "tok2", "pass2")
+            fail("expected the commit to fail")
+        } catch (e: java.security.GeneralSecurityException) {
+            // expected
+        }
+
+        // The NEW token blob stayed (its previous value was unreadable — the
+        // rollback must not guess), so the OLD URL must be gone, never paired
+        // with tok2: a cold start forces a fresh sign-in instead of sending
+        // server B's token to server A. (The raw blob presence is checked
+        // directly: it was written with a different test cipher key, so a
+        // decrypted read would report Corrupt and delete it.)
+        assertNotNull(secretsStore.data.firstOrNull()?.get(SecretKey.TOKEN.storageKey))
+        assertNull(dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_url")))
+        // The password snapshot still restored.
+        assertEquals(SecretRead.Value("pass1"), secretStore.read(SecretKey.PASSWORD))
         assertEquals("tok1", tokenHolder.token.value)
     }
 
