@@ -188,10 +188,7 @@ class BookDetailViewModel @Inject constructor(
             )) {
                 DestinationAction.DEVICE -> downloadToDevice(details)
                 DestinationAction.SERVER -> enqueueCopy(keepLocal = false)
-                DestinationAction.BOTH -> {
-                    downloadToDevice(details)
-                    enqueueCopy(keepLocal = true)
-                }
+                DestinationAction.BOTH -> downloadToDevice(details, copyAfter = true)
                 DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
             }
         }
@@ -220,17 +217,20 @@ class BookDetailViewModel @Inject constructor(
         when (destination) {
             org.readaloud.app.domain.model.DownloadDestination.DEVICE -> downloadToDevice(details)
             org.readaloud.app.domain.model.DownloadDestination.SERVER -> enqueueCopy(keepLocal = false)
-            org.readaloud.app.domain.model.DownloadDestination.BOTH -> {
-                downloadToDevice(details)
-                enqueueCopy(keepLocal = true)
-            }
+            org.readaloud.app.domain.model.DownloadDestination.BOTH -> downloadToDevice(details, copyAfter = true)
             org.readaloud.app.domain.model.DownloadDestination.ASK -> Unit
         }
     }
 
-    private fun downloadToDevice(details: BookDetails) {
+    /**
+     * M22: a "Both" download chains a copy-after flag through the download
+     * worker, whose LAST unit enqueues the copy - so the freshly downloaded
+     * files are what uploads. No ServerCopy row is written here: the copy
+     * worker owns the job's state.
+     */
+    private fun downloadToDevice(details: BookDetails, copyAfter: Boolean = false) {
         viewModelScope.launch {
-            downloadRepository.downloadBook(bookId, source, details.chapters)
+            downloadRepository.downloadBook(bookId, source, details.chapters, copyAfter)
         }
     }
 
@@ -245,7 +245,13 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun enqueueCopy(keepLocal: Boolean) {
         val details = _uiState.value.details ?: return
-        serverCopyRepository.upsert(
+        val settings = settingsRepository.settings.first()
+        // Blocker 1 (the re-check round): the marker-protecting mark. A row
+        // that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status - the
+        // enqueue below starts a worker run that reads the row and goes
+        // poll-only, so a repeated "Copy to server" taps cannot upload a
+        // duplicate while the first send is still scanning.
+        serverCopyRepository.markCopyingUnlessSent(
             org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
         )
         org.readaloud.app.data.download.AbsCopyWorker.enqueue(
@@ -256,6 +262,7 @@ class BookDetailViewModel @Inject constructor(
             title = details.book.title,
             author = details.book.author,
             keepLocal = keepLocal,
+            wifiOnly = settings.absWifiOnly,
         )
     }
 

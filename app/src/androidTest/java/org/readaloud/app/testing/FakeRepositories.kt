@@ -431,7 +431,11 @@ class FakeDownloadRepository : DownloadRepository {
     /** F4.3: the chain shape each retry carried (minor 2), aligned with [retriedUnits]. */
     val retriedChains = mutableListOf<Boolean>()
 
-    override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) { /* no-op in tests */ }
+    val copyAfterCalls = mutableListOf<Pair<String, Boolean>>()
+
+    override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>, copyAfter: Boolean) {
+        copyAfterCalls.add(bookId to copyAfter) /* no-op otherwise in tests */
+    }
 
     override suspend fun downloadChapter(chapter: Chapter) { /* no-op in tests */ }
 
@@ -682,6 +686,46 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
 
     override suspend fun delete(bookKey: String) {
         copies.update { it.filterNot { c -> c.bookKey == bookKey } }
+    }
+
+    override suspend fun deleteUnlessMarked(bookKey: String): Boolean {
+        var deleted = false
+        copies.update { current ->
+            val existing = current.firstOrNull { it.bookKey == bookKey }
+            if (existing == null ||
+                (existing.status != org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT &&
+                    existing.status != org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN)
+            ) {
+                deleted = existing != null
+                current.filterNot { c -> c.bookKey == bookKey }
+            } else {
+                current
+            }
+        }
+        return deleted
+    }
+
+    override suspend fun markCopyingUnlessSent(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+    ): Boolean {
+        // The same marker rule as the Room implementation: UPLOAD_SENT and
+        // FAILED_PENDING_SCAN keep their status (the test graph has no SQL,
+        // so the check-then-write runs on the StateFlow's atomic update).
+        var marked = false
+        copies.update { current ->
+            val existing = current.firstOrNull { it.bookKey == copy.bookKey }
+            if (existing?.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
+                existing?.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
+            ) {
+                current
+            } else {
+                marked = true
+                (current.filterNot { it.bookKey == copy.bookKey } +
+                    copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING))
+                    .sortedBy { it.bookKey }
+            }
+        }
+        return marked
     }
 
     fun resetAll() {

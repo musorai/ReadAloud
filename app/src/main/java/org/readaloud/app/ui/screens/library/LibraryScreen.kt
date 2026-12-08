@@ -215,7 +215,7 @@ fun LibraryScreen(
                 }
             }
         } else {
-            val jobs by viewModel.copyJobs.collectAsStateWithLifecycle()
+            val jobs by viewModel.copyQueue.collectAsStateWithLifecycle()
             Column(modifier = Modifier.fillMaxSize()) {
                 if (jobs.isNotEmpty()) {
                     Text(
@@ -228,37 +228,37 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .heightIn(max = 220.dp),
                     ) {
-                        items(jobs, key = { it.bookKey }) { job ->
+                        items(jobs, key = { it.copy.bookKey }) { job ->
                             Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag("library.copyJob.${job.bookKey}"),
+                                .testTag("library.copyJob.${job.copy.bookKey}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = job.title.ifBlank { job.bookKey },
+                                    text = job.copy.title.ifBlank { job.copy.bookKey },
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val statusText = when {
-                                    viewModel.isWaitingForWifi(job) -> R.string.abs_waiting_wifi
-                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.abs_copying
-                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
-                                    else -> R.string.abs_failed
-                                }
+                                // F4.9: the queue NAMES the failure reason,
+                                // computed from the job + settings + the live
+                                // network flow (Waiting for Wi-Fi included).
+                                val statusText = job.labelRes
                                 Text(
                                     text = stringResource(statusText),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (job.status == org.readaloud.app.domain.model.CopyStatus.COPYING) {
+                            if (job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+                                job.copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT
+                            ) {
                                 IconButton(
-                                    onClick = { viewModel.cancelCopy(job) },
-                                    modifier = Modifier.testTag("library.copyJobCancel.${job.bookKey}"),
+                                    onClick = { viewModel.cancelCopy(job.copy) },
+                                    modifier = Modifier.testTag("library.copyJobCancel.${job.copy.bookKey}"),
                                 ) {
                                     Icon(
                                         Icons.Filled.Delete,
@@ -266,10 +266,10 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            if (job.status == org.readaloud.app.domain.model.CopyStatus.FAILED) {
+                            if (isRetryable(job.copy.status)) {
                                 IconButton(
-                                    onClick = { viewModel.retryCopy(job) },
-                                    modifier = Modifier.testTag("library.copyJobRetry.${job.bookKey}"),
+                                    onClick = { viewModel.retryCopy(job.copy) },
+                                    modifier = Modifier.testTag("library.copyJobRetry.${job.copy.bookKey}"),
                                 ) {
                                     Icon(
                                         Icons.Filled.Delete,
@@ -310,15 +310,23 @@ private fun ServerBadge(
 ) {
     val status = row.serverStatus
     val res = when {
-        status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.library_server_badge_copying
-        status == org.readaloud.app.domain.model.CopyStatus.FAILED -> R.string.library_server_badge_failed
-        status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.library_server_badge_copied
-        row.isServerSource -> R.string.library_server_badge_copied
+        status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT -> R.string.library_server_badge_copying
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN -> R.string.library_server_badge_failed
+        status == org.readaloud.app.domain.model.CopyStatus.COPIED ||
+            status == org.readaloud.app.domain.model.CopyStatus.COPIED_CHAPTERS_MISSING ||
+            row.isServerSource -> R.string.library_server_badge_copied
         else -> null
     } ?: return
     val desc = stringResource(res)
+    val retryable = status != null && isRetryable(status)
     SuggestionChip(
-        onClick = { if (status == org.readaloud.app.domain.model.CopyStatus.FAILED) onRetry() },
+        onClick = { if (retryable) onRetry() },
         label = {
             Text(
                 text = stringResource(res),

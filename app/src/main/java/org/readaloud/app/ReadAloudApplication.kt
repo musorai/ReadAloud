@@ -28,6 +28,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     lateinit var downloadRepository: DownloadRepository
 
     @Inject
+    lateinit var copyWifiSettingWatcher: org.readaloud.app.data.download.CopyWifiSettingWatcher
+
+    @Inject
     @ApplicationScope
     lateinit var appScope: CoroutineScope
 
@@ -61,6 +64,10 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         appScope.launch {
             catching { downloadRepository.enforceCacheLimit() }
         }
+        // M8 (the re-check round, minor 10): the Wi-Fi-only setting is
+        // observed for the APP's lifetime - a setting change made in Settings
+        // re-enqueues the waiting copies even when no library screen exists.
+        copyWifiSettingWatcher.watch(appScope)
     }
 
     /**

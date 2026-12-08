@@ -72,6 +72,7 @@ class InternetArchiveE2ETest {
 
     private val alwaysOnline = object : NetworkMonitor {
         override val isOnline = flowOf(true)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
         override fun isOnWifi(): Boolean = true
     }

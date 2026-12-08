@@ -30,7 +30,9 @@ import org.junit.runner.RunWith
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
+import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CopyStatus
 import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
@@ -62,6 +64,9 @@ class DownloadRepositoryImplTest {
     @Inject
     lateinit var database: ReadAloudDatabase
 
+    @Inject
+    lateinit var copyBackoff: org.readaloud.app.data.download.CopyBackoff
+
     private lateinit var server: MockWebServer
     private lateinit var repository: DownloadRepositoryImpl
     private lateinit var sessionHolder: PlaybackSessionHolder
@@ -88,6 +93,12 @@ class DownloadRepositoryImplTest {
     fun setUp() {
         hiltRule.inject()
         FakeHolder.reset()
+        // Injectable backoff: the bounded scan/chapters loops run with
+        // test-sized delays (no real-time waits).
+        copyBackoff.scanAttempts = 3
+        copyBackoff.scanBaseMs = 1L
+        copyBackoff.chaptersAttempts = 3
+        copyBackoff.chaptersBaseMs = 1L
         server = MockWebServer()
         server.start()
         sessionHolder = PlaybackSessionHolder()
@@ -940,5 +951,216 @@ class DownloadRepositoryImplTest {
         val stats = repository.getCacheStats().first()
         assertEquals("the storage total sums DISTINCT paths", 40L, stats.usedBytes)
         assertEquals(2, stats.bookCount)
+    }
+    // --- M22: "Both" chains the copy after the last downloaded unit ---
+
+    @Test
+    fun aBothDownloadEnqueuesTheCopyAfterItsLastUnit() = runBlocking {
+        // The book row (downloadBook inserts chapter rows with an FK to it).
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = bookId, source = source.name, title = "Book", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(
+                absUrl = server.url("/").toString(),
+                absLibraryId = "lib1",
+                absFolderId = "folder1",
+                absWifiOnly = false,
+            )
+        // The graph's AbsClient reads its base from the pinned settings
+        // DataStore (the settings REPOSITORY fake does not feed it).
+        FakeHolder.settingsDataStore.updateData {
+            it.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")] =
+                    server.url("/").toString()
+            }
+        }
+        // Minor 11 (the re-check round): a PATH-based dispatcher, so the
+        // request ORDER cannot skew the answers. The two download units
+        // fetch their audio; the copy then runs its pre-upload lookup
+        // (NotFound), POSTs the upload exactly once (200) and the scan
+        // surfaces the item.
+        var audioFetches = 0
+        var searchRequests = 0
+        var uploadRequests = 0
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/audio/") -> {
+                    audioFetches++
+                    bytesResponse(ByteArray(10) { 1 })
+                }
+                request.path!!.contains("/search?q=") -> {
+                    searchRequests++
+                    MockResponse().setResponseCode(200)
+                        .setBody(copySearchJson(if (uploadRequests == 0) null else "copied-item"))
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        repository.downloadBook(
+            bookId, source,
+            listOf(
+                ChapterEntity(
+                    id = "c1", bookId = bookId, bookSource = source.name, position = 1,
+                    title = "Chapter One", audioUrl = server.url("/audio/c1.mp3").toString(), durationMs = 1000L,
+                ),
+                ChapterEntity(
+                    id = "c2", bookId = bookId, bookSource = source.name, position = 2,
+                    title = "Chapter Two", audioUrl = server.url("/audio/c2.mp3").toString(), durationMs = 1000L,
+                ),
+            ).map { it.toDomain() },
+            copyAfter = true,
+        )
+
+        // Both download units run (constraints met by the driver), then the
+        // copy-after tail enqueues the copy work, which uploads the freshly
+        // downloaded files.
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+        var copied = false
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val driver = WorkManagerTestInitHelper.getTestDriver(context)
+            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId)).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            workManager.getWorkInfosForUniqueWork(
+                org.readaloud.app.data.download.AbsCopyWorker.workName("$source:$bookId"),
+            ).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            val copy = FakeHolder.serverCopyRepository.copies.value.firstOrNull()
+            if (copy != null && copy.status == CopyStatus.COPIED) {
+                copied = true
+                break
+            }
+            delay(20)
+        }
+        assertTrue("the Both download's copy completed after the last unit", copied)
+        assertTrue(
+            "both chapters downloaded before the copy",
+            database.chapterDao().getChapters(bookId, source.name).all { it.isDownloaded },
+        )
+        val copy = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals(bookId, copy.bookId)
+        // Minor 11: the MANDATORY lookup was requested, and EXACTLY ONE
+        // upload reached the server.
+        assertTrue("the pre-upload lookup was requested", searchRequests >= 1)
+        assertEquals("exactly one upload", 1, uploadRequests)
+    }
+
+    @Test
+    fun bothCopyAfterOnAPendingScanRowNeverUploads() = runBlocking {
+        // Blocker 1 (the re-check round): a FAILED_PENDING_SCAN row keeps its
+        // marker through the BOTH path - the copy-after enqueues a POLL-ONLY
+        // attempt (no upload reaches the server, only lookups) and the scan
+        // surfaces the item the first send created.
+        var audioFetches = 0
+        var searchRequests = 0
+        var uploadRequests = 0
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/audio/") -> {
+                    audioFetches++
+                    bytesResponse(ByteArray(10) { 2 })
+                }
+                request.path!!.contains("/search?q=") -> {
+                    searchRequests++
+                    // The scan catches up on the second lookup.
+                    MockResponse().setResponseCode(200)
+                        .setBody(copySearchJson(if (searchRequests < 2) null else "scanned-item"))
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        runBlocking {
+            database.bookDao().cacheMetadata(
+                BookEntity(
+                    id = bookId, source = source.name, title = "Book", author = "Author",
+                    genre = null, description = null, coverUrl = null, durationMs = null,
+                ),
+            )
+            // The marker row from an earlier ambiguous send.
+            FakeHolder.serverCopyRepository.upsert(
+                org.readaloud.app.domain.model.ServerCopy(
+                    bookKey = "$source:$bookId",
+                    status = CopyStatus.FAILED_PENDING_SCAN,
+                    bookId = bookId,
+                    source = source.name,
+                    title = "Book",
+                ),
+            )
+            FakeHolder.settingsRepository.state.value =
+                FakeHolder.settingsRepository.state.value.copy(
+                    absUrl = server.url("/").toString(),
+                    absLibraryId = "lib1",
+                    absFolderId = "folder1",
+                    absWifiOnly = false,
+                )
+            FakeHolder.settingsDataStore.updateData {
+                it.toMutablePreferences().apply {
+                    this[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")] =
+                        server.url("/").toString()
+                }
+            }
+        }
+
+        repository.downloadBook(
+            bookId, source,
+            listOf(
+                ChapterEntity(
+                    id = "c1", bookId = bookId, bookSource = source.name, position = 1,
+                    title = "Chapter One", audioUrl = server.url("/audio/c1.mp3").toString(), durationMs = 1000L,
+                ),
+            ).map { it.toDomain() },
+            copyAfter = true,
+        )
+
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+        var copied = false
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val driver = WorkManagerTestInitHelper.getTestDriver(context)
+            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId)).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            workManager.getWorkInfosForUniqueWork(
+                org.readaloud.app.data.download.AbsCopyWorker.workName("$source:$bookId"),
+            ).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            val copy = FakeHolder.serverCopyRepository.copies.value.firstOrNull()
+            if (copy?.status == CopyStatus.COPIED) {
+                copied = true
+                break
+            }
+            delay(20)
+        }
+        assertTrue("the poll-only attempt surfaced the item", copied)
+        assertEquals("the marker row was NEVER reset", "scanned-item",
+            FakeHolder.serverCopyRepository.copies.value.single().itemId)
+        assertTrue("only lookups ran", searchRequests >= 2)
+        assertEquals("NO upload reached the server", 0, uploadRequests)
+    }
+
+    /** The search answer for the copy's pre-upload lookup (no matching item). */
+    private fun copySearchJson(itemId: String?): String {
+        val parts = buildList {
+            itemId?.let {
+                add("""{"libraryItem":{"id":"$it","media":{"metadata":{"title":"Book","authorName":"Author"}}}}""")
+            }
+        }
+        return """{"book":[${parts.joinToString(",")}]}"""
     }
 }

@@ -179,6 +179,7 @@ class DiscoveryFederationTest {
 
     private val onlineMonitor = object : NetworkMonitor {
         override val isOnline = flowOf(true)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
         override fun isOnWifi(): Boolean = true
     }
@@ -733,6 +734,7 @@ class DiscoveryFederationTest {
             SettingsRepositoryImpl(newDataStore(AppSettings())),
             object : NetworkMonitor {
                 override val isOnline = flowOf(false)
+                override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
                 override fun isCurrentlyOnline(): Boolean = false
                 override fun isOnWifi(): Boolean = false
             },

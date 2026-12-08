@@ -37,6 +37,23 @@ class RoomServerCopyRepository @Inject constructor(
 
     override suspend fun delete(bookKey: String) = dao.delete(bookKey)
 
+    override suspend fun deleteUnlessMarked(bookKey: String): Boolean =
+        dao.deleteUnlessMarked(bookKey) > 0
+
+    override suspend fun markCopyingUnlessSent(copy: ServerCopy): Boolean =
+        dao.markCopyingUnlessSent(
+            ServerCopyEntity(
+                bookKey = copy.bookKey,
+                itemId = copy.itemId,
+                status = CopyStatus.COPYING.name,
+                copiedAt = copy.copiedAt,
+                bookId = copy.bookId,
+                source = copy.source,
+                title = copy.title,
+                author = copy.author,
+            ),
+        )
+
     private fun ServerCopyEntity.toDomain() = ServerCopy(
         bookKey = bookKey,
         itemId = itemId,

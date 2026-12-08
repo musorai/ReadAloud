@@ -12,6 +12,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /** Observes connectivity so the UI can show offline banners and switch to cached data. */
 interface NetworkMonitor {
     val isOnline: Flow<Boolean>
+
+    /**
+     * Reactive Wi-Fi state (F4.9/M20): the copy queue's "Waiting for Wi-Fi"
+     * must appear and clear LIVE, not on the next recomposition.
+     */
+    val isOnWifiFlow: Flow<Boolean>
+
     fun isCurrentlyOnline(): Boolean
 
     /** True when the active network is Wi-Fi (gates "upload over Wi-Fi only"). */
@@ -27,6 +34,8 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
     private fun NetworkCapabilities.usable(): Boolean =
         hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+    private fun NetworkCapabilities.onWifi(): Boolean = hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
 
     override val isOnline: Flow<Boolean> = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -55,6 +64,21 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
         awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
+    override val isOnWifiFlow: Flow<Boolean> = callbackFlow {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                trySend(capabilities.onWifi())
+            }
+
+            override fun onLost(network: Network) {
+                trySend(false)
+            }
+        }
+        connectivityManager.registerDefaultNetworkCallback(callback)
+        trySend(isOnWifi())
+        awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
+
     override fun isCurrentlyOnline(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
@@ -64,6 +88,6 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
     override fun isOnWifi(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
         val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        return capabilities.onWifi()
     }
 }
