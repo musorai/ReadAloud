@@ -249,6 +249,14 @@ object FakeHolder {
     val trackedWorkRepository = FakeTrackedWorkRepository()
 
     /**
+     * F9.3: the test graph's search cache DAO override. A test that needs
+     * the pruning to FAIL (UpdatesScanWorker's contained-failure path) swaps
+     * in a throwing DAO; [reset] clears it so the next test resolves the
+     * real Room DAO again.
+     */
+    var searchCacheDaoOverride: org.readaloud.app.data.local.db.dao.SearchCacheDao? = null
+
+    /**
      * The notification-permission seam (F8.1 review), pinned like the other
      * fakes: tests drive the digest delivery's permission decision with this
      * instead of the device's runtime permission - revoking a granted
@@ -386,6 +394,7 @@ object FakeHolder {
         // the database never created it; reset() must not be the first to.
         val database = synchronized(this) { databaseOrNull }
         database?.let { kotlinx.coroutines.runBlocking { it.clearAllTables() } }
+        searchCacheDaoOverride = null
         kotlinx.coroutines.runBlocking {
             updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
             settingsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }

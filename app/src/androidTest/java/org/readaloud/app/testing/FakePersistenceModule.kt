@@ -67,7 +67,8 @@ object FakePersistenceModule {
 
     @Provides
     fun provideSearchCacheDao(database: ReadAloudDatabase): SearchCacheDao =
-        database.searchCacheDao()
+        org.readaloud.app.testing.FakeHolder.searchCacheDaoOverride
+            ?: database.searchCacheDao()
 
     @Provides
     fun provideServerCopyDao(database: ReadAloudDatabase): ServerCopyDao =
