@@ -806,6 +806,43 @@ the manifest declares `foregroundServiceType="mediaPlayback"`.
 - `update_events` and positions are not pruned; only the search cache has a
   TTL sweep (D8).
 
+### Continue Your Series and the series page (F8.5)
+
+- **Planner rules.** A series' candidate listing arrives already merged by
+  `SeriesMerge`; the planner never re-orders or re-numbers. The eligible
+  instalment is the first book in the best-evidenced ordering that is not
+  finished and not marked read-elsewhere; completeness is never invented, so
+  partial knowledge plans only from known books. A cross-source next is
+  offered only when both sides carry position labels (the interleaved
+  merge); a provider-grouped listing plans from the followed source's own
+  section, and when that is exhausted under an ambiguous ordering the series
+  gets no guess. A partner next appears only when the listener progressed
+  into the partner narration (a partner volume in progress). A partner
+  volume whose position label matches a FINISHED own volume is suppressed.
+  The current book suppresses its series only while UNFINISHED; a finished
+  current book still plans the next instalment. Explicitly skipped series
+  are excluded until un-skipped. Same-name series stay distinct by
+  provider-scoped id, and a book is planned at most once across series.
+- **Lane caching.** Followed-series listings are cached per follow identity
+  (follow ids only - partner fields never invalidate the cache) with a
+  10-minute TTL. Fetches run in parallel under a bounded concurrency limit
+  per rebuild. Position saves re-plan from the cache without a refetch: the
+  plan inputs (finished keys, current unfinished key, read-elsewhere marks,
+  skipped series, enabled sources) are re-derived locally and compared with
+  `distinctUntilChanged`. A lapsed cache refetches on the collector path and
+  never cancels a running fetch for the same identity. A failed listing is
+  never cached and hides only its own row; Retry refetches.
+- **Cross-source resolution.** The resolver caches only verified
+  non-matches (a provider 404 is a verified non-match; a failed probe is
+  not cached as one), a persisted partner short-circuits the network, and
+  every lookup gates on source enablement: a disabled partner source is
+  never probed and a persisted partner on it is not used.
+- **Series page states.** The followed source's own listing renders before
+  the partner resolves; an enabled partner merges into the listing. A failed
+  own listing is a named, retryable error. A disabled partner source keeps
+  the own listing. An incomplete page (own or partner) shows an explicit
+  note; two complete pages show none.
+
 ## Data Persistence
 
 ### Room Database
