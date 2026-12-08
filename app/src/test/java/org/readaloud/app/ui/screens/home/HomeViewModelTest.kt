@@ -184,7 +184,8 @@ class HomeViewModelTest {
         override suspend fun search(query: String, source: BookSource): EntitySearchResults =
             EntitySearchResults()
 
-        override suspend fun booksFor(target: EntityRefTarget): List<Book> = emptyList()
+        override suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage =
+            org.readaloud.app.domain.model.EntityBooksPage()
         override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
     }
 

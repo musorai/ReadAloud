@@ -195,6 +195,7 @@
     <string name="entity_empty">Книги не найдены</string>
     <string name="entity_unsupported">Этот источник не поддерживает страницы сущностей</string>
     <string name="entity_load_failed">Не удалось загрузить страницу. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="entity_incomplete_note">Некоторые записи ещё не проверены, поэтому список может быть неполным.</string>
     <string name="series_load_failed">Не удалось загрузить список серии. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="series_missing_header">Пропущенные части</string>
     <string name="series_missing_volume">Часть %1$d отсутствует в каталоге</string>

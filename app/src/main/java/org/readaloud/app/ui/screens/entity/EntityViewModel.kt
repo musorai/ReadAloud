@@ -26,6 +26,8 @@ data class EntityUiState(
     val unsupported: Boolean = false,
     /** F5 review fix 4: the page fetch failed - an error, never "no books". */
     val loadFailed: Boolean = false,
+    /** Review round 3, m3: the page omitted unvalidated candidates - it says so. */
+    val incomplete: Boolean = false,
     /**
      * Series exposure (unified catalogue design 6): the series the books
      * carry, derived from the provider's own attribution - never invented.
@@ -79,11 +81,12 @@ class EntityViewModel @Inject constructor(
                 }
                 _uiState.update { state ->
                     fetched.fold(
-                        onSuccess = { books ->
+                        onSuccess = { page ->
                             state.copy(
                                 loading = false,
-                                books = books,
-                                series = deriveSeries(books),
+                                books = page.books,
+                                incomplete = page.incomplete,
+                                series = deriveSeries(page.books),
                             )
                         },
                         onFailure = { state.copy(loading = false, loadFailed = true) },

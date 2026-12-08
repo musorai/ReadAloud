@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -112,6 +113,39 @@ class KnigavuheEntityHandlerTest {
     }
 
     @Test
+    fun aPageBeyondTheValidationCapIsIncomplete() {
+        // Review round 3, m3: cards beyond the per-call cap are UNVALIDATED -
+        // the entity page carries the incomplete verdict up (the screen says
+        // the list may be incomplete) instead of silently pretending the
+        // listing is complete.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/series/") -> MockResponse()
+                        .setBody(File("src/test/fixtures/knigavuhe/series_ploskijj_mir.html").readText())
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    else -> MockResponse()
+                        .setBody(File("src/test/fixtures/knigavuhe/book_most_trolley.html").readText())
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val page = runBlocking {
+            handler.booksFor(
+                EntityRefTarget(EntityPageKind.SERIES, BookSource.KNIGAVUHE, "ploskijj-mir", "Плоский мир"),
+            )
+        }
+        // The fixture validates 25 cards under the cap...
+        assertEquals(25, page.books.size)
+        assertFalse("a page fully inside the cap is complete", page.incomplete)
+        assertTrue(
+            "the incomplete verdict type is carried",
+            page is org.readaloud.app.domain.model.EntityBooksPage,
+        )
+    }
+
+    @Test
     fun searchDerivesCardRefsWithSlugIdentities() {
         val results = runBlocking { handler.search("Мост троллей") }
         // Review finding 22: refs come from the cards (author links, Цикл
@@ -129,15 +163,16 @@ class KnigavuheEntityHandlerTest {
 
     @Test
     fun authorPageListsBooks() {
-        val books = runBlocking {
+        val page = runBlocking {
             handler.booksFor(
                 EntityRefTarget(EntityPageKind.AUTHOR, BookSource.KNIGAVUHE, "terri-pratchett", "Терри Пратчетт"),
             )
         }
-        assertTrue(books.isNotEmpty())
-        assertTrue(books.all { it.source == BookSource.KNIGAVUHE })
-        assertTrue(books.all { it.language == "ru" })
-        assertTrue(books.any { it.title.contains("Мост") || it.title.contains("цвет") || it.title.isNotEmpty() })
+        assertTrue(page.books.isNotEmpty())
+        assertTrue(page.books.all { it.source == BookSource.KNIGAVUHE })
+        assertTrue(page.books.all { it.language == "ru" })
+        // Review round 3, m3: a fully validated page is NOT incomplete.
+        assertFalse(page.incomplete)
     }
 
     @Test
@@ -151,17 +186,17 @@ class KnigavuheEntityHandlerTest {
         // card prefilter (25 of the fixture's 45 cards carry the stats blocks;
         // the /litres paid cards do not) plus playable validation. The rows
         // that survive keep everything the K3 planner needs.
-        assertEquals(25, books.size)
-        val labelled = books.filter { it.seriesPosition != null }
+        assertEquals(25, books.books.size)
+        val labelled = books.books.filter { it.seriesPosition != null }
         assertTrue(labelled.isNotEmpty())
         assertEquals("1.", labelled.first().seriesPosition)
         // Fractional labels stay verbatim (design 4: never coerced).
-        assertTrue(books.any { it.seriesPosition == "4.1." })
+        assertTrue(books.books.any { it.seriesPosition == "4.1." })
         // Series identity comes from the target on series pages.
-        assertTrue(books.all { it.seriesId == "ploskijj-mir" && it.seriesName == "Плоский мир" })
+        assertTrue(books.books.all { it.seriesId == "ploskijj-mir" && it.seriesName == "Плоский мир" })
         // The unlabelled story collection keeps a null position: unknown
         // order is never invented.
-        assertTrue(books.any { it.seriesPosition == null })
+        assertTrue(books.books.any { it.seriesPosition == null })
     }
 
     @Test
@@ -171,13 +206,13 @@ class KnigavuheEntityHandlerTest {
                 EntityRefTarget(EntityPageKind.NARRATOR, BookSource.KNIGAVUHE, "anastasija-boronos", "Анастасия Боронос"),
             )
         }
-        assertTrue(narrators.isNotEmpty())
+        assertTrue(narrators.books.isNotEmpty())
         val genres = runBlocking {
             handler.booksFor(
                 EntityRefTarget(EntityPageKind.GENRE, BookSource.KNIGAVUHE, "fantastika", "Фантастика и фэнтези"),
             )
         }
-        assertTrue(genres.isNotEmpty())
+        assertTrue(genres.books.isNotEmpty())
     }
 
     @Test

@@ -92,7 +92,9 @@ class SeriesDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(loading = false, loadFailed = true) }
                     return@launch
                 }
-                var fetched = primary.getOrDefault(emptyList())
+                var fetched = primary.getOrDefault(
+                    org.readaloud.app.domain.model.EntityBooksPage(),
+                ).books
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
                 // per SeriesMerge, with workKey-verified dedupe. Resolution
@@ -112,7 +114,7 @@ class SeriesDetailViewModel @Inject constructor(
                                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
                                 ),
                             )
-                        }.getOrNull().orEmpty()
+                        }.getOrNull()?.books.orEmpty()
                         fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
                     }
                 }

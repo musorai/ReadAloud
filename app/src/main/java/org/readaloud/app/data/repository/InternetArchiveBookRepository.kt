@@ -289,6 +289,7 @@ class InternetArchiveBookRepository internal constructor(
         // error, not a network round-trip with an empty path segment.
         if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
         val attemptedNetwork = networkMonitor.isCurrentlyOnline()
+        var networkFailure: IOException? = null
         if (attemptedNetwork) {
             try {
                 val details = api.metadata(bookId).toBookDetails(bookId)
@@ -296,7 +297,9 @@ class InternetArchiveBookRepository internal constructor(
                 // fields and download state survive the re-cache.
                 return bookCache.cache(details.book, details.chapters)
             } catch (e: IOException) {
-                // fall through to cache
+                // fall through to cache; the failure itself is rethrown when
+                // there is nothing cached (review round 3, m2).
+                networkFailure = e
             } catch (e: retrofit2.HttpException) {
                 // A metadata 404 is a definite miss: the item does not exist
                 // (or was removed). Anything else is a real failure.
@@ -305,9 +308,11 @@ class InternetArchiveBookRepository internal constructor(
             }
         }
         val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            // Review round 2, item 11: an OFFLINE (or network-broken) load with
-            // nothing cached is the F5.0 offline error - the cache simply has
-            // no such book; only a definite 404 is a not-found.
+            // Review round 3, m2: a network failure (a timeout, a
+            // RateLimitException, a dropped socket) with nothing cached is
+            // THAT failure - never a not-found. Only the offline short-
+            // circuit (never attempted) reports the offline error.
+            ?: networkFailure?.let { throw it }
             ?: if (!attemptedNetwork) throw org.readaloud.app.domain.model.OfflineException()
             else throw InternetArchiveBookNotfoundException(bookId)
         val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }

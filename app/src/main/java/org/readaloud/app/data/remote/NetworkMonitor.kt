@@ -31,14 +31,16 @@ class ConnectivityManagerNetworkMonitor(context: Context) : NetworkMonitor {
     override val isOnline: Flow<Boolean> = callbackFlow {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                // Review round 2, item 9: report the USABLE verdict (a fresh
-                // network is usually not validated yet - onAvailable(true)
-                // lied behind captive portals).
-                trySend(isCurrentlyOnline())
+                // Review round 3, m1: nothing emitted here - a fresh network
+                // is not validated yet; its capabilities callback follows and
+                // carries the verdict.
             }
 
             override fun onLost(network: Network) {
-                trySend(isCurrentlyOnline())
+                // Review round 3, m1: the default network is GONE - offline
+                // until another one validates; no activeNetwork query inside
+                // the callback.
+                trySend(false)
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {

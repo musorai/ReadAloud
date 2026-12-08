@@ -64,14 +64,26 @@ class KnigavuheHttpClient internal constructor(
         .followRedirects(true)
         .build()
 
-    /** One GET with bounded retries on 429/5xx (backoff 1.5s, 3s). */
-    suspend fun fetchHtml(url: String, referer: String = BASE_URL): String =
+    /**
+     * One GET with bounded retries on 429/5xx (backoff 1.5s, 3s).
+     *
+     * [batchCalls] (review round 3, M2): the SET of the ONE batch this call
+     * belongs to, so a challenge can close exactly that batch's sockets.
+     * Calls made OUTSIDE a batch pass null and are never cancelled by any
+     * batch - a challenge in a listing batch must not kill a concurrent
+     * details fetch on another screen.
+     */
+    suspend fun fetchHtml(
+        url: String,
+        referer: String = BASE_URL,
+        batchCalls: MutableSet<okhttp3.Call>? = null,
+    ): String =
         withContext(kotlinx.coroutines.Dispatchers.IO) {
             var lastError: KnigavuheException? = null
             for (attempt in 0..MAX_RETRIES) {
                 if (attempt > 0) delay(RETRY_BACKOFF_MS * attempt)
                 val call = newCall(request(url, referer))
-                activeCalls.add(call)
+                batchCalls?.add(call)
                 try {
                     call.await().use { response ->
                         // The body read is BLOCKING: only a cancelled call
@@ -106,7 +118,7 @@ class KnigavuheHttpClient internal constructor(
                 } catch (e: java.io.IOException) {
                     lastError = KnigavuheException("Network failure at $url: ${e.message}")
                 } finally {
-                    activeCalls.remove(call)
+                    batchCalls?.remove(call)
                 }
             }
             throw lastError ?: KnigavuheException("Request failed: $url")
@@ -120,14 +132,6 @@ class KnigavuheHttpClient internal constructor(
             .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
             .header("Referer", referer)
             .build()
-
-    /**
-     * Every in-flight call this client created, so a batch hit by a challenge
-     * can close the sockets of the still-BLOCKING body reads (the dispatcher
-     * stopped tracking these calls when their headers arrived).
-     */
-    private val activeCalls: MutableSet<okhttp3.Call> =
-        java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Per-call timeout (review remediation F5.2); no client-wide callTimeout. */
     private fun newCall(request: Request): okhttp3.Call =
@@ -153,6 +157,11 @@ class KnigavuheHttpClient internal constructor(
     ): Map<String, String> {
         val results = java.util.concurrent.ConcurrentHashMap<String, String>()
         val remaining = deadlineAt?.let { it - System.currentTimeMillis() }?.coerceAtLeast(0L)
+        // Review round 3, M2: the cancellable calls of THIS batch - and ONLY
+        // this batch's. (The OkHttp dispatcher stops tracking calls once
+        // their headers arrive, so the batch keeps its own set.)
+        val batchCalls: MutableSet<okhttp3.Call> =
+            java.util.concurrent.ConcurrentHashMap.newKeySet()
         try {
             kotlinx.coroutines.withTimeoutOrNull(remaining ?: Long.MAX_VALUE) {
                 kotlinx.coroutines.coroutineScope {
@@ -168,12 +177,13 @@ class KnigavuheHttpClient internal constructor(
                                     // cancellation cannot interrupt a sibling's
                                     // BLOCKING body read, and the dispatcher
                                     // stopped tracking these calls when their
-                                    // HEADERS arrived - so the client's own
-                                    // in-flight call set is cancelled here:
-                                    // cancel() closes the sockets, and the
-                                    // blocked reads fail at once.
-                                    activeCalls.forEach { it.cancel() }
-                                    activeCalls.clear()
+                                    // HEADERS arrived - so THIS batch's calls
+                                    // are cancelled here: cancel() closes the
+                                    // sockets and the blocked reads fail at
+                                    // once. Calls outside the batch are
+                                    // untouched (review round 3, M2).
+                                    batchCalls.forEach { it.cancel() }
+                                    batchCalls.clear()
                                     throw e
                                 } catch (_: KnigavuheException) {
                                     results[url] = "" // attempted, failed (ConcurrentHashMap allows no nulls)

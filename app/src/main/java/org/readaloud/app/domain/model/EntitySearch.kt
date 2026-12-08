@@ -55,3 +55,14 @@ data class EntitySearchResults(
         get() = authors.isEmpty() && series.isEmpty() &&
             narrators.isEmpty() && genres.isEmpty()
 }
+
+/**
+ * One entity page's books with its completeness verdict (review round 3,
+ * m3): [incomplete] means candidates were omitted - beyond the validation
+ * cap, unvalidated within the budget, or dropped by a protection answer -
+ * and the page says so instead of reading as the complete listing.
+ */
+data class EntityBooksPage(
+    val books: List<Book> = emptyList(),
+    val incomplete: Boolean = false,
+)

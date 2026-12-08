@@ -306,7 +306,7 @@ class HomeViewModel @Inject constructor(
             catching {
                 val ownBooks = entitySearchRepository.booksFor(
                     EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
-                )
+                ).books
                 // K3 (provider design 4): the verified cross-provider partner
                 // merges into the candidate listing; the planner then finds
                 // the next eligible instalment across sources. Uncertain
@@ -320,7 +320,7 @@ class HomeViewModel @Inject constructor(
                             EntityRefTarget(
                                 EntityPageKind.SERIES, p.source, p.externalId, p.name,
                             ),
-                        )
+                        ).books
                     }.getOrNull().orEmpty()
                 }.orEmpty()
                 val books = SeriesMerge.merge(ownBooks, partnerBooks)

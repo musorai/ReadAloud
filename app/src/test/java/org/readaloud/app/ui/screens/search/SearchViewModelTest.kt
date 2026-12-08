@@ -161,7 +161,8 @@ class SearchViewModelTest {
 
         override suspend fun booksFor(
             target: org.readaloud.app.domain.model.EntityRefTarget,
-        ): List<Book> = emptyList()
+        ): org.readaloud.app.domain.model.EntityBooksPage =
+            org.readaloud.app.domain.model.EntityBooksPage()
 
         override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
     }

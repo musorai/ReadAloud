@@ -112,8 +112,8 @@ class DiscoveryFederationTest {
 
         override fun supports(source: BookSource): Boolean = source in supported
         override suspend fun search(query: String, source: BookSource): EntitySearchResults = results
-        override suspend fun booksFor(target: org.readaloud.app.domain.model.EntityRefTarget): List<Book> =
-            emptyList()
+        override suspend fun booksFor(target: org.readaloud.app.domain.model.EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage =
+            org.readaloud.app.domain.model.EntityBooksPage()
 
         override suspend fun genreSuggestions(source: BookSource): List<String> =
             vocabulary[source] ?: emptyList()

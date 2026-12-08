@@ -1,7 +1,10 @@
 package org.readaloud.app.data.remote.knigavuhe
 
 import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -76,6 +79,48 @@ class KnigavuheHttpClientTest {
             "the batch ended at the challenge (${elapsed}ms), not after the stalled fetches",
             elapsed < 5_000,
         )
+    }
+
+    @Test
+    fun aChallengeInOneBatchDoesNotCancelACallOutsideIt() = runBlocking {
+        // Review round 3, M2: the client's call tracking is PER BATCH. A
+        // challenge in batch A must not cancel a concurrent call made
+        // outside any batch (another screen's details fetch survives).
+        val outsideDone = kotlinx.coroutines.CompletableDeferred<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path.orEmpty().contains("challenge") -> MockResponse()
+                        .setBody(
+                            "<html><head><meta id=\"__ddg1__\"></head>" +
+                                "<body>checking your browser before accessing</body></html>",
+                        )
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    request.path.orEmpty().contains("outside") -> {
+                        // Served while the batch is challenge-blocked; the
+                        // outside call must still complete with its body.
+                        MockResponse().setBody("<html><body>outside ok</body></html>")
+                            .setHeader("Content-Type", "text/html; charset=utf-8")
+                            .setBodyDelay(1, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                    else -> MockResponse().setBodyDelay(8, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody("<html><body>batch-slow</body></html>")
+                }
+            }
+        }
+        val outside = launch {
+            outsideDone.complete(client.fetchHtml("$base/book/outside/"))
+        }
+        // Let the outside call reach the server (its body lands ~1s in).
+        delay(300)
+        try {
+            client.fetchHtmlBatch(listOf("$base/book/challenge-one/", "$base/book/batch-slow/"))
+            throw AssertionError("expected KnigavuheChallengeException")
+        } catch (expected: KnigavuheHttpClient.KnigavuheChallengeException) {
+        }
+        // The outside call survived the batch's challenge.
+        withTimeout(10_000) { assertTrue(outsideDone.await().contains("outside ok")) }
+        outside.cancel()
     }
 
     @Test
