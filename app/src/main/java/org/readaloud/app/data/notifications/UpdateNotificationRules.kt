@@ -62,14 +62,21 @@ object UpdateNotificationRules {
 
     /**
      * What the UI does about the notification permission when the user
-     * ENABLES update notifications. Pre-13 the permission is granted at
-     * install; 13+ without the grant requests it with the system dialog.
+     * ENABLES update notifications. 13+ without the grant requests it with
+     * the system dialog. Pre-13 there is no runtime request: the grant state
+     * IS the system-settings notifications switch, so a blocked app is
+     * offered the settings link at once - the same state the ON_RESUME
+     * re-check shows (the Android 10-12 hint must not wait for the next
+     * resume). Grant state comes from the notification manager
+     * (`areNotificationsEnabled`), not from a permission check alone.
      */
     fun permissionActionOnEnable(sdkInt: Int, granted: Boolean): NotificationPermissionAction =
-        if (sdkInt >= 33 && !granted) {
-            NotificationPermissionAction.REQUEST
-        } else {
-            NotificationPermissionAction.NONE
+        when {
+            granted -> NotificationPermissionAction.NONE
+            sdkInt >= 33 -> NotificationPermissionAction.REQUEST
+            // Pre-13: notifications are blocked in system settings and there
+            // is nothing to request - show the hint right away.
+            else -> NotificationPermissionAction.OFFER_SETTINGS
         }
 
     /**
@@ -87,10 +94,14 @@ object UpdateNotificationRules {
 
 /** The M49 permission step the settings UI takes for update notifications. */
 enum class NotificationPermissionAction {
-    /** Nothing to do: granted, or the decision belongs to a pre-13 install. */
+    /** Notifications can be posted (granted, or postable pre-13): no hint. */
     NONE,
-    /** Launch the system POST_NOTIFICATIONS dialog. */
+    /** Launch the system POST_NOTIFICATIONS dialog (13+, ungranted). */
     REQUEST,
-    /** The dialog (or settings) said no: show the hint with the settings link. */
+    /**
+     * Notifications are blocked with nothing to request (pre-13, on enable)
+     * or the dialog/settings answered no (13+): show the hint with the
+     * settings link.
+     */
     OFFER_SETTINGS,
 }

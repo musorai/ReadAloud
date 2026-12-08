@@ -216,7 +216,13 @@ class FakePlaybackRepository : PlaybackRepository {
      */
     private val positionsState = MutableStateFlow<Map<String, PlaybackPosition>>(emptyMap())
 
-    val saveCalls = mutableListOf<PlaybackPosition>()
+    /** Recorded for the restore-on-play assertions (R1). Thread-safe: the service appends from the main thread. */
+    val restoreCalls: MutableList<String> =
+        java.util.concurrent.CopyOnWriteArrayList()
+
+    /** Position saves the service made. Thread-safe: appended from the main thread, read by index from tests. */
+    val saveCalls: MutableList<PlaybackPosition> =
+        java.util.concurrent.CopyOnWriteArrayList()
 
     /** Seeded by tests that exercise the Home continue-listening list. */
     val continueItems = MutableStateFlow<List<ContinueItem>>(emptyList())
@@ -279,9 +285,6 @@ class FakePlaybackRepository : PlaybackRepository {
 
     // --- Continue-listing removal & trash (R0 compile split; behavior lives
     // in the state below - seeds carry removedAt through positionsState). ---
-
-    /** Recorded for the restore-on-play assertions (R1). */
-    val restoreCalls = mutableListOf<String>()
 
     override suspend fun removeFromContinue(bookId: String, source: BookSource) {
         val removedAt = System.currentTimeMillis()
@@ -941,5 +944,26 @@ class FakeTrackedWorkRepository :
 
     fun resetAll() {
         works.value = emptyList()
+    }
+}
+
+/**
+ * The notification-permission seam (F8.1 review): the test graph binds
+ * [org.readaloud.app.data.notifications.NotificationPermission] to ONE
+ * pinned instance of this class, so a test flips the digest delivery's
+ * permission decision directly instead of revoking the device's runtime
+ * permission (which kills the app process - and the instrumentation inside
+ * it). Default true, like a freshly granted install.
+ */
+class FakeNotificationPermission :
+    org.readaloud.app.data.notifications.NotificationPermission {
+
+    /** What [canPost] answers; tests set it for the deny path. */
+    var allowed: Boolean = true
+
+    override fun canPost(): Boolean = allowed
+
+    fun reset() {
+        allowed = true
     }
 }
