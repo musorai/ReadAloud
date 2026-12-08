@@ -88,7 +88,7 @@ class EntitySearchE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val ok = OkHttpClient.Builder().build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -96,9 +96,12 @@ class EntitySearchE2ETest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         return client to manager
     }
@@ -158,12 +161,15 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=authors.a1") -> MockResponse()
+                    // F3.5: filter values are base64- then URL-encoded inside
+                    // AbsClient.items ("a1" -> "YTE%3D", "s1" -> "czE%3D",
+                    // "Fantasy" -> "RmFudGFzeQ%3D%3D").
+                    path.contains("filter=authors.YTE%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One","series":[{"id":"s9","name":"Author Series"}]}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=series.s1") -> MockResponse()
+                    path.contains("filter=series.czE%3D") -> MockResponse()
                         .setBody(
                             """
                             {"results":[
@@ -173,7 +179,7 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=genres.Fantasy") -> MockResponse()
+                    path.contains("filter=genres.RmFudGFzeQ%3D%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}""",
                         )
