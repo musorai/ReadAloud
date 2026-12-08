@@ -213,7 +213,7 @@ class AknigaBookRepository @Inject constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
         val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
-        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        val chapters = chapterDao.getVisibleChapters(bookId, source.name).map { it.toDomain() } // visible only: stale kept rows excluded (findings 5/6)
         return BookDetails(book = book, chapters = chapters)
     }
 

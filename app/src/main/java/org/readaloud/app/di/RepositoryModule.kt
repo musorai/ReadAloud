@@ -15,7 +15,23 @@ import org.readaloud.app.data.repository.RoomPlaybackRepository
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import javax.inject.Qualifier
 import javax.inject.Singleton
+
+/**
+ * Per-source delegate qualifiers (review remediation plan F2.2): the router
+ * takes its repositories BY INTERFACE so JVM tests can build it; without the
+ * qualifiers the interface bindings would loop the router back into itself.
+ */
+@Qualifier annotation class LibriVoxRepository
+
+@Qualifier annotation class AknigaRepository
+
+@Qualifier annotation class AbsRepository
+
+@Qualifier annotation class InternetArchiveRepository
+
+@Qualifier annotation class KnigavuheRepository
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -24,6 +40,31 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindBookRepository(impl: BookRepositoryRouter): BookRepository
+
+    @Binds
+    @Singleton
+    @LibriVoxRepository
+    abstract fun bindLibriVoxRepository(impl: org.readaloud.app.data.repository.LibriVoxBookRepository): BookRepository
+
+    @Binds
+    @Singleton
+    @AknigaRepository
+    abstract fun bindAknigaRepository(impl: org.readaloud.app.data.repository.AknigaBookRepository): BookRepository
+
+    @Binds
+    @Singleton
+    @AbsRepository
+    abstract fun bindAbsRepository(impl: org.readaloud.app.data.remote.abs.AbsBookRepository): BookRepository
+
+    @Binds
+    @Singleton
+    @InternetArchiveRepository
+    abstract fun bindInternetArchiveRepository(impl: org.readaloud.app.data.repository.InternetArchiveBookRepository): BookRepository
+
+    @Binds
+    @Singleton
+    @KnigavuheRepository
+    abstract fun bindKnigavuheRepository(impl: org.readaloud.app.data.repository.KnigavuheBookRepository): BookRepository
 
     @Binds
     @Singleton

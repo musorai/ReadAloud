@@ -79,6 +79,7 @@ class HomeViewModelTest {
         override fun observeTrashedContinue(): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
             kotlinx.coroutines.flow.flowOf(emptyList())
         override suspend fun getMostRecentActivePosition(): PlaybackPosition? = null
+        override suspend fun touchLastPlayed(bookId: String, source: BookSource) = Unit
     }
 
     private class StubFollowRepository : FollowRepository {

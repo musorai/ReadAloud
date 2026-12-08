@@ -69,6 +69,9 @@
 
     <!-- Player -->
     <string name="player_not_playing">Ничего не воспроизводится</string>
+    <string name="player_error_connection_lost">Соединение потеряно</string>
+    <string name="player_error_playback">Не удалось воспроизвести</string>
+    <string name="player_retry">Повторить</string>
     <string name="player_chapter_label">Глава %1$d из %2$d: %3$s</string>
     <string name="player_play">Воспроизвести</string>
     <string name="player_pause">Пауза</string>

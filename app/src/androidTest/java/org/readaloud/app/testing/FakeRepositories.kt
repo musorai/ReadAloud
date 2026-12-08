@@ -68,6 +68,17 @@ class FakeBookRepository : BookRepository {
     val bookmarkedBooks = MutableStateFlow<List<Book>>(emptyList())
     var searchResults: List<Book> = books
     var detailsToReturn: BookDetails? = null
+
+    /** Every getBookDetails call, in order - the F2.3 rebuild assertions count them. */
+    val detailsCalls = mutableListOf<String>()
+
+    /**
+     * Optional FULL delegation slot for getBookDetails (review remediation
+     * plan F2.9): the offline-download E2E runs the REAL router + LibriVox
+     * repository over MockWebServer through this slot; the fake stays only
+     * the injection point the service is wired to.
+     */
+    var detailsDelegate: BookRepository? = null
     var throwOnSearch: Exception? = null
     var throwOnDetails: Exception? = null
     var lastSearchQuery: SearchQuery? = null
@@ -166,6 +177,8 @@ class FakeBookRepository : BookRepository {
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        detailsCalls.add("$source:$bookId")
+        detailsDelegate?.let { return it.getBookDetails(bookId, source) }
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getBookDetails(bookId, source) }
         }
@@ -241,6 +254,15 @@ class FakePlaybackRepository : PlaybackRepository {
     val saveCalls: MutableList<PlaybackPosition> =
         java.util.concurrent.CopyOnWriteArrayList()
 
+    /**
+     * Whether the SESSION HOLDER was still set at each savePosition call, in
+     * order (F2 review finding 17): the exit test asserts the exit save ran
+     * BEFORE the holder cleared, observed at save time - not afterwards.
+     * Wired to the pinned holder in [FakeHolder].
+     */
+    val holderSetAtSave = mutableListOf<Boolean>()
+    var holderStillSet: (() -> Boolean)? = null
+
     /** Seeded by tests that exercise the Home continue-listening list. */
     val continueItems = MutableStateFlow<List<ContinueItem>>(emptyList())
 
@@ -251,6 +273,7 @@ class FakePlaybackRepository : PlaybackRepository {
     fun resetAll() {
         positionsState.value = emptyMap()
         saveCalls.clear()
+        holderSetAtSave.clear()
         continueItems.value = emptyList()
         restoreCalls.clear()
     }
@@ -266,6 +289,7 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun savePosition(position: PlaybackPosition) {
         saveCalls.add(position)
+        holderSetAtSave.add(holderStillSet?.invoke() ?: true)
         // Behavioral modeling of the R0 preservation upsert: merge the position
         // fields into the existing entry and PRESERVE removedAt when the incoming
         // value is null (position saves never write the mark). Without this an
@@ -364,6 +388,13 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun getMostRecentActivePosition(): PlaybackPosition? =
         positionsState.value.values.filter { it.removedAt == null }.maxByOrNull { it.updatedAt }
+
+    /** No-op in the fake: the stamp never feeds a UI assertion. */
+    override suspend fun touchLastPlayed(bookId: String, source: BookSource) {
+        touchCalls.add("$source:$bookId")
+    }
+
+    val touchCalls = mutableListOf<String>()
 }
 
 class FakeDownloadRepository : DownloadRepository {

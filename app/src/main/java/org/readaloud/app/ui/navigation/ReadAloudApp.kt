@@ -43,7 +43,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
 import org.readaloud.app.ui.screens.entity.EntityScreen
 import org.readaloud.app.ui.screens.following.FollowingScreen
@@ -249,6 +248,7 @@ fun ReadAloudApp(
                         MiniPlayer(
                             state = miniPlayerState,
                             onPlayPause = miniPlayerViewModel::onPlayPause,
+                            onRetry = miniPlayerViewModel::onRetry,
                             onClick = {
                                 val bookId = miniPlayerState.bookId
                                 val source = miniPlayerState.source
@@ -292,15 +292,17 @@ fun ReadAloudApp(
                 HomeScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onResumeBook = { item ->
-                        PlaybackService.startPlayback(
-                            context = context,
-                            bookId = item.book.id,
-                            source = item.book.source,
-                            chapterId = item.position.chapterId,
-                            startPositionMs = item.position.positionMs,
-                        )
+                        // F2.4: the Player route carries the request; the
+                        // PlayerViewModel sends PLAY_BOOK through its own
+                        // controller after it connects.
                         navController.navigate(
-                            Screen.Player.createRoute(item.book.id, item.book.source.name)
+                            Screen.Player.createRoute(
+                                item.book.id,
+                                item.book.source.name,
+                                item.position.chapterId,
+                                item.position.positionMs,
+                                play = true,
+                            )
                         )
                     },
                     onOpenPlayer = { bookId, source ->
@@ -465,16 +467,19 @@ fun ReadAloudApp(
                         }
                     },
                     onPlayClick = { chapterId, positionMs ->
-                        val source = catching { BookSource.valueOf(sourceName) }
-                            .getOrDefault(BookSource.LIBRIVOX)
-                        PlaybackService.startPlayback(
-                            context = context,
-                            bookId = bookId,
-                            source = source,
-                            chapterId = chapterId,
-                            startPositionMs = positionMs ?: -1L,
+                        // F2.4: the Player route carries the request; the
+                        // PlayerViewModel sends PLAY_BOOK through its own
+                        // controller after it connects. A fresh book (no saved
+                        // position) still carries the request: play THIS book.
+                        navController.navigate(
+                            Screen.Player.createRoute(
+                                bookId,
+                                sourceName,
+                                chapterId,
+                                positionMs ?: -1L,
+                                play = true,
+                            )
                         )
-                        navController.navigate(Screen.Player.createRoute(bookId, sourceName))
                     },
                 )
             }
@@ -483,6 +488,19 @@ fun ReadAloudApp(
                 arguments = listOf(
                     navArgument("bookId") { type = NavType.StringType },
                     navArgument("source") { type = NavType.StringType },
+                    navArgument("chapterId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument("positionMs") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                    navArgument("play") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
                 ),
             ) {
                 PlayerScreen(onBack = { navController.popBackStack() })

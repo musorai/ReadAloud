@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -21,7 +20,10 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.service.PlaybackErrorHolder
 import org.readaloud.app.service.PlaybackService
+import org.readaloud.app.service.sendPlayBook
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 data class PlayerChapter(
@@ -56,13 +58,26 @@ class PlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playbackRepository: PlaybackRepository,
     private val settingsRepository: SettingsRepository,
-    savedStateHandle: SavedStateHandle,
+    private val playbackErrorHolder: PlaybackErrorHolder,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val routeBookId: String = savedStateHandle["bookId"] ?: ""
-    private val routeSource: BookSource = runCatching {
+    private val routeSource: BookSource = catching {
         BookSource.valueOf(savedStateHandle["source"] ?: "")
     }.getOrDefault(BookSource.LIBRIVOX)
+
+    /**
+     * The Player route carries the request (F2.4): book id and source are in
+     * the path; the optional `play` flag marks an EXPLICIT play request with
+     * chapter/position, sent through our controller after it connects. A
+     * route without the flag (mini-player open) only shows the live session
+     * and restores the last book on a cold open - paused (Task 3.6).
+     */
+    private val routeChapterId: String? =
+        savedStateHandle.get<String>("chapterId")?.takeIf { it.isNotBlank() }
+    private val routePositionMs: Long = savedStateHandle.get<Long>("positionMs") ?: -1L
+    private val routeHasRequest: Boolean = savedStateHandle.get<Boolean>("play") ?: false
 
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
@@ -75,19 +90,11 @@ class PlayerViewModel @Inject constructor(
         override fun onEvents(player: Player, events: Player.Events) {
             refreshFromPlayer()
         }
-
-        override fun onPlayerError(error: PlaybackException) {
-            _uiState.update {
-                it.copy(
-                    errorKind = when (error.errorCode) {
-                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> PlayerErrorKind.SERVER
-                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> PlayerErrorKind.NETWORK
-                        else -> PlayerErrorKind.GENERIC
-                    }
-                )
-            }
-        }
+        // Raw controller errors are NOT mapped into the banner here: the
+        // service classifies and publishes the errors it actually surfaces
+        // (F2.3), and this ViewModel observes playbackErrorHolder below. A raw
+        // error the service recovered from (a skipped chapter) must not blink
+        // an error at the user.
     }
 
     init {
@@ -99,11 +106,36 @@ class PlayerViewModel @Inject constructor(
             c.addListener(controllerListener)
             _uiState.update { it.copy(isConnected = true) }
 
-            if (c.mediaItemCount == 0) {
-                // Cold open with no active session: restore last-played book (Task 3.6)
-                restoreLastBook()
+            // Once per back-stack entry: the flag survives process death in the
+            // SavedStateHandle, so a recreated screen never re-sends the
+            // request or re-restores the last book (F2.4).
+            val consumed = savedStateHandle.get<Boolean>(KEY_REQUEST_CONSUMED) ?: false
+            if (!consumed) {
+                savedStateHandle[KEY_REQUEST_CONSUMED] = true
+                when {
+                    routeHasRequest -> catching {
+                        c.sendPlayBook(
+                            bookId = routeBookId,
+                            source = routeSource,
+                            chapterId = routeChapterId,
+                            positionMs = routePositionMs,
+                        )
+                    }
+
+                    c.mediaItemCount == 0 -> restoreLastBook(c)
+                }
             }
             refreshFromPlayer()
+        }
+
+        // F2.3: the service's classified error is the single error source;
+        // a null emission means the service recovered (playback progressing).
+        viewModelScope.launch {
+            playbackErrorHolder.error.collect { error ->
+                _uiState.update {
+                    it.copy(errorKind = error?.let { e -> errorKindOf(e.kind) })
+                }
+            }
         }
 
         settingsJob = viewModelScope.launch {
@@ -112,31 +144,36 @@ class PlayerViewModel @Inject constructor(
                 val c = controller
                 if (c != null && _uiState.value.speed != settings.playbackSpeed && !c.isPlaying) {
                     // Apply default speed when nothing is playing
-                    runCatching { c.setPlaybackSpeed(settings.playbackSpeed) }
+                    catching { c.setPlaybackSpeed(settings.playbackSpeed) }
                 }
             }
         }
     }
 
-    private fun restoreLastBook() {
-        viewModelScope.launch {
-            // Continue-listing removal design 4.5: cold open takes identity and
-            // position from the ONE most-recent row, and a removed book is
-            // never the restore target. When that row is removed (or there is
-            // none), NOTHING is restored - the app does not fall through to the
-            // second-most-recent book, which the listener did not pick (the
-            // mini-player fallback keeps showing the most recent ACTIVE book,
-            // but auto-play only ever resumes the listener's actual last one).
-            val last = playbackRepository.getMostRecentPosition()
-            if (last == null || last.removedAt != null) return@launch
-            PlaybackService.startPlayback(
-                context = context,
+    /**
+     * Cold open with no request (Task 3.6): restore the ONE most-recent book,
+     * PAUSED. A removed book is never the restore target, and there is NO
+     * fall-through to an older book the listener did not pick (design 4.5,
+     * continue-listing plan R2.4; pinned by MiniPlayerE2ETest).
+     */
+    private suspend fun restoreLastBook(c: MediaController) {
+        val last = playbackRepository.getMostRecentPosition() ?: return
+        if (last.removedAt != null) return
+        catching {
+            c.sendPlayBook(
                 bookId = last.bookId,
                 source = last.bookSource,
                 chapterId = last.chapterId,
-                startPositionMs = last.positionMs,
+                positionMs = last.positionMs,
+                playWhenReady = false,
             )
         }
+    }
+
+    private fun errorKindOf(kind: PlaybackErrorHolder.Kind): PlayerErrorKind = when (kind) {
+        PlaybackErrorHolder.Kind.NETWORK -> PlayerErrorKind.NETWORK
+        PlaybackErrorHolder.Kind.AUTH, PlaybackErrorHolder.Kind.SERVER -> PlayerErrorKind.SERVER
+        PlaybackErrorHolder.Kind.CONTENT, PlaybackErrorHolder.Kind.GENERIC -> PlayerErrorKind.GENERIC
     }
 
     private fun refreshFromPlayer() {
@@ -177,6 +214,47 @@ class PlayerViewModel @Inject constructor(
         if (c.isPlaying) c.pause() else c.play()
     }
 
+    /**
+     * Retry (F2.3 banner action; F2 review finding 5): dispatched on the
+     * error's KIND and book. NETWORK/SERVER keep the paused queue (the
+     * position survived) and re-prepare it; AUTH re-resolves with PLAY_BOOK;
+     * a bookId that differs from the playing item always sends PLAY_BOOK for
+     * the errored book at its saved position. The holder is cleared HERE so a
+     * failed retry can re-publish.
+     */
+    fun onRetryClick() {
+        val c = controller ?: return
+        val error = playbackErrorHolder.error.value
+        playbackErrorHolder.clear()
+        _uiState.update { it.copy(errorKind = null) }
+        viewModelScope.launch {
+            val currentBookId = c.currentMediaItem?.mediaMetadata?.extras
+                ?.getString(PlaybackService.EXTRA_TAG_BOOK_ID)
+            val needsFreshResolve = error != null &&
+                (error.kind == PlaybackErrorHolder.Kind.AUTH ||
+                    (error.bookId != null && error.bookId != currentBookId))
+            if (needsFreshResolve) {
+                val bookId = error?.bookId ?: return@launch
+                val source = error.source ?: return@launch
+                val saved = playbackRepository.getPosition(bookId, source)
+                catching {
+                    c.sendPlayBook(
+                        bookId = bookId,
+                        source = source,
+                        chapterId = saved?.chapterId,
+                        positionMs = saved?.positionMs ?: -1L,
+                    )
+                }
+            } else if (c.mediaItemCount > 0) {
+                // The position survived the pause: prepare and play.
+                catching {
+                    c.prepare()
+                    c.play()
+                }
+            }
+        }
+    }
+
     fun onSkipBackClick() {
         val c = controller ?: return
         val target = (c.currentPosition - _uiState.value.skipIntervalSeconds * 1000).coerceAtLeast(0)
@@ -195,7 +273,7 @@ class PlayerViewModel @Inject constructor(
 
     fun onSpeedSelected(speed: Float) {
         val c = controller ?: return
-        runCatching { c.setPlaybackSpeed(speed) }
+        catching { c.setPlaybackSpeed(speed) }
         viewModelScope.launch { settingsRepository.setPlaybackSpeed(speed) }
         _uiState.update { it.copy(speed = speed) }
     }
@@ -208,6 +286,7 @@ class PlayerViewModel @Inject constructor(
 
     override fun onCleared() {
         positionPollJob?.cancel()
+        settingsJob?.cancel()
         controller?.release()
         controller = null
         super.onCleared()
@@ -229,4 +308,7 @@ class PlayerViewModel @Inject constructor(
         positionPollJob = null
     }
 
+    private companion object {
+        const val KEY_REQUEST_CONSUMED = "play_request_consumed"
+    }
 }

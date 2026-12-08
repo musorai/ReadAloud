@@ -41,7 +41,6 @@ class RoomPlaybackRepositoryTest {
         repository = RoomPlaybackRepository(
             database.playbackPositionDao(),
             database.bookDao(),
-            database.chapterDao(),
         )
         // A book + one chapter so the continue-item join computes progress.
         kotlinx.coroutines.runBlocking {
@@ -220,5 +219,168 @@ class RoomPlaybackRepositoryTest {
         val continueItems = repository.observeContinueListening().first { it.isNotEmpty() }
         assertEquals(1, continueItems.size)
         assertNotNull(continueItems[0].position.removedAt)
+    }
+
+    // --- The M18 JOIN query (F2.8): one implementation of the continue and
+    // --- trash lists, with the Phase 8 finished rule. ---
+
+    /** A second book with two chapters (the last-chapter logic needs >= 2). */
+    private suspend fun seedTwoChapterBook(
+        lastChapterDurationMs: Long?,
+        bookDurationMs: Long? = 400_000L,
+    ) {
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = "b3",
+                source = "LIBRIVOX",
+                title = "Book Three",
+                author = "Author C",
+                genre = null,
+                description = null,
+                coverUrl = null,
+                durationMs = bookDurationMs,
+            ),
+        )
+        database.chapterDao().cacheChapters(
+            "b3",
+            "LIBRIVOX",
+            listOf(
+                ChapterEntity(
+                    id = "b3-c1", bookId = "b3", bookSource = "LIBRIVOX", position = 1,
+                    title = "Chapter One", audioUrl = "https://example.test/b3c1.mp3", durationMs = 200_000,
+                ),
+                ChapterEntity(
+                    id = "b3-c2", bookId = "b3", bookSource = "LIBRIVOX", position = 2,
+                    title = "Chapter Two", audioUrl = "https://example.test/b3c2.mp3",
+                    durationMs = lastChapterDurationMs,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun positionWithinThirtySecondsOfLastChapterEndIsFinished() = runTest {
+        seedTwoChapterBook(lastChapterDurationMs = 200_000)
+        // In the LAST chapter, 20s from its end (inside the 30s window).
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 180_000))
+
+        // b1 has no position in this test, so the default list is empty: the
+        // finished b3 is excluded from it by the finished rule itself.
+        val default = repository.observeContinueListening().first()
+        assertTrue(
+            "a book 20s from the end must count as finished",
+            default.none { it.book.id == "b3" },
+        )
+        val withFinished = repository.observeContinueListening(includeFinished = true)
+            .first { items -> items.any { it.book.id == "b3" } }
+        assertTrue(withFinished.first { it.book.id == "b3" }.isFinished)
+    }
+
+    @Test
+    fun finishedRuleFallsBackToBookDuration() = runTest {
+        // The last chapter's duration is unknown: the book's total duration
+        // is the fallback end marker.
+        seedTwoChapterBook(lastChapterDurationMs = null, bookDurationMs = 400_000)
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 390_000))
+
+        val withFinished = repository.observeContinueListening(includeFinished = true).first()
+        assertTrue(withFinished.any { it.book.id == "b3" && it.isFinished })
+        val default = repository.observeContinueListening().first()
+        assertTrue(default.none { it.book.id == "b3" })
+    }
+
+    @Test
+    fun unknownDurationsCountAsUnfinished() = runTest {
+        seedTwoChapterBook(lastChapterDurationMs = null, bookDurationMs = null)
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 199_000))
+
+        val withFinished = repository.observeContinueListening(includeFinished = true).first()
+        assertTrue(withFinished.any { it.book.id == "b3" })
+        assertTrue(withFinished.first { it.book.id == "b3" }.let { !it.isFinished })
+    }
+
+    @Test
+    fun midBookPositionIsNeverFinished() = runTest {
+        seedTwoChapterBook(lastChapterDurationMs = 200_000)
+        // FIRST chapter, near its end: not the last chapter, never finished.
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c1", positionMs = 199_000))
+
+        val withFinished = repository.observeContinueListening(includeFinished = true).first()
+        assertTrue(withFinished.first { it.book.id == "b3" }.let { !it.isFinished })
+    }
+
+    @Test
+    fun removedFinishedBookStaysFinishedForSuppression() = runTest {
+        // A16 / design 4.2: a removed FINISHED book stays finished - the
+        // recommendation suppression keeps seeing it (else it would be
+        // re-recommended), while the default list hides it as finished.
+        seedTwoChapterBook(lastChapterDurationMs = 200_000)
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 195_000))
+        repository.removeFromContinue("b3", BookSource.LIBRIVOX)
+
+        val withFinished = repository.observeContinueListening(includeFinished = true)
+            .first { items -> items.any { it.book.id == "b3" } }
+        assertTrue(withFinished.first { it.book.id == "b3" }.isFinished)
+        assertNotNull(withFinished.first { it.book.id == "b3" }.position.removedAt)
+    }
+
+    @Test
+    fun staleDownloadedRowsDoNotBreakTheFinishedRule() = runTest {
+        // F2 review findings 5/6: the re-cache keeps stale DOWNLOADED rows
+        // (a425704) and MARKS them (is_stale). The JOIN aggregates count only
+        // VISIBLE rows, so a stale duplicate at position 2 AND a stale row at
+        // a beyond-listing position (a shrunk listing) must both leave the
+        // finished rule intact.
+        seedTwoChapterBook(lastChapterDurationMs = 200_000)
+        database.chapterDao().insertOrIgnore(
+            ChapterEntity(
+                id = "b3-stale-c2",
+                bookId = "b3",
+                bookSource = "LIBRIVOX",
+                position = 2,
+                title = "Old Chapter Two",
+                audioUrl = "https://old.example.test/c2.mp3",
+                durationMs = 200_000,
+                isDownloaded = true,
+                localPath = "/old/path/c2.mp3",
+                isStale = true,
+            ),
+        )
+        database.chapterDao().insertOrIgnore(
+            ChapterEntity(
+                id = "b3-stale-c5",
+                bookId = "b3",
+                bookSource = "LIBRIVOX",
+                position = 5,
+                title = "Old Chapter Five",
+                audioUrl = "https://old.example.test/c5.mp3",
+                durationMs = 200_000,
+                isDownloaded = true,
+                localPath = "/old/path/c5.mp3",
+                isStale = true,
+            ),
+        )
+        // In the (fresh) LAST chapter, near its end.
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 195_000))
+
+        val withFinished = repository.observeContinueListening(includeFinished = true)
+            .first { items -> items.any { it.book.id == "b3" } }
+        assertTrue(
+            "stale rows must not stop the last chapter from matching",
+            withFinished.first { it.book.id == "b3" }.isFinished,
+        )
+    }
+
+    @Test
+    fun missingBookRowDropsOutOfTheLists() = runTest {
+        // A position whose book row is gone (cache cleared) leaves the JOIN -
+        // the same shape the previous repository-level join produced.
+        repository.savePosition(position(updatedAt = 100L))
+        repository.savePosition(position(bookId = "ghost", chapterId = "ghost-c1", updatedAt = 200L))
+
+        val items = repository.observeContinueListening().first { it.isNotEmpty() }
+        assertEquals(listOf("b1"), items.map { it.book.id })
+        val trashed = repository.observeTrashedContinue().first()
+        assertTrue(trashed.none { it.book.id == "ghost" })
     }
 }

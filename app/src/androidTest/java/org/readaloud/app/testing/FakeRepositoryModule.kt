@@ -93,6 +93,17 @@ object FakeRepositoryModule {
     fun providePlaybackSessionHolder(): org.readaloud.app.service.PlaybackSessionHolder =
         FakeHolder.playbackSessionHolder
 
+    /**
+     * Same pinning pattern as the session holder (F2.3): PlaybackService
+     * publishes errors into the holder it was injected with, and the service
+     * outlives a test - one process-wide instance keeps the service and the
+     * tests on the same error state. Cleared on [FakeHolder.reset].
+     */
+    @Provides
+    @Singleton
+    fun providePlaybackErrorHolder(): org.readaloud.app.service.PlaybackErrorHolder =
+        FakeHolder.playbackErrorHolder
+
     @Provides
     @Singleton
     fun provideDownloadRepository(): DownloadRepository = FakeHolder.downloadRepository
@@ -257,6 +268,13 @@ object FakeHolder {
     val playbackSessionHolder = org.readaloud.app.service.PlaybackSessionHolder()
 
     /**
+     * The ONE error holder of the test graph, pinned like
+     * [playbackSessionHolder]: the long-lived service publishes into it, so
+     * every test component must resolve to this instance. Cleared on [reset].
+     */
+    val playbackErrorHolder = org.readaloud.app.service.PlaybackErrorHolder()
+
+    /**
      * The ONE database of the test graph (review remediation plan F0.3, T5):
      * in memory, created on first use, pinned here for the same reason as
      * [playbackSessionHolder] - Hilt builds a component per test method, but
@@ -398,10 +416,15 @@ object FakeHolder {
             throwOnDetails = null
             lastSearchQuery = null
             searchQueries.clear()
+            detailsCalls.clear()
+            detailsDelegate = null
             absDelegate = null
             iaDelegate = null
         }
         playbackSessionHolder.clear()
+        playbackErrorHolder.clear()
+        // The exit-save probe observes the holder AT save time (finding 17).
+        playbackRepository.holderStillSet = { playbackSessionHolder.current.value != null }
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         settingsRepository.lastDigestAt = null
         serverCopyRepository.resetAll()

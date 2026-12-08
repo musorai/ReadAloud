@@ -158,25 +158,22 @@ class LibriVoxBookRepository @Inject constructor(
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot load $source books" }
 
-        if (networkMonitor.isCurrentlyOnline()) {
-            try {
-                val feed = api.getBooks(id = bookId)
-                val dto = feed.books.firstOrNull()
-                    ?: throw BookNotfoundException(bookId)
-                val details = dto.toBookDetails()
-                // Cache for offline detail viewing and return the persisted
-                // rows (F1.3): user-owned fields and download state survive.
-                return bookCache.cache(details.book, details.chapters)
-            } catch (e: IOException) {
-                // fall through to cache
-            }
+        // No offline fallback here (review remediation plan F2.2, A28): the
+        // router owns the single fallback. A 404 (nothing matches) arrives as
+        // an HttpException, not as an empty feed - map it to
+        // BookNotfoundException so the router propagates a "not found" instead
+        // of a bare HTTP error. Cache the successful fetch and return the
+        // persisted rows (F1.3): user-owned fields, download state and local
+        // paths survive.
+        val feed = try {
+            api.getBooks(id = bookId)
+        } catch (e: HttpException) {
+            if (e.code() == 404) throw BookNotfoundException(bookId) else throw e
         }
-
-        // Offline fallback: cached book + chapters
-        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
+        val dto = feed.books.firstOrNull()
             ?: throw BookNotfoundException(bookId)
-        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
-        return BookDetails(book = cachedBook, chapters = cachedChapters)
+        val details = dto.toBookDetails()
+        return bookCache.cache(details.book, details.chapters)
     }
 
     override suspend fun getNewReleases(
@@ -261,7 +258,7 @@ class LibriVoxBookRepository @Inject constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
         val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
-        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        val chapters = chapterDao.getVisibleChapters(bookId, source.name).map { it.toDomain() } // visible only: stale kept rows excluded (findings 5/6)
         return BookDetails(book = book, chapters = chapters)
     }
 
@@ -279,7 +276,7 @@ class LibriVoxBookRepository @Inject constructor(
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"
 
-    class BookNotfoundException(bookId: String) :
+    class BookNotfoundException(val bookId: String) :
         IllegalStateException("Book $bookId not found")
 
     private companion object {

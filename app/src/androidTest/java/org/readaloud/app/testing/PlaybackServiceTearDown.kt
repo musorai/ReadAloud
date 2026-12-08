@@ -4,13 +4,14 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
+import org.readaloud.app.service.sendStop
 
 /**
  * Shared PlaybackService teardown for tests that start REAL playback (the
@@ -101,15 +102,21 @@ object PlaybackServiceTearDown {
             val controller = connectController(context)
             try {
                 pauseAndLetMedia3Settle(context, controller)
+                // F2: STOP travels as the session command (the ACTION_STOP
+                // intent was removed with the F2 start-path rework); the send
+                // must run on the controller's thread and must not park the
+                // main looper, so it launches on Main and suspends.
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                        runCatching {
+                            controller.sendStop()
+                        }
+                    }
+                }
             } finally {
                 runCatching { onMain { controller.release() } }
             }
         }
-        val stopIntent = Intent(context, org.readaloud.app.service.PlaybackService::class.java).apply {
-            action = org.readaloud.app.service.PlaybackService.ACTION_STOP
-        }
-        context.startService(stopIntent)
-        context.stopService(stopIntent)
     }
 
     /**

@@ -57,4 +57,11 @@ interface PlaybackRepository {
 
     /** Most recent ACTIVE position (skips removed books): cold open, mini-player fallback. */
     suspend fun getMostRecentActivePosition(): PlaybackPosition?
+
+    /**
+     * Stamps the book's last-played time (review remediation plan F2.5),
+     * called by the playback service at play start through the repository
+     * (the service never touches a DAO directly).
+     */
+    suspend fun touchLastPlayed(bookId: String, source: org.readaloud.app.domain.model.BookSource)
 }
