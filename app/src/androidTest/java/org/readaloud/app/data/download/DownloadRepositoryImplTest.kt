@@ -8,12 +8,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,16 +26,21 @@ import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
 import java.io.File
 
 /**
  * The F1.6 delete contract (review remediation plan, finding A29, review
- * round 2): deleting a download cancels the book's work, removes the whole
- * downloads directory INCLUDING files orphaned by the C1 bug, clears the
- * download flags but KEEPS the chapter rows (cached metadata backs Continue
- * Listening and offline details), and keeps the book row and its bookmark.
+ * round 2) and the F4.4/F4.5 additions (findings H15/A13): deleting a download
+ * cancels the book's work under BOTH tags, waits for the specific work ids,
+ * removes the whole downloads directory INCLUDING files orphaned by the C1
+ * bug, clears the download flags but KEEPS the chapter rows (cached metadata
+ * backs Continue Listening and offline details), and keeps the book row and
+ * its bookmark. Eviction skips pinned, session-held, active-work and trigger
+ * books, orders by last-played then downloaded, and accounts DISTINCT paths
+ * (an akniga book's shared file counts once, finding C4).
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -50,8 +55,8 @@ class DownloadRepositoryImplTest {
     @Inject
     lateinit var database: ReadAloudDatabase
 
-    private lateinit var server: MockWebServer
     private lateinit var repository: DownloadRepositoryImpl
+    private lateinit var sessionHolder: PlaybackSessionHolder
 
     private val bookId = "db1"
     private val source = BookSource.LIBRIVOX
@@ -62,49 +67,53 @@ class DownloadRepositoryImplTest {
     fun setUp() {
         hiltRule.inject()
         FakeHolder.reset()
-        server = MockWebServer()
-        server.start()
+        sessionHolder = PlaybackSessionHolder()
         repository = DownloadRepositoryImpl(
             database.chapterDao(),
             database.bookDao(),
             FakeHolder.settingsRepository,
+            sessionHolder,
             context,
         )
+        // Each test starts with an empty downloads directory (isolation from
+        // other test classes in the same process).
+        File(context.filesDir, "downloads").deleteRecursively()
     }
 
     @After
     fun tearDown() {
-        server.shutdown()
+        File(context.filesDir, "downloads").deleteRecursively()
     }
 
-    private fun bookDir(): File = File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
+    private fun bookDir(sourceName: String = source.name, bookIdValue: String = bookId): File =
+        File(File(context.filesDir, "downloads"), "$sourceName/$bookIdValue")
 
-    private fun seedBookAndChapters() = runBlocking {
+    private fun seedBookAndChapters(sourceName: String = source.name, bookIdValue: String = bookId) = runBlocking {
         database.bookDao().cacheMetadata(
             BookEntity(
-                id = bookId, source = source.name, title = "Book", author = "Author",
+                id = bookIdValue, source = sourceName, title = "Book", author = "Author",
                 genre = null, description = null, coverUrl = null, durationMs = null,
                 isBookmarked = true,
             ),
         )
         val chapters = listOf(
             ChapterEntity(
-                id = "c1", bookId = bookId, bookSource = source.name, position = 1,
+                id = "c1", bookId = bookIdValue, bookSource = sourceName, position = 1,
                 title = "Chapter One", audioUrl = "https://stored.example/c1.mp3", durationMs = 1000L,
             ),
             ChapterEntity(
-                id = "c2", bookId = bookId, bookSource = source.name, position = 2,
+                id = "c2", bookId = bookIdValue, bookSource = sourceName, position = 2,
                 title = "Chapter Two", audioUrl = "https://stored.example/c2.mp3", durationMs = 1000L,
             ),
         )
-        database.chapterDao().cacheChapters(bookId, source.name, chapters)
+        database.chapterDao().cacheChapters(bookIdValue, sourceName, chapters)
         // c1 downloaded, with a real file behind it.
-        val file = File(bookDir(), "c1.mp3")
+        val file = File(bookDir(sourceName, bookIdValue), "c1.mp3")
         file.parentFile!!.mkdirs()
         file.writeBytes(ByteArray(32) { 1 })
         database.chapterDao().updateDownloadStatus("c1", true, file.absolutePath, 777L)
         // An orphan file with NO chapter row (the C1 leftovers deleteDownload exists for).
-        File(bookDir(), "orphan.mp3").writeBytes(ByteArray(8) { 2 })
+        File(bookDir(sourceName, bookIdValue), "orphan.mp3").writeBytes(ByteArray(8) { 2 })
     }
 
     @Test
@@ -125,7 +134,7 @@ class DownloadRepositoryImplTest {
         val book = database.bookDao().getById(bookId, source.name)!!
         assertTrue("the book row and its bookmark survive", book.isBookmarked)
 
-        // Whatever was queued or running under the book's tag is finished.
+        // Whatever was queued or running under the book's tags is finished.
         val infos = WorkManager.getInstance(context)
             .getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get()
         assertTrue(infos.all { it.state.isFinished })
@@ -134,24 +143,28 @@ class DownloadRepositoryImplTest {
     @Test
     fun deleteDownloadCancelsQueuedWorkUnderTheBookTag() = runBlocking {
         seedBookAndChapters()
-        // A queued chapter download (its server answer is a deterministic
-        // client error, so the worker finishes fast on its own); after the
-        // delete, nothing under the tag may remain active.
+        // A QUEUED chapter download: the CONNECTED constraint keeps it from
+        // running in the test, so cancel (not a fast worker exit) is what
+        // finishes it; after the delete, nothing under the tag may remain
+        // active.
         val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
             .setInputData(
                 workDataOf(
                     ChapterDownloadWorker.KEY_BOOK_ID to bookId,
                     ChapterDownloadWorker.KEY_SOURCE to source.name,
-                    ChapterDownloadWorker.KEY_CHAPTER_ID to "c2",
-                    ChapterDownloadWorker.KEY_AUDIO_URL to server.url("/audio/c2.mp3").toString(),
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
                 ),
+            )
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
             )
             .addTag(ChapterDownloadWorker.bookTag(bookId))
             .build()
-        server.enqueue(MockResponse().setResponseCode(404))
         val workManager = WorkManager.getInstance(context)
         workManager.enqueueUniqueWork(
-            ChapterDownloadWorker.workName(bookId, "c2"),
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
             ExistingWorkPolicy.KEEP,
             doomed,
         )
@@ -168,5 +181,235 @@ class DownloadRepositoryImplTest {
         val row = database.chapterDao().getChapter("c2")!!
         assertTrue(!row.isDownloaded)
         assertTrue("chapter rows are kept", database.chapterDao().getChapters(bookId, source.name).size == 2)
+    }
+
+    @Test
+    fun deleteDownloadCancelsWorkUnderBothTags() = runBlocking {
+        seedBookAndChapters()
+        // The F4.3 per-book tag (source included) carries the chain work; the
+        // legacy `book:<id>` tag carries the pre-F4 items. Cancel hits both.
+        val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
+            )
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        val workManager = WorkManager.getInstance(context)
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
+            ExistingWorkPolicy.KEEP,
+            doomed,
+        )
+
+        repository.cancelBook(bookId, source)
+
+        (listOf(ChapterDownloadWorker.workTag(bookId, source.name)) +
+            listOf(ChapterDownloadWorker.bookTag(bookId))).forEach { tag ->
+            val infos = workManager.getWorkInfosByTag(tag).get()
+            assertTrue("work exists under $tag", infos.isNotEmpty())
+            assertTrue(
+                "cancel reached $tag: ${infos.map { it.state }}",
+                infos.all { it.state.isFinished },
+            )
+        }
+    }
+
+    // --- F4.5 eviction ---
+
+    private fun seedDownloadedBook(
+        bookIdValue: String,
+        sourceName: String,
+        sizeBytes: Int,
+        pinned: Boolean = false,
+        lastPlayedAt: Long? = null,
+        downloadedAt: Long = 1_000L,
+    ): File = runBlocking {
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = bookIdValue, source = sourceName, title = "Book $bookIdValue", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        val chapter = ChapterEntity(
+            id = "$bookIdValue-ch1", bookId = bookIdValue, bookSource = sourceName, position = 1,
+            title = "Chapter One", audioUrl = "https://stored.example/$bookIdValue.mp3", durationMs = 1000L,
+        )
+        database.chapterDao().cacheChapters(bookIdValue, sourceName, listOf(chapter))
+        val file = File(bookDir(sourceName, bookIdValue), "${bookIdValue}-ch1.mp3")
+        file.parentFile!!.mkdirs()
+        file.writeBytes(ByteArray(sizeBytes) { 1 })
+        database.chapterDao().updateDownloadStatus(chapter.id, true, file.absolutePath, downloadedAt)
+        database.bookDao().setPinned(bookIdValue, sourceName, pinned)
+        lastPlayedAt?.let { database.bookDao().touchLastPlayed(bookIdValue, sourceName, it) }
+        file
+    }
+
+    @Test
+    fun evictionSkipsPinnedBooksAndEvictsTheOldestUnpinned() = runBlocking {
+        // The PINNED book is the oldest candidate: the pass reaches it first
+        // and must skip it, then evicts the next one.
+        val pinned = seedDownloadedBook("pinned", source.name, 100, pinned = true, lastPlayedAt = 25L)
+        val oldest = seedDownloadedBook("oldest", source.name, 100, lastPlayedAt = 50L)
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 150, autoCleanup = true)
+
+        repository.enforceCacheLimit()
+
+        assertTrue("the pinned book is never evicted", pinned.exists())
+        assertFalse("the oldest unpinned book is evicted", oldest.exists())
+        runBlocking {
+            assertTrue(
+                "the flags are cleared, the rows stay",
+                database.chapterDao().getChapters("oldest", source.name).all { !it.isDownloaded },
+            )
+        }
+    }
+
+    @Test
+    fun evictionSkipsTheBookTheSessionHolds() = runBlocking {
+        val held = seedDownloadedBook("held", source.name, 100, lastPlayedAt = 50L)
+        val other = seedDownloadedBook("other", source.name, 100, lastPlayedAt = 100L)
+        sessionHolder.set("held", source)
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 150, autoCleanup = true)
+
+        repository.enforceCacheLimit()
+
+        assertTrue("the session-held book is never evicted", held.exists())
+        assertFalse(other.exists())
+    }
+
+    @Test
+    fun evictionSkipsBooksWithActiveWork() = runBlocking {
+        val active = seedDownloadedBook("active", source.name, 100, lastPlayedAt = 50L)
+        val other = seedDownloadedBook("other", source.name, 100, lastPlayedAt = 100L)
+        val workManager = WorkManager.getInstance(context)
+        val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to "active",
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "active-ch1",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
+            )
+            .addTag(ChapterDownloadWorker.workTag("active", source.name))
+            .addTag(ChapterDownloadWorker.bookTag("active"))
+            .build()
+        // The work stays ENQUEUED (the CONNECTED constraint is never met in
+        // the test): the eviction must see it as queued-or-running work and
+        // skip the book.
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName("active", source.name, "active-ch1"),
+            ExistingWorkPolicy.KEEP,
+            doomed,
+        )
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 150, autoCleanup = true)
+
+        repository.enforceCacheLimit()
+
+        assertTrue("the book with queued work is never evicted", active.exists())
+        assertFalse(other.exists())
+    }
+
+    @Test
+    fun evictionSkipsTheTriggeringBook() = runBlocking {
+        val trigger = seedDownloadedBook("trigger", source.name, 100, lastPlayedAt = 50L)
+        val other = seedDownloadedBook("other", source.name, 100, lastPlayedAt = 100L)
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 150, autoCleanup = true)
+
+        repository.enforceCacheLimit(triggerBookId = "trigger", triggerSource = source)
+
+        assertTrue("the triggering book is never evicted", trigger.exists())
+        assertFalse(other.exists())
+    }
+
+    @Test
+    fun aBookLargerThanTheLimitIsEvictedOnceWithoutLooping() = runBlocking {
+        val huge = seedDownloadedBook("huge", source.name, 500, lastPlayedAt = 50L)
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 100, autoCleanup = true)
+
+        // One book alone exceeds the limit: evicted ONCE, the pass ends.
+        repository.enforceCacheLimit()
+
+        assertFalse("the oversized book is evicted", huge.exists())
+        runBlocking {
+            assertTrue(
+                "no rows left flagged for the book",
+                database.chapterDao().getChapters("huge", source.name).all { !it.isDownloaded },
+            )
+        }
+    }
+
+    @Test
+    fun evictionOrdersByLastPlayedThenByDownloadedAt() = runBlocking {
+        // book1 played most recently, book2 played earlier, book3 never
+        // played: its download date (10) puts it FIRST. The limit (75) allows
+        // exactly one survivor after two evictions of 50 each.
+        seedDownloadedBook("played-new", source.name, 50, lastPlayedAt = 300L)
+        val playedOld = seedDownloadedBook("played-old", source.name, 50, lastPlayedAt = 100L)
+        val neverPlayed = seedDownloadedBook("never-played", source.name, 50, lastPlayedAt = null, downloadedAt = 10L)
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(cacheLimitBytes = 75, autoCleanup = true)
+
+        repository.enforceCacheLimit()
+
+        assertTrue("the most recently played book survives", bookDir(source.name, "played-new").exists())
+        assertFalse("the never-played book goes first (downloaded_at only)", neverPlayed.exists())
+        assertFalse("then the older played one", playedOld.exists())
+    }
+
+    @Test
+    fun distinctPathsAreCountedOncePerFile() = runBlocking {
+        // akniga: THREE rows share ONE file of 30 bytes. With per-row
+        // accounting (the C4 bug) the book's size would read 90; the list and
+        // the storage total must both see 30.
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = "akniga", source = BookSource.AKNINGA.name, title = "akniga Book", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        val shared = File(bookDir(BookSource.AKNINGA.name, "akniga"), "akniga-ch0.mp3")
+        shared.parentFile!!.mkdirs()
+        shared.writeBytes(ByteArray(30) { 1 })
+        val rows = (0 until 3).map { index ->
+            ChapterEntity(
+                id = "akniga-ch$index", bookId = "akniga", bookSource = BookSource.AKNINGA.name,
+                position = index + 1, title = "Chapter ${index + 1}",
+                audioUrl = "https://akniga.example/book.mp3", durationMs = 60_000L,
+                startOffsetMs = index * 60_000L,
+            )
+        }
+        database.chapterDao().cacheChapters("akniga", BookSource.AKNINGA.name, rows)
+        rows.forEach { row ->
+            database.chapterDao().updateDownloadStatus(row.id, true, shared.absolutePath, 1_000L)
+        }
+        seedDownloadedBook("single", source.name, 10, lastPlayedAt = 100L)
+
+        val books = repository.getDownloadedBooks().first()
+        assertEquals("the shared file counts once for the book", 30L, books.single { it.book.id == "akniga" }.sizeBytes)
+        assertEquals(10L, books.single { it.book.id == "single" }.sizeBytes)
+
+        val stats = repository.getCacheStats().first()
+        assertEquals("the storage total sums DISTINCT paths", 40L, stats.usedBytes)
+        assertEquals(2, stats.bookCount)
     }
 }

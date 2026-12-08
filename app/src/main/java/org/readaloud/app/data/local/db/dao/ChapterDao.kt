@@ -150,8 +150,45 @@ interface ChapterDao {
     )
     suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity>
 
+    /**
+     * Moves a stale downloaded row's file link to the VISIBLE row that
+     * describes the same chapter (F4.6): after an id re-scan (Internet
+     * Archive file names, ABS inos, shrunk akniga lists) the re-cache keeps
+     * the downloaded row only as a hidden stale marker, so the file would be
+     * reachable through nothing the user can see. When a visible row of the
+     * same book matches the stale row on position AND title, the link moves:
+     * the visible row becomes downloaded with the stale row's path and
+     * download date, the stale row's flags clear (the row itself stays for
+     * the history the re-cache owns). Rows already linked stay untouched, and
+     * a visible row is claimed by at most one stale row.
+     */
+    @Transaction
+    suspend fun reattachStaleDownloadLinks(bookId: String, source: String) {
+        val rows = getChapters(bookId, source)
+        val visible = rows.filter { !it.isStale }
+        val claimed = mutableSetOf<String>()
+        rows.filter { it.isStale && it.isDownloaded && it.localPath != null }.forEach { stale ->
+            val match = visible.firstOrNull { candidate ->
+                !candidate.isDownloaded && candidate.id !in claimed &&
+                    candidate.position == stale.position && candidate.title == stale.title
+            } ?: return@forEach
+            claimed.add(match.id)
+            updateDownloadStatus(
+                chapterId = match.id,
+                downloaded = true,
+                localPath = stale.localPath,
+                timestamp = stale.downloadedAt ?: System.currentTimeMillis(),
+            )
+            updateDownloadStatus(chapterId = stale.id, downloaded = false, localPath = null, timestamp = 0L)
+        }
+    }
+
     @Query("SELECT * FROM chapters WHERE id = :chapterId")
     suspend fun getChapter(chapterId: String): ChapterEntity?
+
+    /** Every flagged row across books - the reconciler's missing-file pass (F4.6). */
+    @Query("SELECT * FROM chapters WHERE is_downloaded = 1")
+    suspend fun getDownloadedRows(): List<ChapterEntity>
 
     @Query(
         """
@@ -210,8 +247,84 @@ interface ChapterDao {
     )
     fun observeBooksWithDownloads(): Flow<List<BookEntity>>
 
+    /**
+     * Per-book download aggregate in ONE SQL statement (review remediation
+     * plan F4.7, finding M24): the row count, the downloaded count and the
+     * book itself, replacing the old every-chapter-of-every-book Kotlin join.
+     * Stale kept rows (hidden after an id re-scan, F2) never count as
+     * separate chapters here: the visible listing is what the totals describe.
+     * Only books with at least one downloaded row are listed (a stale row
+     * keeps the book listed until the reconciler re-attaches its file), most
+     * recent download first.
+     */
+    @Query(
+        """
+        SELECT b.*,
+            COUNT(CASE WHEN c.is_stale = 0 THEN 1 END) AS totalChapters,
+            SUM(CASE WHEN c.is_stale = 0 AND c.is_downloaded = 1 THEN 1 ELSE 0 END) AS downloadedChapters
+        FROM books b
+        JOIN chapters c ON c.book_id = b.id AND c.book_source = b.source
+        WHERE EXISTS (
+            SELECT 1 FROM chapters d
+            WHERE d.book_id = b.id AND d.book_source = b.source AND d.is_downloaded = 1
+        )
+        GROUP BY b.id, b.source
+        ORDER BY MAX(c.downloaded_at) DESC
+        """,
+    )
+    fun observeBookDownloadAggregates(): Flow<List<BookDownloadAggregate>>
+
+    /**
+     * One row per DISTINCT downloaded path per book (F4.1/F4.7): chapters of a
+     * unit share one file, so storage accounting sums THESE, not rows - the
+     * pre-F4 code counted a shared file once per chapter (finding C4).
+     */
+    @Query(
+        """
+        SELECT book_id, book_source, local_path, MIN(downloaded_at) AS downloadedAt
+        FROM chapters
+        WHERE is_downloaded = 1 AND local_path IS NOT NULL
+        GROUP BY book_id, book_source, local_path
+        """,
+    )
+    fun observeDownloadedDistinctPaths(): Flow<List<DownloadedPathRow>>
+
+    /** Every distinct downloaded path across all books, for the storage total. */
+    @Query(
+        """
+        SELECT DISTINCT local_path FROM chapters
+        WHERE is_downloaded = 1 AND local_path IS NOT NULL
+        """,
+    )
+    fun observeAllDistinctPaths(): Flow<List<String>>
+
+    /** Books with at least one downloaded row, counted in SQL (F4.7). */
+    @Query(
+        """
+        SELECT COUNT(*) FROM (
+            SELECT DISTINCT book_id, book_source FROM chapters WHERE is_downloaded = 1
+        )
+        """,
+    )
+    fun observeDownloadedBookCount(): Flow<Int>
+
     private companion object {
         /** Stays well under the platform's 999 host variables per statement. */
         const val SQL_VARIABLE_CHUNK = 500
     }
 }
+
+/** The F4.7 per-book aggregate row of [ChapterDao.observeBookDownloadAggregates]. */
+data class BookDownloadAggregate(
+    @androidx.room.Embedded val book: BookEntity,
+    val totalChapters: Int,
+    val downloadedChapters: Int,
+)
+
+/** One distinct downloaded file path of a book (F4.1/F4.7 storage accounting). */
+data class DownloadedPathRow(
+    @androidx.room.ColumnInfo(name = "book_id") val bookId: String,
+    @androidx.room.ColumnInfo(name = "book_source") val bookSource: String,
+    @androidx.room.ColumnInfo(name = "local_path") val localPath: String,
+    val downloadedAt: Long?,
+)

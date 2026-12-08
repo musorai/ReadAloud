@@ -332,4 +332,72 @@ class LibraryE2ETest {
         composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
         composeRule.onNodeWithTag(DownloadsTags.EMPTY).assertExists()
     }
+
+    // --- F4.3: live download work state on the Downloaded tab ---
+    // The row is clickable, so the inner tags live in the unmerged tree.
+
+    @Test
+    fun downloadedTabShowsRunningProgressWithCancel() {
+        seedDownload(book1)
+        FakeHolder.downloadRepository.workStates.value = listOf(
+            org.readaloud.app.domain.model.DownloadWorkUi(
+                bookId = book1.id, source = book1.source, book = book1,
+                progressPercent = 42, failed = false, failedUnitKey = null,
+            ),
+        )
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag(
+            "${DownloadsTags.WORK_STATE}.LIBRIVOX.book1",
+            useUnmergedTree = true,
+        ).assertExists()
+        composeRule.onNodeWithTag("${DownloadsTags.CANCEL}.book1", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            book1.id in FakeHolder.downloadRepository.cancelledBooks
+        }
+    }
+
+    @Test
+    fun downloadedTabShowsFailedWithRetryAndCancel() {
+        seedDownload(book1)
+        FakeHolder.downloadRepository.workStates.value = listOf(
+            org.readaloud.app.domain.model.DownloadWorkUi(
+                bookId = book1.id, source = book1.source, book = book1,
+                progressPercent = null, failed = true, failedUnitKey = "book1-ch0",
+            ),
+        )
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag(
+            "${DownloadsTags.WORK_STATE}.LIBRIVOX.book1",
+            useUnmergedTree = true,
+        ).assertExists()
+        composeRule.onNodeWithTag("${DownloadsTags.RETRY}.book1", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.downloadRepository.retriedUnits == listOf("LIBRIVOX:book1:book1-ch0")
+        }
+        composeRule.onNodeWithTag("${DownloadsTags.CANCEL}.book1", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            book1.id in FakeHolder.downloadRepository.cancelledBooks
+        }
+    }
+
+    @Test
+    fun downloadedTabListsABookThatIsOnlyDownloading() {
+        // Nothing downloaded yet - the first units are running: the row comes
+        // from the work state's book (F4.3), not from the downloads aggregate.
+        FakeHolder.downloadRepository.workStates.value = listOf(
+            org.readaloud.app.domain.model.DownloadWorkUi(
+                bookId = book1.id, source = book1.source, book = book1,
+                progressPercent = null, failed = false, failedUnitKey = null,
+            ),
+        )
+        goToLibrary()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.onNodeWithTag("${DownloadsTags.ROW}.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag(
+            "${DownloadsTags.WORK_STATE}.LIBRIVOX.book1",
+            useUnmergedTree = true,
+        ).assertExists()
+    }
 }

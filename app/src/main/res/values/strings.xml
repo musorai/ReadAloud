@@ -99,6 +99,15 @@
     <string name="downloads_pin">Pin to device</string>
     <string name="downloads_unpin">Unpin</string>
     <string name="downloads_pinned">Pinned</string>
+    <!-- Download work state (F4.3) and the reconciler report (F4.6) -->
+    <string name="downloads_queued">Queued</string>
+    <string name="downloads_downloading">Downloading… %1$d%%</string>
+    <string name="downloads_failed">Download failed</string>
+    <string name="downloads_retry">Retry</string>
+    <string name="downloads_cancel">Cancel</string>
+    <string name="downloads_reclaimed">Reclaimed %1$s of space</string>
+    <string name="download_notification_channel">Downloads</string>
+    <string name="download_notification_title">Downloading audiobook</string>
 
     <!-- Settings -->
     <string name="settings_languages">Preferred languages</string>

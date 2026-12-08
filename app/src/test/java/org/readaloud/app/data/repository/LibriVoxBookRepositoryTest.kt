@@ -105,6 +105,7 @@ class LibriVoxBookRepositoryTest {
         override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> = error("unused")
         override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> = error("unused")
         override suspend fun getChapter(chapterId: String): ChapterEntity? = error("unused")
+        override suspend fun getDownloadedRows(): List<ChapterEntity> = error("unused")
         override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) = error("unused")
         override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) = error("unused")
         override suspend fun countDownloaded(bookId: String, source: String): Int = error("unused")
@@ -113,6 +114,10 @@ class LibriVoxBookRepositoryTest {
         override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = error("unused")
         override fun observeAllChapters(): Flow<List<ChapterEntity>> = error("unused")
         override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = error("unused")
+        override fun observeBookDownloadAggregates(): Flow<List<org.readaloud.app.data.local.db.dao.BookDownloadAggregate>> = error("unused")
+        override fun observeDownloadedDistinctPaths(): Flow<List<org.readaloud.app.data.local.db.dao.DownloadedPathRow>> = error("unused")
+        override fun observeAllDistinctPaths(): Flow<List<String>> = error("unused")
+        override fun observeDownloadedBookCount(): Flow<Int> = error("unused")
     }
 
     private class ThrowingSearchCacheDao : SearchCacheDao {

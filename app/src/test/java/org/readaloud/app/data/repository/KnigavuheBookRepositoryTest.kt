@@ -223,6 +223,8 @@ class KnigavuheBookRepositoryTest {
             chapters.filter { it.bookId == bookId && it.bookSource == source }
         override suspend fun getChapter(chapterId: String): ChapterEntity? =
             chapters.firstOrNull { it.id == chapterId }
+        override suspend fun getDownloadedRows(): List<ChapterEntity> =
+            chapters.filter { it.isDownloaded }
         override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
         override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {
             chapters.replaceAll { current ->
@@ -238,6 +240,10 @@ class KnigavuheBookRepositoryTest {
         override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = flowOf(emptyList())
         override fun observeAllChapters(): Flow<List<ChapterEntity>> = flowOf(chapters)
         override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = flowOf(emptyList())
+        override fun observeBookDownloadAggregates(): Flow<List<org.readaloud.app.data.local.db.dao.BookDownloadAggregate>> = flowOf(emptyList())
+        override fun observeDownloadedDistinctPaths(): Flow<List<org.readaloud.app.data.local.db.dao.DownloadedPathRow>> = flowOf(emptyList())
+        override fun observeAllDistinctPaths(): Flow<List<String>> = flowOf(emptyList())
+        override fun observeDownloadedBookCount(): Flow<Int> = flowOf(0)
     }
 
     /**
