@@ -11,13 +11,16 @@ import org.readaloud.app.domain.model.Chapter
  * `media.audioFiles` (plus `media.chapters`); WITH it, `media.tracks` carries
  * the 1-based `index`, `ino`, `title`, `duration`, `startOffset` and a
  * hostless `contentUrl`. So: chapters come from tracks when present, else one
- * chapter per audio file (ordered by `index`), else the defensive single
- * chapter at file/0. Ids stay stable `<itemId>-<ino>` in every path, so a
- * cached chapter keeps its identity across expanded and non-expanded reads.
+ * chapter per audio file (ordered by `index`) — A5: files marked `exclude` or
+ * `invalid` are skipped, they stay on the server's list but are not playable
+ * chapters — else the defensive single chapter at file/0. Ids stay stable
+ * `<itemId>-<ino>` in every path, so a cached chapter keeps its identity
+ * across expanded and non-expanded reads; `ino` travels as the server's
+ * STRING end to end (A4).
  */
 object AbsChapterMapper {
 
-    fun chapters(item: AbsItem, fileUrl: (ino: Long) -> String): List<Chapter> {
+    fun chapters(item: AbsItem, fileUrl: (ino: String) -> String): List<Chapter> {
         val tracks = item.media?.tracks.orEmpty()
         if (tracks.isNotEmpty()) {
             return tracks.sortedBy { it.index }.mapIndexed { index, track ->
@@ -31,7 +34,9 @@ object AbsChapterMapper {
                 )
             }
         }
-        val audioFiles = item.media?.audioFiles.orEmpty()
+        val audioFiles = item.media?.audioFiles
+            .orEmpty()
+            .filter { it.exclude != true && it.invalid != true }
         if (audioFiles.isNotEmpty()) {
             return audioFiles.sortedBy { it.index }.mapIndexed { index, file ->
                 Chapter(
@@ -52,7 +57,7 @@ object AbsChapterMapper {
                 bookSource = BookSource.ABS_SERVER,
                 position = 1,
                 title = item.media?.metadata?.title ?: item.id,
-                audioUrl = fileUrl(0L),
+                audioUrl = fileUrl("0"),
             ),
         )
     }

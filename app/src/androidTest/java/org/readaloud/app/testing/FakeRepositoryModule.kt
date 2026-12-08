@@ -189,7 +189,6 @@ object FakeRepositoryModule {
     fun provideAbsSessionBootstrap(): org.readaloud.app.data.remote.abs.AbsSessionBootstrap =
         FakeHolder.absSessionBootstrap
 
-
     @Provides
     @Singleton
     fun provideSecretCipher(): org.readaloud.app.data.local.prefs.SecretCipher =

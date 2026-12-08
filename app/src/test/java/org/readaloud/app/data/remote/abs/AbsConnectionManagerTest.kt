@@ -527,6 +527,74 @@ class AbsConnectionManagerTest {
         assertNull(manager.state.value.lastConnectFailure)
     }
 
+    /**
+     * Review MAJOR-1 remainder: a sign-in-again that fails NON-TLS as
+     * unreachable (mistyped URL / server down) must STAY on UNAUTHORIZED —
+     * jumping to UNREACHABLE swaps the sign-in-again form for the configured
+     * branch, so the failure text never shows. The form stays, the one-shot
+     * text explains the failure.
+     */
+    @Test
+    fun unreachableSignInAgainStaysOnTheSignInFormWithTheFailureText() = runBlocking {
+        seedStoredSession(token = "stale")
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's refreshLibraries
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's re-login
+        buildManager()
+        awaitStatus(AbsConnectionStatus.UNAUTHORIZED)
+
+        // The retry: the server answers 500 -> AbsUnreachableException.
+        server.enqueue(MockResponse().setResponseCode(500))
+        val result = manager.connect(server.url("/").toString(), "user", "pass")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            "the sign-in-again form must stay visible",
+            AbsConnectionStatus.UNAUTHORIZED,
+            manager.state.value.status,
+        )
+        assertEquals(AbsConnectFailure.UNREACHABLE, manager.state.value.lastConnectFailure)
+    }
+
+    /** Review MAJOR-1 remainder: cancelling the dialog restores the previous status. */
+    @Test
+    fun cancellingTheInsecureDialogFromUnauthorizedRestoresTheForm() = runBlocking {
+        seedStoredSession(token = "stale")
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's refreshLibraries
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's re-login
+        val json = Json { ignoreUnknownKeys = true }
+        val tlsRejectingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().isHttps) {
+                    throw javax.net.ssl.SSLHandshakeException("PKIX path building failed: untrusted certificate")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(tlsRejectingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val tlsClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        manager = AbsConnectionManager(
+            tlsClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+        awaitStatus(AbsConnectionStatus.UNAUTHORIZED)
+
+        val httpsUrl = server.url("/").toString().replaceFirst("http://", "https://")
+        manager.connect(httpsUrl, "user", "pass")
+        assertEquals(AbsConnectionStatus.NEEDS_INSECURE_CONFIRM, manager.state.value.status)
+
+        manager.cancelInsecureConfirm()
+        assertEquals(
+            "cancel must bring back the sign-in-again form, not DISCONNECTED",
+            AbsConnectionStatus.UNAUTHORIZED,
+            manager.state.value.status,
+        )
+        assertNull(manager.state.value.lastConnectFailure)
+    }
+
     @Test
     fun disconnectClearsEveryStoreHolderAndRememberedDestination() = runBlocking {
         buildManager()

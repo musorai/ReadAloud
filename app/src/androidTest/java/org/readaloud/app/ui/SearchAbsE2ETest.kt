@@ -97,7 +97,10 @@ class SearchAbsE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        // The PRODUCTION Json config (NetworkModule): the fixtures carry the
+        // server's unquoted/quoted ino values, which parse as strings only
+        // under the lenient production config (A4).
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val ok = OkHttpClient.Builder().build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))

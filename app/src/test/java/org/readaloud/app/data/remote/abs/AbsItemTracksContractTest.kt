@@ -3,8 +3,10 @@ package org.readaloud.app.data.remote.abs
 import java.io.File
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.readaloud.app.di.NetworkModule
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 
@@ -25,7 +27,8 @@ import org.readaloud.app.domain.model.Chapter
  * playback/progress work (F3.7).
  */
 class AbsItemTracksContractTest {
-    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+    /** The production Json config (NetworkModule), not a test-only one. */
+    private val json: Json = NetworkModule.provideJson()
 
     private fun fixture(name: String) = File("src/test/fixtures/abs/live/$name").readText()
 
@@ -65,10 +68,11 @@ class AbsItemTracksContractTest {
         val item = parse("item_multitrack_expanded.json")
         val tracks = item.media?.tracks.orEmpty()
         assertEquals(3, tracks.size)
-        // ino arrives as a STRING on the server ("34") and is coerced by the
-        // lenient Json config; index is 1-based; startOffset/duration are seconds.
+        // ino arrives as a STRING on the server ("34") and stays a string end
+        // to end (A4: NFS/SMB/Windows inodes can exceed 64 bits or be
+        // non-numeric); index is 1-based; startOffset/duration are seconds.
         val first = tracks.first()
-        assertEquals(34L, first.ino)
+        assertEquals("34", first.ino)
         assertEquals(1, first.index)
         assertEquals("Track 1.mp3", first.title)
         assertEquals(8.0, first.duration!!, 1e-9)
@@ -88,7 +92,7 @@ class AbsItemTracksContractTest {
         val item = parse("item_m4b_expanded.json")
         val tracks = item.media?.tracks.orEmpty()
         assertEquals(1, tracks.size)
-        assertEquals(41L, tracks.first().ino)
+        assertEquals("41", tracks.first().ino)
         assertEquals(24.0, tracks.first().duration!!, 1e-9)
         assertEquals(0.0, tracks.first().startOffset!!, 1e-9)
         // The embedded chapters stay in media.chapters (F3.7 will map them).
@@ -164,6 +168,80 @@ class AbsItemTracksContractTest {
         )
         assertEquals(1, chapter.position)
         assertEquals(BookSource.ABS_SERVER, chapter.bookSource)
+    }
+
+    /** A5: excluded/invalid audio files stay on the list but are NOT chapters. */
+    @Test
+    fun audioFileFallbackSkipsExcludedAndInvalidFiles() {
+        // Fixture variant: Track 2 (ino 35) carries exclude: true.
+        val item = parse("item_multitrack_default_excluded.json")
+        val files = item.media?.audioFiles.orEmpty()
+        assertEquals(3, files.size) // the server still lists all three
+        val chapters = chapters(item)
+        assertEquals(2, chapters.size)
+        assertEquals(listOf("Track 1", "Track 3"), chapters.map { it.title })
+        assertEquals(listOf("${item.id}-34", "${item.id}-36"), chapters.map { it.id })
+        assertEquals(listOf(1, 2), chapters.map { it.position })
+
+        // The `invalid` flag filters the same way (Track 2 stays excluded).
+        val invalidVariant = item.copy(
+            media = item.media?.copy(
+                audioFiles = item.media.audioFiles!!.map { if (it.ino == "36") it.copy(invalid = true) else it },
+            ),
+        )
+        assertEquals(listOf("Track 1"), chapters(invalidVariant).map { it.title })
+    }
+
+    /** A4: an inode beyond Long (or non-numeric) must not fail the item. */
+    @Test
+    fun hugeAndNonNumericInosStayStringsEndToEnd() {
+        val item = parse(
+            "item_multitrack_default.json",
+        ).let { base ->
+            base.copy(
+                media = base.media?.copy(
+                    tracks = null,
+                    audioFiles = listOf(
+                        base.media.audioFiles!!.first().copy(ino = "99999999999999999999"),
+                        base.media.audioFiles!!.last().copy(ino = "nfs-inode-abc"),
+                    ),
+                ),
+            )
+        }
+        val chapters = chapters(item)
+        assertEquals(2, chapters.size)
+        assertEquals("${item.id}-99999999999999999999", chapters[0].id)
+        assertEquals("/api/items/${item.id}/file/99999999999999999999", chapters[0].audioUrl)
+        assertEquals("${item.id}-nfs-inode-abc", chapters[1].id)
+        assertEquals("/api/items/${item.id}/file/nfs-inode-abc", chapters[1].audioUrl)
+    }
+
+    /**
+     * The series memberships arrive in TWO shapes (A-transforming serializer
+     * review nit): an array in item details, a single old-format object in the
+     * series-filtered items response; the serializer coerces the object, and
+     * an absent field stays null.
+     */
+    @Test
+    fun metadataSeriesParsesObjectArrayAndNull() {
+        val objectShape = json.decodeFromString(
+            AbsItem.serializer(),
+            """{"id":"i1","media":{"metadata":{"title":"T","series":{"id":"s1","name":"Saga","sequence":"2"}}}}""",
+        )
+        assertEquals(
+            listOf(AbsSeriesLink(id = "s1", name = "Saga", sequence = "2")),
+            objectShape.media?.metadata?.series,
+        )
+        val arrayShape = json.decodeFromString(
+            AbsItem.serializer(),
+            """{"id":"i2","media":{"metadata":{"title":"T","series":[{"id":"s1","name":"Saga","sequence":"2"},{"id":"s2","name":"Saga B","sequence":"5"}]}}}""",
+        )
+        assertEquals(2, arrayShape.media?.metadata?.series?.size)
+        val noSeries = json.decodeFromString(
+            AbsItem.serializer(),
+            """{"id":"i3","media":{"metadata":{"title":"T"}}}""",
+        )
+        assertNull(noSeries.media?.metadata?.series)
     }
 
     @Test

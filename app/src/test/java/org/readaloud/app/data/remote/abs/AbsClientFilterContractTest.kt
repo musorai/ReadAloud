@@ -24,6 +24,7 @@ import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.data.local.prefs.JvmSecretCipher
 import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.di.NetworkModule
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import retrofit2.Retrofit
 
@@ -44,7 +45,9 @@ class AbsClientFilterContractTest {
     private lateinit var tokenHolder: AbsTokenHolder
     private lateinit var hostHolder: AbsHostHolder
     private lateinit var client: AbsClient
-    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+
+    /** The production Json config (NetworkModule), not a test-only one. */
+    private val json: Json = NetworkModule.provideJson()
 
     /** raw filter (what the caller passes) -> live fixture with the recorded exchange. */
     private val cases = listOf(

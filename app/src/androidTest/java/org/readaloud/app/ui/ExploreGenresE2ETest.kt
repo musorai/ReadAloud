@@ -102,7 +102,7 @@ class ExploreGenresE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().build())

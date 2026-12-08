@@ -47,15 +47,20 @@ data class AbsFileMeta(
  * responses; recorded live in `app/src/test/fixtures/abs/live/
  * item_*_default.json`). When the expanded response is unavailable these
  * files are the fallback chapter source (C6): `index` is 1-based, `ino` is
- * the file inode as a string on the server (lenient Json coerces it).
+ * the file inode VERBATIM as the server sends it — a STRING that on
+ * NFS/SMB/Windows volumes can exceed 64 bits or be non-numeric, so it is
+ * never parsed into a number (A4). `exclude`/`invalid` mark files the
+ * scanner keeps in the list but must not become chapters (A5).
  */
 @Serializable
 data class AbsAudioFile(
     val index: Int = 0,
-    val ino: Long = 0,
+    val ino: String = "",
     val duration: Double? = null,
     val codec: String? = null,
     val mimeType: String? = null,
+    val exclude: Boolean? = null,
+    val invalid: Boolean? = null,
     val metadata: AbsFileMeta? = null,
 )
 
@@ -63,15 +68,16 @@ data class AbsAudioFile(
  * One entry of `media.tracks` — only present WITH `?expanded=1` (C6, live
  * fixtures `item_*_expanded.json`). `index` is 1-based and ordered;
  * `startOffset`/`duration` are seconds (F3.7's progress coordinates read
- * them); `contentUrl` is hostless (`/api/items/:id/file/<ino>`); `ino` is a
- * string on the server, coerced by the lenient Json config; `metadata` is the
- * file metadata (`filename`, `ext`, ...). Old server shapes nested an
- * `audioFile` instead.
+ * them); `contentUrl` is hostless (`/api/items/:id/file/<ino>`); `ino` is
+ * kept VERBATIM as the server's STRING (A4): on NFS/SMB/Windows volumes
+ * inodes can exceed 64 bits or be non-numeric, and one unparseable file must
+ * not fail the whole item; `metadata` is the file metadata (`filename`,
+ * `ext`, ...). Old server shapes nested an `audioFile` instead.
  */
 @Serializable
 data class AbsTrack(
     val index: Int = 0,
-    val ino: Long = 0,
+    val ino: String = "",
     val title: String? = null,
     val duration: Double? = null,
     val startOffset: Double? = null,
@@ -123,10 +129,15 @@ object AbsSeriesLinksSerializer :
     }
 }
 
+/** One author ref as it appears in expanded metadata `authors[]` (A3). */
+@Serializable
+data class AbsAuthorRef(val id: String? = null, val name: String? = null)
+
 @Serializable
 data class AbsMetadata(
     val title: String? = null,
     val subtitle: String? = null,
+    /** Comma-joined display form ("A, B") — per-author names live in [authors]. */
     val authorName: String? = null,
     val seriesName: String? = null,
     val genres: List<String>? = null,
@@ -137,6 +148,8 @@ data class AbsMetadata(
     /** Raw language code, e.g. "eng" (ISO 639-2 on ABS book metadata). */
     val language: String? = null,
     val narrators: List<String>? = null,
+    /** Per-author list (A3): the reliable form for multi-author matching. */
+    val authors: List<AbsAuthorRef>? = null,
 )
 
 @Serializable
@@ -286,22 +299,48 @@ data class AbsProgressUpdate(
 @Serializable
 data class AbsProgressBatch(val mediaProgress: List<AbsProgressUpdate> = emptyList())
 
-/** One chapter of the D3 body: `start`/`end` in SECONDS (live fixture shape). */
+/**
+ * One chapter of the D3 body: `start`/`end` in SECONDS (live fixture shape).
+ * `title` must be a NON-EMPTY string — the server rejects the whole batch
+ * (400) when any title is null/empty/non-string — so [AbsClient.postChapters]
+ * substitutes a "Chapter N" fallback for blank titles (A2).
+ */
 @Serializable
 data class AbsChapterUpload(
     val index: Int,
     val start: Double,
     val end: Double,
-    val title: String? = null,
+    val title: String = "",
 )
 
-/** D3: `POST /api/items/:id/chapters` takes `{"chapters":[...]}`, NOT a raw array. */
+/**
+ * D3: `POST /api/items/:id/chapters` takes `{"chapters":[...]}`, NOT a raw
+ * array. The server IGNORES `index` — the array POSITION is the stored chapter
+ * id — so the list must arrive in final order (A2).
+ */
 @Serializable
 data class AbsChaptersBody(val chapters: List<AbsChapterUpload> = emptyList())
 
 /** D3 success body: `{"success": true, "updated": true}` (live fixture). */
 @Serializable
 data class AbsChaptersResult(val success: Boolean? = null, val updated: Boolean? = null)
+
+/**
+ * Outcome of the pre-upload "already on your server" lookup (F4.8, A1). The
+ * INCONCLUSIVE arm is distinct on purpose: a duplicate upload answers 200 and
+ * APPENDS files to the existing item, so when the lookup cannot decide, the
+ * copy worker must REFUSE to upload instead of risking a duplicate.
+ */
+sealed interface AbsTitleAuthorLookup {
+    /** The library already holds this title/author; do not upload again. */
+    data class Found(val item: AbsItem) : AbsTitleAuthorLookup
+
+    /** Definitively not on the server (the search window decided). */
+    data object NotFound : AbsTitleAuthorLookup
+
+    /** The search result window was full even after one wider retry: cannot decide. */
+    data object Inconclusive : AbsTitleAuthorLookup
+}
 
 /** Connection states surfaced in Settings and the browse banner. */
 enum class AbsConnectionStatus {

@@ -133,12 +133,16 @@ class AbsClientAuthTest {
     }
 
     /**
-     * Re-check MINOR-4: a commit that fails while saving the secrets must
-     * RESTORE the previous encrypted blobs — the old rollback deleted the
-     * token, destroying the still-working session it was meant to protect.
+     * Re-check MINOR-4 (security): a commit that fails on the SECOND secret
+     * save (token already saved, password fails) must restore BOTH previous
+     * blobs on the SECRETS store. The first version of the rollback (a)
+     * deleted the token, destroying the still-working session, and (b) read
+     * and wrote its snapshots on the SETTINGS DataStore, so the new token
+     * survived under the rolled-back URL — one server's token could be sent
+     * to another server on the next cold start.
      */
     @Test
-    fun failedCommitRestoresPreviousSecretBlobs() = runTest {
+    fun failedPasswordSaveRestoresBothSecretBlobsOnTheSecretsStore() = runTest {
         // A working session is committed first (the cipher still works).
         server.enqueue(jsonResponse("""{"user":{"token":"tok1"}}"""))
         val base = client.normalize(server.url("/").toString())
@@ -146,19 +150,21 @@ class AbsClientAuthTest {
         client.commitSession(base, "user", tok1, "pass1")
         assertEquals(SecretRead.Value("tok1"), secretStore.read(SecretKey.TOKEN))
 
-        // A Keystore failure strikes exactly when the SECOND commit saves its
-        // secrets; commitSession must roll back to tok1/pass1.
-        val failingCipher = object : org.readaloud.app.data.local.prefs.SecretCipher {
+        // A counting cipher: commit 2 saves the TOKEN (encrypt #3) and fails
+        // on the PASSWORD save (encrypt #4).
+        val countingCipher = object : org.readaloud.app.data.local.prefs.SecretCipher {
             private val delegate = org.readaloud.app.data.local.prefs.JvmSecretCipher()
-            var failEncrypts = true
+            private var encrypts = 0
+            var failFromEncrypt = Int.MAX_VALUE
             override fun encrypt(plain: ByteArray): ByteArray {
-                if (failEncrypts) throw java.security.GeneralSecurityException("keystore gone")
+                encrypts += 1
+                if (encrypts >= failFromEncrypt) throw java.security.GeneralSecurityException("keystore gone")
                 return delegate.encrypt(plain)
             }
 
             override fun decrypt(blob: ByteArray): ByteArray = delegate.decrypt(blob)
         }
-        val brokenStore = org.readaloud.app.data.local.prefs.SecureSecretStore(secretsStore, failingCipher)
+        val brokenStore = org.readaloud.app.data.local.prefs.SecureSecretStore(secretsStore, countingCipher)
         val brokenJson = Json { ignoreUnknownKeys = true }
         val brokenApi = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -167,7 +173,7 @@ class AbsClientAuthTest {
             .build()
             .create(AbsApi::class.java)
         val brokenClient = AbsClient(brokenApi, brokenJson, dataStore, tokenHolder, hostHolder, brokenStore)
-        failingCipher.failEncrypts = true
+        countingCipher.failFromEncrypt = 2 // commit 2: encrypt 1 = token ok, encrypt 2 = password fails
         try {
             brokenClient.commitSession(base, "user", "tok2", "pass2")
             fail("expected the commit to fail")
@@ -175,13 +181,16 @@ class AbsClientAuthTest {
             // expected
         }
 
-        // The previous blobs SURVIVED (before the fix the token was deleted).
+        // BOTH secrets are back to their previous blobs — the half-committed
+        // tok2 blob did not survive (it was rolled back through the store).
         assertEquals(SecretRead.Value("tok1"), secretStore.read(SecretKey.TOKEN))
         assertEquals(SecretRead.Value("pass1"), secretStore.read(SecretKey.PASSWORD))
         // The URL/user roll back too; the holders stay on the working session.
         assertEquals(base, dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_url")))
         assertEquals("user", dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_user")))
         assertEquals("tok1", tokenHolder.token.value)
+        // The tokens store (settings DataStore) never received secret blobs.
+        assertNull(dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_token")))
     }
 
     @Test

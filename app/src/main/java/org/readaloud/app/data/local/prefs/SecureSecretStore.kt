@@ -94,6 +94,23 @@ class SecureSecretStore @Inject constructor(
         dataStore.edit { it.remove(key.storageKey) }
     }
 
+    /**
+     * Raw ciphertext access on THIS store (review MINOR-4, security): the
+     * commit rollback snapshots and restores blobs through here, so a failed
+     * save can never write a "restored" value into the wrong DataStore (the
+     * settings store), which previously let one server's token survive under
+     * another server's URL.
+     */
+    suspend fun rawBlob(key: SecretKey): String? =
+        dataStore.dataWithIoFallback().first()[key.storageKey]
+
+    /** Writes a snapshotted ciphertext back; null restores "absent". */
+    suspend fun putRawBlob(key: SecretKey, blob: String?) {
+        dataStore.edit { prefs ->
+            if (blob != null) prefs[key.storageKey] = blob else prefs.remove(key.storageKey)
+        }
+    }
+
     // --- Password conveniences kept for the password-only call sites. ---
 
     suspend fun saveSecret(clear: String) = save(SecretKey.PASSWORD, clear)

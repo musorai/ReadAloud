@@ -67,9 +67,6 @@ class AbsClient @Inject constructor(
 
     fun normalize(url: String): String = AbsUrls.normalize(url)
 
-    suspend fun fileUrl(itemId: String, ino: Long): String =
-        baseUrl() + "api/items/$itemId/file/$ino"
-
     suspend fun coverUrl(itemId: String): String = baseUrl() + "api/items/$itemId/cover"
 
     /**
@@ -118,10 +115,13 @@ class AbsClient @Inject constructor(
         val previousUser = previous[AbsPrefs.USER]
         val previousLegacy = previous[AbsPrefs.LEGACY_TOKEN]
         // Re-check MINOR-4: snapshot the previous SECRET BLOBS before
-        // overwriting them. The rollback below used to just delete the token,
-        // which after a Keystore-less retry destroyed the STILL WORKING token.
-        val previousTokenBlob = rawSecretBlob(SecretKey.TOKEN)
-        val previousPasswordBlob = rawSecretBlob(SecretKey.PASSWORD)
+        // overwriting them, THROUGH the secret store (its own
+        // @SecretsDataStore). The first version of this snapshot read/wrote the
+        // SETTINGS DataStore — a failed PASSWORD save left the new token in
+        // place under the rolled-back URL, so one server's token could be sent
+        // to another server on the next cold start.
+        val previousTokenBlob = secretStore.rawBlob(SecretKey.TOKEN)
+        val previousPasswordBlob = secretStore.rawBlob(SecretKey.PASSWORD)
         dataStore.edit { prefs ->
             prefs[AbsPrefs.URL] = base
             prefs[AbsPrefs.USER] = username
@@ -133,8 +133,8 @@ class AbsClient @Inject constructor(
         } catch (e: Throwable) {
             // Roll the stores back so no half session stays behind (minor 4):
             // the previous blobs are RESTORED, not deleted.
-            catching { restoreSecretBlob(SecretKey.TOKEN, previousTokenBlob) }
-            catching { restoreSecretBlob(SecretKey.PASSWORD, previousPasswordBlob) }
+            catching { secretStore.putRawBlob(SecretKey.TOKEN, previousTokenBlob) }
+            catching { secretStore.putRawBlob(SecretKey.PASSWORD, previousPasswordBlob) }
             dataStore.edit { prefs ->
                 if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
                 if (previousUser != null) prefs[AbsPrefs.USER] = previousUser else prefs.remove(AbsPrefs.USER)
@@ -144,17 +144,6 @@ class AbsClient @Inject constructor(
         }
         tokenHolder.set(token)
         hostHolder.set(base)
-    }
-
-    /** The stored ciphertext of a secret (before the commit overwrote it). */
-    private suspend fun rawSecretBlob(key: SecretKey): String? =
-        dataStore.dataWithIoFallback().first()[key.storageKey]
-
-    /** Writes a snapshotted ciphertext back; null restores "absent". */
-    private suspend fun restoreSecretBlob(key: SecretKey, blob: String?) {
-        dataStore.edit { prefs ->
-            if (blob != null) prefs[key.storageKey] = blob else prefs.remove(key.storageKey)
-        }
     }
 
     /**
@@ -210,9 +199,16 @@ class AbsClient @Inject constructor(
         )
     }
 
-    suspend fun search(libraryId: String, query: String): AbsSearchResponse = withAuthRetry { base ->
-        api.search(base + "api/libraries/$libraryId/search?q=${query.encodeUrlComponent()}")
-    }
+    suspend fun search(libraryId: String, query: String, limit: Int? = null): AbsSearchResponse =
+        withAuthRetry { base ->
+            // A1: ABS 2.38 reads `limit = req.query.limit || 12` with NO
+            // pagination — without an explicit limit a lookup can miss the
+            // match past the 12th hit.
+            api.search(
+                base + "api/libraries/$libraryId/search?q=${query.encodeUrlComponent()}" +
+                    (limit?.let { "&limit=$it" } ?: ""),
+            )
+        }
 
     /**
      * C6: `?expanded=1` is REQUIRED. Without it ABS 2.38 omits `media.tracks`
@@ -283,13 +279,25 @@ class AbsClient @Inject constructor(
     /**
      * D3 (F4.8 prerequisite, no worker changes here): writes the item's
      * chapter list. The body MUST be `{"chapters":[{index,start,end,title}]}`
-     * (start/end in seconds) — a raw array answers `400 Bad Request` — and a
-     * success answers `200 {"success":true,"updated":true}`. Returns the raw
-     * [Response] so the copy worker can map status codes (F4.8).
+     * (start/end in seconds) — a raw array answers `400 Bad Request`.
+     * A2: the server REJECTS THE WHOLE BATCH (400) when any title is
+     * null/empty/non-string, so a blank title is replaced with a
+     * "Chapter <index+1>" fallback here; the server IGNORES `index` (the
+     * array POSITION is the stored chapter id), so the list must arrive in
+     * final order. NOTE for the worker: the endpoint answers `500` while the
+     * item's media has no audio tracks (right after an upload, until the scan
+     * finishes) — wait/retry there. A success answers
+     * `200 {"success":true,"updated":true}`. Returns the raw [Response] so
+     * the copy worker can map status codes (F4.8).
      */
     suspend fun postChapters(itemId: String, chapters: List<AbsChapterUpload>): Response<ResponseBody> =
         withAuthRetry { base ->
-            api.postChapters(base + "api/items/$itemId/chapters", AbsChaptersBody(chapters))
+            val body = AbsChaptersBody(
+                chapters.map { chapter ->
+                    chapter.copy(title = chapter.title.ifBlank { "Chapter ${chapter.index + 1}" })
+                },
+            )
+            api.postChapters(base + "api/items/$itemId/chapters", body)
         }
 
     /**
@@ -297,24 +305,59 @@ class AbsClient @Inject constructor(
      * MANDATORY before an upload, because ABS 2.38 answers a duplicate upload
      * with `200 "OK"` and APPENDS the files to the existing item on the next
      * scan (fixtures `upload_duplicate_title_author.json`); there is no 409 to
-     * react to. The server-side match runs over the library search envelope
-     * (`/api/libraries/:id/search`), then title (+ author, when given) are
-     * matched case-insensitively client-side. `null` = not on the server.
+     * react to.
+     *
+     * A1: the server search caps at `limit = req.query.limit || 12` with no
+     * pagination, so an explicit `&limit=100` rides along; when the window
+     * comes back FULL (hits == limit) the exact match could still be outside
+     * it, so the lookup retries ONCE wider and, if still full, returns
+     * [AbsTitleAuthorLookup.Inconclusive] — a distinct result the copy worker
+     * maps to "refuse to upload" instead of risking a duplicate.
+     *
+     * A3: the author matches against `authors[].name` (per-author, the
+     * reliable form for multi-author books) OR the comma-joined display
+     * `authorName`, all NFC-normalized with whitespace collapsed,
+     * case-insensitively; title likewise. `null`/blank author matches any
+     * author.
      */
-    suspend fun findItemByTitleAuthor(libraryId: String, title: String, author: String): AbsItem? {
-        val wantedTitle = title.trim().lowercase()
-        if (wantedTitle.isEmpty()) return null
-        val wantedAuthor = author.trim().lowercase()
-        return search(libraryId, title).book
-            .map { it.libraryItem }
-            .firstOrNull { item ->
+    suspend fun findItemByTitleAuthor(
+        libraryId: String,
+        title: String,
+        author: String,
+    ): AbsTitleAuthorLookup {
+        val wantedTitle = normalizeForLookup(title)
+        if (wantedTitle.isEmpty()) return AbsTitleAuthorLookup.NotFound
+        val wantedAuthor = normalizeForLookup(author)
+
+        suspend fun decide(hits: List<AbsItem>): AbsTitleAuthorLookup =
+            hits.firstOrNull { item ->
                 val meta = item.media?.metadata ?: item.mediaMetadata
-                val titleMatches = meta?.title?.trim()?.lowercase() == wantedTitle
-                val authorMatches = wantedAuthor.isEmpty() ||
-                    meta?.authorName?.trim()?.lowercase() == wantedAuthor
+                val titleMatches = normalizeForLookup(meta?.title) == wantedTitle
+                val authorMatches = wantedAuthor.isEmpty() || run {
+                    val authorNames = buildList {
+                        add(meta?.authorName)
+                        meta?.authors?.forEach { add(it.name) }
+                    }
+                    authorNames.any { normalizeForLookup(it) == wantedAuthor }
+                }
                 titleMatches && authorMatches
-            }
+            }?.let { AbsTitleAuthorLookup.Found(it) } ?: AbsTitleAuthorLookup.NotFound
+
+        // First window: explicit limit (A1).
+        val first = search(libraryId, title, limit = LOOKUP_LIMIT).book.map { it.libraryItem }
+        if (first.size < LOOKUP_LIMIT) return decide(first)
+        // Full window: the match could be past it — one wider retry.
+        val wider = search(libraryId, title, limit = LOOKUP_LIMIT_WIDE).book.map { it.libraryItem }
+        if (wider.size < LOOKUP_LIMIT_WIDE) return decide(wider)
+        return AbsTitleAuthorLookup.Inconclusive
     }
+
+    /** NFC-normalize, collapse whitespace runs, trim, lower-case (A3). */
+    private fun normalizeForLookup(value: String?): String =
+        java.text.Normalizer.normalize(value.orEmpty(), java.text.Normalizer.Form.NFC)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase()
 
     suspend fun upload(
         title: String,
@@ -409,6 +452,12 @@ class AbsClient @Inject constructor(
     }
 
     private companion object {
+        /** A1: the first lookup window; ABS's search default is only 12. */
+        private const val LOOKUP_LIMIT = 100
+
+        /** A1: the single wider retry before declaring the lookup inconclusive. */
+        private const val LOOKUP_LIMIT_WIDE = 1000
+
         fun String.encodeUrlComponent(): String = java.net.URLEncoder.encode(this, "UTF-8")
 
         /**
