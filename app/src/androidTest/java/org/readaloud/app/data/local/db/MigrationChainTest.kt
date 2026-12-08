@@ -17,13 +17,14 @@ import org.readaloud.app.di.DatabaseModule
 import androidx.room.migration.Migration
 
 /**
- * Migration safety (review remediation plan F1.7/T4): ONE MigrationTestHelper
- * case per SHIPPED starting version (1, 2, 3, 8, 9, 10, 11 - versions 4-7 were
- * never in a release), each seeding EVERY table that exists at that version
- * with user-owned data, migrating the full remaining chain to 11 and asserting
- * the rows survive and read back through the DAOs. runMigrationsAndValidate
- * checks the post-migration schema against the exported 11.json, so any
- * migration/entity mismatch fails here rather than at runtime.
+ * Migration safety (review remediation plan F1.7/T4, F8.4): ONE
+ * MigrationTestHelper case per SHIPPED starting version (1, 2, 3, 8, 9, 10,
+ * 11 - versions 4-7 were never in a release), each seeding EVERY table that
+ * exists at that version with user-owned data, migrating the full remaining
+ * chain to 12 and asserting the rows survive and read back through the DAOs.
+ * runMigrationsAndValidate checks the post-migration schema against the
+ * exported 12.json, so any migration/entity mismatch fails here rather than
+ * at runtime.
  */
 @RunWith(AndroidJUnit4::class)
 @MediumTest
@@ -130,6 +131,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_8_9,
         DatabaseModule.MIGRATION_9_10,
         DatabaseModule.MIGRATION_10_11,
+        DatabaseModule.MIGRATION_11_12,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -137,7 +139,7 @@ class MigrationChainTest {
 
     /**
      * Creates a v[start] database, seeds every table that exists there,
-     * migrates to 11 (validated against the exported schema) and opens it
+     * migrates to 12 (validated against the exported schema) and opens it
      * through Room. Returns the opened database; the caller asserts and closes.
      */
     private fun migrateFrom(start: Int): ReadAloudDatabase {
@@ -147,7 +149,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 11, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 12, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -174,11 +176,40 @@ class MigrationChainTest {
         assertEquals(5000L, position!!.positionMs)
     }
 
+    /**
+     * F8.4: `scan_seen` is CREATED by the 11 -> 12 leg, so it exists - empty -
+     * after migrating from EVERY shipped version, and the migrated schema
+     * serves the window round trip the scanner performs.
+     */
+    private suspend fun assertScanSeenServesTheWindow(db: ReadAloudDatabase) {
+        assertEquals(
+            "scan_seen must exist and start empty on a migrated install",
+            0,
+            db.scanSeenDao().allFor("LIBRIVOX").size,
+        )
+        db.scanSeenDao().insertIfAbsent(
+            listOf(
+                org.readaloud.app.data.local.db.entity.ScanSeenEntity("LIBRIVOX", "b1", 1000),
+            ),
+        )
+        db.scanSeenDao().insertIfAbsent(
+            listOf(
+                // A rescan of the same window: the original first_seen_at stays.
+                org.readaloud.app.data.local.db.entity.ScanSeenEntity("LIBRIVOX", "b1", 2000),
+            ),
+        )
+        val seen = db.scanSeenDao().allFor("LIBRIVOX")
+        assertEquals(1, seen.size)
+        assertEquals("b1", seen.single().bookId)
+        assertEquals(1000L, seen.single().firstSeenAt)
+    }
+
     @Test
     fun fromVersion1() = runBlocking {
         val db = migrateFrom(1)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             // server_copies was created by 1->2 and must exist (query does not throw).
             assertNull(db.serverCopyDao().get("absent-key"))
             // The v3 discovery columns read back as null for a pre-migration row.
@@ -196,6 +227,7 @@ class MigrationChainTest {
         val db = migrateFrom(2)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             assertNotNull("the server copy must survive the migration", db.serverCopyDao().get("LIBRIVOX:b1"))
         } finally {
             db.close()
@@ -207,6 +239,7 @@ class MigrationChainTest {
         val db = migrateFrom(3)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             assertNotNull(db.serverCopyDao().get("LIBRIVOX:b1"))
             assertEquals(null, db.bookDao().getById("b1", "LIBRIVOX")!!.seriesId) // added at 5->6
             // saved_searches is CREATED by 3->4; a v3 install migrates with an
@@ -222,6 +255,7 @@ class MigrationChainTest {
         val db = migrateFrom(8)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             assertNotNull("the follow must survive the migration", db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog"))
             assertNotNull(db.savedSearchDao().getById("s1"))
             assertNotNull(db.seriesDao().get("ser1"))
@@ -240,6 +274,7 @@ class MigrationChainTest {
         val db = migrateFrom(9)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             assertNotNull("tracked works must survive the migration", db.trackedWorkDao().get("/works/OL1W"))
             assertNotNull(db.enrichmentDao().get("LIBRIVOX:b1"))
             assertEquals(null, db.playbackPositionDao().get("b1", "LIBRIVOX")!!.removedAt)
@@ -253,6 +288,7 @@ class MigrationChainTest {
         val db = migrateFrom(10)
         try {
             assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
             val follow = db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog")
             assertNotNull(follow)
             assertEquals(null, follow!!.partnerSource)
@@ -263,19 +299,36 @@ class MigrationChainTest {
     }
 
     @Test
-    fun fromVersion11NeedsNoMigration() = runBlocking {
-        // A current-install "migration": create at 11, seed, validate. Guards
+    fun fromVersion11() = runBlocking {
+        // The F8.4 leg itself: an 11 -> 12 walk on a fully-seeded v11 install.
+        val db = migrateFrom(11)
+        try {
+            assertCoreDataSurvived(db)
+            assertScanSeenServesTheWindow(db)
+            val follow = db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog")
+            assertNotNull(follow)
+            assertEquals(null, follow!!.partnerSource)
+            assertEquals(null, db.playbackPositionDao().get("b1", "LIBRIVOX")!!.removedAt)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun fromVersion12NeedsNoMigration() = runBlocking {
+        // A current-install "migration": create at 12, seed, validate. Guards
         // the exported schema against accidental drift.
-        val name = "migration-chain-from-11"
-        val db = helper.createDatabase(name, 11)
+        val name = "migration-chain-from-12"
+        val db = helper.createDatabase(name, 12)
         seedCoreTables(db)
-        seedVersionedTables(db, 11)
+        seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 11, true)
+        helper.runMigrationsAndValidate(name, 12, true)
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
         try {
             assertCoreDataSurvived(room)
+            assertScanSeenServesTheWindow(room)
             assertNotNull(room.trackedWorkDao().get("/works/OL1W"))
             assertNotNull(room.updateEventDao().get("e1"))
             assertNotNull(room.serverCopyDao().get("LIBRIVOX:b1"))

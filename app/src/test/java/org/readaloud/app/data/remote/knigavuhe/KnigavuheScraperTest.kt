@@ -192,11 +192,14 @@ class KnigavuheScraperTest {
     fun russianAndRfc822DatesParse() {
         val ms = KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020")
         assertNotNull(ms)
-        val cal = java.util.Calendar.getInstance()
+        // F8.3/H24: day-precision dates are midnight in Europe/Moscow - the
+        // site's zone - never the device's default zone.
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Moscow"))
         cal.timeInMillis = ms!!
         assertEquals(24, cal.get(java.util.Calendar.DAY_OF_MONTH))
         assertEquals(java.util.Calendar.AUGUST, cal.get(java.util.Calendar.MONTH))
         assertEquals(2020, cal.get(java.util.Calendar.YEAR))
+        assertEquals(0, cal.get(java.util.Calendar.HOUR_OF_DAY))
         assertNull(KnigavuheScraper.parseRussianDate("нет даты"))
 
         val rfc = KnigavuheScraper.parseRfc822Date("Mon, 07 Dec 2026 14:00:03 +0300")

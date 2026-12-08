@@ -22,6 +22,7 @@ import org.readaloud.app.data.local.db.dao.TrackedWorkDao
 import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
+import org.readaloud.app.data.local.db.dao.ScanSeenDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
 
@@ -199,11 +200,26 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * F8.4 (M45): the scan window for sources without `addedAt`. Additive new
+     * table only; nothing existing is touched. The per-source scan baselines
+     * live in the updates DataStore, seeded lazily from the global baseline
+     * that is already there on every upgraded install - no data move here.
+     */
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE `scan_seen` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, " +
+                    "`first_seen_at` INTEGER NOT NULL, PRIMARY KEY(`source`, `book_id`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .build()
 
     @Provides
@@ -244,4 +260,7 @@ object DatabaseModule {
 
     @Provides
     fun provideTrackedWorkDao(database: ReadAloudDatabase): TrackedWorkDao = database.trackedWorkDao()
+
+    @Provides
+    fun provideScanSeenDao(database: ReadAloudDatabase): ScanSeenDao = database.scanSeenDao()
 }

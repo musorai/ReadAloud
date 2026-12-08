@@ -17,6 +17,9 @@ class RoomTrackedWorkRepository @Inject constructor(
     override fun observeAll(): Flow<List<TrackedWork>> =
         dao.observeAll().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun nextForRecheck(limit: Int): List<TrackedWork> =
+        dao.nextForRecheck(limit).map { it.toDomain() }
+
     override suspend fun get(workKey: String): TrackedWork? =
         dao.get(workKey)?.toDomain()
 

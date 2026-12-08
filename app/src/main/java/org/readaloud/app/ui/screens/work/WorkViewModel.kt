@@ -87,7 +87,7 @@ class WorkViewModel @Inject constructor(
     fun checkAvailability() {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, checkIncomplete = false) }
-            val result = runCatching {
+            val result = org.readaloud.app.util.catching {
                 discoveryRepository.search(DiscoveryQuery(text = title))
             }.getOrNull()
             if (result == null) {
@@ -102,7 +102,20 @@ class WorkViewModel @Inject constructor(
                     it.status == SourceStatus.TIMED_OUT ||
                     it.status == SourceStatus.OFFLINE
             } || result.outcomes.isEmpty()
-            val found = result.books.isNotEmpty()
+            // The availability claim is grounded in the work's identity
+            // (review remediation F8.7, M44): a hit counts only when it
+            // matches the work's title and author - the same rule the
+            // scanner's bounded recheck applies. Raw hits stay in
+            // [foundBooks] for the Find action, which searches by title.
+            val matched = result.books.count {
+                org.readaloud.app.domain.model.WorkIdentity.matches(
+                    workTitle = title,
+                    workAuthor = author.ifBlank { null },
+                    candidateTitle = it.title,
+                    candidateAuthor = it.author,
+                )
+            }
+            val found = matched > 0
             _uiState.update {
                 it.copy(
                     loading = false,
@@ -119,5 +132,6 @@ class WorkViewModel @Inject constructor(
     }
 
     private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
+        org.readaloud.app.util.catching { URLDecoder.decode(value.orEmpty(), "UTF-8") }
+            .getOrDefault(value.orEmpty())
 }

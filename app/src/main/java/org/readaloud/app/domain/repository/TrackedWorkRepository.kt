@@ -13,6 +13,13 @@ interface TrackedWorkRepository {
 
     fun observeAll(): Flow<List<TrackedWork>>
 
+    /**
+     * The next bounded recheck batch (F8.7/M43): at most [limit] works,
+     * least recently checked first (NULL lastCheckedAt first), so scans
+     * rotate through the tracked list.
+     */
+    suspend fun nextForRecheck(limit: Int): List<TrackedWork>
+
     suspend fun get(workKey: String): TrackedWork?
 
     suspend fun track(work: TrackedWork)

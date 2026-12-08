@@ -3,32 +3,60 @@ package org.readaloud.app.data.updates
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
+import org.readaloud.app.data.local.db.dao.ScanSeenDao
+import org.readaloud.app.data.local.db.entity.ScanSeenEntity
 import org.readaloud.app.data.local.prefs.KEY_UPDATE_BASELINE
+import org.readaloud.app.data.local.prefs.baselineKey
 import org.readaloud.app.di.UpdatesDataStore
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.UpdateEvent
+import org.readaloud.app.domain.model.WorkIdentity
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.domain.repository.TrackedWorkRepository
 import org.readaloud.app.domain.repository.UpdateRepository
 import org.readaloud.app.util.catching
 
 /**
  * Scans the enabled sources for new items matching the listener's follows and
- * records consolidated update events (plan Task 15.3). Rules, stated plainly:
+ * records consolidated update events (plan Task 15.3, review remediation F8.2
+ * - F8.7). Rules, stated plainly:
  *
  * - Every reason is a real follow, matched provider-scoped (source + name);
  *   nothing is inferred from title/author across sources.
- * - The FIRST scan ever never floods the feed: it only records the baseline
- *   timestamp. Later scans emit events only for books added after it.
+ * - Each source carries its OWN baseline (F8.2/H23), seeded from the global
+ *   pre-F8 baseline on upgrade and advanced only after that source's
+ *   `getNewReleases` succeeds completely (not `partial`, not `fromCache`).
+ *   A failure, a partial page or a cached page leaves the source's baseline
+ *   and its scan window untouched - the next complete scan covers the gap.
+ * - The FIRST scan of a date-carrying source (and the very first scan ever)
+ *   emits nothing: the feed starts from what arrives after that first
+ *   completed observation.
+ * - Sources whose cards have no `addedAt` (F8.4/M45: LibriVox, akniga)
+ *   cannot use a baseline; their unfiltered first page is recorded in
+ *   `scan_seen` on a complete success, and only books absent from it are
+ *   candidates - a book already seen never re-emits, not even for a follow
+ *   created after that scan (dismissing an event stays the user's de-dup
+ *   record; `update_events` are never pruned, D8).
+ * - Day-precision sources (F8.3/H24: Knigavuhe in Europe/Moscow, Internet
+ *   Archive in UTC) compare against the start of the baseline's day in their
+ *   own zone, so a book added the same day the baseline was taken is still a
+ *   candidate.
  * - Events are idempotent: the deterministic id makes a rescan a no-op, and
  *   seen/dismissed state is never reset.
+ * - The scan returns the events it CREATED (F8.6/M42); the worker notifies
+ *   only for those, so an old unseen event never triggers a post.
  * - A source that fails is skipped; the scan continues with the rest. A
  *   disconnected private source is fetched through its own client only.
  */
@@ -38,102 +66,183 @@ class UpdateScanner @Inject constructor(
     private val followRepository: FollowRepository,
     private val updateRepository: UpdateRepository,
     private val settingsRepository: SettingsRepository,
-    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
-    private val trackedWorkRepository: org.readaloud.app.domain.repository.TrackedWorkRepository,
+    private val discoveryRepository: DiscoveryRepository,
+    private val trackedWorkRepository: TrackedWorkRepository,
+    private val scanSeenDao: ScanSeenDao,
     @UpdatesDataStore private val updatePrefs: DataStore<Preferences>,
 ) {
 
-    /** Returns the number of newly created events. */
-    suspend fun scan(): Int {
+    /** The events created by this scan, in source order. */
+    suspend fun scan(): List<UpdateEvent> {
         val follows = followRepository.observeFollows().first()
         val tracked = trackedWorkRepository.observeAll().first()
-        if (follows.isEmpty() && tracked.isEmpty()) return 0
+        if (follows.isEmpty() && tracked.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
-        val baseline = updatePrefs.data.first()[KEY_UPDATE_BASELINE]
+        val prefsSnapshot = updatePrefs.data.first()
+        val seed = prefsSnapshot[KEY_UPDATE_BASELINE]
 
-        if (baseline == null) {
-            // First catalogue scan: flood suppression. Record the baseline and
-            // emit nothing; the feed starts from what arrives next.
+        if (seed == null) {
+            // First catalogue scan ever: flood suppression. Record the global
+            // seed and emit nothing; every source's own baseline starts from
+            // it on the scans that follow.
             updatePrefs.edit { it[KEY_UPDATE_BASELINE] = now }
-            return 0
+            return emptyList()
         }
 
-        var created = 0
-        if (follows.isNotEmpty()) {
-            val books = mutableListOf<Book>()
-            for (source in enabledSources()) {
-                // Review remediation F5.0: a failed source page throws; the
-                // scan skips the source and continues with the rest. The page
-                // itself carries the books (SourcePage).
-                catching { books += bookRepository.getNewReleases(source, page = 0).books }
-            }
-            for (book in books) {
-                val match = matchReason(book, follows) ?: continue
-                val addedAt = book.addedAt
-                if (addedAt != null && addedAt < baseline) continue
-                val event = UpdateEvent(
-                    id = "${book.source.name}:${book.id}:${match.type.name}",
-                    bookSource = book.source,
-                    bookId = book.id,
-                    title = book.title,
-                    author = book.author,
-                    reasonType = match.type,
-                    reasonLabel = match.label,
-                    createdAt = now,
-                    seen = false,
-                    dismissed = false,
-                )
-                if (updateRepository.recordIfAbsent(event)) created++
-            }
+        val created = mutableListOf<UpdateEvent>()
+        for (source in enabledSources()) {
+            // Review remediation F5.0: a failed source page throws. A thrown,
+            // partial or cached page is an INCOMPLETE observation (F8.2): the
+            // source is skipped entirely, baseline and scan window untouched.
+            val page = catching { bookRepository.getNewReleases(source, page = 0) }
+                .getOrNull()
+            if (page == null || page.partial || page.fromCache) continue
+            created += scanSource(source, page, follows, prefsSnapshot, seed, now)
         }
-        created += recheckTrackedWorks(now)
-        updatePrefs.edit { it[KEY_UPDATE_BASELINE] = now }
-        return created
+        // scan_seen is pruned by age only (D8); a failed or empty window
+        // never drives pruning.
+        scanSeenDao.pruneOlderThan(now - SCAN_SEEN_RETENTION_MS)
+        return created + recheckTrackedWorks(now)
     }
 
     /**
-     * Bounded availability recheck for tracked works (unified catalogue design
-     * 5.4): at most [MAX_TRACKED_RECHECK_PER_SCAN] works per run, opportunistic
-     * rather than a promise. A found recording emits ONE deduplicated event per
-     * (work, recording) - the deterministic id makes a rescan a no-op and never
-     * floods the feed with history. A failed check is incompleteness, never
-     * unavailability. Recording progress never transfers to a tracked work:
-     * the event points at the new recording, nothing is copied onto it.
+     * One source's page against its own baseline and window (F8.2-F8.4).
+     * Runs only for a COMPLETE success; the per-source baseline is advanced
+     * afterwards, once.
      */
-    private suspend fun recheckTrackedWorks(now: Long): Int {
-        val works = trackedWorkRepository.observeAll().first()
-            .take(MAX_TRACKED_RECHECK_PER_SCAN)
-        var created = 0
+    private suspend fun scanSource(
+        source: BookSource,
+        page: org.readaloud.app.domain.model.SourcePage,
+        follows: List<Follow>,
+        prefsSnapshot: Preferences,
+        seed: Long,
+        now: Long,
+    ): List<UpdateEvent> {
+        val precision = addedAtPrecision(source)
+        val baseline = prefsSnapshot[baselineKey(source)] ?: seed
+        val events = mutableListOf<UpdateEvent>()
+
+        when (precision) {
+            AddedAtPrecision.NONE -> {
+                // F8.4/M45: no addedAt to compare - the recorded window is the
+                // de-dup record. An empty window means this source has never
+                // completed a scan: record the window and emit nothing - the
+                // feed must not fill up with the page's history, and a follow
+                // created after this scan never backfills it.
+                val seen = scanSeenDao.allFor(source.name).mapTo(mutableSetOf()) { it.bookId }
+                if (seen.isNotEmpty()) {
+                    for (book in page.books) {
+                        if (book.id in seen) continue
+                        val match = matchReason(book, follows) ?: continue
+                        record(buildEvent(book, match, now), events)
+                    }
+                }
+                scanSeenDao.insertIfAbsent(
+                    page.books.map { ScanSeenEntity(source.name, it.id, now) },
+                )
+            }
+            AddedAtPrecision.FULL, AddedAtPrecision.DAY -> {
+                if (baseline == null) {
+                    // First completed scan of this source: flood suppression.
+                } else {
+                    // Day-precision sources compare against the START of the
+                    // baseline's day in their own zone (F8.3/H24); full-
+                    // precision sources use the baseline itself.
+                    val windowStart = when (precision) {
+                        AddedAtPrecision.DAY -> startOfDay(baseline, zoneId(source))
+                        else -> baseline
+                    }
+                    for (book in page.books) {
+                        val addedAt = book.addedAt
+                        // A card without a parseable date cannot be proven old
+                        // - it stays a candidate and the event id dedupes it.
+                        if (addedAt != null && addedAt < windowStart) continue
+                        val match = matchReason(book, follows) ?: continue
+                        record(buildEvent(book, match, now), events)
+                    }
+                }
+            }
+        }
+        updatePrefs.edit { it[baselineKey(source)] = now }
+        return events
+    }
+
+    private fun buildEvent(book: Book, match: Match, now: Long) = UpdateEvent(
+        id = "${book.source.name}:${book.id}:${match.type.name}",
+        bookSource = book.source,
+        bookId = book.id,
+        title = book.title,
+        author = book.author,
+        reasonType = match.type,
+        reasonLabel = match.label,
+        createdAt = now,
+        seen = false,
+        dismissed = false,
+    )
+
+    /**
+     * Idempotent recording (plan Task 15.3): an event only counts as created
+     * when the store did not have it yet - a rescan never duplicates one or
+     * resets its seen/dismissed state.
+     */
+    private suspend fun record(event: UpdateEvent, into: MutableList<UpdateEvent>) {
+        if (updateRepository.recordIfAbsent(event)) into += event
+    }
+
+    /**
+     * Bounded availability recheck for tracked works (unified catalogue
+     * design 5.4, review remediation F8.7): the next batch comes from
+     * [TrackedWorkRepository.nextForRecheck], so successive scans rotate
+     * through the tracked list instead of rechecking the newest tracks. The
+     * batch's `last_checked_at` advances only when the check was COMPLETE:
+     * a thrown search, or outcomes containing FAILED or TIMED_OUT, leave the
+     * timestamp alone so the work is rechecked first next scan. A found
+     * recording emits ONE deduplicated event per (work, recording) - the
+     * deterministic id makes a rescan a no-op and never floods the feed with
+     * history. Matching is the shared title+author [WorkIdentity] rule (M44).
+     */
+    private suspend fun recheckTrackedWorks(now: Long): List<UpdateEvent> {
+        val works = trackedWorkRepository.nextForRecheck(MAX_TRACKED_RECHECK_PER_SCAN)
+        val created = mutableListOf<UpdateEvent>()
         for (work in works) {
             val results = catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = work.title),
                 )
-            }.getOrNull() ?: continue // failed check: skip, never "unavailable"
+            }.getOrNull()
+            // A thrown check is incompleteness: skip, never "unavailable".
+            if (results == null) continue
             for (book in results.books) {
-                if (normalizeTitle(book.title) != normalizeTitle(work.title)) continue
-                val event = UpdateEvent(
-                    id = "AVAIL:${work.workKey}:${book.source.name}:${book.id}",
-                    bookSource = book.source,
-                    bookId = book.id,
-                    title = book.title,
-                    author = book.author,
-                    reasonType = FollowEntityType.AVAILABILITY_FOUND,
-                    reasonLabel = work.title,
-                    createdAt = now,
-                    seen = false,
-                    dismissed = false,
+                if (!WorkIdentity.matches(work.title, work.author, book.title, book.author)) {
+                    continue
+                }
+                record(
+                    UpdateEvent(
+                        id = "AVAIL:${work.workKey}:${book.source.name}:${book.id}",
+                        bookSource = book.source,
+                        bookId = book.id,
+                        title = book.title,
+                        author = book.author,
+                        reasonType = FollowEntityType.AVAILABILITY_FOUND,
+                        reasonLabel = work.title,
+                        createdAt = now,
+                        seen = false,
+                        dismissed = false,
+                    ),
+                    created,
                 )
-                if (updateRepository.recordIfAbsent(event)) created++
             }
-            trackedWorkRepository.recordCheck(work.workKey, now)
+            if (results.outcomes.none {
+                    it.status == org.readaloud.app.domain.model.SourceStatus.FAILED ||
+                        it.status == org.readaloud.app.domain.model.SourceStatus.TIMED_OUT
+                }
+            ) {
+                trackedWorkRepository.recordCheck(work.workKey, now)
+            }
         }
         return created
     }
-
-    private fun normalizeTitle(title: String): String =
-        title.lowercase().trim().replace(Regex("\\s+"), " ")
 
     /**
      * Scan scope follows the user's source enablement (unified catalogue
@@ -146,11 +255,42 @@ class UpdateScanner @Inject constructor(
             settingsRepository.settings.first(),
         )
 
+    /**
+     * Per-source `addedAt` precision (F8.3/H24). Knigavuhe prints dates
+     * without a time (parsed at midnight Europe/Moscow, see
+     * `KnigavuheScraper.parseRussianDate`); Internet Archive maps date-only
+     * stamps to midnight UTC. ABS server cards carry full timestamps;
+     * LibriVox and akniga expose no addition date at all (F8.4).
+     */
+    private enum class AddedAtPrecision { NONE, DAY, FULL }
+
+    private fun addedAtPrecision(source: BookSource): AddedAtPrecision = when (source) {
+        BookSource.LIBRIVOX, BookSource.AKNINGA -> AddedAtPrecision.NONE
+        BookSource.KNIGAVUHE, BookSource.INTERNET_ARCHIVE -> AddedAtPrecision.DAY
+        BookSource.ABS_SERVER -> AddedAtPrecision.FULL
+    }
+
+    private fun zoneId(source: BookSource): ZoneId = when (source) {
+        BookSource.KNIGAVUHE -> ZoneId.of("Europe/Moscow")
+        else -> ZoneOffset.UTC
+    }
+
+    private fun startOfDay(epochMillis: Long, zone: ZoneId): Long =
+        Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
+            .atStartOfDay(zone).toInstant().toEpochMilli()
+
     private data class Match(val type: FollowEntityType, val label: String)
 
     private companion object {
         /** Bounded per scan: rechecks are opportunistic, not exhaustive. */
         const val MAX_TRACKED_RECHECK_PER_SCAN = 10
+
+        /**
+         * scan_seen retention (F8.4/D8): rows leave by age alone. Longer than
+         * the longest plausible catalogue-page residence, shorter than a
+         * year of accumulation.
+         */
+        const val SCAN_SEEN_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
     }
 
     private fun matchReason(book: Book, follows: List<Follow>): Match? {
