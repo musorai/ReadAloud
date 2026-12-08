@@ -395,6 +395,7 @@ class FakeDownloadRepository : DownloadRepository {
 
 class FakeSettingsRepository : SettingsRepository {
     val state = MutableStateFlow(AppSettings())
+    var lastDigestAt: Long? = null
 
     override val settings: Flow<AppSettings> = state
 
@@ -488,6 +489,12 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {
         state.update { it.copy(updateDigest = digest) }
+    }
+
+    override suspend fun lastDigestAt(): Long? = lastDigestAt
+
+    override suspend fun setLastDigestAt(epochMs: Long) {
+        lastDigestAt = epochMs
     }
 }
 

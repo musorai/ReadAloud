@@ -258,6 +258,8 @@
     <string name="settings_digest_daily">Ежедневно</string>
     <string name="settings_digest_weekly">Еженедельно</string>
     <string name="settings_digest">Сводка</string>
+    <string name="settings_notifications_permission_hint">Уведомления для этого приложения отключены в настройках системы. Разрешите их там, чтобы узнавать о новых обновлениях.</string>
+    <string name="settings_notifications_open_settings">Открыть настройки системы</string>
     <plurals name="notification_updates_count">
         <item quantity="one">%1$d новое обновление</item>
         <item quantity="few">%1$d новых обновления</item>

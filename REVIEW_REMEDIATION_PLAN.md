@@ -586,6 +586,8 @@ decision, 7 December 2026).
    - M22: "Both" passes a copy-after flag through the download chain; the
      worker that finds no next chapter enqueues the copy, which uploads the
      device files (A12).
+   - Upload only the visible listing (`ChapterDao.getVisibleChapters`,
+     F2's `chapters.is_stale`), never stale downloaded rows.
    - A pre-upload lookup reports "already on your server". It is
      mandatory: on ABS 2.38 a duplicate upload returns 200 and appends the
      files to the existing item (no 409), and two files with the same name

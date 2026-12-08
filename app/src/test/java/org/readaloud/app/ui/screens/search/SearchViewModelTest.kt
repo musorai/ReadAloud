@@ -5,6 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -128,6 +129,8 @@ class SearchViewModelTest {
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = error("unused")
         override suspend fun setMutedUpdateTypes(types: List<String>) = error("unused")
         override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) = error("unused")
+        override suspend fun lastDigestAt(): Long? = error("unused")
+        override suspend fun setLastDigestAt(epochMs: Long) = error("unused")
     }
 
     private class FakeSavedSearchRepository : SavedSearchRepository {
@@ -173,6 +176,17 @@ class SearchViewModelTest {
         /** The next search suspends forever - drives the cancellation test. */
         var hangNextSearch = false
 
+        /**
+         * A held search resumes only when the gate completes (F7 re-check):
+         * the stale-result test needs the old call to FINISH after its job
+         * was replaced, which `awaitCancellation` can never do.
+         */
+        private var heldSearchGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+        fun releaseHeldSearch() {
+            heldSearchGate?.complete(Unit)
+        }
+
         /** Pages for text queries and browse feeds, served in order. */
         val textPages = ArrayDeque<DiscoveryResults>()
         val browsePages = ArrayDeque<DiscoveryResults>()
@@ -181,7 +195,9 @@ class SearchViewModelTest {
             searchCalls.add(query)
             if (hangNextSearch) {
                 hangNextSearch = false
-                awaitCancellation()
+                val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+                heldSearchGate = gate
+                gate.await()
             }
             return if (query.text.isNotBlank()) {
                 textPages.removeFirstOrNull()
@@ -200,12 +216,30 @@ class SearchViewModelTest {
         /** The next expand suspends forever - drives the cancellation test. */
         var hangNext = false
 
+        /**
+         * When set, expand() parks on this gate before returning; opening it
+         * lets the run finish (F7 re-check: the expansion-race test needs a
+         * tap-time run still in flight when the page-0 refresh fires).
+         */
+        var gate: MutableStateFlow<Boolean>? = null
+
+        /** Expand calls that ended in cancellation instead of a result. */
+        val cancelledCalls = mutableListOf<DiscoveryQuery>()
+
         override suspend fun expand(
             query: DiscoveryQuery,
             available: DiscoveryResults,
             confirmedPrivateScope: Boolean,
         ): ExpandedDiscoveryResults {
             calls.add(query)
+            gate?.let { g ->
+                try {
+                    g.first { it }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    cancelledCalls.add(query)
+                    throw e
+                }
+            }
             if (hangNext) {
                 hangNext = false
                 awaitCancellation()
@@ -623,6 +657,201 @@ class SearchViewModelTest {
         assertEquals(
             listOf("Drama"),
             discoveryRepository.searchCalls.last().genres,
+        )
+    }
+
+    // --- F7 re-check (a): an Expand tap during a page-0 load cannot race ---
+
+    /**
+     * The tap-time expansion is still in flight when the page-0 load it was
+     * waiting for lands. The refresh must REPLACE it (cancel, then rerun):
+     * pre-fix both expansions ran concurrently over the same text.
+     */
+    @Test
+    fun expandTapDuringPage0LoadIsReplacedByTheRefreshNotRaced() = runTest {
+        viewModel = createViewModel()
+        settingsRepository.state.value =
+            settingsRepository.state.value.copy(expansionDisclosureAccepted = true)
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // The page-0 load for "slow" parks on a gate, in flight.
+        discoveryRepository.hangNextSearch = true
+        viewModel.onQueryChanged("slow")
+        testScheduler.advanceUntilIdle()
+
+        // Expand tapped mid-load: the tap-time expansion starts and parks.
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        expandedDiscoveryRepository.gate = MutableStateFlow(false)
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, expandedDiscoveryRepository.calls.size)
+        assertTrue(viewModel.uiState.value.expandedLoading)
+
+        // The load lands with results for the same text; the refresh hands
+        // the expansion over: the parked tap-time run is cancelled first,
+        // and the refresh's own run parks on the still-closed gate.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        discoveryRepository.releaseHeldSearch()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "the tap-time expansion was cancelled, not left running",
+            1,
+            expandedDiscoveryRepository.cancelledCalls.size,
+        )
+        // Open the gate: the refresh's expansion completes with the works.
+        expandedDiscoveryRepository.gate?.value = true
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, expandedDiscoveryRepository.calls.size)
+        assertEquals(
+            listOf(work("OL1").workKey),
+            viewModel.uiState.value.expandedWorks.map { it.workKey },
+        )
+        assertFalse(viewModel.uiState.value.expandedLoading)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    // --- F7 re-check (c): the stale expectedText abort ---
+
+    /**
+     * The query moves on while the one-time disclosure dialog is open.
+     * Accepting the stale dialog must abort the run for the OLD text:
+     * nothing expands, no mode flip, no loading flag.
+     */
+    @Test
+    fun disclosureAcceptAfterQueryChangeAbortsTheStaleExpansion() = runTest {
+        viewModel = createViewModel()
+        // The fake defaults to an accepted disclosure; the disclosure path
+        // needs the one-time gate still closed.
+        settingsRepository.state.value =
+            settingsRepository.state.value.copy(expansionDisclosureAccepted = false)
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("first")
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showExpansionDisclosure)
+        assertEquals(0, expandedDiscoveryRepository.calls.size)
+
+        // The query changes while the dialog is open (the dialog itself
+        // stays up - only the expansion is stale).
+        viewModel.onQueryChanged("second")
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b2"))))
+        testScheduler.advanceUntilIdle()
+        assertEquals("second", viewModel.uiState.value.query)
+
+        viewModel.onExpansionDisclosureAccept()
+        testScheduler.advanceUntilIdle()
+        assertEquals("no expansion ran for the stale text", 0, expandedDiscoveryRepository.calls.size)
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        assertFalse(viewModel.uiState.value.expandedLoading)
+        assertFalse(viewModel.uiState.value.showExpansionDisclosure)
+    }
+
+    /** Same abort through the personal-scope confirmation dialog. */
+    @Test
+    fun scopeConfirmAfterQueryChangeAbortsTheStaleExpansion() = runTest {
+        viewModel = createViewModel()
+        // A personal-only scope: the single ABS server.
+        settingsRepository.state.value = settingsRepository.state.value.copy(
+            expansionDisclosureAccepted = true,
+            enabledSources = listOf("ABS_SERVER"),
+            absUrl = "http://server.local",
+        )
+        testScheduler.advanceUntilIdle()
+
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("first")
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.showPrivateScopeConfirm)
+        assertEquals(0, expandedDiscoveryRepository.calls.size)
+
+        viewModel.onQueryChanged("second")
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b2"))))
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onPrivateScopeConfirm()
+        testScheduler.advanceUntilIdle()
+        assertEquals("no expansion ran for the stale text", 0, expandedDiscoveryRepository.calls.size)
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertFalse(viewModel.uiState.value.expandedLoading)
+        assertFalse(viewModel.uiState.value.showPrivateScopeConfirm)
+    }
+
+    // --- F7.11: stale results dropped; the browse sort across pages ---
+
+    /**
+     * A replaced search's call completes only after its job is gone - and
+     * even then nothing lands: the released stale result never overwrites
+     * the newer lane, and the unwind leaves no flag behind.
+     */
+    @Test
+    fun releasedStaleSearchResultNeverLands() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // The "first" search parks on a gate, in flight.
+        discoveryRepository.hangNextSearch = true
+        viewModel.onQueryChanged("first")
+        testScheduler.advanceUntilIdle()
+
+        // The newer query replaces it and lands its own result.
+        viewModel.onQueryChanged("second")
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b-second"))))
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("b-second"), viewModel.uiState.value.books.map { it.id })
+
+        // The stale call is released afterwards: no stale book, no Error,
+        // no stuck flag.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b-first"))))
+        discoveryRepository.releaseHeldSearch()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "the stale result never overwrites the newer lane",
+            listOf("b-second"),
+            viewModel.uiState.value.books.map { it.id },
+        )
+        assertNull(viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertFalse(viewModel.uiState.value.isLoadingMore)
+    }
+
+    /**
+     * The persisted browse sort (TITLE) applies over the MERGED pages: the
+     * appended page re-sorts with page 0, so the display order is title-
+     * sorted across both pages, not page-major.
+     */
+    @Test
+    fun titleSortAppliesAcrossAppendedPages() = runTest {
+        viewModel = createViewModel()
+        settingsRepository.state.value =
+            settingsRepository.state.value.copy(browseSort = BrowseSort.TITLE)
+        testScheduler.advanceUntilIdle()
+
+        // Page 0 then page 1, titles deliberately out of order across pages.
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(books = listOf(book("m"), book("a")), hasMore = true),
+        )
+        viewModel.onQueryChanged("")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+        assertEquals(listOf("a", "m"), viewModel.uiState.value.displayBooks().map { it.id })
+
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(books = listOf(book("z"), book("b")), hasMore = false),
+        )
+        viewModel.onListViewportChanged(lastVisibleIndex = 4, totalItemsCount = 4)
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "the merged pages sort by title across page boundaries",
+            listOf("a", "b", "m", "z"),
+            viewModel.uiState.value.displayBooks().map { it.id },
         )
     }
 }

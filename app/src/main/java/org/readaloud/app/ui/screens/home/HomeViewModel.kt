@@ -118,6 +118,32 @@ class HomeViewModel @Inject constructor(
      */
     private val pinnedRetryJobs = mutableMapOf<String, Job>()
 
+    // --- Session state the init-time collectors touch (F7 re-check) ---
+    // Every field below is declared BEFORE `init`: with Dispatchers.Main.immediate
+    // a collector launched during construction can run its first emission
+    // synchronously, and an initializer that came later in the file would then
+    // reset the field after the collector wrote it (a lost job reference, a
+    // zeroed generation guard).
+
+    /** The pinned lanes as last observed; Retry looks its lane up here. */
+    private var lastPinned: List<SavedSearch> = emptyList()
+
+    /** One rebuild job for the pinned lanes, cancelled by the next rebuild. */
+    private var pinnedJob: Job? = null
+
+    /** Follows of the SERIES kind on sources with entity listings. */
+    private var lastSeriesFollows: List<Follow> = emptyList()
+
+    /** Feed change markers: re-run only when the inputs really changed (H21). */
+    private var lastFeedSources: List<BookSource>? = null
+    private var lastFeedUrl: String? = null
+    private var lastFeedLanguages: List<String>? = null
+    private var lastExploreSources: List<BookSource>? = null
+    private var feedJob: Job? = null
+    private var exploreJob: Job? = null
+    private var feedGeneration = 0L
+    private var exploreGeneration = 0L
+
     init {
         viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
@@ -194,9 +220,6 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
-
-    private var lastPinned: List<SavedSearch> = emptyList()
-    private var pinnedJob: Job? = null
 
     private fun rebuildPinnedShelves(pinned: List<SavedSearch>) {
         pinnedJob?.cancel()
@@ -287,8 +310,6 @@ class HomeViewModel @Inject constructor(
         pinnedRetryJobs.remove(id)?.cancel()
         pinnedRetryJobs[id] = viewModelScope.launch { runPinnedSearch(pinned) }
     }
-
-    private var lastSeriesFollows: List<Follow> = emptyList()
 
     /** Rebuilds the series lane from the current follows and local state. */
     private suspend fun rebuildSeriesLane() {
@@ -398,15 +419,6 @@ class HomeViewModel @Inject constructor(
             rebuildSeriesLane()
         }
     }
-
-    private var lastFeedSources: List<BookSource>? = null
-    private var lastFeedUrl: String? = null
-    private var lastFeedLanguages: List<String>? = null
-    private var lastExploreSources: List<BookSource>? = null
-    private var feedJob: Job? = null
-    private var exploreJob: Job? = null
-    private var feedGeneration = 0L
-    private var exploreGeneration = 0L
 
     /**
      * (Re)loads the federated feed. A newer request supersedes an in-flight
