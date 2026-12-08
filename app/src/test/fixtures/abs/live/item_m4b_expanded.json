@@ -1,0 +1,225 @@
+{
+  "_status": 200,
+  "id": "cffe89d9-f11b-474e-a0e1-ad48c790afd5",
+  "ino": "31",
+  "oldLibraryItemId": null,
+  "libraryId": "a62d9cb6-621d-4446-b203-086e10da6078",
+  "folderId": "7271ea9a-e197-4426-a228-6cade0844cb7",
+  "path": "/audiobooks/Elin Brand/Chaptered Book",
+  "relPath": "Elin Brand/Chaptered Book",
+  "isFile": false,
+  "mtimeMs": 1796714946948,
+  "ctimeMs": 1796714946948,
+  "birthtimeMs": 1796714937112,
+  "addedAt": 1796714957475,
+  "updatedAt": 1796714957475,
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "43df90cb-cca2-4886-bc9b-fbacbe1888be",
+    "metadata": {
+      "title": "Chaptered Book",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "38bd4df4-b95f-4994-8782-07ab65403713",
+          "name": "Elin Brand"
+        }
+      ],
+      "narrators": [],
+      "series": [],
+      "genres": [],
+      "publishedYear": null,
+      "publishedDate": null,
+      "publisher": null,
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": null,
+      "explicit": false,
+      "abridged": false,
+      "titleIgnorePrefix": "Chaptered Book",
+      "authorName": "Elin Brand",
+      "authorNameLF": "Brand, Elin",
+      "narratorName": "",
+      "seriesName": "",
+      "descriptionPlain": null
+    },
+    "coverPath": null,
+    "tags": [],
+    "numTracks": 1,
+    "numAudioFiles": 1,
+    "numChapters": 3,
+    "duration": 24,
+    "size": 149786,
+    "libraryItemId": "cffe89d9-f11b-474e-a0e1-ad48c790afd5",
+    "audioFiles": [
+      {
+        "index": 1,
+        "ino": "41",
+        "metadata": {
+          "filename": "Chaptered Book.m4b",
+          "ext": ".m4b",
+          "path": "/audiobooks/Elin Brand/Chaptered Book/Chaptered Book.m4b",
+          "relPath": "Chaptered Book.m4b",
+          "size": 149786,
+          "mtimeMs": 1796714947046,
+          "ctimeMs": 1796714947046,
+          "birthtimeMs": 1796714946948
+        },
+        "addedAt": 1796714957474,
+        "updatedAt": 1796714957474,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": null,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "QuickTime / MOV",
+        "duration": 24,
+        "bitRate": 47963,
+        "language": "und",
+        "codec": "aac",
+        "timeBase": "1/44100",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [
+          {
+            "start": 0,
+            "end": 8,
+            "title": "Part One",
+            "id": 0
+          },
+          {
+            "start": 8,
+            "end": 16,
+            "title": "Part Two",
+            "id": 1
+          },
+          {
+            "start": 16,
+            "end": 24,
+            "title": "Part Three",
+            "id": 2
+          }
+        ],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Elin Brand",
+          "tagTitle": "Chaptered Book",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mp4"
+      }
+    ],
+    "chapters": [
+      {
+        "start": 0,
+        "end": 8,
+        "title": "Part One",
+        "id": 0
+      },
+      {
+        "start": 8,
+        "end": 16,
+        "title": "Part Two",
+        "id": 1
+      },
+      {
+        "start": 16,
+        "end": 24,
+        "title": "Part Three",
+        "id": 2
+      }
+    ],
+    "ebookFile": null,
+    "tracks": [
+      {
+        "index": 1,
+        "ino": "41",
+        "metadata": {
+          "filename": "Chaptered Book.m4b",
+          "ext": ".m4b",
+          "path": "/audiobooks/Elin Brand/Chaptered Book/Chaptered Book.m4b",
+          "relPath": "Chaptered Book.m4b",
+          "size": 149786,
+          "mtimeMs": 1796714947046,
+          "ctimeMs": 1796714947046,
+          "birthtimeMs": 1796714946948
+        },
+        "addedAt": 1796714957474,
+        "updatedAt": 1796714957474,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": null,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "QuickTime / MOV",
+        "duration": 24,
+        "bitRate": 47963,
+        "language": "und",
+        "codec": "aac",
+        "timeBase": "1/44100",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [
+          {
+            "start": 0,
+            "end": 8,
+            "title": "Part One",
+            "id": 0
+          },
+          {
+            "start": 8,
+            "end": 16,
+            "title": "Part Two",
+            "id": 1
+          },
+          {
+            "start": 16,
+            "end": 24,
+            "title": "Part Three",
+            "id": 2
+          }
+        ],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Elin Brand",
+          "tagTitle": "Chaptered Book",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mp4",
+        "title": "Chaptered Book.m4b",
+        "startOffset": 0,
+        "contentUrl": "/api/items/cffe89d9-f11b-474e-a0e1-ad48c790afd5/file/41"
+      }
+    ]
+  },
+  "numFiles": 1,
+  "size": 149786,
+  "lastScan": 1796714957475,
+  "scanVersion": "2.38.0",
+  "libraryFiles": [
+    {
+      "ino": "41",
+      "metadata": {
+        "filename": "Chaptered Book.m4b",
+        "ext": ".m4b",
+        "path": "/audiobooks/Elin Brand/Chaptered Book/Chaptered Book.m4b",
+        "relPath": "Chaptered Book.m4b",
+        "size": 149786,
+        "mtimeMs": 1796714947046,
+        "ctimeMs": 1796714947046,
+        "birthtimeMs": 1796714946948
+      },
+      "isSupplementary": null,
+      "addedAt": 1796714957279,
+      "updatedAt": 1796714957279,
+      "fileType": "audio"
+    }
+  ]
+}
