@@ -710,4 +710,160 @@ class HomeViewModelTest {
         assertTrue(entitySearchRepository.booksForCalls.none { it.source == BookSource.AKNINGA })
         assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
     }
+
+    @Test
+    fun followFlowAThenBThenAPlansFromFreshCacheAWithoutStickingOnLoading() = runTest {
+        // F8.5 review round (new MAJOR): follows A -> B -> A. The A cache is
+        // still fresh when the flow returns to A, so the refresh plans from
+        // it and CANCELS the in-flight B fetch - the lane must not stick on
+        // loading with neither identity planned.
+        seedSeriesLane()
+        entitySearchRepository.seriesBooks = entitySearchRepository.seriesBooks + (
+            BookSource.ABS_SERVER to listOf(
+                Book("abs1", BookSource.ABS_SERVER, "Abs Book", "Author", seriesPosition = "1."),
+            )
+        )
+        entitySearchRepository.supported = entitySearchRepository.supported + BookSource.ABS_SERVER
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        // A: the KNIGAVUHE follow loads (own + persisted partner).
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+
+        // B: the flow moves to an ABS series whose fetch hangs in flight.
+        entitySearchRepository.hangSources = setOf(BookSource.ABS_SERVER)
+        followRepository.follows.value = listOf(
+            Follow(
+                id = "SERIES:ABS_SERVER:abs1",
+                type = FollowEntityType.SERIES,
+                source = BookSource.ABS_SERVER,
+                externalId = "abs1",
+                displayName = "Abs Cycle",
+                followedAt = 1L,
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+        val absCallsWhileHanging = entitySearchRepository.booksForCalls
+            .count { it.source == BookSource.ABS_SERVER }
+        assertEquals(1, absCallsWhileHanging)
+
+        // Back to A BEFORE B's fetch lands: A's cache is fresh - the replan
+        // cancels B and clears the loading state with A's row.
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.continueSeriesLoading)
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+
+        // B's in-flight fetch was superseded, not completed or re-run.
+        assertEquals(
+            absCallsWhileHanging,
+            entitySearchRepository.booksForCalls.count { it.source == BookSource.ABS_SERVER },
+        )
+    }
+
+    @Test
+    fun aFailingFollowHidesOnlyItsOwnRowAndIsRefetched() = runTest {
+        // F8.5 review round (minor 1): one failing follow must not hide the
+        // successful candidates - the served follow still plans, the failed
+        // lane keeps the error/Retry affordance, and nothing (not even the
+        // partial set) is cached, so the failed follow is refetched.
+        seedSeriesLane()
+        entitySearchRepository.throwSources = setOf(BookSource.AKNINGA)
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow(), kvAknigaFollow())
+        testScheduler.advanceUntilIdle()
+
+        // The successful KNIGAVUHE follow plans (minor 1: one failing follow
+        // must not hide the served rows); the failed AKNINGA listing is not
+        // cached, so it is refetched on the next rebuild. The shelf state is
+        // SUCCESS while rows exist - the failed follow's refetch is the
+        // Retry affordance (per-follow error surfaces stay out of scope).
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+        assertFalse(viewModel.uiState.value.continueSeriesError)
+        // Three calls: the KV own listing, the KV follow's partner page and
+        // the AKNINGA follow's own page (all AKNINGA-sourced calls throw).
+        val kvCalls = entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE }
+        val akCalls = entitySearchRepository.booksForCalls.count { it.source == BookSource.AKNINGA }
+        assertEquals(1, kvCalls)
+        assertEquals(2, akCalls)
+
+        // A plan-input change with NO cache plans nothing extra (no refetch
+        // loop), and a re-emission refetches BOTH follows.
+        playbackRepository.positionsState.value = listOf(
+            PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 1_000, 1L),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(3, entitySearchRepository.booksForCalls.size)
+
+        followRepository.follows.value = emptyList()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow(), kvAknigaFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "the failed follow is refetched (nothing was cached)",
+            6,
+            entitySearchRepository.booksForCalls.size,
+        )
+        assertEquals(2, entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE })
+    }
+
+    private fun kvAknigaFollow() = Follow(
+        id = "SERIES:AKNINGA:himerolog",
+        type = FollowEntityType.SERIES,
+        source = BookSource.AKNINGA,
+        externalId = "himerolog",
+        displayName = "Химеролог",
+        followedAt = 1L,
+    )
+
+    @Test
+    fun theTtlPathNeverCancelsARunningSameIdentityFetch() = runTest {
+        // F8.5 review round (minor 2): with a lapsed cache, the collector's
+        // TTL refresh starts the refetch - and a SECOND TTL firing while that
+        // same-identity fetch is still running must return instead of
+        // cancelling it.
+        seedSeriesLane()
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size) // own + partner
+
+        viewModel.nowMs = { System.currentTimeMillis() + 11 * 60_000 }
+        entitySearchRepository.hangSources = setOf(BookSource.KNIGAVUHE)
+        playbackRepository.positionsState.value = listOf(
+            PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 1_000, 1L),
+        )
+        testScheduler.advanceUntilIdle() // the lapsed-TTL refetch hangs on KNIGAVUHE
+        val kvCallsWhileHanging = entitySearchRepository.booksForCalls
+            .count { it.source == BookSource.KNIGAVUHE }
+
+        // Another plan-input change fires the TTL path again: the running
+        // same-identity fetch must not be cancelled or duplicated.
+        playbackRepository.positionsState.value = listOf(
+            PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 2_000, 2L),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            kvCallsWhileHanging,
+            entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE },
+        )
+
+        // The Retry supersedes the hung fetch and lands the row (the probe
+        // positions are cleared first: an unfinished current book would
+        // suppress its series, which is the planner's own rule).
+        entitySearchRepository.hangSources = emptySet()
+        playbackRepository.positionsState.value = emptyList()
+        viewModel.onRetrySeriesLane()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            3,
+            entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE },
+        )
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
 }

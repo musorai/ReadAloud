@@ -167,7 +167,7 @@ class SeriesCrossResolver @Inject constructor(
             // page. A verified non-match (cached); anything else is a
             // failure the next rebuild retries.
             if (t is org.readaloud.app.data.remote.akniga.AknigaHttpClient.AknigaHttpException &&
-                t.message?.startsWith("HTTP 404") == true
+                t.code == 404
             ) {
                 null
             } else {

@@ -69,7 +69,14 @@ class SeriesAbsE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // F8.5 review round: the reset runs BEFORE the activity launches (order
+    // 1 vs 2), so the fresh HomeViewModel fetches THIS test's state instead
+    // of the previous test's (a same-identity seed would otherwise be
+    // deduped by the follows StateFlow and planned from a stale cache).
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var server: MockWebServer
@@ -77,7 +84,6 @@ class SeriesAbsE2ETest {
 
     @Before
     fun setup() {
-        FakeHolder.reset()
         server = MockWebServer()
         server.start()
         db = Room.inMemoryDatabaseBuilder(

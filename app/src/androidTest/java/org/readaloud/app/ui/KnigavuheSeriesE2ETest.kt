@@ -50,7 +50,14 @@ class KnigavuheSeriesE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // F8.5 review round: the reset runs BEFORE the activity launches (order
+    // 1 vs 2), so the fresh HomeViewModel fetches THIS test's state instead
+    // of the previous test's (a same-identity seed would otherwise be
+    // deduped by the follows StateFlow and planned from a stale cache).
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -70,7 +77,6 @@ class KnigavuheSeriesE2ETest {
 
     @Before
     fun setup() {
-        FakeHolder.reset()
     }
 
     /** Seeds the follow with the partner already resolved (persisted state). */
@@ -147,13 +153,11 @@ class KnigavuheSeriesE2ETest {
         seedSeriesBooks(ownFinished = true, partnerLabelled = true)
         seedFollowWithPartner()
 
-        // The home screen first, then the lane: in a multi-class batch the
-        // activity launch overlaps the previous tests' teardowns, and the
-        // lane's first fetch can land well after the screen is up - every
-        // wait here is generous and anchored to stable content.
-        composeRule.awaitTag("nav.home", timeoutMs = 8000)
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES", timeoutMs = 20000)
-        composeRule.waitUntil(timeoutMillis = 20000) {
+        // The reset rule (order 1) now reseeds BEFORE the activity launches,
+        // so the lane loads this test's state deterministically - the batch
+        // timeout bumps are reverted (e6753c8).
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
+        composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
