@@ -186,12 +186,15 @@ class SearchAbsE2ETest {
         // books. The /search endpoint returns the entity-grouped envelope
         // {book:[{libraryItem}],...}, not the items {results} envelope; the old
         // single-path parse returned zero books for every query.
+        // The delegate is wired BEFORE the settings change (the established
+        // pattern in this file): the enablement change re-runs the browse
+        // immediately, and it must reach the MockWebServer-backed repository.
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
-        FakeHolder.bookRepository.absDelegate = configuredRepo()
         // A path-based dispatcher is robust against how many browse/search requests
         // the UI fires and in what order: any /search gets the entity-grouped
         // envelope, any /items gets the browse envelope. A fixed enqueue queue let a
@@ -208,7 +211,12 @@ class SearchAbsE2ETest {
             }
         }
         goToSearch()
-        // Browse renders from the items envelope.
+        // Browse renders from the items envelope. The fetch is async, so
+        // wait for the row like the sibling tests do, then assert the text.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li0")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Server Browse Book").assertExists()
 
         composeRule.onNodeWithTag(SearchTags.OPEN).performClick()

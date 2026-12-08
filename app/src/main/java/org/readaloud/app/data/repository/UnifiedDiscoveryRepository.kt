@@ -11,15 +11,16 @@ import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.DurationFacet
-import org.readaloud.app.domain.model.ListeningFacet
+import org.readaloud.app.domain.model.EntitySearchFailure
 import org.readaloud.app.domain.model.LanguageTags
+import org.readaloud.app.domain.model.ListeningFacet
 import org.readaloud.app.domain.model.NarrationType
+import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourceOutcome
@@ -83,19 +84,33 @@ class UnifiedDiscoveryRepository @Inject constructor(
             return DiscoveryResults()
         }
 
-        val fetches = coroutineScope {
-            scoped.map { source ->
+        val (bookFetches, entity) = coroutineScope {
+            val bookDeferrals = scoped.map { source ->
                 async { fetchSource(source, query, settings) }
-            }.awaitAll()
+            }
+            // F7.4 (H19), F7.10 review: entity groups ride page-0 text queries
+            // for every caller that shows them ([DiscoveryQuery.includeEntities];
+            // the view-only focus no longer gates the fetch). The per-source
+            // calls run in PARALLEL under one scope, each with its own bounded
+            // timeout; a slow or hanging entity source can neither delay the
+            // books beyond that bound nor blank the refs of the sources that
+            // already answered. Honest bound: the merged page waits for the
+            // entity fan-out up to ENTITY_TIMEOUT_MS per entity source.
+            val entityDeferred = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
+                async { fetchEntityGroups(query.text.trim(), scoped) }
+            } else {
+                null
+            }
+            bookDeferrals.awaitAll() to entityDeferred?.await()
         }
 
         // Round-robin interleave keeps every source's page visible early and
         // starves none; dedupe preserves the first (highest-ranked) copy.
         val merged = mutableListOf<Book>()
         val seen = mutableSetOf<String>()
-        val maxLength = fetches.maxOfOrNull { it.books.size } ?: 0
+        val maxLength = bookFetches.maxOfOrNull { it.books.size } ?: 0
         for (i in 0 until maxLength) {
-            for (fetch in fetches) {
+            for (fetch in bookFetches) {
                 val book = fetch.books.getOrNull(i) ?: continue
                 val dedupeKey = book.workKey?.takeIf { it.isNotBlank() }
                     ?: "${book.source.name}:${book.id}"
@@ -123,34 +138,39 @@ class UnifiedDiscoveryRepository @Inject constructor(
             else -> filtered // RELEVANCE keeps the merge order
         }
 
-        val entityRefs = fetches.flatMap { it.entityRefs }
+        val entityRefs = entity?.refs.orEmpty()
         val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
         return DiscoveryResults(
             books = sorted,
-            authors = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.AUTHOR }
+            authors = entityRefs.filter { it.kind == EntityPageKind.AUTHOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            series = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.SERIES }
+            series = entityRefs.filter { it.kind == EntityPageKind.SERIES }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            narrators = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.NARRATOR }
+            narrators = entityRefs.filter { it.kind == EntityPageKind.NARRATOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            genres = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.GENRE }
+            genres = entityRefs.filter { it.kind == EntityPageKind.GENRE }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            outcomes = fetches.map { it.outcome },
-            entityFailures = fetches.flatMap { it.entityFailures },
+            outcomes = bookFetches.map { it.outcome },
+            entityFailures = entity?.failures.orEmpty(),
             hasMore = if (textMode) {
                 // Review remediation F5.0: fullPage comes from the page's own
                 // raw fullness, never from books.size >= pageSize.
-                fetches.any { it.fullPage }
+                bookFetches.any { it.fullPage }
             } else {
-                fetches.any { it.books.isNotEmpty() }
+                bookFetches.any { it.books.isNotEmpty() }
             },
             cached = !networkMonitor.isCurrentlyOnline(),
             // F5 review fix 2: cache HITS while online are their own note -
             // the old `cached` flag claimed the device was offline.
-            fromCache = fetches.any { it.fromCache },
+            fromCache = bookFetches.any { it.fromCache },
             // F5 review fix 8: partial pages surface as a coverage note.
-            partialPages = fetches.any { it.partial },
-            coverageNote = coverageNote(fetches, query),
+            partialPages = bookFetches.any { it.partial },
+            // F7.2 (review round 3, major 5): the stateless per-source
+            // continuations the CALLER carries into the next load-more.
+            continuations = bookFetches
+                .filter { it.continuation != null }
+                .associate { it.outcome.source to it.continuation!! },
+            coverageNote = coverageNote(bookFetches, query),
             localFacetCoverage = localActive,
         )
     }
@@ -200,20 +220,69 @@ class UnifiedDiscoveryRepository @Inject constructor(
         return result
     }
 
-    /** One source's slice of the fan-out: books, entity refs, outcome. */
-    private class SourceFetch(
+    /** One source's slice of the fan-out: books, outcome and continuation. */
+    private data class SourceFetch(
         val books: List<Book>,
-        val entityRefs: List<EntityRef>,
-        val entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure>,
         val outcome: SourceOutcome,
         val fullPage: Boolean,
         val fromCache: Boolean = false,
         /** F5 review fix 8: the page knew it was incomplete; the outcome reports it. */
         val partial: Boolean = false,
-        /** Review round 2, major 5: the NEXT SOURCE PAGE the page names (its
-         *  cursor as an int); null when the page names none. */
+        /** F7.2: the NEXT SOURCE PAGE the page names (its cursor as an int);
+         *  null when the page names none. */
         val nextSourcePage: Int? = null,
+        /** F7.2: the stateless continuation string for the caller's cursor
+         *  map (the next page, "" = exhausted, null = failed - start over). */
+        val continuation: String? = null,
     )
+
+    /** The entity fan-out's own slice (F7.4): refs and failures, separate timeout. */
+    private class EntityFetch(
+        val refs: List<EntityRef>,
+        val failures: List<EntitySearchFailure>,
+    )
+
+    /**
+     * The entity fan-out (F7.4, F7.10 review): one bounded, parallel entity
+     * search per source that supports it. Per-source failures and timeouts
+     * are isolated (a source that already answered keeps its refs); a source
+     * without entity search contributes nothing rather than inventing
+     * groups. [catching] wraps the per-source timeout OUTSIDE
+     * `withTimeoutOrNull`, per its KDoc.
+     */
+    private suspend fun fetchEntityGroups(
+        text: String,
+        scoped: List<BookSource>,
+    ): EntityFetch = coroutineScope {
+        val results = scoped.map { source ->
+            async {
+                if (!entitySearchRepository.supports(source)) {
+                    return@async source to (null to emptyList<EntitySearchFailure>())
+                }
+                val entities = catching {
+                    withTimeoutOrNull(ENTITY_TIMEOUT_MS) {
+                        entitySearchRepository.search(text, source)
+                    }
+                }.getOrNull()
+                when {
+                    entities == null ->
+                        source to (null to listOf(EntitySearchFailure(source, "Entity search failed")))
+                    !entities.isEmpty ->
+                        source to (
+                            (
+                                entities.authors + entities.series + entities.narrators +
+                                    entities.genres
+                                ) to entities.failures
+                            )
+                    else -> source to (emptyList<EntityRef>() to entities.failures)
+                }
+            }
+        }.awaitAll()
+        EntityFetch(
+            refs = results.flatMap { it.second.first.orEmpty() },
+            failures = results.flatMap { it.second.second },
+        )
+    }
 
     private suspend fun fetchSource(
         source: BookSource,
@@ -221,26 +290,28 @@ class UnifiedDiscoveryRepository @Inject constructor(
         settings: AppSettings,
     ): SourceFetch {
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
-            SourceFetch(emptyList(), emptyList(), emptyList(), SourceOutcome(source, status, detail), false)
+            SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
         // Review remediation M13: the per-source timeout is raised for
         // Knigavuhe, whose page includes candidate validation (its budget is
         // shared across the query's genres, not multiplied per genre).
         val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
-        // Review round 2, major 5: a load-more page passes the source the
-        // cursor its LAST page returned; a source whose index is exhausted is
-        // skipped without a request.
-        val session = sessionFor(query)
-        val cursorState = session[source]
-        if (query.page > 0 && cursorState?.exhausted == true) {
+        // F7.2 (review round 3, major 5): the source's own cursor from the
+        // caller-carried map. "" = exhausted (skipped without a request);
+        // an ABSENT source failed, timed out or is new on this query - it
+        // starts at its page 0 again.
+        val cursor = query.cursors[source]
+        if (cursor == "") {
+            // Exhausted on a previous page: skipped, and it STAYS exhausted
+            // in the continuation the caller carries forward.
             return SourceFetch(
-                emptyList(), emptyList(), emptyList(),
-                SourceOutcome(source, SourceStatus.OK), false,
+                emptyList(), SourceOutcome(source, SourceStatus.OK), false,
+                continuation = "",
             )
         }
-        val pageOverride = cursorState?.nextPage
+        val usedPage = cursor?.toIntOrNull() ?: 0
         val fetched = withTimeoutOrNull(timeout) {
-            catching { doFetch(source, query, settings, pageOverride) }
+            catching { doFetch(source, query, settings, usedPage) }
         }
         val result = fetched?.fold(
             onSuccess = { it },
@@ -250,78 +321,31 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     // its own per-source outcome - the screen can name it.
                     is org.readaloud.app.data.remote.RateLimitException ->
                         failed(SourceStatus.RATE_LIMITED, "rate limited")
+                    // F5 review fix 11: offline is its own outcome.
                     is org.readaloud.app.domain.model.OfflineException ->
                         failed(SourceStatus.OFFLINE, "offline")
                     else -> failed(SourceStatus.FAILED, t.message ?: "Search failed")
                 }
             },
         ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
-        // Remember where THIS source continues (or ends) for the session.
-        rememberCursor(session, source, query, pageOverride, result)
-        return result
-    }
-
-    // --- Per-source cursor session (review round 2, major 5; F7.2's repository half) ---
-
-    private class CursorState(val nextPage: Int, val exhausted: Boolean)
-
-    private val sessions =
-        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<BookSource, CursorState>>()
-
-    /** One query identity: everything that changes a page's results, page excluded. */
-    private fun sessionKey(query: DiscoveryQuery): String = listOf(
-        query.text.trim().lowercase(),
-        query.genres.sorted().joinToString(","),
-        query.languages.sorted().joinToString(","),
-        query.languagesAll,
-        query.narration,
-        query.duration,
-        query.listening,
-        query.sort,
-        query.pageSize,
-        query.sources.sorted().joinToString(","),
-    ).joinToString("|")
-
-    private fun sessionFor(query: DiscoveryQuery): java.util.concurrent.ConcurrentHashMap<BookSource, CursorState> {
-        val key = sessionKey(query)
-        if (query.page == 0) {
-            // A fresh search opens a new session; stale ones drop out.
-            sessions.entries.removeIf { it.key != key && it.value !== sessions[key] }
-            sessions[key] = java.util.concurrent.ConcurrentHashMap()
+        // F7.2: compute the STATELESS continuation the caller carries forward.
+        // A FAILED/TIMED_OUT/RATE_LIMITED source gets NO continuation: its
+        // next load-more starts at its page 0 again (m4).
+        val continuation = when {
+            result.outcome.status != SourceStatus.OK -> null
+            result.nextSourcePage != null -> result.nextSourcePage.toString()
+            result.fullPage -> (usedPage + 1).toString()
+            else -> "" // the source's index ended for this query
         }
-        return sessions.getOrPut(key) { java.util.concurrent.ConcurrentHashMap() }
-    }
-
-    private fun rememberCursor(
-        session: java.util.concurrent.ConcurrentHashMap<BookSource, CursorState>,
-        source: BookSource,
-        query: DiscoveryQuery,
-        pageOverride: Int?,
-        result: SourceFetch,
-    ) {
-        if (result.outcome.status != SourceStatus.OK) return
-        val usedPage = pageOverride ?: query.page
-        val nextState = when {
-            // Cursor mode: the source names its own next page (Knigavuhe's
-            // over-fetch cursor, IA/LibriVox/akniga page cursors).
-            result.nextSourcePage != null -> CursorState(result.nextSourcePage, exhausted = false)
-            // Page semantics: no cursor but the raw page was full.
-            result.fullPage -> CursorState(usedPage + 1, exhausted = false)
-            // The source's index ended: skip it on later load-more pages.
-            else -> CursorState(usedPage, exhausted = true)
-        }
-        session[source] = nextState
+        return result.copy(continuation = continuation)
     }
 
     private suspend fun doFetch(
         source: BookSource,
         query: DiscoveryQuery,
         settings: AppSettings,
-        pageOverride: Int?,
+        usedPage: Int,
     ): SourceFetch {
-        // The page this source reads: the session's cursor when present,
-        // else the query's page (review round 2, major 5).
-        val usedPage = pageOverride ?: query.page
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
         if (query.genres.isNotEmpty() && query.text.isBlank()) {
@@ -332,8 +356,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
             if (enforced.isEmpty()) {
                 return SourceFetch(
-                    emptyList(), emptyList(), emptyList(),
-                    SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"), false,
+                    emptyList(),
+                    SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"),
+                    false,
                 )
             }
             // Review remediation M13: ONE validation deadline covers every
@@ -350,7 +375,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
             var anyGenreSucceeded = false
             var lastFailure: String? = null
             for (genre in enforced) {
-                val pageResult = try {
+                val page = try {
                     bookRepository.search(
                         SearchQuery(
                             query = "",
@@ -374,17 +399,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     throw t
                 }
                 anyGenreSucceeded = true
-                fullPage = fullPage || pageResult.fullPage
-                partial = partial || pageResult.partial
-                fromCache = fromCache || pageResult.fromCache
-                for (book in pageResult.books) {
+                fullPage = fullPage || page.fullPage
+                partial = partial || page.partial
+                fromCache = fromCache || page.fromCache
+                for (book in page.books) {
                     if (seen.add("${book.source.name}:${book.id}")) books.add(book)
                 }
             }
             return SourceFetch(
                 books = postFilterLanguage(books, query),
-                entityRefs = emptyList(),
-                entityFailures = emptyList(),
                 outcome = when {
                     books.isEmpty() && partial ->
                         SourceOutcome(source, SourceStatus.FAILED, lastFailure ?: "genre pages incomplete")
@@ -415,39 +438,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 ),
             )
         }
-        val books = page.books
         val filtered = if (source == BookSource.INTERNET_ARCHIVE) {
             // IA enforces language natively (639-2 clause); no local post-filter.
-            books
+            page.books
         } else {
-            postFilterLanguage(books, query)
-        }
-
-        // Entity fan-out rides the text query for sources that support it.
-        var entityRefs: List<EntityRef> = emptyList()
-        var entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure> = emptyList()
-        if (text.isNotEmpty() && query.focus != DiscoveryFocus.BOOKS &&
-            entitySearchRepository.supports(source)
-        ) {
-            val entities = catching { entitySearchRepository.search(text, source) }.getOrNull()
-            if (entities != null && !entities.isEmpty) {
-                entityRefs = entities.authors + entities.series + entities.narrators + entities.genres
-            } else if (entities == null) {
-                entityFailures = listOf(
-                    org.readaloud.app.domain.model.EntitySearchFailure(
-                        source,
-                        "Entity search failed",
-                    ),
-                )
-            } else {
-                entityFailures = entities.failures
-            }
+            postFilterLanguage(page.books, query)
         }
 
         return SourceFetch(
             books = filtered,
-            entityRefs = entityRefs,
-            entityFailures = entityFailures,
             // F5 review fix 8: a source's PARTIAL page is an OK outcome that
             // says so - the books on screen are real, the gaps are named.
             outcome = if (page.partial) {
@@ -456,11 +455,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 SourceOutcome(source, SourceStatus.OK)
             },
             // Review remediation F5.0: fullPage is the source page's own
-            // verdict; fromCache flows through for honest caching labels.
+            // verdict, never books.size >= pageSize.
             fullPage = page.fullPage,
             fromCache = page.fromCache,
             partial = page.partial,
-            // Review round 2, major 5: the source's own continuation cursor.
+            // F7.2: the source's own continuation cursor.
             nextSourcePage = page.nextCursor?.trim()?.toIntOrNull(),
         )
     }
@@ -468,13 +467,14 @@ class UnifiedDiscoveryRepository @Inject constructor(
     /**
      * Local language post-filter for sources without a native filter: matching
      * books stay, unknown-language books stay (explicit, never guessed), and
-     * known mismatches drop (design 5.3 "unknown explicit"). Tags compare by
-     * PRIMARY subtag (review round 2, item 8): "en-US" satisfies "en".
+     * known mismatches drop (design 5.3 "unknown explicit").
      */
     private fun postFilterLanguage(books: List<Book>, query: DiscoveryQuery): List<Book> {
         if (query.languagesAll) return books
         val override = query.languages
         if (override.isEmpty()) return books
+        // Review round 2, item 8: tags compare by PRIMARY subtag - "en-US"
+        // satisfies an "en" preference.
         val wanted = override.mapNotNull { LanguageTags.primarySubtag(it) }.toSet()
         return books.filter { book ->
             val language = book.language
@@ -500,11 +500,16 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
-        /** Raised Knigavuhe per-source timeout (review remediation M13): its
-         * page includes candidate validation within the shared genre budget. */
-        const val KNIGAVUHE_TIMEOUT_MS = 15_000L
-        /** ONE validation deadline across the query's selected genres (M13). */
+
+        /** Review remediation M13: Knigavuhe's page includes candidate
+         *  validation with ONE budget shared across the query's genres. */
+        const val KNIGAVUHE_TIMEOUT_MS = 20_000L
+
+        /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L
+
+        /** The entity fan-out's own deadline (F7.4); books never wait on it. */
+        const val ENTITY_TIMEOUT_MS = 5_000L
         const val ENTITY_GROUP_CAP = 20
         const val SHORT_MS = 2L * 60 * 60 * 1000
         const val LONG_MS = 10L * 60 * 60 * 1000

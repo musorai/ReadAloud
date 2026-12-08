@@ -1,0 +1,345 @@
+package org.readaloud.app.ui.screens.home
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.readaloud.app.data.repository.SeriesCrossResolver
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryResults
+import org.readaloud.app.domain.model.DownloadDestination
+import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.EntitySearchResults
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.NarrationPreference
+import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.SavedSearchQuery
+import org.readaloud.app.domain.model.SeriesPartner
+import org.readaloud.app.domain.model.TrackedSeries
+import org.readaloud.app.domain.model.UpdateDigest
+import org.readaloud.app.domain.model.WorkState
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.domain.repository.EntitySearchRepository
+import org.readaloud.app.domain.repository.FollowRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.SavedSearchRepository
+import org.readaloud.app.domain.repository.SeriesRepository
+import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.domain.model.SeriesBookEntry
+import java.io.IOException
+
+/**
+ * JVM HomeViewModel tests (F7.10 review, minor 12): the feed guard never
+ * leaves the loading flag stuck when settings change and revert mid-fetch,
+ * and a pinned-lane Retry keeps the other lanes' state.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomeViewModelTest {
+
+    // --- Minimal fakes (the ViewModel is Context-free since the review) ---
+
+    private class StubPlaybackRepository : PlaybackRepository {
+        override fun observePosition(bookId: String, source: BookSource): Flow<PlaybackPosition?> =
+            kotlinx.coroutines.flow.flowOf(null)
+        override suspend fun getPosition(bookId: String, source: BookSource): PlaybackPosition? = null
+        override suspend fun savePosition(position: PlaybackPosition) = Unit
+        override suspend fun clearPosition(bookId: String, source: BookSource) = Unit
+        override suspend fun getMostRecentPosition(): PlaybackPosition? = null
+        override fun observeAllPositions(): Flow<List<PlaybackPosition>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override fun observeContinueListening(includeFinished: Boolean): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun removeFromContinue(bookId: String, source: BookSource) = Unit
+        override suspend fun restoreFromContinue(bookId: String, source: BookSource) = Unit
+        override suspend fun permanentlyDelete(bookId: String, source: BookSource) = Unit
+        override fun observeTrashed(): Flow<List<PlaybackPosition>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override fun observeTrashedContinue(): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun getMostRecentActivePosition(): PlaybackPosition? = null
+    }
+
+    private class StubFollowRepository : FollowRepository {
+        val follows = MutableStateFlow<List<Follow>>(emptyList())
+        override fun observeFollows(): Flow<List<Follow>> = follows
+        override fun observeFollows(type: FollowEntityType): Flow<List<Follow>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun isFollowing(type: FollowEntityType, source: BookSource, externalId: String): Boolean =
+            false
+        override suspend fun follow(
+            type: FollowEntityType,
+            source: BookSource,
+            externalId: String,
+            displayName: String,
+        ) = Unit
+        override suspend fun unfollow(type: FollowEntityType, source: BookSource, externalId: String) = Unit
+        override suspend fun setPartner(
+            type: FollowEntityType,
+            source: BookSource,
+            externalId: String,
+            partner: SeriesPartner?,
+        ) = Unit
+    }
+
+    private class StubSeriesRepository : SeriesRepository {
+        override fun observeSeries(): Flow<List<TrackedSeries>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun get(id: String): TrackedSeries? = null
+        override suspend fun upsertSeries(series: TrackedSeries) = Unit
+        override suspend fun deleteSeries(id: String) = Unit
+        override fun observeBooks(seriesId: String): Flow<List<SeriesBookEntry>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun replaceBooks(seriesId: String, entries: List<SeriesBookEntry>) = Unit
+        override suspend fun upsertBook(entry: SeriesBookEntry) = Unit
+        override suspend fun bookEntry(seriesId: String, bookId: String, bookSource: String): SeriesBookEntry? =
+            null
+        override fun observeWorkStates(): Flow<List<WorkState>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun getWorkState(workKey: String): WorkState? = null
+        override suspend fun setWorkRead(workKey: String, read: Boolean) = Unit
+    }
+
+    private class StubSettingsRepository : SettingsRepository {
+        val state = MutableStateFlow(AppSettings())
+        override val settings: Flow<AppSettings> = state
+        override suspend fun setEnabledSources(sources: List<String>) {
+            state.update { it.copy(enabledSources = sources) }
+        }
+        override suspend fun setBrowseSort(sort: BrowseSort) = Unit
+        override suspend fun setPlaybackSpeed(speed: Float) = Unit
+        override suspend fun setSkipIntervalSeconds(seconds: Int) = Unit
+        override suspend fun setCacheLimitBytes(bytes: Long) = Unit
+        override suspend fun setAutoCleanup(enabled: Boolean) = Unit
+        override suspend fun setAbsUrl(url: String) = Unit
+        override suspend fun setAbsLibraryId(id: String) = Unit
+        override suspend fun setAbsFolderId(id: String) = Unit
+        override suspend fun setAbsWifiOnly(enabled: Boolean) = Unit
+        override suspend fun setDownloadDestination(destination: DownloadDestination) = Unit
+        override suspend fun setRememberDownloadDestination(remember: Boolean) = Unit
+        override suspend fun setPreferredLanguages(languages: List<String>) {
+            state.update { it.copy(preferredLanguages = languages) }
+        }
+        override suspend fun setNarrationPreference(preference: NarrationPreference) = Unit
+        override suspend fun setSkippedSeriesIds(ids: List<String>) = Unit
+        override suspend fun setDismissedRecommendations(keys: List<String>) = Unit
+        override suspend fun setEnrichmentEnabled(enabled: Boolean) = Unit
+        override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) = Unit
+        override suspend fun setShelfHidden(types: List<String>) = Unit
+        override suspend fun setShelfOrder(types: List<String>) = Unit
+        override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = Unit
+        override suspend fun setMutedUpdateTypes(types: List<String>) = Unit
+        override suspend fun setUpdateDigest(digest: UpdateDigest) = Unit
+    }
+
+    private class StubSavedSearchRepository : SavedSearchRepository {
+        val saved = MutableStateFlow<List<SavedSearch>>(emptyList())
+        private var counter = 0
+        override fun observeSavedSearches(): Flow<List<SavedSearch>> = saved
+        override fun observePinned(): Flow<List<SavedSearch>> =
+            saved.map { list -> list.filter { it.pinnedToHome } }
+
+        override suspend fun get(id: String): SavedSearch? = saved.value.firstOrNull { it.id == id }
+        override suspend fun save(name: String, query: SavedSearchQuery): SavedSearch {
+            val entry = SavedSearch(
+                id = "saved-${++counter}",
+                name = name,
+                query = query,
+                createdAt = 0L,
+            )
+            saved.update { it + entry }
+            return entry
+        }
+        override suspend fun update(saved: SavedSearch) {
+            this.saved.update { current -> current.map { if (it.id == saved.id) saved else it } }
+        }
+        override suspend fun delete(id: String) = Unit
+        override suspend fun setPinned(id: String, pinned: Boolean) {
+            saved.update { current -> current.map { if (it.id == id) it.copy(pinnedToHome = pinned) else it } }
+        }
+    }
+
+    private class StubEntitySearchRepository : EntitySearchRepository {
+        override fun supports(source: BookSource): Boolean = false
+        override suspend fun search(query: String, source: BookSource): EntitySearchResults =
+            EntitySearchResults()
+
+        override suspend fun booksFor(target: EntityRefTarget): List<Book> = emptyList()
+        override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
+    }
+
+    private class StubDiscoveryRepository : DiscoveryRepository {
+        val searchCalls = mutableListOf<DiscoveryQuery>()
+
+        /** The next search suspends forever. */
+        var hangNext = false
+
+        /** Texts whose search throws - drives the pinned-lane error state. */
+        val failOnText = mutableSetOf<String>()
+        var results = DiscoveryResults(books = listOf(Book(id = "hit", source = BookSource.LIBRIVOX, title = "Hit", author = "A")))
+
+        override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
+            searchCalls.add(query)
+            if (hangNext) {
+                hangNext = false
+                awaitCancellation()
+            }
+            if (query.text in failOnText) throw IOException("lane failed")
+            return results
+        }
+
+        override suspend fun enabledSources(): List<BookSource> = listOf(BookSource.LIBRIVOX)
+    }
+
+    private class StubBookRepository : BookRepository {
+        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): org.readaloud.app.domain.model.SourcePage =
+            org.readaloud.app.domain.model.SourcePage(books = emptyList())
+        override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+            error("unused")
+        override suspend fun getNewReleases(
+            source: BookSource,
+            page: Int,
+            languageOverride: List<String>?,
+        ): org.readaloud.app.domain.model.SourcePage =
+            org.readaloud.app.domain.model.SourcePage(books = emptyList())
+        override fun getBookmarks(): Flow<List<Book>> = kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun setBookmarked(book: Book, isBookmarked: Boolean) = Unit
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = null
+    }
+
+    private val playbackRepository = StubPlaybackRepository()
+    private val settingsRepository = StubSettingsRepository()
+    private val followRepository = StubFollowRepository()
+    private val seriesRepository = StubSeriesRepository()
+    private val entitySearchRepository = StubEntitySearchRepository()
+    private val savedSearchRepository = StubSavedSearchRepository()
+    private val discoveryRepository = StubDiscoveryRepository()
+
+    private fun createViewModel(): HomeViewModel {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val resolver = SeriesCrossResolver(
+            org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
+                org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(okhttp3.OkHttpClient()),
+                json,
+            ),
+            org.readaloud.app.data.remote.akniga.AknigaScraper(
+                org.readaloud.app.data.remote.akniga.AknigaHttpClient(
+                    org.readaloud.app.data.remote.akniga.AknigaCrypto(),
+                    json,
+                    okhttp3.OkHttpClient(),
+                ),
+                json,
+            ),
+            followRepository,
+            settingsRepository,
+        )
+        return HomeViewModel(
+            playbackRepository = playbackRepository,
+            settingsRepository = settingsRepository,
+            followRepository = followRepository,
+            seriesRepository = seriesRepository,
+            entitySearchRepository = entitySearchRepository,
+            savedSearchRepository = savedSearchRepository,
+            discoveryRepository = discoveryRepository,
+            seriesCrossResolver = resolver,
+        )
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    /**
+     * F7.10 review (minor 7): settings that change and revert while a fetch
+     * is in flight leave the guard satisfied for the newest job - the early
+     * return must clear the loading flag the superseded job had set.
+     */
+    @Test
+    fun feedGuardClearsTheLoadingFlagOnARevertedChange() = runTest {
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.newReleasesLoading)
+
+        // A real change starts a fetch, which hangs in flight.
+        discoveryRepository.hangNext = true
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LIBRIVOX"))
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.newReleasesLoading)
+
+        // The settings revert before the fetch lands: the newest job's guard
+        // passes (the lane is already settled), and the flag must clear.
+        settingsRepository.state.value = AppSettings()
+        testScheduler.advanceUntilIdle()
+        assertFalse(
+            "the guard's early return clears the loading flag",
+            viewModel.uiState.value.newReleasesLoading,
+        )
+    }
+
+    /**
+     * F7.10 review (minor 12): Retry reloads its own lane only - the other
+     * pinned lanes keep their books and their settled state.
+     */
+    @Test
+    fun pinnedRetryKeepsOtherLanes() = runTest {
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        discoveryRepository.failOnText.add("alpha")
+        val alpha = savedSearchRepository.save("Alpha", SavedSearchQuery(text = "alpha"))
+        val beta = savedSearchRepository.save("Beta", SavedSearchQuery(text = "beta"))
+        savedSearchRepository.setPinned(alpha.id, pinned = true)
+        savedSearchRepository.setPinned(beta.id, pinned = true)
+        testScheduler.advanceUntilIdle()
+
+        // Alpha's lane errored; Beta's lane settled with the fake hit book.
+        val alphaId = savedSearchRepository.saved.value.first { it.name == "Alpha" }.id
+        val betaId = savedSearchRepository.saved.value.first { it.name == "Beta" }.id
+        val alphaRow = viewModel.uiState.value.pinnedShelves.first { it.search.id == alphaId }
+        val betaRowBefore = viewModel.uiState.value.pinnedShelves.first { it.search.id == betaId }
+        assertTrue(alphaRow.error)
+        assertFalse(betaRowBefore.error)
+        assertEquals(1, betaRowBefore.books.size)
+
+        // Retry alpha; the failure is cleared first so the rerun succeeds.
+        discoveryRepository.failOnText.clear()
+        viewModel.retrySavedSearch(alphaId)
+        testScheduler.advanceUntilIdle()
+
+        val alphaAfter = viewModel.uiState.value.pinnedShelves.first { it.search.id == alphaId }
+        val betaAfter = viewModel.uiState.value.pinnedShelves.first { it.search.id == betaId }
+        assertFalse(alphaAfter.error)
+        assertEquals(1, alphaAfter.books.size)
+        // Beta untouched by the retry.
+        assertEquals(betaRowBefore.books, betaAfter.books)
+        assertFalse(betaAfter.loading)
+        assertFalse(betaAfter.error)
+    }
+}

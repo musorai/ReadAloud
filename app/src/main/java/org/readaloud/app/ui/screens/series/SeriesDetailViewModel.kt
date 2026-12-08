@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +20,7 @@ import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SeriesRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /** One row of the series page: a membership with its own state, never merged. */
@@ -60,10 +60,12 @@ class SeriesDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    // F7.10 (M38): Navigation decoded the route arguments once; no second
+    // decode (it corrupted "+" to space and threw on a trailing "%").
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.ABS_SERVER)
-    val seriesId: String = decode(savedStateHandle["seriesId"])
-    val seriesName: String = decode(savedStateHandle["seriesName"])
+    val seriesId: String = savedStateHandle.get<String>("seriesId").orEmpty()
+    val seriesName: String = savedStateHandle.get<String>("seriesName").orEmpty()
 
     private val _uiState = MutableStateFlow(SeriesDetailUiState())
     val uiState: StateFlow<SeriesDetailUiState> = _uiState.asStateFlow()
@@ -100,11 +102,11 @@ class SeriesDetailViewModel @Inject constructor(
                         it.source == source && it.externalId == seriesId
                 }
                 if (follow != null) {
-                    val partner = runCatching {
+                    val partner = catching {
                         seriesCrossResolver.resolvePartner(follow)
                     }.getOrNull()
                     if (partner != null) {
-                        val partnerBooks = runCatching {
+                        val partnerBooks = catching {
                             entitySearchRepository.booksFor(
                                 EntityRefTarget(
                                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
@@ -191,7 +193,4 @@ class SeriesDetailViewModel @Inject constructor(
 
     private fun workKeyFor(book: Book): String =
         book.workKey ?: "rec:${book.source.name}:${book.id}"
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

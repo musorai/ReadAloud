@@ -290,8 +290,9 @@ class DiscoveryFederationTest {
     }
 
     @Test
-    fun loadMorePassesEachSourceItsOwnCursor() = runTest {
-        // Major 5: a load-more page hands the source the cursor its LAST page
+    fun loadMoreCarriesEachSourceOwnCursor() = runTest {
+        // Review round 3, major 5 (F7.2): the CALLER carries per-source
+        // cursors; a load-more hands each source the cursor its LAST page
         // returned (Knigavuhe's over-fetch consumes raw card pages) - never
         // query.page, which would re-read consumed pages.
         val (discovery, books) = newRepo(
@@ -317,23 +318,32 @@ class DiscoveryFederationTest {
         val query = DiscoveryQuery(text = "t", sources = listOf(BookSource.KNIGAVUHE))
         val first = discovery.search(query)
         assertEquals(30, first.books.size)
-        discovery.search(query.copy(page = 1))
-        val continuation = books.searchCalls.last()
+        // The repository is STATELESS: page 0's continuation travels in the
+        // results, and the caller passes it back.
+        assertEquals(mapOf(BookSource.KNIGAVUHE to "2"), first.continuations)
+        val second = discovery.search(query.copy(page = 1, cursors = first.continuations))
+        val continuationCall = books.searchCalls.last()
         assertEquals(
             "load-more read the source's cursor (2), not query.page (1)",
             2,
-            continuation.page,
+            continuationCall.page,
         )
-        // After the exhausted continuation page, a further load-more skips
-        // the source entirely.
-        discovery.search(query.copy(page = 2))
+        // The exhausted continuation page reports the source as done.
+        assertEquals(
+            "an exhausted source carries the empty continuation",
+            "",
+            second.continuations[BookSource.KNIGAVUHE],
+        )
+        // A further load-more with the empty cursor skips the source entirely.
+        discovery.search(query.copy(page = 2, cursors = second.continuations))
         assertEquals("the exhausted source is not fetched again", 2, books.searchCalls.size)
     }
 
     @Test
-    fun aFreshQueryReopensTheCursorSession() = runTest {
-        // Major 5: page 0 always reads its own page (a new session); the
-        // previous session's cursors do not leak into it.
+    fun aSourceMissingFromTheCursorsStartsAtItsPageZero() = runTest {
+        // Review round 3, m4: a source that FAILED or TIMED OUT has no
+        // continuation - the next load-more gives it its page 0 again
+        // (it is retried from its start, never skipped to page 1).
         val (discovery, books) = newRepo(
             settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
         )
@@ -342,17 +352,97 @@ class DiscoveryFederationTest {
                 org.readaloud.app.domain.model.SourcePage(
                     books = listOf(book("kv1", BookSource.KNIGAVUHE)),
                     fullPage = true,
-                    nextCursor = "3",
+                    nextCursor = "7",
                 ),
             ),
         )
-        val query = DiscoveryQuery(text = "fresh", sources = listOf(BookSource.KNIGAVUHE))
-        discovery.search(query)
-        discovery.search(query.copy(page = 1))
-        assertEquals(3, books.searchCalls.last().page)
-        // A NEW query (page 0) starts from page 0 again.
-        discovery.search(query.copy(text = "other"))
+        val query = DiscoveryQuery(text = "t", sources = listOf(BookSource.KNIGAVUHE))
+        val first = discovery.search(query)
         assertEquals(0, books.searchCalls.last().page)
+        assertEquals(
+            "the source's own cursor continues it",
+            "7",
+            first.continuations[BookSource.KNIGAVUHE],
+        )
+        // The source's own continuation is honoured on load-more...
+        discovery.search(query.copy(page = 1, cursors = first.continuations))
+        assertEquals("the caller's cursor names the source page", 7, books.searchCalls.last().page)
+        // ...while a source WITHOUT a recorded continuation (failed/timed out)
+        // starts at its page 0 again.
+        discovery.search(query.copy(page = 2, cursors = emptyMap()))
+        assertEquals("absent cursor = page 0 again", 0, books.searchCalls.last().page)
+    }
+
+    @Test
+    fun twoSourcesKeepTheirOwnCursorsAcrossLoadMore() = runTest {
+        // Review round 3, major 5: per-source cursors travel PER SOURCE - one
+        // source's cursor never becomes another's page.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE", "LIBRIVOX")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "5",
+                ),
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv2", BookSource.KNIGAVUHE)),
+                    fullPage = false,
+                    nextCursor = null,
+                ),
+            ),
+            BookSource.LIBRIVOX to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("lv1", BookSource.LIBRIVOX)),
+                    fullPage = true,
+                    nextCursor = null, // page semantics: full but cursor-less
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(
+            text = "t",
+            sources = listOf(BookSource.KNIGAVUHE, BookSource.LIBRIVOX),
+        )
+        val first = discovery.search(query)
+        assertEquals(
+            mapOf(BookSource.KNIGAVUHE to "5", BookSource.LIBRIVOX to "1"),
+            first.continuations,
+        )
+        discovery.search(query.copy(page = 1, cursors = first.continuations))
+        // The fan-out is parallel: compare per source, not per arrival order.
+        val pagesBySource = books.searchCalls
+            .groupBy({ it.source }, { it.page })
+        assertEquals(setOf(0, 5), pagesBySource[BookSource.KNIGAVUHE]?.toSet())
+        assertEquals(setOf(0, 1), pagesBySource[BookSource.LIBRIVOX]?.toSet())
+    }
+
+    @Test
+    fun aPageZeroRunNeverLeaksCursorsIntoAnotherQuery() = runTest {
+        // Review round 3, major 5: the repository is STATELESS - Home's
+        // page-0 query (no cursors) reads page 0 no matter what Search's
+        // session carried; cursors live only in the query the caller sends.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "9",
+                ),
+            ),
+        )
+        // Search's session: load-more with the cursor.
+        val searchQuery = DiscoveryQuery(text = "search term", sources = listOf(BookSource.KNIGAVUHE))
+        discovery.search(searchQuery)
+        discovery.search(searchQuery.copy(page = 1, cursors = mapOf(BookSource.KNIGAVUHE to "9")))
+        assertEquals(9, books.searchCalls.last().page)
+        // Home's page-0 query: no cursors - page 0, unaffected by the above.
+        discovery.search(DiscoveryQuery(text = "home feed", sources = listOf(BookSource.KNIGAVUHE)))
+        assertEquals("Home's page 0 is untouched by Search's cursors", 0, books.searchCalls.last().page)
     }
 
     @Test
