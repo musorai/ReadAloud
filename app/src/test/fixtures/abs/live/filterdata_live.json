@@ -1,0 +1,56 @@
+{
+  "_status": 200,
+  "authors": [
+    {
+      "id": "38bd4df4-b95f-4994-8782-07ab65403713",
+      "name": "Elin Brand"
+    },
+    {
+      "id": "18a5a2fc-0feb-40ed-bd51-edd74d66d00b",
+      "name": "Nora Marshal"
+    },
+    {
+      "id": "191c8722-072c-43d0-b9db-ca8b7b9de63b",
+      "name": "TestAuthor"
+    },
+    {
+      "id": "e5c98f37-23c9-42cc-b7b4-6a26390e6e5d",
+      "name": "Анна Ахматова"
+    }
+  ],
+  "genres": [
+    "Mystery",
+    "Steampunk",
+    "Классика",
+    "Поэзия"
+  ],
+  "tags": [],
+  "series": [
+    {
+      "id": "325ed8f9-7313-4a13-9632-a13662ed1bd1",
+      "name": "Saga A"
+    },
+    {
+      "id": "8442d9db-2247-4379-a79b-318f26a3d929",
+      "name": "Saga B"
+    }
+  ],
+  "narrators": [
+    "Marcus Reed",
+    "Пётр Ильич Смирнов"
+  ],
+  "languages": [
+    "english",
+    "russian"
+  ],
+  "publishers": [],
+  "publishedDecades": [
+    "2010"
+  ],
+  "bookCount": 5,
+  "authorCount": 4,
+  "seriesCount": 2,
+  "podcastCount": 0,
+  "numIssues": 0,
+  "loadedAt": 1796715102125
+}

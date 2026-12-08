@@ -1,0 +1,78 @@
+{
+  "_status": 200,
+  "filter": "authors.ZTVjOThmMzctMjNjOS00MmNjLWI3YjQtNmEyNjM5MGU2ZTVk",
+  "query": "filter=authors.ZTVjOThmMzctMjNjOS00MmNjLWI3YjQtNmEyNjM5MGU2ZTVk",
+  "b64": {
+    "status": 200,
+    "total": 1,
+    "titles": [
+      "Белая стая"
+    ],
+    "response": {
+      "results": [
+        {
+          "id": "955384f6-e6d4-40e6-ae78-d28c7a5c88ee",
+          "ino": "33",
+          "oldLibraryItemId": null,
+          "libraryId": "a62d9cb6-621d-4446-b203-086e10da6078",
+          "folderId": "7271ea9a-e197-4426-a228-6cade0844cb7",
+          "path": "/audiobooks/Анна Ахматова/Белая стая",
+          "relPath": "Анна Ахматова/Белая стая",
+          "isFile": false,
+          "mtimeMs": 1796714946921,
+          "ctimeMs": 1796714946921,
+          "birthtimeMs": 1796714937114,
+          "addedAt": 1796714957407,
+          "updatedAt": 1796714957407,
+          "isMissing": false,
+          "isInvalid": false,
+          "mediaType": "book",
+          "media": {
+            "id": "9efe28c3-53fc-4d19-b7ff-27bc3cb6821a",
+            "metadata": {
+              "title": "Белая стая",
+              "titleIgnorePrefix": "Белая стая",
+              "subtitle": null,
+              "authorName": "Анна Ахматова",
+              "authorNameLF": "Ахматова, Анна",
+              "narratorName": "Пётр Ильич Смирнов",
+              "seriesName": "",
+              "genres": [
+                "Классика",
+                "Поэзия"
+              ],
+              "publishedYear": null,
+              "publishedDate": null,
+              "publisher": null,
+              "description": null,
+              "isbn": null,
+              "asin": null,
+              "language": "russian",
+              "explicit": false,
+              "abridged": false
+            },
+            "coverPath": null,
+            "tags": [],
+            "numTracks": 1,
+            "numAudioFiles": 1,
+            "numChapters": 0,
+            "duration": 8,
+            "size": 32745
+          },
+          "numFiles": 2,
+          "size": 32968
+        }
+      ],
+      "total": 1,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "authors.ZTVjOThmMzctMjNjOS00MmNjLWI3YjQtNmEyNjM5MGU2ZTVk",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}

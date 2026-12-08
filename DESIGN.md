@@ -294,6 +294,46 @@ API facts below were verified against https://api.audiobookshelf.org on
   the target directory already exists, which is treated as "already on server"
   after a re-lookup.
 
+Verified against ABS 2.38.0 (local test server, 2026-12-08; fixtures in
+`app/src/test/fixtures/abs/live/`):
+
+- Filter encoding: `GET /api/libraries/:id/items?filter=<group>.<value>` needs the
+  value base64-encoded, then URL-encoded, for all four groups (`authors.<id>`,
+  `series.<id>`, `narrators.<name>`, `genres.<name>`). Raw (plain) values return
+  HTTP 200 with an empty result set, so wrong encoding fails silently. A raw
+  non-ASCII genre value crashes the server process outright (SQLite "unrecognized
+  token" from the mangled Cyrillic value; the container exits and must be
+  restarted). Base64 works for ASCII and Cyrillic values alike.
+- Tracks and chapters: `GET /api/items/:id` without `expanded=1` has NO
+  `media.tracks`, but DOES carry `media.chapters` (`id`, `title`, `start`, `end`,
+  seconds). With `?expanded=1`, `media.tracks` appears; each track has `index`,
+  `ino`, `title`, `duration`, `startOffset` (seconds), `contentUrl`
+  (`/api/items/:id/file/<ino>`, no host), `mimeType`, `metadata` (file metadata:
+  `filename`, `ext`, `path`, `relPath`, `size`, `mtimeMs`) and more. The single
+  file of an m4b book is one track carrying the whole duration, with the chapters
+  alongside.
+- Progress: `PATCH /api/me/progress/:id` with `{currentTime, duration}` (seconds)
+  returns 200 `"OK"`; `GET /api/me/progress/:id` returns the record with `id`,
+  `userId`, `libraryItemId`, `mediaItemId`, `duration`, `currentTime`, `progress`,
+  `isFinished`, `startedAt`, `finishedAt`, `hideFromContinueListening` and
+  `lastUpdate` (epoch ms).
+- Upload: `POST /api/upload` returns 200 `"OK"` for a new title/author, again for
+  the same title/author (the extra file is written into the existing item folder
+  and joins that item on the next scan; no error, no new item), and again for two
+  files with the same file name in one request (only one file lands on disk, the
+  last write wins, silently). None of the duplicate cases produced a 4xx/5xx.
+- Chapters endpoint: `POST /api/items/:id/chapters` exists. A raw JSON array body
+  is rejected with 400 `"Bad Request"`; `{"chapters": [{index, start, end, title}]}`
+  returns 200 `{"success": true, "updated": true}` and the chapters show up on the
+  item.
+- Series: `GET /api/libraries/:id/series` returns `results[]` where each entry has
+  `name` and a full `books[]` array (items carry their `seriesSequence`); a book in
+  two series appears in both. `GET /api/series/:id` exists but returns only the
+  series record (`name`, `description`, timestamps) without books.
+- metadata.json: inside an item folder, `narrators`, `genres` and the series
+  string form `"series": ["Name #seq", ...]` are picked up by the scanner (the
+  object forms of series are ignored silently).
+
 ### Architecture changes
 
 - `BookSource` gains `AUDIOBOOKSHELF`; the source dropdown lists it only when a

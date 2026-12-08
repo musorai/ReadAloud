@@ -1,0 +1,78 @@
+{
+  "_status": 200,
+  "filter": "narrators.TWFyY3VzIFJlZWQ=",
+  "query": "filter=narrators.TWFyY3VzIFJlZWQ%3D",
+  "b64": {
+    "status": 200,
+    "total": 1,
+    "titles": [
+      "Clockwork Hour"
+    ],
+    "response": {
+      "results": [
+        {
+          "id": "b0cd7203-1f06-406b-8bf8-aabbf15e97cc",
+          "ino": "27",
+          "oldLibraryItemId": null,
+          "libraryId": "a62d9cb6-621d-4446-b203-086e10da6078",
+          "folderId": "7271ea9a-e197-4426-a228-6cade0844cb7",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour",
+          "relPath": "Nora Marshal/Clockwork Hour",
+          "isFile": false,
+          "mtimeMs": 1796714946918,
+          "ctimeMs": 1796714946918,
+          "birthtimeMs": 1796714937109,
+          "addedAt": 1796714957443,
+          "updatedAt": 1796714992392,
+          "isMissing": false,
+          "isInvalid": false,
+          "mediaType": "book",
+          "media": {
+            "id": "b68a6a67-0a21-4087-bf35-bbff298efd1d",
+            "metadata": {
+              "title": "Clockwork Hour",
+              "titleIgnorePrefix": "Clockwork Hour",
+              "subtitle": null,
+              "authorName": "Nora Marshal",
+              "authorNameLF": "Marshal, Nora",
+              "narratorName": "Marcus Reed",
+              "seriesName": "Saga A #2, Saga B #5",
+              "genres": [
+                "Steampunk",
+                "Mystery"
+              ],
+              "publishedYear": "2019",
+              "publishedDate": null,
+              "publisher": null,
+              "description": null,
+              "isbn": null,
+              "asin": null,
+              "language": "english",
+              "explicit": false,
+              "abridged": false
+            },
+            "coverPath": null,
+            "tags": [],
+            "numTracks": 3,
+            "numAudioFiles": 3,
+            "numChapters": 3,
+            "duration": 24,
+            "size": 98335
+          },
+          "numFiles": 4,
+          "size": 98619
+        }
+      ],
+      "total": 1,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "narrators.TWFyY3VzIFJlZWQ=",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}
