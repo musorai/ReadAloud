@@ -650,9 +650,10 @@ class PlaybackServiceIntegrationTest {
     /**
      * Re-check finding 1: a rebuild in flight must not override a newer user
      * request. Book A's first load 403s; the rebuild's re-fetch is GATED by
-     * the test; the user starts book B; only then does the gate open. The
-     * rebuild must not re-set A's queue afterwards: B keeps playing and the
-     * session holder still names B.
+     * the test and IGNORES CANCELLATION (NonCancellable), so the
+     * rebuildJob?.cancel() the new PLAY_BOOK fires cannot stop it - ONLY the
+     * load-generation check can. The rebuild must not re-set A's queue: B
+     * keeps playing and the session holder still names B.
      */
     @Test
     fun rebuildCannotOverrideANewUserRequest() {
@@ -687,7 +688,13 @@ class PlaybackServiceIntegrationTest {
             val gate = CountDownLatch(1)
             FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
                 override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.withContext(
+                        // NonCancellable on purpose (second re-check finding
+                        // 4): the fetch IGNORES the rebuildJob cancellation
+                        // that the new PLAY_BOOK fires, so ONLY the load
+                        // generation check can prevent the override.
+                        kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO,
+                    ) {
                         when (bookId) {
                             "rebuildA" -> when (calls.incrementAndGet()) {
                                 1 -> badA
@@ -743,11 +750,13 @@ class PlaybackServiceIntegrationTest {
     }
 
     /**
-     * Re-check finding 2: a plain resume (NOT Retry) after a network pause
-     * clears the published banner once playback really progresses. The dead
-     * port comes back to life (a second server on the SAME port) before the
-     * plain play(), so the resumed chapter can actually play; the AUTO
-     * transition and the 5s gate then reset the error state.
+     * Re-check finding 2 (gap 3b): a plain resume (NOT Retry) after a network
+     * pause clears the published banner through the 5S RECOVERY GATE - not
+     * through an AUTO transition. The resumed chapter is a 14-second WAV
+     * (longer than RECOVERY_PROGRESS_MS = 10s), so when the banner clears the
+     * player is STILL on chapter two: only the gate can have done it. The
+     * dead port comes back to life (a second server on the SAME port) before
+     * the plain play(), so the resumed chapter can actually play.
      */
     @Test
     fun plainPlayAfterANetworkPauseClearsTheBanner() {
@@ -757,11 +766,15 @@ class PlaybackServiceIntegrationTest {
         val deadPort = server1.port
         server1.shutdown() // the port refuses connections for now
 
+        val longCh2 = Chapter(
+            "playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two",
+            "${deadBase}b.mp3", 14_000,
+        )
         FakeHolder.bookRepository.detailsToReturn = BookDetails(
             book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
             chapters = listOf(
                 Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
-                Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${deadBase}b.mp3", 3000),
+                longCh2,
                 Chapter("playbook-ch3", "playbook", BookSource.LIBRIVOX, 3, "Chapter Three", "file://${audioDirFile("test-b.mp3")}", 3000),
             ),
         )
@@ -775,29 +788,145 @@ class PlaybackServiceIntegrationTest {
             awaitPublishedError()
             assertEquals(Kind.NETWORK, FakeHolder.playbackErrorHolder.error.value!!.kind)
             waitUntil { !controller.playWhenReady && !controller.isPlaying }
+            assertEquals(
+                "paused at the failed chapter",
+                "playbook-ch2",
+                onMain { controller.currentMediaItem?.mediaId },
+            )
 
-            // The network comes back (same port), then a PLAIN play - not the
-            // Retry button: the queue and position are untouched.
+            // The network comes back (same port, serving a 14s WAV), then a
+            // PLAIN play - not the Retry button: the queue and position are
+            // untouched.
             val server2 = MockWebServer()
             server2.start(deadPort)
             server2.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
-                    audioResponse(assetBytes("test-b.mp3"))
+                    audioResponse(wavBytes(seconds = 14))
             }
             onMain {
                 controller.prepare()
                 controller.play()
             }
 
-            // Playback progresses; the banner must clear (AUTO transition and
-            // the recovery gate both reset it).
-            waitUntil(timeoutMs = 15_000) {
+            // The 5s recovery gate must clear the banner while STILL playing
+            // chapter two: with the 14s chapter, no AUTO transition can have
+            // fired before currentPosition reaches the recovery point + 10s.
+            waitUntil(timeoutMs = 25_000) {
                 FakeHolder.playbackErrorHolder.error.value == null
             }
+            assertEquals(
+                "the gate (not an AUTO transition) must have cleared the banner",
+                "playbook-ch2",
+                onMain { controller.currentMediaItem?.mediaId },
+            )
             assertTrue("playback must be running", onMain { controller.isPlaying })
             server2.shutdown()
         } finally {
             releaseController()
+        }
+    }
+
+    /** A minimal mono 16-bit PCM WAV of [seconds] of silence (8 kHz). */
+    private fun wavBytes(seconds: Int): ByteArray {
+        val sampleRate = 8_000
+        val samples = sampleRate * seconds
+        val dataSize = samples * 2
+        val out = java.io.ByteArrayOutputStream()
+        fun le32(v: Int) {
+            out.write(v and 0xff); out.write((v shr 8) and 0xff)
+            out.write((v shr 16) and 0xff); out.write((v shr 24) and 0xff)
+        }
+        fun le16(v: Int) {
+            out.write(v and 0xff); out.write((v shr 8) and 0xff)
+        }
+        out.write("RIFF".toByteArray()); le32(36 + dataSize); out.write("WAVE".toByteArray())
+        out.write("fmt ".toByteArray()); le32(16); le16(1); le16(1)
+        le32(sampleRate); le32(sampleRate * 2); le16(2); le16(16)
+        out.write("data".toByteArray()); le32(dataSize)
+        repeat(samples) { le16(0) }
+        return out.toByteArray()
+    }
+
+
+
+    /**
+     * Second re-check finding 2 (MAJOR): STOP during a rebuild fetch. The
+     * gated re-fetch parks on the test's latch; STOP lands; the gate opens;
+     * the rebuild must NOT resume, setMediaItems or force playWhenReady -
+     * nothing plays, the holder stays clear and the service stays stopped
+     * (both the rebuildJob cancellation and the generation bump guard this).
+     */
+    @Test
+    fun stopDuringARebuildKeepsEverythingStopped() {
+        MockWebServer().let { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(403)
+            }
+            val base = server.url("/").toString()
+            val bad = BookDetails(
+                book = Book(id = "stopbook", source = BookSource.LIBRIVOX, title = "Stop Book", author = "Tester"),
+                chapters = listOf(
+                    Chapter("stopbook-ch1", "stopbook", BookSource.LIBRIVOX, 1, "One", "${base}bad.mp3", 3000),
+                ),
+            )
+            val good = BookDetails(
+                book = Book(id = "stopbook", source = BookSource.LIBRIVOX, title = "Stop Book", author = "Tester"),
+                chapters = listOf(
+                    Chapter("stopbook-ch1", "stopbook", BookSource.LIBRIVOX, 1, "One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                ),
+            )
+            val calls = java.util.concurrent.atomic.AtomicInteger(0)
+            val gate = CountDownLatch(1)
+            FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
+                override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+                    kotlinx.coroutines.withContext(
+                        // NonCancellable: only the generation bump can stop
+                        // this fetch after STOP (cancellation is not enough).
+                        kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO,
+                    ) {
+                        when (calls.incrementAndGet()) {
+                            1 -> bad
+                            else -> {
+                                gate.await(30, TimeUnit.SECONDS)
+                                good
+                            }
+                        }
+                    }
+            }
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue(bookId = "stopbook", firstChapterId = "stopbook-ch1")
+                waitUntil(timeoutMs = 20_000) { calls.get() >= 2 }
+
+                // STOP while the rebuild's fetch parks on the gate. STOP
+                // releases the SESSION (the test controller disconnects -
+                // nothing can play), clears the holder and stops the service.
+                sendStop()
+                waitUntil(timeoutMs = 15_000) {
+                    FakeHolder.playbackSessionHolder.current.value == null
+                }
+
+                // NOW the gate opens: the NonCancellable fetch returns to a
+                // CANCELLED rebuild - and the generation check drops it.
+                gate.countDown()
+                Thread.sleep(1_500)
+
+                assertTrue(
+                    "the holder must stay cleared",
+                    FakeHolder.playbackSessionHolder.current.value == null,
+                )
+                assertEquals(
+                    "no third getBookDetails may run for the dropped rebuild",
+                    2,
+                    FakeHolder.bookRepository.detailsCalls.size,
+                )
+            } finally {
+                FakeHolder.bookRepository.detailsDelegate = null
+                releaseController()
+                server.shutdown()
+            }
         }
     }
 

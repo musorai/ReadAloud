@@ -22,7 +22,7 @@ import androidx.room.migration.Migration
  * never in a release), each seeding EVERY table that exists at that version
  * with user-owned data, migrating the full remaining chain to 12 and asserting
  * the rows survive and read back through the DAOs. runMigrationsAndValidate
- * checks the post-migration schema against the exported 11.json, so any
+ * checks the post-migration schema against the exported 12.json, so any
  * migration/entity mismatch fails here rather than at runtime.
  */
 @RunWith(AndroidJUnit4::class)

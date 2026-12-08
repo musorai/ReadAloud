@@ -436,8 +436,14 @@ class PlaybackService : MediaSessionService() {
      */
     @OptIn(UnstableApi::class)
     private fun stopPlayback() {
-
         val player = mediaSession?.player
+        // Cancel any rebuild in flight and invalidate its generation (second
+        // re-check finding 2): a rebuild resuming after STOP would
+        // setMediaItems and force playWhenReady = true while the holder is
+        // already cleared and the exit save already taken. The generation bump
+        // also covers a fetch that is past its last cancellable suspension.
+        rebuildJob?.cancel()
+        loadGeneration++
         pauseAllPlayersAndStopSelf()
         finishPlayback(player)
     }
@@ -624,6 +630,20 @@ class PlaybackService : MediaSessionService() {
             return
         }
         if (userLoadInFlight) {
+            // A user PLAY_BOOK is loading and will replace this queue with
+            // fresh details anyway (finding 3): cancelling it here stranded a
+            // fast 403 between cancel and the bookkeeping - the book played
+            // while still trashed, and a listener's brand-new request could
+            // be dropped. Second re-check finding 5: stand down LOUDLY -
+            // pause and publish, else the player sits idle with no banner if
+            // the 403 landed in the bookkeeping window.
+            player.pause()
+            recoveryPositionMs = player.currentPosition.coerceAtLeast(0)
+            playbackErrorHolder.publish(
+                PlaybackErrorHolder.PlaybackError(
+                    bookId, source, kind, canRetry = true, at = System.currentTimeMillis(),
+                ),
+            )
             return
         }
         retriedCurrentItem = true
@@ -647,7 +667,11 @@ class PlaybackService : MediaSessionService() {
             val items = details?.let { queueItems(it, source) }
             if (items == null) {
                 // Re-resolve failed: pause where we are, keep the position.
+                // The pause position is the recovery point (finding 2 gaps):
+                // a plain resume must still be able to clear the banner via
+                // the 5s gate, not only via an AUTO transition.
                 player.pause()
+                recoveryPositionMs = player.currentPosition.coerceAtLeast(0)
                 playbackErrorHolder.publish(
                     PlaybackErrorHolder.PlaybackError(
                         bookId, source, kind, canRetry = true, at = System.currentTimeMillis(),

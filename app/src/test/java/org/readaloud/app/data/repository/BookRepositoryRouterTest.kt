@@ -198,12 +198,26 @@ class BookRepositoryRouterTest {
         assertEquals("the LIBRIVOX delegate served", 1, librivox.detailsCalled)
     }
 
+    private fun downloaded(id: String, position: Int) = Chapter(
+        id, "b1", BookSource.KNIGAVUHE, position, "Chapter $position",
+        "https://dead.example.test/$position.mp3", localPath = "/downloads/$id.mp3",
+    )
+
     @Test
-    fun onlineSuccessWithoutChaptersFallsBackToCachedChapters() = runTest {
-        // F1 review a425704 made a non-playable Knigavuhe page a SUCCESS with
-        // an EMPTY chapter list - a downloaded book could not play online. The
-        // router falls back to cached details that have chapters (gap b).
-        val cached = chapters(count = 3)
+    fun onlineSuccessWithoutChaptersIgnoresNotDownloadedCache() = runTest {
+        // Second re-check finding 1: the empty-success fallback keeps only
+        // DOWNLOADED cached chapters. The not-downloaded rows of a
+        // no-longer-playable page carry dead URLs - they would queue, fail,
+        // rebuild from the same cache and pause, looping forever. With
+        // nothing downloaded, the online empty result stands.
+        val cached = BookDetails(
+            book = book(),
+            chapters = listOf(
+                Chapter("k-ch1", "b1", BookSource.KNIGAVUHE, 1, "Chapter 1", "https://example.test/1.mp3"),
+                Chapter("k-ch2", "b1", BookSource.KNIGAVUHE, 2, "Chapter 2", "https://example.test/2.mp3"),
+                Chapter("k-ch3", "b1", BookSource.KNIGAVUHE, 3, "Chapter 3", "https://example.test/3.mp3"),
+            ),
+        )
         val knigavuhe = StubRepository(details = BookDetails(book = book(), chapters = emptyList()))
         val router = BookRepositoryRouter(
             // The LIBRIVOX slot serves the cached read (shared tables).
@@ -217,7 +231,38 @@ class BookRepositoryRouterTest {
 
         val details = router.getBookDetails("b1", BookSource.KNIGAVUHE)
 
-        assertEquals(3, details.chapters.size)
+        assertTrue(
+            "dead-URL cached rows must not queue",
+            details.chapters.isEmpty(),
+        )
+        assertFalse(details.fromCache)
+    }
+
+    @Test
+    fun onlineSuccessWithoutChaptersKeepsDownloadedChapters() = runTest {
+        // Mixed cache: only the DOWNLOADED chapters are playable - the queue
+        // is those, flagged as a cached read (gap b, narrowed).
+        val cached = BookDetails(
+            book = book(),
+            chapters = listOf(
+                downloaded("k-ch1", 1),
+                Chapter("k-ch2", "b1", BookSource.KNIGAVUHE, 2, "Chapter 2", "https://example.test/2.mp3"),
+                downloaded("k-ch3", 3),
+            ),
+        )
+        val knigavuhe = StubRepository(details = BookDetails(book = book(), chapters = emptyList()))
+        val router = BookRepositoryRouter(
+            StubRepository(details = cached),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            knigavuhe,
+            FakeNetworkMonitor(online = true),
+        )
+
+        val details = router.getBookDetails("b1", BookSource.KNIGAVUHE)
+
+        assertEquals(listOf("k-ch1", "k-ch3"), details.chapters.map { it.id })
         assertTrue("the fallback is a cached read", details.fromCache)
     }
 
