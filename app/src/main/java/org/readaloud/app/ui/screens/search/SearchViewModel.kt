@@ -65,6 +65,20 @@ class SearchViewModel @Inject constructor(
     private var searchJob: Job? = null
     private var currentPage = 0
 
+    /**
+     * The expanded-discovery run lives in its own job (F7.10 review): it is
+     * cancelled wherever a new search replaces [searchJob], so a stale
+     * expansion never lands under a newer query.
+     */
+    private var expansionJob: Job? = null
+
+    /**
+     * The query text the running expanded search belongs to, captured at tap
+     * time. `runExpansion` refuses to run (and the page-0 auto-refresh only
+     * refreshes) when the on-screen query has moved on.
+     */
+    private var expandedText: String? = null
+
     private var sourceInitialized = false
     /**
      * Discovery signature: the enabled list plus the server URL. A reconfigured
@@ -153,6 +167,7 @@ class SearchViewModel @Inject constructor(
     /** Closes the field and returns to the unfiltered browse list. */
     fun closeSearch() {
         searchJob?.cancel()
+        expansionJob?.cancel()
         // Closing keeps the active query as a recent (autocomplete v1).
         recordRecentQuery(_uiState.value.query)
         _uiState.update {
@@ -170,6 +185,7 @@ class SearchViewModel @Inject constructor(
                 focus = DiscoveryFocus.ALL,
             )
         }
+        expandedText = null
         searchJob = viewModelScope.launch { loadNewReleases() }
     }
 
@@ -195,6 +211,7 @@ class SearchViewModel @Inject constructor(
             )
         }
         searchJob?.cancel()
+        expansionJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
             if (text.isBlank()) {
@@ -207,9 +224,11 @@ class SearchViewModel @Inject constructor(
 
     fun onSearchSubmitted() {
         searchJob?.cancel()
+        expansionJob?.cancel()
         val query = _uiState.value.query.trim()
         recordRecentQuery(query)
-        viewModelScope.launch {
+        // Tracked like every other search launch (F7.10 review).
+        searchJob = viewModelScope.launch {
             if (query.isBlank()) {
                 loadNewReleases()
             } else {
@@ -228,6 +247,7 @@ class SearchViewModel @Inject constructor(
     fun openWith(query: String? = null, genre: String? = null) {
         sourceInitialized = true
         searchJob?.cancel()
+        expansionJob?.cancel()
         val genres = if (genre != null && genre.isNotBlank()) setOf(genre) else emptySet()
         val text = query.orEmpty()
         _uiState.update {
@@ -257,6 +277,7 @@ class SearchViewModel @Inject constructor(
 
     fun onGenreToggled(genre: String) {
         searchJob?.cancel()
+        expansionJob?.cancel()
         val current = _uiState.value.activeGenres
         val updated = if (genre in current) current - genre else current + genre
         _uiState.update {
@@ -264,10 +285,16 @@ class SearchViewModel @Inject constructor(
                 activeGenres = updated,
                 query = "",
                 errorKind = null,
-                // H19: genre mode starts in the ALL focus.
+                // H19: genre mode starts in the ALL focus. H18 parity (F7.10
+                // review): the text (and with it any expanded results) is
+                // gone, so the expanded mode resets too.
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
                 focus = if (updated.isNotEmpty()) DiscoveryFocus.ALL else it.focus,
             )
         }
+        expandedText = null
         searchJob = viewModelScope.launch {
             if (updated.isEmpty()) {
                 loadNewReleases()
@@ -306,6 +333,9 @@ class SearchViewModel @Inject constructor(
         sourceInitialized = true
         _uiState.update(SavedSearchMapper.stateUpdate(query))
         searchJob?.cancel()
+        expansionJob?.cancel()
+        // B10 + F7.10 review: an expanded rerun belongs to the restored text.
+        expandedText = query.text.trim().takeIf { it.isNotEmpty() }
         searchJob = viewModelScope.launch {
             when {
                 query.genres.isNotEmpty() ->
@@ -439,6 +469,9 @@ class SearchViewModel @Inject constructor(
     fun onListViewportChanged(lastVisibleIndex: Int, totalItemsCount: Int) {
         val state = _uiState.value
         if (state.focus != DiscoveryFocus.BOOKS) return
+        // A page-0 run owns the session until it lands: appending over an
+        // in-flight load would cancel it (F7.10 review).
+        if (state.status == SearchStatus.Loading) return
         if (!state.canLoadMore || state.isLoadingMore) return
         if (lastVisibleIndex < 0 || totalItemsCount <= 0) return
         if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
@@ -450,6 +483,7 @@ class SearchViewModel @Inject constructor(
 
     fun loadMore() {
         val state = _uiState.value
+        if (state.status == SearchStatus.Loading) return
         if (state.isLoadingMore || !state.canLoadMore) return
         if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
         searchJob?.cancel()
@@ -480,7 +514,11 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(discoveryMode = mode, expandedWorks = emptyList(), expandedFailed = false) }
             return
         }
-        viewModelScope.launch {
+        // The expanded search belongs to the query on screen at tap time
+        // (F7.10 review); the run is tracked so a new search cancels it.
+        expandedText = _uiState.value.query.trim().takeIf { it.isNotEmpty() }
+        expansionJob?.cancel()
+        expansionJob = viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             if (!settings.expansionDisclosureAccepted) {
                 // First expanded use: the one-time disclosure (per-query
@@ -495,19 +533,20 @@ class SearchViewModel @Inject constructor(
                 _uiState.update { it.copy(showPrivateScopeConfirm = true) }
                 return@launch
             }
-            expansion.runExpansion(confirmedPrivateScope = false)
+            expansion.runExpansion(confirmedPrivateScope = false, expectedText = expandedText)
         }
     }
 
     /** Accepts the one-time disclosure and proceeds with the expansion. */
     fun onExpansionDisclosureAccept() {
         _uiState.update { it.copy(showExpansionDisclosure = false) }
-        viewModelScope.launch {
+        expansionJob?.cancel()
+        expansionJob = viewModelScope.launch {
             settingsRepository.setExpansionDisclosureAccepted(true)
             if (expansion.isPersonalOnlyScope()) {
                 _uiState.update { it.copy(showPrivateScopeConfirm = true) }
             } else {
-                expansion.runExpansion(confirmedPrivateScope = false)
+                expansion.runExpansion(confirmedPrivateScope = false, expectedText = expandedText)
             }
         }
     }
@@ -525,7 +564,10 @@ class SearchViewModel @Inject constructor(
     /** Confirms the personal-scope expansion: the query may leave externally. */
     fun onPrivateScopeConfirm() {
         _uiState.update { it.copy(showPrivateScopeConfirm = false) }
-        viewModelScope.launch { expansion.runExpansion(confirmedPrivateScope = true) }
+        expansionJob?.cancel()
+        expansionJob = viewModelScope.launch {
+            expansion.runExpansion(confirmedPrivateScope = true, expectedText = expandedText)
+        }
     }
 
     fun onPrivateScopeDismiss() {
@@ -540,6 +582,7 @@ class SearchViewModel @Inject constructor(
     fun retry() {
         val state = _uiState.value
         searchJob?.cancel()
+        expansionJob?.cancel()
         searchJob = viewModelScope.launch {
             when {
                 state.activeGenres.isNotEmpty() ->
@@ -605,6 +648,7 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingMore = true) }
         } else {
             emptyAppendRuns = 0
+            currentPage = 0
             _uiState.update {
                 it.copy(
                     status = SearchStatus.Loading,
@@ -618,6 +662,13 @@ class SearchViewModel @Inject constructor(
                     resultsCached = false,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
+                    // F7.10 review: a fresh page-0 run owns the session - the
+                    // previous query's pagination offer must not survive it,
+                    // or the viewport observer would append stale pages over
+                    // the in-flight load.
+                    canLoadMore = false,
+                    isLoadingMore = false,
+                    loadMoreBlocked = false,
                 )
             }
         }
@@ -649,7 +700,8 @@ class SearchViewModel @Inject constructor(
                             // F7.4: entity groups ride page 0 only; an append
                             // keeps the groups already on screen.
                             entityResults = when {
-                                query.text.isNotBlank() && page == 0 -> results.entityResults()
+                                query.includeEntities && query.text.isNotBlank() && page == 0 ->
+                                    results.entityResults()
                                 append -> s.entityResults
                                 else -> null
                             },
@@ -660,18 +712,33 @@ class SearchViewModel @Inject constructor(
                         )
                     }
                     currentPage = page
-                    // B11: an append that added no visible rows (all deduped
-                    // or empty) lets the observer keep triggering; the run
-                    // cap bounds it. Rows on screen reset the cap.
                     if (append) {
-                        emptyAppendRuns =
-                            if (_uiState.value.books.size == booksBefore) emptyAppendRuns + 1 else 0
+                        val added = _uiState.value.books.size - booksBefore
+                        emptyAppendRuns = if (added == 0) emptyAppendRuns + 1 else 0
+                        when {
+                            // B11 cap: the viewport observer never re-fires on
+                            // an unchanged list, so the ViewModel continues by
+                            // itself while under the cap; once hit, retire the
+                            // automatic offer behind a manual "Load more".
+                            emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS ->
+                                _uiState.update { it.copy(loadMoreBlocked = true) }
+
+                            added == 0 && _uiState.value.canLoadMore ->
+                                continueQuery(query)
+                        }
                     }
                     // An already-expanded query refreshes its metadata-only
                     // section with the fresh results; expansion itself is never
-                    // automatic.
-                    if (!append && _uiState.value.discoveryMode == DiscoveryMode.EXPANDED) {
-                        expansion.runExpansion(confirmedPrivateScope = false)
+                    // automatic, and only for the text it was expanded with
+                    // (F7.10 review).
+                    if (!append &&
+                        _uiState.value.discoveryMode == DiscoveryMode.EXPANDED &&
+                        query.text.trim() == expandedText
+                    ) {
+                        expansion.runExpansion(
+                            confirmedPrivateScope = false,
+                            expectedText = expandedText,
+                        )
                     }
                 }.onFailure { e ->
                     _uiState.update {
@@ -688,6 +755,30 @@ class SearchViewModel @Inject constructor(
             _uiState.update { it.copy(isLoadingMore = false, expandedLoading = false) }
             throw e
         }
+    }
+
+    /**
+     * Continues the appended [query] by one page WITHOUT cancelling the
+     * running job (F7.10 review): the auto-continue fires from inside the
+     * append's own success path, where `searchJob` still refers to this very
+     * coroutine. The new assignment replaces the finished job's reference.
+     */
+    private fun continueQuery(query: DiscoveryQuery) {
+        val page = currentPage + 1
+        searchJob = viewModelScope.launch {
+            if (query.genres.isNotEmpty()) {
+                searchGenres(query.genres, page = page, append = true)
+            } else {
+                search(query.text, page = page)
+            }
+        }
+    }
+
+    /** Manual "Load more": resets the empty-append cap and loads the next page. */
+    fun onManualLoadMore() {
+        emptyAppendRuns = 0
+        _uiState.update { it.copy(loadMoreBlocked = false) }
+        loadMore()
     }
 
     private fun errorKindOf(e: Throwable): SearchErrorKind = when {

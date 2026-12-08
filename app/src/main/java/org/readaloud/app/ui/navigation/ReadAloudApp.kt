@@ -148,8 +148,13 @@ fun ReadAloudApp(
             // Tab is on the stack: pop everything above it (state survives)
             navController.popBackStack(tabRoute, inclusive = false)
         } else {
-            // Pop pushed flows above the last visited tab, then push the new tab
-            val popTarget = tabHistory.lastOrNull() ?: Screen.Home.route
+            // Pop pushed flows above the last visited tab, then push the new
+            // tab. The history can name a route that is not on the restored
+            // stack (process death): walk it from the end and pop to the
+            // newest tab entry the stack actually accepts (F7.10 review).
+            val popTarget = tabHistory.lastOrNull { historyRoute ->
+                catching { navController.getBackStackEntry(historyRoute) }.isSuccess
+            } ?: Screen.Home.route
             navController.navigate(tabRoute) {
                 popUpTo(popTarget) { inclusive = false }
             }

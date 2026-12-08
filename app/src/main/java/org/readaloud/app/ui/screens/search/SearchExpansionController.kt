@@ -42,11 +42,26 @@ internal class SearchExpansionController(
      * current recording results: verified title matches belong with their
      * recordings, and the outcome decides "none in your sources" versus
      * "check incomplete". A failure never blanks the recording results.
+     *
+     * [expectedText] is the query text the expansion was asked for, captured
+     * at tap time (F7.10 review): if the on-screen query has moved on while
+     * the caller suspended (disclosure or scope dialog, settings read), the
+     * run aborts instead of attaching stale metadata to a newer query. The
+     * expanded slices are cleared before the request, so a rerun never shows
+     * the previous text's works.
      */
-    suspend fun runExpansion(confirmedPrivateScope: Boolean) {
+    suspend fun runExpansion(confirmedPrivateScope: Boolean, expectedText: String?) {
+        if (state.value.query.trim() != expectedText) return
+        state.update {
+            it.copy(
+                discoveryMode = DiscoveryMode.EXPANDED,
+                expandedLoading = true,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+            )
+        }
         val s = state.value
         if (s.query.isBlank()) return
-        state.update { it.copy(discoveryMode = DiscoveryMode.EXPANDED, expandedLoading = true) }
         val available = DiscoveryResults(
             books = s.books,
             outcomes = s.outcomes,

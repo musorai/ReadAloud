@@ -63,4 +63,5 @@ object SearchTags {
     const val PRIVATE_DIALOG = "search.privateDialog"
     const val PRIVATE_ACCEPT = "search.privateAccept"
     const val PRIVATE_DISMISS = "search.privateDismiss"
+    const val LOAD_MORE = "search.loadMore"
 }

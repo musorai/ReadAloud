@@ -157,7 +157,7 @@ class UnifiedSearchE2ETest {
         // every drag the test waits on the concrete outcome - the page-1
         // query reaching the fake - and drags again only if that did not
         // happen.
-        composeRule.onNodeWithTag("search.list").performScrollToNode(
+        composeRule.onNodeWithTag(SEARCH_LIST_TAG).performScrollToNode(
             hasTestTag(SearchTags.SEE_ALL_BOOKS),
         )
         composeRule.onNodeWithTag(SearchTags.SEE_ALL_BOOKS).performClick()

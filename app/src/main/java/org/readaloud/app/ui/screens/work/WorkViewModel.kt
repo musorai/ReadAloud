@@ -91,7 +91,11 @@ class WorkViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, checkIncomplete = false) }
             val result = catching {
-                discoveryRepository.search(DiscoveryQuery(text = title))
+                // The work page never shows entity groups: skip the fan-out
+                // (F7.10 review, includeEntities).
+                discoveryRepository.search(
+                    DiscoveryQuery(text = title, includeEntities = false),
+                )
             }.getOrNull()
             if (result == null) {
                 // A failed check is incompleteness, never unavailability.

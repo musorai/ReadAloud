@@ -349,8 +349,10 @@ fun SearchScreen(
                     }
                 }
             }
-            // The load-more indicator exists in the BOOKS focus only (F7.8):
-            // the viewport observer drives the loading, this is its affordance.
+            // The load-more affordance exists in the BOOKS focus only (F7.8):
+            // the viewport observer drives the loading; after the row-less
+            // append cap the spinner gives way to a manual "Load more" (B11,
+            // F7.10 review).
             if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore) {
                 item(key = "load_more") {
                     Box(
@@ -359,7 +361,16 @@ fun SearchScreen(
                             .padding(16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        if (state.loadMoreBlocked) {
+                            TextButton(
+                                onClick = viewModel::onManualLoadMore,
+                                modifier = Modifier.testTag(SearchTags.LOAD_MORE),
+                            ) {
+                                Text(stringResource(R.string.discover_load_more))
+                            }
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                        }
                     }
                 }
             }

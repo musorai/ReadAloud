@@ -62,7 +62,7 @@ internal data class HomeShelfInputs(
  */
 internal fun buildHomeShelves(
     inputs: HomeShelfInputs,
-    reasonLabel: (RecommendationReason) -> String,
+    reasonLabel: (RecommendationReason) -> Int,
 ): Pair<List<Shelf>, List<Recommendation>> {
     // Recommendation candidates: the accessible catalogue already in
     // state (new releases feed + personal history). The engine is pure;
@@ -131,7 +131,7 @@ internal fun buildHomeShelves(
                     items = recommendations.map { rec ->
                         ShelfItem(
                             book = rec.book,
-                            reasonLabel = reasonLabel(rec.reason),
+                            reasonLabelRes = reasonLabel(rec.reason),
                         )
                     },
                     state = ShelfState.SUCCESS,

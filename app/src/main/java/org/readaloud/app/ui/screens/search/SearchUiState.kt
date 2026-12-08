@@ -54,6 +54,12 @@ data class SearchUiState(
     val errorKind: SearchErrorKind? = null,
     val canLoadMore: Boolean = false,
     val isLoadingMore: Boolean = false,
+    /**
+     * The automatic continuation hit its row-less append cap (B11, F7.10
+     * review): the BOOKS list shows a manual "Load more" button instead of
+     * the spinner; tapping it resets the cap and loads the next page.
+     */
+    val loadMoreBlocked: Boolean = false,
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,

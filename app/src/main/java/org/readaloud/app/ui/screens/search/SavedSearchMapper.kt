@@ -98,30 +98,39 @@ internal object SavedSearchMapper {
      * The Home pinned lane preview (M34): the saved semantics as one
      * federated query. The stored sort facet wins; the legacy browse sort
      * maps as before for old saves. The lane is playable-books only, so the
-     * discovery mode is deliberately not carried.
+     * discovery mode is deliberately not carried and the entity fan-out is
+     * skipped ([DiscoveryQuery.includeEntities] false - F7.10 review). In
+     * PREFERRED language mode the lane applies the listener's stored
+     * languages, like search does (F7.10 review): pass them in.
      */
-    fun toDiscoveryQuery(query: SavedSearchQuery, page: Int = 0, pageSize: Int): DiscoveryQuery =
-        DiscoveryQuery(
-            text = query.text,
-            sources = listOfNotNull(query.source),
-            genres = query.genres,
-            languages = query.languages.ifEmpty {
-                query.language?.let { listOf(it) } ?: emptyList()
+    fun toDiscoveryQuery(
+        query: SavedSearchQuery,
+        preferredLanguages: List<String> = emptyList(),
+        page: Int = 0,
+        pageSize: Int,
+    ): DiscoveryQuery = DiscoveryQuery(
+        text = query.text,
+        sources = listOfNotNull(query.source),
+        genres = query.genres,
+        languages = query.languages.ifEmpty {
+            query.language?.let { listOf(it) }
+                ?: if (query.languagesAll) emptyList() else preferredLanguages
+        },
+        languagesAll = query.languagesAll,
+        narration = query.narrationType,
+        duration = query.durationFacet,
+        listening = query.listeningFacet,
+        sort = query.discoverySort?.let(DiscoverySort::fromStored)
+            ?: when (query.sort) {
+                BrowseSort.NEWEST -> DiscoverySort.RECENT
+                BrowseSort.TITLE -> DiscoverySort.TITLE
+                BrowseSort.AUTHOR -> DiscoverySort.AUTHOR
+                null -> DiscoverySort.RELEVANCE
             },
-            languagesAll = query.languagesAll,
-            narration = query.narrationType,
-            duration = query.durationFacet,
-            listening = query.listeningFacet,
-            sort = query.discoverySort?.let(DiscoverySort::fromStored)
-                ?: when (query.sort) {
-                    BrowseSort.NEWEST -> DiscoverySort.RECENT
-                    BrowseSort.TITLE -> DiscoverySort.TITLE
-                    BrowseSort.AUTHOR -> DiscoverySort.AUTHOR
-                    null -> DiscoverySort.RELEVANCE
-                },
-            focus = query.focus ?: DiscoveryFocus.ALL,
-            iaAudioType = query.iaAudioType ?: IaAudioType.ALL,
-            page = page,
-            pageSize = pageSize,
-        )
+        focus = query.focus ?: DiscoveryFocus.ALL,
+        iaAudioType = query.iaAudioType ?: IaAudioType.ALL,
+        includeEntities = false,
+        page = page,
+        pageSize = pageSize,
+    )
 }

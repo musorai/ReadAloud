@@ -11,7 +11,6 @@ import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
@@ -88,21 +87,16 @@ class UnifiedDiscoveryRepository @Inject constructor(
             val bookDeferrals = scoped.map { source ->
                 async { fetchSource(source, query, settings) }
             }
-            // F7.4 (H19): entity groups ride page-0 text queries in their OWN
-            // async with their OWN timeout. A slow or hanging entity source
-            // can neither delay the books nor extend their page deadline; a
-            // failed entity source is reported while the books survive.
-            val entityDeferred = if (query.text.isNotBlank() && query.page == 0) {
-                async {
-                    withTimeoutOrNull(ENTITY_TIMEOUT_MS) {
-                        fetchEntityGroups(query.text.trim(), scoped, query.focus)
-                    } ?: EntityFetch(
-                        refs = emptyList(),
-                        failures = scoped.filter { entitySearchRepository.supports(it) }.map {
-                            EntitySearchFailure(it, "Entity search timed out")
-                        },
-                    )
-                }
+            // F7.4 (H19), F7.10 review: entity groups ride page-0 text queries
+            // for every caller that shows them ([DiscoveryQuery.includeEntities];
+            // the view-only focus no longer gates the fetch). The per-source
+            // calls run in PARALLEL under one scope, each with its own bounded
+            // timeout; a slow or hanging entity source can neither delay the
+            // books beyond that bound nor blank the refs of the sources that
+            // already answered. Honest bound: the merged page waits for the
+            // entity fan-out up to ENTITY_TIMEOUT_MS per entity source.
+            val entityDeferred = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
+                async { fetchEntityGroups(query.text.trim(), scoped) }
             } else {
                 null
             }
@@ -227,33 +221,45 @@ class UnifiedDiscoveryRepository @Inject constructor(
     )
 
     /**
-     * The entity fan-out (F7.4): one entity search per source that supports
-     * it, sequential and polite. Failures are isolated per source; a source
-     * without entity search contributes nothing rather than inventing groups.
+     * The entity fan-out (F7.4, F7.10 review): one bounded, parallel entity
+     * search per source that supports it. Per-source failures and timeouts
+     * are isolated (a source that already answered keeps its refs); a source
+     * without entity search contributes nothing rather than inventing
+     * groups. [catching] wraps the per-source timeout OUTSIDE
+     * `withTimeoutOrNull`, per its KDoc.
      */
     private suspend fun fetchEntityGroups(
         text: String,
         scoped: List<BookSource>,
-        focus: DiscoveryFocus,
-    ): EntityFetch {
-        // The BOOKS focus deliberately shows no entity groups, so none are
-        // fetched (the view-only tabs never re-query either way).
-        if (focus == DiscoveryFocus.BOOKS) return EntityFetch(emptyList(), emptyList())
-        val refs = mutableListOf<EntityRef>()
-        val failures = mutableListOf<EntitySearchFailure>()
-        for (source in scoped) {
-            if (!entitySearchRepository.supports(source)) continue
-            val entities = catching { entitySearchRepository.search(text, source) }.getOrNull()
-            if (entities == null) {
-                failures += EntitySearchFailure(source, "Entity search failed")
-            } else if (!entities.isEmpty) {
-                refs += entities.authors + entities.series + entities.narrators + entities.genres
-                failures += entities.failures
-            } else {
-                failures += entities.failures
+    ): EntityFetch = coroutineScope {
+        val results = scoped.map { source ->
+            async {
+                if (!entitySearchRepository.supports(source)) {
+                    return@async source to (null to emptyList<EntitySearchFailure>())
+                }
+                val entities = catching {
+                    withTimeoutOrNull(ENTITY_TIMEOUT_MS) {
+                        entitySearchRepository.search(text, source)
+                    }
+                }.getOrNull()
+                when {
+                    entities == null ->
+                        source to (null to listOf(EntitySearchFailure(source, "Entity search failed")))
+                    !entities.isEmpty ->
+                        source to (
+                            (
+                                entities.authors + entities.series + entities.narrators +
+                                    entities.genres
+                                ) to entities.failures
+                            )
+                    else -> source to (emptyList<EntityRef>() to entities.failures)
+                }
             }
-        }
-        return EntityFetch(refs, failures)
+        }.awaitAll()
+        EntityFetch(
+            refs = results.flatMap { it.second.first.orEmpty() },
+            failures = results.flatMap { it.second.second },
+        )
     }
 
     private suspend fun fetchSource(

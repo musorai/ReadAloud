@@ -288,4 +288,46 @@ class EntitySearchE2ETest {
         }
         composeRule.onNodeWithTag(SearchTags.RETRY).assertExists()
     }
+
+    /**
+     * F7.10 (M38) route round trip: an entity name carrying "+", "%", "/"
+     * and Cyrillic survives the Entity route's Uri.encode and Navigation's
+     * single argument decode verbatim - the page title shows the exact name
+     * (no "+"-to-space corruption, no decode throw on the trailing "%").
+     */
+    @Test
+    fun entityRouteRoundTripsSpecialCharacters() {
+        val nastyName = "Тест+50% / Автор"
+        wireAbsRepositories()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val body = if (path.contains("/search")) {
+                    """
+                    {"book":[],"narrators":[],"tags":[],"genres":[],"series":[],
+                     "authors":[{"id":"a9","name":"$nastyName","numBooks":1}]}
+                    """.trimIndent()
+                } else {
+                    """{"results":[],"total":0,"limit":20,"page":0}"""
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
+        )
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("nasty")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        composeRule.onNodeWithText(nastyName).assertExists()
+    }
 }

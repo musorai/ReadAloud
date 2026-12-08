@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -191,12 +192,19 @@ class SearchViewModelTest {
         val calls = mutableListOf<DiscoveryQuery>()
         var works: List<MetadataWork> = emptyList()
 
+        /** The next expand suspends forever - drives the cancellation test. */
+        var hangNext = false
+
         override suspend fun expand(
             query: DiscoveryQuery,
             available: DiscoveryResults,
             confirmedPrivateScope: Boolean,
         ): ExpandedDiscoveryResults {
             calls.add(query)
+            if (hangNext) {
+                hangNext = false
+                awaitCancellation()
+            }
             return ExpandedDiscoveryResults(works = works, failed = false, scopeBlocked = false)
         }
     }
@@ -225,6 +233,9 @@ class SearchViewModelTest {
         provider = MetadataWork.PROVIDER_OPEN_LIBRARY,
         availability = MetadataAvailability.NONE_IN_SOURCES,
     )
+
+    /** Pages the single viewport event may auto-continue through (B11 cap = 3). */
+    private val MAX_AUTO_CONTINUED_PAGES = 3
 
     @Before
     fun setUp() {
@@ -270,6 +281,62 @@ class SearchViewModelTest {
         // The new query ran to completion.
         assertEquals("first and more", discoveryRepository.searchCalls.last().text)
         assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    /**
+     * F7.11 row (F7.10 review): a cancelled search never writes Error AND
+     * never leaves the lane flags stuck. The cancelled call here is an
+     * APPEND and a hung expansion - on pre-fix code the flags stayed true
+     * after the replacement query completed.
+     */
+    @Test
+    fun cancelledAppendAndExpansionResetTheirFlags() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // Page 0 succeeds with more pages on offer.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = (1..5).map { book("p0-$it") }, hasMore = true),
+        )
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+
+        // The page-1 append hangs in flight (isLoadingMore = true).
+        discoveryRepository.hangNextSearch = true
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isLoadingMore)
+
+        // New text cancels the append; the replacement page-0 run completes.
+        viewModel.onQueryChanged("q1 more")
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q1m"))),
+        )
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertFalse("isLoadingMore reset after cancellation", viewModel.uiState.value.isLoadingMore)
+        assertFalse(viewModel.uiState.value.expandedLoading)
+
+        // A hung expansion is cancelled the same way (expansionJob).
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        expandedDiscoveryRepository.hangNext = true
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.expandedLoading)
+
+        viewModel.onQueryChanged("q2")
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q2"))),
+        )
+        testScheduler.advanceUntilIdle()
+        assertNull(viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertFalse("expandedLoading reset after cancellation", viewModel.uiState.value.expandedLoading)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        // The text change already reset the mode (H18).
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
     }
 
     // --- H18: expanded mode resets on a user text change ---
@@ -425,24 +492,87 @@ class SearchViewModelTest {
         assertEquals(40, viewModel.uiState.value.books.size)
     }
 
+    /**
+     * F7.10 review (major 1): a page-0 run retires the previous query's
+     * pagination offer - the viewport event during the in-flight load must
+     * NOT cancel it and append a stale page.
+     */
+    @Test
+    fun viewportDoesNotLoadMoreWhileAPageLoads() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // A completed query leaves canLoadMore = true on the table.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = (1..5).map { book("q1-$it") }, hasMore = true),
+        )
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // The next query hangs on page 0.
+        discoveryRepository.hangNextSearch = true
+        viewModel.onQueryChanged("q2")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Loading, viewModel.uiState.value.status)
+        val callsWhileLoading = discoveryRepository.searchCalls.size
+
+        // The stale offer must not fire: no page-1 append over the in-flight
+        // page 0, and no stuck loading flag.
+        viewModel.onListViewportChanged(lastVisibleIndex = 4, totalItemsCount = 5)
+        testScheduler.advanceUntilIdle()
+        assertEquals(callsWhileLoading, discoveryRepository.searchCalls.size)
+        assertFalse(viewModel.uiState.value.isLoadingMore)
+
+        // The page-0 load is superseded and completes normally on release.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("q2-1")), hasMore = false),
+        )
+        viewModel.onQueryChanged("q2 released")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+    }
+
+    /**
+     * F7.10 review (major 2): the observer fires ONCE; the ViewModel
+     * continues row-less appends by itself while under the cap, then retires
+     * the offer behind the manual "Load more" action, which resets the cap.
+     */
     @Test
     fun emptyAppendsStopAfterTheBound() = runTest {
         viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
         val same = listOf(book("dup-1"), book("dup-2"))
         discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = true))
         viewModel.onQueryChanged("query")
         testScheduler.advanceUntilIdle()
         viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
 
-        // Every page repeats the same books: appends add no visible rows and
-        // stop after the small bound (B11) instead of paging forever.
-        repeat(5) {
+        // One observer event: every page repeats the same books, so the
+        // appends add no visible rows and the ViewModel continues itself up
+        // to the bound.
+        repeat(MAX_AUTO_CONTINUED_PAGES) {
             discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = true))
-            viewModel.onListViewportChanged(lastVisibleIndex = 20, totalItemsCount = 22)
-            testScheduler.advanceUntilIdle()
         }
-        val maxPage = discoveryRepository.searchCalls.maxOf { it.page }
-        assertTrue("bounded, got page $maxPage", maxPage <= 3)
+        viewModel.onListViewportChanged(lastVisibleIndex = 20, totalItemsCount = 22)
+        testScheduler.advanceUntilIdle()
+
+        val pages = discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page }
+        assertEquals(listOf(0, 1, 2, 3), pages)
+        assertTrue("cap hit retires the automatic offer", viewModel.uiState.value.loadMoreBlocked)
+        // One more observer event changes nothing (the offer is retired).
+        viewModel.onListViewportChanged(lastVisibleIndex = 20, totalItemsCount = 22)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(0, 1, 2, 3), discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page })
+
+        // The manual action resets the cap and loads the next page.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = same, hasMore = false))
+        viewModel.onManualLoadMore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(0, 1, 2, 3, 4), discoveryRepository.searchCalls.filter { it.text.isNotBlank() }.map { it.page })
+        assertFalse(viewModel.uiState.value.loadMoreBlocked)
+        assertFalse(viewModel.uiState.value.canLoadMore)
     }
 
     // --- F7.10: openWith resets the transient session ---

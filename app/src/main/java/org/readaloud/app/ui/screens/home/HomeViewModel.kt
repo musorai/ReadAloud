@@ -1,10 +1,9 @@
 package org.readaloud.app.ui.screens.home
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,11 +44,12 @@ import javax.inject.Inject
 /**
  * Home tab state: continue-listening list, and new releases for the preferred
  * source. The lanes are rebuilt by the pure [buildHomeShelves]; the
- * mini-player is the control surface for the current book.
+ * mini-player is the control surface for the current book. Context-free
+ * (F7.10 review): reason labels arrive as string-resource ids resolved in
+ * the UI, so the ViewModel is constructible on the JVM.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val playbackRepository: PlaybackRepository,
     private val settingsRepository: SettingsRepository,
     private val followRepository: FollowRepository,
@@ -110,6 +110,13 @@ class HomeViewModel @Inject constructor(
     private var dismissedKeys: Set<String> = emptySet()
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
+
+    /**
+     * One tracked rerun per pinned lane id, cancelled on rebuild (F7.10
+     * review). Declared before `init`: the pinned-shelves collector fires
+     * during construction and reads this map.
+     */
+    private val pinnedRetryJobs = mutableMapOf<String, Job>()
 
     init {
         viewModelScope.launch {
@@ -191,9 +198,10 @@ class HomeViewModel @Inject constructor(
     private var lastPinned: List<SavedSearch> = emptyList()
     private var pinnedJob: Job? = null
 
-
     private fun rebuildPinnedShelves(pinned: List<SavedSearch>) {
         pinnedJob?.cancel()
+        pinnedRetryJobs.values.forEach { it.cancel() }
+        pinnedRetryJobs.clear()
         if (pinned.isEmpty()) {
             _uiState.update { it.copy(pinnedShelves = emptyList()) }
             recomputeShelves()
@@ -243,9 +251,14 @@ class HomeViewModel @Inject constructor(
             // The saved search reruns through the federated discovery path
             // with its stored semantics (design 8): facets, language,
             // narration, focus, IA audio type and sort survive the rerun -
-            // all through the one mapper (M34).
+            // all through the one mapper (M34). The lane never shows entity
+            // groups, so it skips the fan-out.
             discoveryRepository.search(
-                SavedSearchMapper.toDiscoveryQuery(p.query, pageSize = PINNED_PAGE_SIZE),
+                SavedSearchMapper.toDiscoveryQuery(
+                    p.query,
+                    preferredLanguages = settingsRepository.settings.first().preferredLanguages,
+                    pageSize = PINNED_PAGE_SIZE,
+                ),
             ).books
         }
         _uiState.update { s ->
@@ -269,7 +282,10 @@ class HomeViewModel @Inject constructor(
     /** Retry reloads its own lane only (M35); the other lanes keep their state. */
     fun retrySavedSearch(id: String) {
         val pinned = lastPinned.firstOrNull { it.id == id } ?: return
-        viewModelScope.launch { runPinnedSearch(pinned) }
+        // One tracked rerun per lane (F7.10 review): a second tap supersedes
+        // the first instead of racing it.
+        pinnedRetryJobs.remove(id)?.cancel()
+        pinnedRetryJobs[id] = viewModelScope.launch { runPinnedSearch(pinned) }
     }
 
     private var lastSeriesFollows: List<Follow> = emptyList()
@@ -390,6 +406,7 @@ class HomeViewModel @Inject constructor(
     private var feedJob: Job? = null
     private var exploreJob: Job? = null
     private var feedGeneration = 0L
+    private var exploreGeneration = 0L
 
     /**
      * (Re)loads the federated feed. A newer request supersedes an in-flight
@@ -402,7 +419,7 @@ class HomeViewModel @Inject constructor(
         feedJob = viewModelScope.launch {
             try {
                 loadNewReleases(generation)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 // H21: a cancelled job never leaves the lane's loading flag
                 // stuck. Only the lane's own generation clears it - a
                 // superseded job leaves the flag to the newest one, which
@@ -430,6 +447,10 @@ class HomeViewModel @Inject constructor(
             settings.preferredLanguages == lastFeedLanguages &&
             !_uiState.value.newReleasesError
         ) {
+            // The guard passed while a superseded job's fetch may still have
+            // set the flag (settings changed and reverted mid-fetch, F7.10
+            // review): the settled lane is not loading.
+            _uiState.update { it.copy(newReleasesLoading = false) }
             return
         }
         _uiState.update { it.copy(newReleasesLoading = true) }
@@ -474,16 +495,17 @@ class HomeViewModel @Inject constructor(
     /**
      * Explore Genres lane: the federated vocabulary union (design 5.1) - every
      * chip is a real filter for at least one enabled source, and a chip click
-     * runs the federated genre search. Runs as its own job, separate from the
-     * feed (H21).
+     * runs the federated genre search. Runs as its own generation-guarded job,
+     * separate from the feed (H21, F7.10 review).
      */
     private fun requestExploreGenres(sources: List<BookSource>) {
         exploreJob?.cancel()
+        val generation = ++exploreGeneration
         exploreJob = viewModelScope.launch {
             try {
-                loadExploreGenres(sources)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                if (sources == lastExploreSources) {
+                loadExploreGenres(sources, generation)
+            } catch (e: CancellationException) {
+                if (generation == exploreGeneration) {
                     _uiState.update { it.copy(exploreLoading = false) }
                 }
                 throw e
@@ -491,10 +513,14 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadExploreGenres(sources: List<BookSource>) {
+    private suspend fun loadExploreGenres(sources: List<BookSource>, generation: Long) {
+        if (generation != exploreGeneration) return
         if (sources == lastExploreSources &&
             (_uiState.value.exploreGenres.isNotEmpty() || !_uiState.value.exploreLoading)
         ) {
+            // Settled guard: never leave a superseded run's flag up (F7.10
+            // review).
+            _uiState.update { it.copy(exploreLoading = false) }
             return
         }
         _uiState.update { it.copy(exploreLoading = true) }
@@ -559,19 +585,14 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Localized reason label for the recommendation card. */
-    private fun reasonLabelFor(reason: RecommendationReason): String =
+    /** Localized reason label for the recommendation card, as a res id. */
+    private fun reasonLabelFor(reason: RecommendationReason): Int =
         when (reason) {
-            is RecommendationReason.FollowedAuthor ->
-                context.getString(R.string.rec_reason_author)
-            is RecommendationReason.FollowedNarrator ->
-                context.getString(R.string.rec_reason_narrator)
-            is RecommendationReason.FollowedGenre ->
-                context.getString(R.string.rec_reason_genre)
-            is RecommendationReason.FollowedSeries ->
-                context.getString(R.string.rec_reason_series)
-            is RecommendationReason.PreferredLanguage ->
-                context.getString(R.string.rec_reason_language)
+            is RecommendationReason.FollowedAuthor -> R.string.rec_reason_author
+            is RecommendationReason.FollowedNarrator -> R.string.rec_reason_narrator
+            is RecommendationReason.FollowedGenre -> R.string.rec_reason_genre
+            is RecommendationReason.FollowedSeries -> R.string.rec_reason_series
+            is RecommendationReason.PreferredLanguage -> R.string.rec_reason_language
         }
 
     /** Explicit "Not interested": suppresses and persists, undoable at once. */
