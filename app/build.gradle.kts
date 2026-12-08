@@ -92,6 +92,10 @@ android {
     sourceSets {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
+            // The instrumented repository/worker tests serve the recorded live
+            // fixtures from the unit-test fixtures directory (instrumentation
+            // context assets).
+            assets.srcDir("$projectDir/src/test/fixtures")
         }
     }
 

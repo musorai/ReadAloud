@@ -72,7 +72,9 @@ Section 7 records the main changes.
   function, usable in suspend and non-suspend code, that rethrows
   `CancellationException` except a `TimeoutCancellationException` thrown by
   a nested `withTimeout` (that one is a failure, not the caller's
-  cancellation) (A21, B30).
+  cancellation) (A21, B30). It decides by exception class, so do not wrap
+  `catching` in `withTimeout` and rely on the rethrow: an outer timeout
+  comes back as a failure and only cancels at the next suspension point.
 - **HTTP clients.** One bare base client owns the connection pool and
   dispatcher (no interceptors, no call timeout). Purpose-built clients derive
   from it with explicit interceptor sets (F6.6). Call timeouts are set per
@@ -219,6 +221,9 @@ decision, 7 December 2026).
      `HiltWorkerFactory` and a `SynchronousExecutor`.
    - Replace `Thread.sleep` waits (`AvailableRecordingsE2ETest`,
      `UnifiedSearchE2ETest`) with `waitUntil` on a concrete condition.
+   - As built: `FakePersistenceModuleTest`, `WorkManagerTestRuleTest` and
+     `WorkManagerTestRuleIsolationTest` prove the isolation; the settings and
+     secrets DataStores are pinned on `FakeHolder` as well (F0 review).
 4. **Helpers (A21, B30).** `catching {}` per rule 0.2, with unit tests for
    caller cancellation (rethrown), nested timeout (captured) and ordinary
    errors. `suspend fun Call.await(): Response` on `enqueue` +
@@ -230,7 +235,11 @@ decision, 7 December 2026).
    for the rest.
 5. **Flaky playback test (T6).** In `PlaybackServiceIntegrationTest`, wait
    for the media id of the queue under test (never `mediaItemCount > 0`)
-   and for `playWhenReady` to settle before `pause()`.
+   and for `playWhenReady` to settle before `pause()`. As built: every test
+   starts at 1x speed, and `ACTION_STOP` uses Media3
+   `pauseAllPlayersAndStopSelf()`, which ends Media3's post-stop foreground
+   grace period; without it the grace-period notification update re-created
+   the service after a test class's teardown and crashed the process.
 6. **Live ABS verification (D5, A17, A30).** Against a scratch library on
    the owner's server, record into `app/src/test/fixtures/abs/`:
    - `GET /api/libraries/{id}/items?filter=...` result counts with raw vs
@@ -338,6 +347,12 @@ decision, 7 December 2026).
    ABS catch is bypassed by `AbsUnreachableException`; LibriVox/IA skip
    `HttpException`). A LibriVox 404 maps to `BookNotfoundException`. The
    router takes its repositories by interface so JVM tests can build it.
+   Follow-ups from the F1 re-check: the cached (offline) details still
+   include stale downloaded rows next to their replacements, which
+   Continue Listening counts; filter them the way the online read-back
+   does, or mark them. A Knigavuhe page that is no longer playable returns
+   no chapters, so a book the user already downloaded must fall back to its
+   downloaded chapters instead of stopping playback.
 3. **Error policy (C3, D7, A5, A17).** Rewrite `onPlayerError`:
    - classify by `PlaybackException.errorCode`; for
      `ERROR_CODE_IO_BAD_HTTP_STATUS` read `InvalidResponseCodeException.responseCode`;
@@ -383,7 +398,8 @@ decision, 7 December 2026).
    - Exit and STOP: save, then `playbackSessionHolder.clear()`, inside one
      `NonCancellable` job on an application-scoped `CoroutineScope`, so a
      permanent delete can never slip between them and resurrect the row.
-     The final ABS push runs in the same job.
+     The final ABS push runs in the same job. The STOP path keeps
+     `pauseAllPlayersAndStopSelf()` (F0.5), or the teardown crash returns.
    - `touchLastPlayed` on play start, exposed through `PlaybackRepository`
      (the service never uses a DAO directly).
    - A `ProgressReporter` seam for F3.7's ABS coordinate mapping.
@@ -504,7 +520,12 @@ decision, 7 December 2026).
    Retry, Cancel. Cancellation targets both the new tag and the legacy
    `book:<id>` tag.
 4. **Delete and cancel (H15).** Builds on F1.6 with the new tags and unit
-   paths.
+   paths. F1's bounded wait cannot see a cancelled worker that is still
+   running (WorkManager marks it CANCELLED before stopping it), so a
+   worker mid-write can recreate the book directory; wait on the work ids
+   until they finish, or make the worker check `isStopped` before creating
+   files. Fix the `DownloadRepositoryImpl` KDoc that still says
+   deleteDownload removes chapter rows.
 5. **Cache limit (H15, A13).** `enforceCacheLimit()` runs after each
    completed unit and once at app start. It skips pinned books, the book
    `PlaybackSessionHolder` holds, books with queued or running work, and the
@@ -700,7 +721,11 @@ decision, 7 December 2026).
    load-more uses the query and page of the results on screen. Per-source
    cursors come from `SourcePage.nextCursor` (F5.0); the merged list is
    re-sorted in the ViewModel on append and de-duplicated by `workKey`
-   across pages.
+   across pages. Since F7.0 a cancelled search no longer writes Error or
+   resets `isLoadingMore`/`expandedLoading` (`catching` rethrows
+   cancellation), so `launchSearch {}` resets both in a `finally` block.
+   F7.0 and F7.3-F7.10 merge together (lane 4 folds the F7.0 review fixes
+   into its second package).
 3. **Expanded consent (H18, B10).** Store the expanded text; any user text
    change or closing search resets the mode to AVAILABLE. Rerunning an
    expanded saved search sets the text and the expanded mode together, so it

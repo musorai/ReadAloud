@@ -17,15 +17,21 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.util.catching
 
@@ -58,10 +64,79 @@ class KnigavuheBookRepositoryTest {
     /** Overridable per test: the book page body (default: playable fixture). */
     private var bookPageBody: String? = null
 
+    /**
+     * Honours the F1.1 contract on the JVM: insert-or-ignore + targeted
+     * metadata update with the COALESCE semantics of BookDao.updateMetadata
+     * (user-owned flags and an existing work key / first-seen never reset).
+     */
     private class FakeBookDao : BookDao {
         val books = mutableMapOf<String, BookEntity>()
-        override suspend fun upsert(book: BookEntity) {
-            books["${book.source}:${book.id}"] = book
+        override suspend fun insertOrIgnore(book: BookEntity) {
+            books.putIfAbsent("${book.source}:${book.id}", book)
+        }
+        override suspend fun updateMetadata(
+            id: String,
+            source: String,
+            title: String,
+            author: String,
+            genre: String?,
+            description: String?,
+            coverUrl: String?,
+            durationMs: Long?,
+            sourceUrl: String?,
+            cachedAt: Long?,
+            language: String?,
+            languageNative: String?,
+            narrator: String?,
+            narrationType: String?,
+            genres: String?,
+            seriesName: String?,
+            seriesId: String?,
+            seriesPosition: String?,
+            publishedYear: Int?,
+            releaseDate: Long?,
+            addedAt: Long?,
+            workKey: String?,
+            firstSeenAt: Long?,
+        ) {
+            books["$source:$id"]?.let { current ->
+                books["$source:$id"] = current.copy(
+                    title = title,
+                    author = author,
+                    genre = genre,
+                    description = description,
+                    coverUrl = coverUrl,
+                    durationMs = durationMs,
+                    sourceUrl = sourceUrl,
+                    cachedAt = cachedAt,
+                    language = language,
+                    languageNative = languageNative,
+                    narrator = narrator,
+                    narrationType = narrationType,
+                    genres = genres,
+                    seriesName = seriesName,
+                    seriesId = seriesId,
+                    seriesPosition = seriesPosition,
+                    publishedYear = publishedYear,
+                    releaseDate = releaseDate,
+                    addedAt = addedAt,
+                    workKey = workKey ?: current.workKey,
+                    firstSeenAt = current.firstSeenAt ?: firstSeenAt,
+                )
+            }
+        }
+        override suspend fun cacheMetadata(book: BookEntity) {
+            insertOrIgnore(book)
+            updateMetadata(
+                id = book.id, source = book.source, title = book.title, author = book.author,
+                genre = book.genre, description = book.description, coverUrl = book.coverUrl,
+                durationMs = book.durationMs, sourceUrl = book.sourceUrl, cachedAt = book.cachedAt,
+                language = book.language, languageNative = book.languageNative, narrator = book.narrator,
+                narrationType = book.narrationType, genres = book.genres, seriesName = book.seriesName,
+                seriesId = book.seriesId, seriesPosition = book.seriesPosition,
+                publishedYear = book.publishedYear, releaseDate = book.releaseDate, addedAt = book.addedAt,
+                workKey = book.workKey, firstSeenAt = book.firstSeenAt,
+            )
         }
         override suspend fun getById(bookId: String, source: String): BookEntity? =
             books["$source:$bookId"]
@@ -69,15 +144,70 @@ class KnigavuheBookRepositoryTest {
         override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
         override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
         override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
+        override suspend fun setWorkKey(bookId: String, source: String, workKey: String) {}
         override suspend fun delete(bookId: String, source: String) {}
         override fun observeBookmarkCount(): Flow<Int> = flowOf(0)
     }
 
+    /** Honours the F1.2 contract: download state survives, empty list is a no-op. */
     private class FakeChapterDao : ChapterDao {
         val chapters = mutableListOf<ChapterEntity>()
-        override suspend fun upsertAll(chapters: List<ChapterEntity>) {
-            this.chapters.removeAll { c -> chapters.any { it.id == c.id && it.bookSource == c.bookSource } }
-            this.chapters.addAll(chapters)
+        override suspend fun insertOrIgnore(chapter: ChapterEntity) {
+            if (chapters.none { it.id == chapter.id }) chapters.add(chapter)
+        }
+        override suspend fun updateChapterFields(
+            bookId: String,
+            source: String,
+            chapterId: String,
+            position: Int,
+            title: String,
+            audioUrl: String,
+            durationMs: Long?,
+            startOffsetMs: Long,
+            urlResolvedAt: Long?,
+        ) {
+            chapters.replaceAll { current ->
+                if (current.id == chapterId && current.bookId == bookId && current.bookSource == source) {
+                    current.copy(
+                        position = position,
+                        title = title,
+                        audioUrl = audioUrl,
+                        durationMs = durationMs,
+                        startOffsetMs = startOffsetMs,
+                        urlResolvedAt = urlResolvedAt ?: current.urlResolvedAt,
+                    )
+                } else {
+                    current
+                }
+            }
+        }
+        override suspend fun deleteStaleNotDownloaded(bookId: String, source: String, ids: List<String>) {
+            chapters.removeAll { c ->
+                c.bookId == bookId && c.bookSource == source && !c.isDownloaded && c.id in ids
+            }
+        }
+        override suspend fun clearDownloadState(bookId: String, source: String) {
+            chapters.replaceAll { current ->
+                if (current.bookId == bookId && current.bookSource == source) {
+                    current.copy(isDownloaded = false, localPath = null, downloadedAt = null)
+                } else {
+                    current
+                }
+            }
+        }
+        override suspend fun cacheChapters(bookId: String, source: String, chapters: List<ChapterEntity>) {
+            if (chapters.isEmpty()) return
+            chapters.forEach { insertOrIgnore(it) }
+            chapters.forEach {
+                updateChapterFields(
+                    bookId = bookId, source = source, chapterId = it.id, position = it.position,
+                    title = it.title, audioUrl = it.audioUrl, durationMs = it.durationMs,
+                    startOffsetMs = it.startOffsetMs, urlResolvedAt = it.urlResolvedAt,
+                )
+            }
+            val incoming = chapters.map { it.id }.toSet()
+            val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
+            deleteStaleNotDownloaded(bookId, source, stale)
         }
         override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> =
             flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
@@ -86,12 +216,39 @@ class KnigavuheBookRepositoryTest {
         override suspend fun getChapter(chapterId: String): ChapterEntity? =
             chapters.firstOrNull { it.id == chapterId }
         override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
-        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {}
+        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {
+            chapters.replaceAll { current ->
+                if (current.id == chapterId) {
+                    current.copy(audioUrl = audioUrl, urlResolvedAt = resolvedAt)
+                } else {
+                    current
+                }
+            }
+        }
         override suspend fun countDownloaded(bookId: String, source: String): Int = 0
         override suspend fun deleteForBook(bookId: String, source: String) {}
         override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = flowOf(emptyList())
         override fun observeAllChapters(): Flow<List<ChapterEntity>> = flowOf(chapters)
         override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = flowOf(emptyList())
+    }
+
+    /**
+     * The JVM fake for the F1.3 contract: writes book + chapters through the
+     * fake DAOs and returns the rows read back (the same shape RoomBookCache
+     * has, minus the transaction).
+     */
+    private class FakeBookCache(
+        private val bookDao: FakeBookDao,
+        private val chapterDao: FakeChapterDao,
+    ) : BookCache {
+        override suspend fun cache(book: Book, chapters: List<Chapter>): BookDetails {
+            bookDao.cacheMetadata(book.toEntity())
+            chapterDao.cacheChapters(book.id, book.source.name, chapters.map { it.toEntity() })
+            return BookDetails(
+                book = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book,
+                chapters = chapterDao.getChapters(book.id, book.source.name).map { it.toDomain() },
+            )
+        }
     }
 
     private class FakeSearchCacheDao : SearchCacheDao {
@@ -116,10 +273,12 @@ class KnigavuheBookRepositoryTest {
         val json = Json { ignoreUnknownKeys = true }
         val client = KnigavuheHttpClient(base)
         val scraper = KnigavuheScraper(client, json, base)
+        val bookDao = FakeBookDao()
+        val chapterDao = FakeChapterDao()
         cacheDao = FakeSearchCacheDao()
         repository = KnigavuheBookRepository(
-            scraper, client, FakeBookDao(), FakeChapterDao(), cacheDao, json,
-            KnigavuheSearchPageMemo(),
+            scraper, client, bookDao, chapterDao, FakeBookCache(bookDao, chapterDao),
+            cacheDao, json, KnigavuheSearchPageMemo(),
         )
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

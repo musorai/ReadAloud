@@ -11,6 +11,7 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.NetworkMonitor
@@ -47,6 +48,7 @@ class LibriVoxBookRepository @Inject constructor(
     private val api: LibriVoxApi,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val bookCache: BookCache,
     private val searchCacheDao: SearchCacheDao,
     private val networkMonitor: NetworkMonitor,
     private val json: Json,
@@ -140,10 +142,9 @@ class LibriVoxBookRepository @Inject constructor(
                 val dto = feed.books.firstOrNull()
                     ?: throw BookNotfoundException(bookId)
                 val details = dto.toBookDetails()
-                // Cache for offline detail viewing
-                bookDao.upsert(details.book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-                chapterDao.upsertAll(details.chapters.map { it.toEntity() })
-                return details
+                // Cache for offline detail viewing and return the persisted
+                // rows (F1.3): user-owned fields and download state survive.
+                return bookCache.cache(details.book, details.chapters)
             } catch (e: IOException) {
                 // fall through to cache
             }
@@ -207,8 +208,9 @@ class LibriVoxBookRepository @Inject constructor(
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        // Ensure the row exists (bookmarks can be set on never-cached search results)
-        bookDao.upsert(book.toEntity())
+        // Ensure the row exists (bookmarks can be set on never-cached search results);
+        // INSERT OR IGNORE keeps an already-cached book's state intact.
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 

@@ -478,7 +478,7 @@ locally before a commit:
 | Unit tests | `./gradlew testDebugUnitTest` | the JVM unit suite passes |
 | Lint | `./gradlew lintDebug` | zero lint errors (there is no lint baseline) |
 | Compile instrumented tests | `./gradlew assembleDebugAndroidTest` | the instrumented sources compile against the current DAOs and APIs |
-| Instrumented suite | `./gradlew connectedDebugAndroidTest` | DAO, E2E and playback tests pass on an emulator; run before a commit that touches UI, database or playback code |
+| Instrumented tests (touched classes) | `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=...` (comma-separate several classes) | the instrumented classes the commit touches pass on an emulator; run those classes before a commit that changes UI, database or playback code. The FULL `./gradlew connectedDebugAndroidTest` suite runs only before a release |
 
 Live-API suites (LibriVox fixture re-recording, akniga token flow) are tagged
 manual and run before releases:

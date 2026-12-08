@@ -37,6 +37,22 @@ object FakeRepositoryModule {
     fun provideBookRepository(): BookRepository = FakeHolder.bookRepository
 
     /**
+     * The F1.3 cache runs REAL over the pinned in-memory database, like the
+     * series repository below: details writes and read-backs hit the same
+     * memory tables every test asserts against.
+     */
+    @Provides
+    @Singleton
+    fun provideBookCache(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.data.local.BookCache =
+        org.readaloud.app.data.local.RoomBookCache(
+            database,
+            database.bookDao(),
+            database.chapterDao(),
+        )
+
+    /**
      * The unified catalogue runs REAL in E2E tests over the fake graph: the
      * fake book repository's per-source maps (resetFederation) drive merge,
      * partial-failure and scope scenarios without a delegate slot.
@@ -137,15 +153,18 @@ object FakeRepositoryModule {
 
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
-    // replaced by this module in tests).
+    // replaced by this module in tests). Both stores are pinned on FakeHolder:
+    // PlaybackService outlives the tests and its injected AbsClient reads the
+    // secrets store, so a per-component in-memory store would leave the
+    // service reading the instance of the test that first started it.
     @Provides
     @Singleton
-    fun provideSettingsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+    fun provideSettingsDataStore(): DataStore<Preferences> = FakeHolder.settingsDataStore
 
     @Provides
     @Singleton
     @org.readaloud.app.di.SecretsDataStore
-    fun provideSecretsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+    fun provideSecretsDataStore(): DataStore<Preferences> = FakeHolder.secretsDataStore
 
     @Provides
     @Singleton
@@ -217,6 +236,22 @@ object FakeHolder {
      */
     val updatesDataStore = InMemoryPreferencesDataStore()
 
+    /**
+     * The ONE settings DataStore of the test graph, in memory; [reset] restores
+     * it to empty. Pinned for the same reason as [playbackSessionHolder] and
+     * the database: Hilt builds a component per test method, while code that
+     * outlives a test (PlaybackService) keeps the instance it was given, so
+     * every component must resolve to this one.
+     */
+    val settingsDataStore = InMemoryPreferencesDataStore()
+
+    /**
+     * The ONE secrets DataStore of the test graph (SecureSecretStore, read by
+     * the injected AbsClient of the long-lived PlaybackService), in memory;
+     * [reset] restores it to empty like [settingsDataStore].
+     */
+    val secretsDataStore = InMemoryPreferencesDataStore()
+
     fun reset() {
         // Persistence: both stores exist for the whole process, so each test
         // starts from empty tables and preferences. A test that never reached
@@ -225,6 +260,8 @@ object FakeHolder {
         database?.let { kotlinx.coroutines.runBlocking { it.clearAllTables() } }
         kotlinx.coroutines.runBlocking {
             updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            settingsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            secretsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
         }
         followRepository.resetAll()
         savedSearchRepository.resetAll()

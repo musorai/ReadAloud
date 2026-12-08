@@ -8,6 +8,7 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.akniga.AknigaBookData
@@ -53,6 +54,7 @@ class AknigaBookRepository @Inject constructor(
     private val httpClient: AknigaHttpClient,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val bookCache: BookCache,
     private val searchCacheDao: SearchCacheDao,
     private val json: Json,
 ) : BookRepository {
@@ -180,20 +182,18 @@ class AknigaBookRepository @Inject constructor(
             )
         }
 
-        // Cache for offline detail viewing
-        bookDao.upsert(book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-        if (chapters.isNotEmpty()) {
-            chapterDao.upsertAll(chapters.map { it.toEntity() })
-        }
-
-        return BookDetails(book = book, chapters = chapters)
+        // Cache for offline detail viewing (F1.3): write and read back the
+        // persisted rows, so user-owned fields and download state survive.
+        return bookCache.cache(book, chapters)
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        bookDao.upsert(book.toEntity())
+        // Ensure the row exists (bookmarks can be set on never-cached search
+        // results); INSERT OR IGNORE keeps an already-cached book's state.
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 

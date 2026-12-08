@@ -11,6 +11,7 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheBookPage
@@ -72,6 +73,7 @@ class KnigavuheBookRepository @Inject constructor(
     private val httpClient: KnigavuheHttpClient,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    private val bookCache: BookCache,
     private val searchCacheDao: SearchCacheDao,
     private val json: Json,
     private val searchPageMemo: KnigavuheSearchPageMemo,
@@ -80,13 +82,31 @@ class KnigavuheBookRepository @Inject constructor(
     class KnigavuheUnavailableException(message: String) : IOException(message)
 
     /**
-     * Re-fetches the book page and upserts the fresh chapter URLs (the CDN
-     * rotates them, ~61h window - review finding 17). Called before a copy
-     * and by the download worker's rotated-URL refresh; failures return
-     * false and callers fall back to the existing policy.
+     * Re-fetches the book page and applies the fresh chapter URLs to the
+     * stored rows with the TARGETED [ChapterDao.updateAudioUrl] (the CDN
+     * rotates them, ~61h window - review finding 17; review remediation plan
+     * F1.4). Deliberately not the full details re-cache: a download in flight
+     * must not have its chapter rows rewritten or stale ones deleted around
+     * it, only the URL refreshed. Called before a copy and by the download
+     * worker's rotated-URL refresh; failures return false and callers fall
+     * back to the existing policy.
      */
     suspend fun refreshChapterUrls(bookId: String): Boolean = catching {
-        getBookDetails(bookId, BookSource.KNIGAVUHE)
+        val url = bookDao.getById(bookId, BookSource.KNIGAVUHE.name)?.sourceUrl
+            ?: "${scraper.baseUrl}/book/$bookId/"
+        val page = try {
+            scraper.bookPage(url)
+        } catch (e: KnigavuheHttpClient.KnigavuheException) {
+            // The fetch may have failed because the session is stale; reset
+            // it so the next attempt starts fresh, and report the refresh as
+            // failed (callers fall back to the existing policy).
+            httpClient.invalidateSession()
+            return@catching false
+        }
+        val resolvedAt = System.currentTimeMillis()
+        page.tracks.forEach { track ->
+            chapterDao.updateAudioUrl("$bookId-tr${track.id}", track.url, resolvedAt)
+        }
         true
     }.getOrDefault(false)
 
@@ -298,18 +318,25 @@ class KnigavuheBookRepository @Inject constructor(
         } else {
             emptyList()
         }
-        bookDao.upsert(book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-        if (chapters.isNotEmpty()) {
-            chapterDao.upsertAll(chapters.map { it.toEntity() })
+        // Cache and return the persisted rows (F1.3): user-owned fields and
+        // download state survive the re-cache. An empty (non-playable) chapter
+        // list is a no-op in the cache: existing rows stay. A page that is no
+        // longer playable shows NO chapters (the stored rows keep dead URLs);
+        // the persisted rows remain untouched in the database.
+        val persisted = bookCache.cache(book, chapters)
+        return if (page.playable) {
+            persisted
+        } else {
+            BookDetails(book = persisted.book, chapters = emptyList())
         }
-        return BookDetails(book = book, chapters = chapters)
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        bookDao.upsert(book.toEntity())
+        // Ensure the row exists; INSERT OR IGNORE keeps an already-cached book's state.
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 

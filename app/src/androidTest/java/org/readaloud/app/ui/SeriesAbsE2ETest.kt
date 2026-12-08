@@ -119,6 +119,7 @@ class SeriesAbsE2ETest {
         val (client, manager) = absClientAndManager()
         FakeHolder.bookRepository.absDelegate = AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            org.readaloud.app.data.local.RoomBookCache(db, db.bookDao(), db.chapterDao()),
             RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
         )
         FakeHolder.entitySearchRepository.delegate =
@@ -271,6 +272,7 @@ class SeriesAbsE2ETest {
         seedSeriesServer()
         val repository = AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
+            org.readaloud.app.data.local.RoomBookCache(db, db.bookDao(), db.chapterDao()),
             RoomSeriesRepository(db.seriesDao(), db.workStateDao()),
         )
         val details = repository.getBookDetails("li-series", BookSource.ABS_SERVER)

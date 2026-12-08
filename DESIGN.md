@@ -753,7 +753,7 @@ Four layers (details in IMPLEMENTATION_PLAN.md):
 ### E2E Tests (every user-facing control)
 - Compose UI tests on emulator against fake repositories and MockWebServer fixtures
 - Three automation levels: Compose UI (L1), MediaController (L2), adb keyevent/UiAutomator (L3)
-- Full control matrix in IMPLEMENTATION_PLAN.md Phase 7; deterministic and CI-safe
+- Full control matrix in IMPLEMENTATION_PLAN.md Phase 7; deterministic and runnable locally on an emulator
 
 ### Integration Tests (tagged, manual, pre-release)
 - Live LibriVox API, live akniga token flow
