@@ -11,6 +11,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import org.readaloud.app.data.local.db.dao.ScanSeenDao
 import org.readaloud.app.data.local.db.entity.ScanSeenEntity
+import org.readaloud.app.data.local.prefs.KEY_BASELINES_SEEDED
 import org.readaloud.app.data.local.prefs.KEY_UPDATE_BASELINE
 import org.readaloud.app.data.local.prefs.baselineKey
 import org.readaloud.app.di.UpdatesDataStore
@@ -31,18 +32,23 @@ import org.readaloud.app.util.catching
 /**
  * Scans the enabled sources for new items matching the listener's follows and
  * records consolidated update events (plan Task 15.3, review remediation F8.2
- * - F8.7). Rules, stated plainly:
+ * - F8.7 and the F8 review round). Rules, stated plainly:
  *
  * - Every reason is a real follow, matched provider-scoped (source + name);
  *   nothing is inferred from title/author across sources.
- * - Each source carries its OWN baseline (F8.2/H23), seeded from the global
- *   pre-F8 baseline on upgrade and advanced only after that source's
- *   `getNewReleases` succeeds completely (not `partial`, not `fromCache`).
- *   A failure, a partial page or a cached page leaves the source's baseline
- *   and its scan window untouched - the next complete scan covers the gap.
- * - The FIRST scan of a date-carrying source (and the very first scan ever)
- *   emits nothing: the feed starts from what arrives after that first
- *   completed observation.
+ * - Each source carries its OWN baseline (F8.2/H23): the epoch millis of its
+ *   last completed scan. The one-time upgrade seed copies the frozen global
+ *   baseline into the sources enabled at the first post-upgrade scan (marked
+ *   by [KEY_BASELINES_SEEDED]); every other null baseline means "never
+ *   scanned" - the source's first complete scan records `now` and emits
+ *   nothing, so a source enabled later never floods page-0 matches.
+ * - The FIRST scan of a source (fresh install included) fetches, records the
+ *   window and the baseline, and emits nothing (F8.2 review round, minor 8).
+ * - A partial or cached page still emits its validated books against the
+ *   UNCHANGED baseline and window (F8.2 review round): event ids dedupe, so
+ *   a Knigavuhe page whose validation budget ran out, or a page served from
+ *   Home's cache, is not silently starved. Only a COMPLETE page advances the
+ *   baseline and records the window.
  * - Sources whose cards have no `addedAt` (F8.4/M45: LibriVox, akniga)
  *   cannot use a baseline; their unfiltered first page is recorded in
  *   `scan_seen` on a complete success, and only books absent from it are
@@ -56,7 +62,8 @@ import org.readaloud.app.util.catching
  * - Events are idempotent: the deterministic id makes a rescan a no-op, and
  *   seen/dismissed state is never reset.
  * - The scan returns the events it CREATED (F8.6/M42); the worker notifies
- *   only for those, so an old unseen event never triggers a post.
+ *   only for those. The tracked-work recheck runs behind `catching`, so a
+ *   late failure cannot discard the events the sources already created.
  * - A source that fails is skipped; the scan continues with the rest. A
  *   disconnected private source is fetched through its own client only.
  */
@@ -79,57 +86,70 @@ class UpdateScanner @Inject constructor(
         if (follows.isEmpty() && tracked.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
-        val prefsSnapshot = updatePrefs.data.first()
-        val seed = prefsSnapshot[KEY_UPDATE_BASELINE]
-
-        if (seed == null) {
-            // First catalogue scan ever: flood suppression. Record the global
-            // seed and emit nothing; every source's own baseline starts from
-            // it on the scans that follow.
-            updatePrefs.edit { it[KEY_UPDATE_BASELINE] = now }
-            return emptyList()
-        }
-
+        val enabled = enabledSources()
+        // F8.2 review round: the one-time upgrade seed. Copies the frozen
+        // global baseline into the sources enabled NOW, once, and marks the
+        // store seeded. On a fresh install there is no global value - the
+        // per-source keys stay null, and each source's first complete scan
+        // below writes `now` (record, emit nothing) - which is what "the
+        // first scan writes now for every enabled source" amounts to after
+        // the scan ran, without ever emitting page-0 history. The second
+        // value says whether THIS scan was the seeding one (minor 8: then it
+        // captures state and emits nothing, recheck events included).
+        val (prefsSnapshot, firstEverScan) = ensurePerSourceSeeded(enabled, now)
         val created = mutableListOf<UpdateEvent>()
-        for (source in enabledSources()) {
-            // Review remediation F5.0: a failed source page throws. A thrown,
-            // partial or cached page is an INCOMPLETE observation (F8.2): the
-            // source is skipped entirely, baseline and scan window untouched.
+        for (source in enabled) {
+            // Review remediation F5.0: a failed source page throws. A thrown
+            // page is skipped; a partial or cached page still emits its
+            // validated books against the UNCHANGED baseline and window
+            // (F8.2 review round) - only a complete page advances anything.
             val page = catching { bookRepository.getNewReleases(source, page = 0) }
                 .getOrNull()
-            if (page == null || page.partial || page.fromCache) continue
-            created += scanSource(source, page, follows, prefsSnapshot, seed, now)
+            if (page == null) continue
+            val complete = !page.partial && !page.fromCache
+            created += scanSource(source, page, follows, prefsSnapshot, now, complete)
         }
-        // scan_seen is pruned by age only (D8); a failed or empty window
-        // never drives pruning.
-        scanSeenDao.pruneOlderThan(now - SCAN_SEEN_RETENTION_MS)
-        return created + recheckTrackedWorks(now)
+        // The post-source stages must not discard the events the sources
+        // already created (F8.6 review round, minor 10): a failure here
+        // still returns them.
+        val rechecked =
+            if (firstEverScan) {
+                // Minor 8: the first-ever scan only captures the state -
+                // windows and baselines - and emits nothing at all, recheck
+                // events included. From the next scan the bounded recheck
+                // runs normally.
+                emptyList()
+            } else {
+                catching { recheckTrackedWorks(now) }.getOrDefault(emptyList())
+            }
+        catching { scanSeenDao.pruneOlderThan(now - SCAN_SEEN_RETENTION_MS) }
+        return created + rechecked
     }
 
     /**
      * One source's page against its own baseline and window (F8.2-F8.4).
-     * Runs only for a COMPLETE success; the per-source baseline is advanced
-     * afterwards, once.
+     * [complete] gates only the WRITES (baseline advance, window recording):
+     * a partial or cached page emits against the state the last complete
+     * scan left, and the event ids keep the emission idempotent.
      */
     private suspend fun scanSource(
         source: BookSource,
         page: org.readaloud.app.domain.model.SourcePage,
         follows: List<Follow>,
         prefsSnapshot: Preferences,
-        seed: Long,
         now: Long,
+        complete: Boolean,
     ): List<UpdateEvent> {
         val precision = addedAtPrecision(source)
-        val baseline = prefsSnapshot[baselineKey(source)] ?: seed
+        val baseline = prefsSnapshot[baselineKey(source)]
         val events = mutableListOf<UpdateEvent>()
 
         when (precision) {
             AddedAtPrecision.NONE -> {
                 // F8.4/M45: no addedAt to compare - the recorded window is the
                 // de-dup record. An empty window means this source has never
-                // completed a scan: record the window and emit nothing - the
-                // feed must not fill up with the page's history, and a follow
-                // created after this scan never backfills it.
+                // completed a scan: emit nothing (no flood of page-0 history,
+                // and a follow created later never backfills seen books).
                 val seen = scanSeenDao.allFor(source.name).mapTo(mutableSetOf()) { it.bookId }
                 if (seen.isNotEmpty()) {
                     for (book in page.books) {
@@ -138,13 +158,12 @@ class UpdateScanner @Inject constructor(
                         record(buildEvent(book, match, now), events)
                     }
                 }
-                scanSeenDao.insertIfAbsent(
-                    page.books.map { ScanSeenEntity(source.name, it.id, now) },
-                )
+                if (complete) recordWindow(source, page.books, now)
             }
             AddedAtPrecision.FULL, AddedAtPrecision.DAY -> {
                 if (baseline == null) {
-                    // First completed scan of this source: flood suppression.
+                    // First completed observation of this source: flood
+                    // suppression. The baseline advance below records `now`.
                 } else {
                     // Day-precision sources compare against the START of the
                     // baseline's day in their own zone (F8.3/H24); full-
@@ -162,10 +181,28 @@ class UpdateScanner @Inject constructor(
                         record(buildEvent(book, match, now), events)
                     }
                 }
+                if (complete) {
+                    updatePrefs.edit { it[baselineKey(source)] = now }
+                }
             }
         }
-        updatePrefs.edit { it[baselineKey(source)] = now }
         return events
+    }
+
+    /**
+     * Records the scan window for a COMPLETE page (F8.4): `last_seen_at` is
+     * refreshed for the ids the page still carries (the pruning key follows
+     * current presence, F8.4 review round), and missing ids are inserted
+     * with their first sighting - never overwriting an existing one.
+     */
+    private suspend fun recordWindow(source: BookSource, books: List<Book>, now: Long) {
+        val ids = books.map { it.id }
+        if (ids.isNotEmpty()) {
+            scanSeenDao.touch(source.name, ids, now)
+        }
+        scanSeenDao.insertIfAbsent(
+            books.map { ScanSeenEntity(source.name, it.id, firstSeenAt = now, lastSeenAt = now) },
+        )
     }
 
     private fun buildEvent(book: Book, match: Match, now: Long) = UpdateEvent(
@@ -194,13 +231,14 @@ class UpdateScanner @Inject constructor(
      * Bounded availability recheck for tracked works (unified catalogue
      * design 5.4, review remediation F8.7): the next batch comes from
      * [TrackedWorkRepository.nextForRecheck], so successive scans rotate
-     * through the tracked list instead of rechecking the newest tracks. The
-     * batch's `last_checked_at` advances only when the check was COMPLETE:
-     * a thrown search, or outcomes containing FAILED or TIMED_OUT, leave the
-     * timestamp alone so the work is rechecked first next scan. A found
-     * recording emits ONE deduplicated event per (work, recording) - the
-     * deterministic id makes a rescan a no-op and never floods the feed with
-     * history. Matching is the shared title+author [WorkIdentity] rule (M44).
+     * through the tracked list. EVERY attempt writes `last_attempted_at`
+     * (F8.7 review round) - a permanently failing source keeps rotating
+     * instead of freezing the batch - while `last_checked_at` advances only
+     * when the check was COMPLETE: a thrown search, or outcomes containing
+     * FAILED, TIMED_OUT or OFFLINE, a zero-source fan-out or a partial page
+     * all count as incomplete ([org.readaloud.app.domain.model.DiscoveryResults.isCompleteCheck]).
+     * A found recording emits ONE deduplicated event per (work, recording);
+     * matching is the shared title+author [WorkIdentity] rule (M44).
      */
     private suspend fun recheckTrackedWorks(now: Long): List<UpdateEvent> {
         val works = trackedWorkRepository.nextForRecheck(MAX_TRACKED_RECHECK_PER_SCAN)
@@ -211,6 +249,8 @@ class UpdateScanner @Inject constructor(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = work.title),
                 )
             }.getOrNull()
+            // The attempt happened whether or not the search came back.
+            trackedWorkRepository.recordAttempt(work.workKey, now)
             // A thrown check is incompleteness: skip, never "unavailable".
             if (results == null) continue
             for (book in results.books) {
@@ -233,11 +273,7 @@ class UpdateScanner @Inject constructor(
                     created,
                 )
             }
-            if (results.outcomes.none {
-                    it.status == org.readaloud.app.domain.model.SourceStatus.FAILED ||
-                        it.status == org.readaloud.app.domain.model.SourceStatus.TIMED_OUT
-                }
-            ) {
+            if (results.isCompleteCheck()) {
                 trackedWorkRepository.recordCheck(work.workKey, now)
             }
         }
@@ -254,6 +290,33 @@ class UpdateScanner @Inject constructor(
         org.readaloud.app.domain.model.DiscoveryScope.enabledSources(
             settingsRepository.settings.first(),
         )
+
+    /**
+     * The one-time upgrade seed (F8.2 review round): on the first scan after
+     * the F8 upgrade the frozen global baseline is copied into the sources
+     * enabled at that moment (never overwriting an existing per-source key),
+     * and the store is marked seeded. From then on a null per-source
+     * baseline means "never scanned": the source's first complete scan
+     * records `now` and emits nothing.
+     */
+    private suspend fun ensurePerSourceSeeded(
+        enabled: List<BookSource>,
+        now: Long,
+    ): Pair<Preferences, Boolean> {
+        val current = updatePrefs.data.first()
+        if (current[KEY_BASELINES_SEEDED] == true) return Pair(current, false)
+        val globalSeed = current[KEY_UPDATE_BASELINE]
+        updatePrefs.edit { prefs ->
+            if (globalSeed != null) {
+                for (source in enabled) {
+                    val key = baselineKey(source)
+                    if (prefs[key] == null) prefs[key] = globalSeed
+                }
+            }
+            prefs[KEY_BASELINES_SEEDED] = true
+        }
+        return Pair(updatePrefs.data.first(), true)
+    }
 
     /**
      * Per-source `addedAt` precision (F8.3/H24). Knigavuhe prints dates
@@ -286,9 +349,10 @@ class UpdateScanner @Inject constructor(
         const val MAX_TRACKED_RECHECK_PER_SCAN = 10
 
         /**
-         * scan_seen retention (F8.4/D8): rows leave by age alone. Longer than
-         * the longest plausible catalogue-page residence, shorter than a
-         * year of accumulation.
+         * scan_seen retention (F8.4/D8): rows leave by age alone, judged by
+         * the book's LAST sighting on the page. Longer than the longest
+         * plausible catalogue-page residence, shorter than a year of
+         * accumulation.
          */
         const val SCAN_SEEN_RETENTION_MS = 90L * 24 * 60 * 60 * 1000
     }

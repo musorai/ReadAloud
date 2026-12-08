@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "9180591cb3f69b81136126151703fb57",
+    "identityHash": "29cf611dbd9620899f1d06150931bc71",
     "entities": [
       {
         "tableName": "books",
@@ -788,7 +788,7 @@
       },
       {
         "tableName": "tracked_works",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`work_key` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `provider` TEXT NOT NULL, `tracked_at` INTEGER NOT NULL, `last_checked_at` INTEGER, PRIMARY KEY(`work_key`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`work_key` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `provider` TEXT NOT NULL, `tracked_at` INTEGER NOT NULL, `last_checked_at` INTEGER, `last_attempted_at` INTEGER, PRIMARY KEY(`work_key`))",
         "fields": [
           {
             "fieldPath": "workKey",
@@ -823,6 +823,11 @@
             "fieldPath": "lastCheckedAt",
             "columnName": "last_checked_at",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastAttemptedAt",
+            "columnName": "last_attempted_at",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -834,7 +839,7 @@
       },
       {
         "tableName": "scan_seen",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, `first_seen_at` INTEGER NOT NULL, PRIMARY KEY(`source`, `book_id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, `first_seen_at` INTEGER NOT NULL, `last_seen_at` INTEGER NOT NULL, PRIMARY KEY(`source`, `book_id`))",
         "fields": [
           {
             "fieldPath": "source",
@@ -853,6 +858,12 @@
             "columnName": "first_seen_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "lastSeenAt",
+            "columnName": "last_seen_at",
+            "affinity": "INTEGER",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -866,7 +877,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9180591cb3f69b81136126151703fb57')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '29cf611dbd9620899f1d06150931bc71')"
     ]
   }
 }

@@ -90,30 +90,54 @@ class TrackedWorkRepositoryTest {
     }
 
     @Test
-    fun nextForRecheckPutsNeverCheckedWorksFirst() = runTest {
-        // F8.7/M43: NULL last_checked_at sorts first on plain ASC (SQLite
+    fun nextForRecheckPutsNeverAttemptedWorksFirst() = runTest {
+        // F8.7/M43: NULL last_attempted_at sorts first on plain ASC (SQLite
         // 3.22 ships with minSdk 29; there is no NULLS LAST to reach for).
-        repository.track(work(key = "OL1", trackedAt = 1L).copy(lastCheckedAt = 100L))
+        repository.track(work(key = "OL1", trackedAt = 1L).copy(lastAttemptedAt = 100L))
         repository.track(work(key = "OL2", trackedAt = 2L))
-        repository.track(work(key = "OL3", trackedAt = 3L).copy(lastCheckedAt = 50L))
+        repository.track(work(key = "OL3", trackedAt = 3L).copy(lastAttemptedAt = 50L))
 
         val batch = repository.nextForRecheck(limit = 3)
         assertEquals(listOf("OL2", "OL3", "OL1"), batch.map { it.workKey })
     }
 
     @Test
-    fun nextForRecheckRotatesCheckedWorksToTheBack() = runTest {
+    fun nextForRecheckRotatesAttemptedWorksToTheBack() = runTest {
         repository.track(work(key = "OL1", trackedAt = 1L))
         repository.track(work(key = "OL2", trackedAt = 2L))
         repository.track(work(key = "OL3", trackedAt = 3L))
 
         val first = repository.nextForRecheck(limit = 2)
         assertEquals(listOf("OL1", "OL2"), first.map { it.workKey })
-        first.forEach { repository.recordCheck(it.workKey, checkedAt = 100L) }
+        first.forEach { repository.recordAttempt(it.workKey, attemptedAt = 100L) }
 
-        // The checked works moved to the back; OL3 leads the next batch.
+        // The attempted works moved to the back; OL3 leads the next batch -
+        // attempts alone drive the rotation, complete or not.
         val second = repository.nextForRecheck(limit = 3)
         assertEquals(listOf("OL3", "OL1", "OL2"), second.map { it.workKey })
+    }
+
+    @Test
+    fun nextForRecheckBreaksAttemptTiesOnTheOldestTrack() = runTest {
+        // F8.7 review round (minor 9): works attempted in the same millisecond
+        // rotate in tracking order, never arbitrarily.
+        repository.track(work(key = "OL-b", trackedAt = 2L))
+        repository.track(work(key = "OL-a", trackedAt = 1L))
+        repository.recordAttempt("OL-a", attemptedAt = 50L)
+        repository.recordAttempt("OL-b", attemptedAt = 50L)
+        repository.track(work(key = "OL-new", trackedAt = 3L))
+
+        val batch = repository.nextForRecheck(limit = 3)
+        assertEquals(listOf("OL-new", "OL-a", "OL-b"), batch.map { it.workKey })
+    }
+
+    @Test
+    fun recordAttemptIsVisibleWithoutTouchingLastChecked() = runTest {
+        repository.track(work())
+        repository.recordAttempt("OL1W", attemptedAt = 42L)
+        val loaded = repository.get("OL1W")!!
+        assertEquals(42L, loaded.lastAttemptedAt)
+        assertNull(loaded.lastCheckedAt)
     }
 
     @Test

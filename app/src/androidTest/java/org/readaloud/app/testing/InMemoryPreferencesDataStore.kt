@@ -11,9 +11,17 @@ import kotlinx.coroutines.flow.asStateFlow
 class InMemoryPreferencesDataStore(initial: Preferences = emptyPreferences()) : DataStore<Preferences> {
     private val flow = MutableStateFlow(initial)
 
+    /**
+     * Test hook (UpdatesScanWorkerTest): when set, the next [updateData] fails
+     * with it - modeling a broken store for the worker's retry mapping.
+     * Cleared by hand in the test's @Before.
+     */
+    var failUpdateData: Exception? = null
+
     override val data: Flow<Preferences> = flow.asStateFlow()
 
     override suspend fun updateData(block: suspend (Preferences) -> Preferences): Preferences {
+        failUpdateData?.let { throw it }
         val next = block(flow.value)
         flow.value = next
         return next

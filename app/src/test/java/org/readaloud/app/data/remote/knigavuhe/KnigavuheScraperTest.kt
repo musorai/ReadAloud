@@ -189,6 +189,30 @@ class KnigavuheScraperTest {
     }
 
     @Test
+    fun russianDateParsesIndependentlyOfTheDeviceZone() {
+        // F8.3/H24 (review round, minor 12): the parse pins Europe/Moscow, so
+        // the SAME millis come out whatever zone the device sits in.
+        val moscow = java.util.TimeZone.getTimeZone("Europe/Moscow")
+        val expected = java.util.Calendar.getInstance(moscow).apply {
+            clear()
+            set(2020, java.util.Calendar.AUGUST, 24, 0, 0, 0)
+        }.timeInMillis
+        val original = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Los_Angeles", "Asia/Tokyo")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                assertEquals(
+                    "the parse must not depend on $zone",
+                    expected,
+                    KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020"),
+                )
+            }
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
     fun russianAndRfc822DatesParse() {
         val ms = KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020")
         assertNotNull(ms)

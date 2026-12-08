@@ -1,0 +1,241 @@
+package org.readaloud.app.data.updates
+
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.CoroutineWorker
+import androidx.work.ListenableWorker
+import androidx.work.testing.TestListenableWorkerBuilder
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.UpdateDigest
+import org.readaloud.app.domain.model.UpdateEvent
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.HiltWorkerFactoryEntryPoint
+import org.readaloud.app.testing.WorkManagerTestRule
+
+/**
+ * F8.9 for [UpdatesScanWorker] (review remediation F8.6/M42, review round
+ * major 6): the worker maps a thrown scan to RETRY, and posts the summary
+ * notification ONLY for the events the scan just created, filtered by the
+ * mute rules and gated by the master switch and the digest cadence - an old
+ * unseen event never triggers a post. The pure decision is pinned JVM-side in
+ * `UpdateNotificationRulesTest`; this test guards the wiring: Hilt-built
+ * worker, real scan, real notifier (the notification is observed through the
+ * platform NotificationManager with POST_NOTIFICATIONS granted).
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+class UpdatesScanWorkerTest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val workManagerRule = WorkManagerTestRule()
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val notificationManager: NotificationManager
+        get() = context.getSystemService(NotificationManager::class.java)
+
+    /** The active updates summary notifications (0 or 1). */
+    private val postedSummaries: Int
+        get() = notificationManager.activeNotifications.count {
+            it.notification.channelId == org.readaloud.app.data.notifications.UpdateNotifier.CHANNEL_ID
+        }
+
+    @Before
+    fun setUp() {
+        // Clear the throw hook BEFORE reset(): reset() itself calls
+        // updateData, which would blow up on a flag left by an earlier test.
+        FakeHolder.updatesDataStore.failUpdateData = null
+        FakeHolder.reset()
+        notificationManager.cancelAll()
+        if (Build.VERSION.SDK_INT >= 33) {
+            // The notifier posts nothing without the runtime permission;
+            // grant it so the tests can observe what the worker posted.
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                context.packageName,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+    }
+
+    /** Builds the @HiltWorker with the test component's factory and runs it. */
+    private fun runWorker(): ListenableWorker.Result = runBlocking {
+        val factory = EntryPointAccessors
+            .fromApplication(context, HiltWorkerFactoryEntryPoint::class.java)
+            .workerFactory()
+        val worker = TestListenableWorkerBuilder<UpdatesScanWorker>(context)
+            .setWorkerFactory(factory)
+            .build()
+        (worker as CoroutineWorker).doWork()
+    }
+
+    private suspend fun enableNotifications(digest: UpdateDigest = UpdateDigest.OFF) {
+        FakeHolder.settingsRepository.setUpdateNotificationsEnabled(true)
+        FakeHolder.settingsRepository.setUpdateDigest(digest)
+    }
+
+    /** First scan recorded the LibriVox window; b2 arrives afterwards. */
+    private fun prepareScanThatCreatesAnEvent() {
+        runBlocking {
+            FakeHolder.settingsRepository.setEnabledSources(listOf("LIBRIVOX"))
+            FakeHolder.followRepository.follow(
+                FollowEntityType.AUTHOR, BookSource.LIBRIVOX, "a1", "Author A",
+            )
+            FakeHolder.bookRepository.books.clear()
+            FakeHolder.bookRepository.books.add(
+                Book(id = "b1", source = BookSource.LIBRIVOX, title = "Book b1", author = "Author A"),
+            )
+            val scanner = UpdateScanner(
+                FakeHolder.bookRepository,
+                FakeHolder.followRepository,
+                FakeHolder.updateRepository,
+                FakeHolder.settingsRepository,
+                org.readaloud.app.data.repository.UnifiedDiscoveryRepository(
+                    FakeHolder.bookRepository,
+                    FakeHolder.entitySearchRepository,
+                    FakeHolder.settingsRepository,
+                    object : org.readaloud.app.data.remote.NetworkMonitor {
+                        override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+                        override fun isCurrentlyOnline(): Boolean = true
+                        override fun isOnWifi(): Boolean = true
+                    },
+                    FakeHolder.playbackRepository,
+                ),
+                FakeHolder.trackedWorkRepository,
+                FakeHolder.database.scanSeenDao(),
+                FakeHolder.updatesDataStore,
+            )
+            scanner.scan()
+            FakeHolder.bookRepository.books.add(
+                Book(id = "b2", source = BookSource.LIBRIVOX, title = "Book b2", author = "Author A"),
+            )
+        }
+    }
+
+    @Test
+    fun aCreatedEventIsNotifiedWhenDigestIsOff() {
+        prepareScanThatCreatesAnEvent()
+        runBlocking { enableNotifications() }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        // The scan created LIBRIVOX:b2:AUTHOR and the summary is out.
+        assertEquals(
+            listOf("LIBRIVOX:b2:AUTHOR"),
+            FakeHolder.updateRepository.events.value.map { it.id },
+        )
+        assertEquals(1, postedSummaries)
+    }
+
+    @Test
+    fun aMutedTypeIsNotNotified() {
+        prepareScanThatCreatesAnEvent()
+        runBlocking {
+            enableNotifications()
+            FakeHolder.settingsRepository.setMutedUpdateTypes(listOf("AUTHOR"))
+        }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        // The feed keeps the muted event; the notification does not carry it.
+        assertEquals(1, FakeHolder.updateRepository.events.value.size)
+        assertEquals(0, postedSummaries)
+    }
+
+    @Test
+    fun aDigestCadenceStaysSilentOnScan() {
+        prepareScanThatCreatesAnEvent()
+        runBlocking { enableNotifications(digest = UpdateDigest.DAILY) }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals(1, FakeHolder.updateRepository.events.value.size)
+        assertEquals(0, postedSummaries)
+    }
+
+    @Test
+    fun theMasterSwitchOffMeansSilence() {
+        prepareScanThatCreatesAnEvent()
+        runBlocking { FakeHolder.settingsRepository.setUpdateNotificationsEnabled(false) }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals(0, postedSummaries)
+    }
+
+    @Test
+    fun anOldUnseenEventNeverPosts() {
+        // The M42 regression: an event from an earlier scan sits unseen in
+        // the feed. This scan creates NOTHING, so nothing may post.
+        runBlocking {
+            enableNotifications()
+            FakeHolder.updateRepository.recordIfAbsent(
+                UpdateEvent(
+                    id = "LIBRIVOX:b1:AUTHOR",
+                    bookSource = BookSource.LIBRIVOX,
+                    bookId = "b1",
+                    title = "Old News",
+                    author = "Author A",
+                    reasonType = FollowEntityType.AUTHOR,
+                    reasonLabel = "Author A",
+                    createdAt = System.currentTimeMillis() - 86_400_000,
+                    seen = false,
+                    dismissed = false,
+                ),
+            )
+            FakeHolder.settingsRepository.setEnabledSources(listOf("LIBRIVOX"))
+        }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertTrue(!FakeHolder.updateRepository.events.value.single().seen)
+        assertEquals(0, postedSummaries)
+    }
+
+    @Test
+    fun aThrownScanRetriesAndPostsNothing() {
+        // A scan whose machinery fails (here: the updates store) maps to
+        // RETRY - the worker's contract with WorkManager's backoff - and no
+        // notification goes out. The follow makes the scan reach the store
+        // (otherwise it returns before doing anything).
+        runBlocking {
+            FakeHolder.settingsRepository.setEnabledSources(listOf("LIBRIVOX"))
+            FakeHolder.followRepository.follow(
+                FollowEntityType.AUTHOR, BookSource.LIBRIVOX, "a1", "Author A",
+            )
+            enableNotifications()
+            FakeHolder.updatesDataStore.failUpdateData = IOException("store broken")
+        }
+
+        val result = runWorker()
+
+        assertTrue(
+            "expected RETRY, got: $result",
+            result is ListenableWorker.Result.Retry,
+        )
+        assertEquals(0, postedSummaries)
+    }
+}

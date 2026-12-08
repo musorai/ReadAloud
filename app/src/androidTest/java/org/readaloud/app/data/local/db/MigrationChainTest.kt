@@ -189,19 +189,53 @@ class MigrationChainTest {
         )
         db.scanSeenDao().insertIfAbsent(
             listOf(
-                org.readaloud.app.data.local.db.entity.ScanSeenEntity("LIBRIVOX", "b1", 1000),
+                org.readaloud.app.data.local.db.entity.ScanSeenEntity(
+                    source = "LIBRIVOX",
+                    bookId = "b1",
+                    firstSeenAt = 1000,
+                    lastSeenAt = 1000,
+                ),
             ),
         )
         db.scanSeenDao().insertIfAbsent(
             listOf(
                 // A rescan of the same window: the original first_seen_at stays.
-                org.readaloud.app.data.local.db.entity.ScanSeenEntity("LIBRIVOX", "b1", 2000),
+                org.readaloud.app.data.local.db.entity.ScanSeenEntity(
+                    source = "LIBRIVOX",
+                    bookId = "b1",
+                    firstSeenAt = 2000,
+                    lastSeenAt = 2000,
+                ),
             ),
         )
         val seen = db.scanSeenDao().allFor("LIBRIVOX")
         assertEquals(1, seen.size)
         assertEquals("b1", seen.single().bookId)
         assertEquals(1000L, seen.single().firstSeenAt)
+        // The pruning key follows the book's last sighting (F8.4 review round).
+        db.scanSeenDao().touch("LIBRIVOX", listOf("b1"), 5000)
+        assertEquals(5000L, db.scanSeenDao().allFor("LIBRIVOX").single().lastSeenAt)
+        db.scanSeenDao().pruneOlderThan(3000)
+        assertEquals("the refreshed window row must survive the age prune", 1, db.scanSeenDao().allFor("LIBRIVOX").size)
+    }
+
+    /**
+     * F8.7 review round: `last_attempted_at` is ADDED to tracked_works by the
+     * 11 -> 12 leg. Migrated rows read back NULL (never attempted) and the
+     * column round-trips through the rotation's attempt write without
+     * touching `last_checked_at`.
+     */
+    private suspend fun assertTrackedWorkAttemptColumnSurvived(db: ReadAloudDatabase) {
+        val work = db.trackedWorkDao().get("/works/OL1W")
+        assertNotNull("tracked works must survive the migration", work)
+        assertNull(
+            "a migrated tracked work was never attempted",
+            work!!.lastAttemptedAt,
+        )
+        db.trackedWorkDao().recordAttempt("/works/OL1W", 7000)
+        val attempted = db.trackedWorkDao().get("/works/OL1W")!!
+        assertEquals(7000L, attempted.lastAttemptedAt)
+        assertEquals("the attempt write must not touch last_checked_at", null, attempted.lastCheckedAt)
     }
 
     @Test
@@ -305,6 +339,7 @@ class MigrationChainTest {
         try {
             assertCoreDataSurvived(db)
             assertScanSeenServesTheWindow(db)
+            assertTrackedWorkAttemptColumnSurvived(db)
             val follow = db.followDao().get("SERIES", "KNIGAVUHE", "khimerolog")
             assertNotNull(follow)
             assertEquals(null, follow!!.partnerSource)
@@ -329,6 +364,7 @@ class MigrationChainTest {
         try {
             assertCoreDataSurvived(room)
             assertScanSeenServesTheWindow(room)
+            assertTrackedWorkAttemptColumnSurvived(room)
             assertNotNull(room.trackedWorkDao().get("/works/OL1W"))
             assertNotNull(room.updateEventDao().get("e1"))
             assertNotNull(room.serverCopyDao().get("LIBRIVOX:b1"))

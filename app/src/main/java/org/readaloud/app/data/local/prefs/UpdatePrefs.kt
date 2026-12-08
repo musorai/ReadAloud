@@ -3,6 +3,7 @@ package org.readaloud.app.data.local.prefs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import org.readaloud.app.domain.model.BookSource
@@ -16,13 +17,20 @@ val Context.updatePrefsDataStore: DataStore<Preferences> by preferencesDataStore
 
 /**
  * Epoch millis of the last completed pre-F8 scan; the upgrade seed. F8.2 made
- * the baselines per-source ([baselineKey]); this global key is no longer
- * advanced by the scanner. On a fresh install the first scan writes it once
- * (first-scan flood suppression) and every per-source baseline is seeded from
- * it; an upgraded install already carries it, so each source starts from the
- * last scan the previous release actually completed.
+ * the baselines per-source ([baselineKey]); this global key is FROZEN - the
+ * scanner never writes it again. The one-time copy into the per-source keys
+ * happens on the first scan after the upgrade (see [KEY_BASELINES_SEEDED]).
  */
 val KEY_UPDATE_BASELINE = longPreferencesKey("baseline_scan_at")
+
+/**
+ * The one-time per-source seeding marker (F8.2 review round): set after the
+ * global baseline has been copied into the currently enabled sources' keys.
+ * After it is set, a null per-source baseline can only mean a source that
+ * was never scanned - its first complete scan records `now` and emits
+ * nothing (flood suppression), whatever the stale global value says.
+ */
+val KEY_BASELINES_SEEDED = booleanPreferencesKey("baselines_seeded")
 
 /**
  * Epoch millis of the source's last completed scan (F8.2/H23): advanced only

@@ -28,4 +28,7 @@ interface TrackedWorkRepository {
 
     /** Records a completed recheck timestamp. */
     suspend fun recordCheck(workKey: String, checkedAt: Long)
+
+    /** Records a recheck attempt (complete or not); drives the rotation. */
+    suspend fun recordAttempt(workKey: String, attemptedAt: Long)
 }

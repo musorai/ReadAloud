@@ -35,6 +35,10 @@ class RoomTrackedWorkRepository @Inject constructor(
         dao.recordCheck(workKey, checkedAt)
     }
 
+    override suspend fun recordAttempt(workKey: String, attemptedAt: Long) {
+        dao.recordAttempt(workKey, attemptedAt)
+    }
+
     private fun TrackedWork.toEntity() = TrackedWorkEntity(
         workKey = workKey,
         title = title,
@@ -42,6 +46,7 @@ class RoomTrackedWorkRepository @Inject constructor(
         provider = provider,
         trackedAt = trackedAt,
         lastCheckedAt = lastCheckedAt,
+        lastAttemptedAt = lastAttemptedAt,
     )
 
     private fun TrackedWorkEntity.toDomain() = TrackedWork(
@@ -51,5 +56,6 @@ class RoomTrackedWorkRepository @Inject constructor(
         provider = provider,
         trackedAt = trackedAt,
         lastCheckedAt = lastCheckedAt,
+        lastAttemptedAt = lastAttemptedAt,
     )
 }

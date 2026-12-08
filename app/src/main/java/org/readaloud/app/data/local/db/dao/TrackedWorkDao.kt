@@ -16,13 +16,17 @@ interface TrackedWorkDao {
     suspend fun get(workKey: String): TrackedWorkEntity?
 
     /**
-     * The bounded recheck batch (review remediation F8.7, finding M43): the
-     * least recently checked works first, so successive scans rotate through
-     * the tracked list instead of always rechecking the newest tracks. Plain
-     * `ASC` sorts NULL (`never checked`) first on the SQLite 3.22 that minSdk
-     * 29 ships - exactly the works that deserve the first look.
+     * The bounded recheck batch (review remediation F8.7, finding M43; F8.7
+     * review round): the least recently ATTEMPTED works first, so successive
+     * scans rotate through the tracked list even when a source fails on
+     * every attempt - `last_checked_at` alone would freeze the batch on the
+     * same ten works forever. Ties break on the oldest track. Plain `ASC`
+     * sorts NULL (`never attempted`) first on the SQLite 3.22 that minSdk 29
+     * ships - exactly the works that deserve the first look.
      */
-    @Query("SELECT * FROM tracked_works ORDER BY last_checked_at ASC LIMIT :limit")
+    @Query(
+        "SELECT * FROM tracked_works ORDER BY last_attempted_at ASC, tracked_at ASC LIMIT :limit",
+    )
     suspend fun nextForRecheck(limit: Int): List<TrackedWorkEntity>
 
     @Upsert
@@ -33,4 +37,8 @@ interface TrackedWorkDao {
 
     @Query("UPDATE tracked_works SET last_checked_at = :checkedAt WHERE work_key = :workKey")
     suspend fun recordCheck(workKey: String, checkedAt: Long)
+
+    /** Records a recheck ATTEMPT (complete or not); drives the rotation. */
+    @Query("UPDATE tracked_works SET last_attempted_at = :attemptedAt WHERE work_key = :workKey")
+    suspend fun recordAttempt(workKey: String, attemptedAt: Long)
 }

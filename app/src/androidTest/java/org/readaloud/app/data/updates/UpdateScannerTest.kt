@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readaloud.app.data.local.prefs.KEY_BASELINES_SEEDED
 import org.readaloud.app.data.local.prefs.KEY_UPDATE_BASELINE
 import org.readaloud.app.data.local.prefs.baselineKey
 import org.readaloud.app.domain.model.Book
@@ -24,17 +25,18 @@ import org.readaloud.app.testing.FakeUpdateRepository
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 
 /**
- * F8.9 acceptance (scan half): first-scan flood suppression, matched events
- * with grounded reasons, idempotent rescans that preserve seen state,
- * baseline-relative emission, per-source baselines advanced only on complete
- * successes (F8.2/H23), day-precision windows across zones (F8.3/H24), the
- * scan_seen window for sources without addedAt (F8.4/M45), the returning
- * created-event list (F8.6/M42) and the rotating bounded tracked-work recheck
- * (F8.7/M43, M44). Runs on the fake graph; the baseline store is a fresh
- * in-memory DataStore per test and the scan window lives in FakeHolder's
- * in-memory Room. Date-carrying sources run as the fake's ABS server page
- * (full timestamps) or Knigavuhe/Internet Archive pages (day precision);
- * LibriVox stands in for the no-addedAt sources.
+ * F8.9 acceptance (scan half) and the F8 review round: first-scan flood
+ * suppression that still fetches and records, matched events with grounded
+ * reasons, idempotent rescans that preserve seen state, per-source baselines
+ * advanced only on complete successes (F8.2/H23), partial and cached pages
+ * emitting against the unchanged state, day-precision windows across zones
+ * (F8.3/H24), the scan_seen window for sources without addedAt (F8.4/M45),
+ * the returning created-event list (F8.6/M42) and the rotating bounded
+ * tracked-work recheck (F8.7/M43, M44). Runs on the fake graph; the baseline
+ * store is a fresh in-memory DataStore per test and the scan window lives in
+ * FakeHolder's in-memory Room. Date-carrying sources run as the fake's ABS
+ * server page (full timestamps) or Knigavuhe/Internet Archive pages (day
+ * precision); LibriVox stands in for the no-addedAt sources.
  */
 @RunWith(AndroidJUnit4::class)
 class UpdateScannerTest {
@@ -129,29 +131,40 @@ class UpdateScannerTest {
     // --- First scan and baseline-relative emission (existing contract) ---
 
     @Test
-    fun firstScanRecordsBaselineAndEmitsNothing() = runTest {
+    fun firstScanFetchesRecordsTheWindowAndEmitsNothing() = runTest {
+        // F8.2 review round, minor 8: the first-ever scan fetches, records
+        // the scan window (no-addedAt source) and the baselines, and emits
+        // nothing - the feed starts from what arrives after it.
+        enableSources(BookSource.LIBRIVOX)
         follow(source = BookSource.LIBRIVOX, name = "Author A")
         seedBook("b1")
 
         val created = scanner.scan()
         assertTrue(created.isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
-        // The global seed exists now; the feed starts from what arrives next.
-        val baseline = prefs.data.first()[KEY_UPDATE_BASELINE]
-        assertTrue(baseline != null && baseline > 0)
-        // No per-source baseline was advanced: the first scan fetched nothing.
+        // The window is recorded: the second scan can tell new from old.
+        assertEquals(
+            1,
+            FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size,
+        )
+        // The frozen global seed stays untouched; the no-addedAt source
+        // carries no baseline (its window is the de-dup record).
+        assertNull(prefs.data.first()[KEY_UPDATE_BASELINE])
         assertNull(baselineOf(BookSource.LIBRIVOX))
+        // The seeding marker is set: later-enabled sources get no stale seed.
+        assertEquals(true, prefs.data.first()[KEY_BASELINES_SEEDED])
     }
 
     @Test
     fun laterScanEmitsMatchedEventsWithGroundedReason() = runTest {
         enableSources(BookSource.ABS_SERVER)
         follow(source = BookSource.ABS_SERVER, name = "Author A")
-        scanner.scan() // baseline
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
+        browsePage(BookSource.ABS_SERVER, emptyList())
+        scanner.scan() // first scan: records the baseline, emits nothing
+        val baseline = baselineOf(BookSource.ABS_SERVER)!!
 
         // A new book from the followed author, added after the baseline.
-        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs2", addedAt = seed + 5_000)))
+        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs2", addedAt = baseline + 5_000)))
         val created = scanner.scan()
         assertEquals(1, created.size)
         val event = created.single()
@@ -167,9 +180,10 @@ class UpdateScannerTest {
     fun rescanIsIdempotentAndKeepsSeenState() = runTest {
         enableSources(BookSource.ABS_SERVER)
         follow(source = BookSource.ABS_SERVER, name = "Author A")
+        browsePage(BookSource.ABS_SERVER, emptyList())
         scanner.scan()
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
-        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs2", addedAt = seed + 5_000)))
+        val baseline = baselineOf(BookSource.ABS_SERVER)!!
+        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs2", addedAt = baseline + 5_000)))
         scanner.scan()
         updateRepository.markSeen("ABS_SERVER:abs2:AUTHOR")
 
@@ -185,9 +199,10 @@ class UpdateScannerTest {
     fun booksOlderThanTheBaselineAreNotEmitted() = runTest {
         enableSources(BookSource.ABS_SERVER)
         follow(source = BookSource.ABS_SERVER, name = "Author A")
+        browsePage(BookSource.ABS_SERVER, emptyList())
         scanner.scan() // baseline = now
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
-        browsePage(BookSource.ABS_SERVER, listOf(absBook("old", addedAt = seed - 60_000)))
+        val baseline = baselineOf(BookSource.ABS_SERVER)!!
+        browsePage(BookSource.ABS_SERVER, listOf(absBook("old", addedAt = baseline - 60_000)))
         val created = scanner.scan()
         assertTrue(created.isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
@@ -199,7 +214,7 @@ class UpdateScannerTest {
         // stays a candidate and the deterministic event id dedupes it.
         enableSources(BookSource.KNIGAVUHE)
         follow(source = BookSource.KNIGAVUHE, name = "Author A")
-        scanner.scan() // baseline (global seed)
+        scanner.scan() // first scan of the source: records the baseline
         browsePage(
             BookSource.KNIGAVUHE,
             listOf(
@@ -234,29 +249,34 @@ class UpdateScannerTest {
                     addedAt = System.currentTimeMillis() + 10_000,
                 ),
             ),
+            BookSource.LIBRIVOX to listOf(
+                Book(id = "lv-x", source = BookSource.LIBRIVOX, title = "Lv X", author = "Author X"),
+            ),
         )
 
-        scanner.scan() // baseline
-        val baseline = prefs.data.first()[KEY_UPDATE_BASELINE]!!
+        scanner.scan() // first scan: LibriVox's window is recorded
         // A second scan with the new IA book present: the disabled source is
         // not queried, so no event exists to emit.
         val created = scanner.scan()
         assertTrue(created.isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
-        // LibriVox was still scanned (its page came back empty from the fake).
-        assertTrue(baseline > 0)
+        // LibriVox was still scanned (its window keeps growing); the window
+        // is the NONE-precision source's scan record.
+        assertEquals(1, FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size)
     }
 
-    // --- F8.2/H23: per-source baselines, advanced only on complete success ---
+    // --- F8.2/H23 + review round: per-source baselines and seeding ---
 
     @Test
-    fun perSourceBaselinesAreSeededFromTheGlobalBaseline() = runTest {
-        // The upgrade seed: with no per-source keys yet, a source's window is
-        // the global pre-F8 baseline.
+    fun perSourceBaselinesAreSeededFromTheGlobalBaselineOnUpgrade() = runTest {
+        // The upgrade seed: the frozen global baseline is copied into the
+        // sources enabled at the first post-upgrade scan, once.
         enableSources(BookSource.KNIGAVUHE)
         follow(source = BookSource.KNIGAVUHE, name = "Author K")
-        scanner.scan() // writes the global seed
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
+        val seed = System.currentTimeMillis() - 3_600_000
+        prefs.updateData {
+            it.toMutablePreferences().apply { this[KEY_UPDATE_BASELINE] = seed }
+        }
 
         browsePage(
             BookSource.KNIGAVUHE,
@@ -274,7 +294,7 @@ class UpdateScannerTest {
                     source = BookSource.KNIGAVUHE,
                     title = "Old for Knigavuhe",
                     author = "Author K",
-                    // A full day before the seed: outside the day window.
+                    // Weeks before the seed: outside the day window.
                     addedAt = seed - 25 * 86_400_000L,
                 ),
             ),
@@ -282,17 +302,70 @@ class UpdateScannerTest {
         val created = scanner.scan()
         // Seeded window: only the book added after the seed emits.
         assertEquals(listOf("KNIGAVUHE:kh-new:AUTHOR"), created.map { it.id })
-        // The source's own baseline is now advanced past the global seed.
+        assertEquals(true, prefs.data.first()[KEY_BASELINES_SEEDED])
+        // The source's own baseline now carries its own scan timestamp.
         assertTrue(baselineOf(BookSource.KNIGAVUHE)!! >= seed)
     }
 
     @Test
-    fun aFailedSourceIsSkippedAndItsBaselineStaysUntouched() = runTest {
+    fun aSourceEnabledLaterNeverFloodsItsFirstScan() = runTest {
+        // F8.2 review round: the global seed is frozen, so a source enabled
+        // AFTER the upgrade seed has no baseline - its first complete scan
+        // records `now` and emits nothing, whatever page-0 history matches.
+        enableSources(BookSource.LIBRIVOX)
         follow(source = BookSource.LIBRIVOX, name = "Author A")
         scanner.scan()
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
-        // Knigavuhe succeeds while LibriVox throws: isolation per source.
+        scanner.scan()
+        assertEquals(true, prefs.data.first()[KEY_BASELINES_SEEDED])
+
+        // Knigavuhe joins now, with a month of history that matches a follow.
         enableSources(BookSource.LIBRIVOX, BookSource.KNIGAVUHE)
+        follow(source = BookSource.KNIGAVUHE, name = "Author K")
+        browsePage(
+            BookSource.KNIGAVUHE,
+            listOf(
+                Book(
+                    id = "kh-history",
+                    source = BookSource.KNIGAVUHE,
+                    title = "A month old",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() - 30 * 86_400_000L,
+                ),
+            ),
+        )
+        val first = scanner.scan()
+        assertTrue(first.isEmpty())
+        assertTrue(updateRepository.events.value.isEmpty())
+        assertNotNull(baselineOf(BookSource.KNIGAVUHE))
+
+        // The next scan emits only what is genuinely new.
+        browsePage(
+            BookSource.KNIGAVUHE,
+            listOf(
+                Book(
+                    id = "kh-history",
+                    source = BookSource.KNIGAVUHE,
+                    title = "A month old",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() - 30 * 86_400_000L,
+                ),
+                Book(
+                    id = "kh-fresh",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Fresh",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() + 86_400_000L,
+                ),
+            ),
+        )
+        val second = scanner.scan()
+        assertEquals(listOf("KNIGAVUHE:kh-fresh:AUTHOR"), second.map { it.id })
+    }
+
+    @Test
+    fun aFailedSourceIsSkippedAndItsBaselineStaysUntouched() = runTest {
+        enableSources(BookSource.LIBRIVOX, BookSource.KNIGAVUHE)
+        follow(source = BookSource.LIBRIVOX, name = "Author A")
         follow(source = BookSource.KNIGAVUHE, name = "Author K")
         browsePage(
             BookSource.KNIGAVUHE,
@@ -302,98 +375,90 @@ class UpdateScannerTest {
                     source = BookSource.KNIGAVUHE,
                     title = "Book kh1",
                     author = "Author K",
-                    addedAt = seed + 86_400_000,
+                    addedAt = System.currentTimeMillis() + 86_400_000,
                 ),
             ),
         )
+        // Knigavuhe's first complete scan records its baseline and emits
+        // nothing; LibriVox throws from the very first scan.
         FakeHolder.bookRepository.throwOnBrowseSources = setOf(BookSource.LIBRIVOX)
-        seedBook("b-new")
+        assertTrue(scanner.scan().isEmpty())
+        val khBaseline = baselineOf(BookSource.KNIGAVUHE)!!
 
+        // Knigavuhe advances and emits; LibriVox stays skipped and untouched.
         val created = scanner.scan()
-        // Knigavuhe's event lands; LibriVox's new book does not.
         assertEquals(listOf("KNIGAVUHE:kh1:AUTHOR"), created.map { it.id })
-        assertTrue(updateRepository.events.value.none { it.id == "LIBRIVOX:b-new:AUTHOR" })
-        // The failed source's baseline stays untouched (it was never advanced);
-        // the healthy one now carries its own timestamp.
         assertNull(baselineOf(BookSource.LIBRIVOX))
-        assertNotNull(baselineOf(BookSource.KNIGAVUHE))
-        assertTrue(baselineOf(BookSource.KNIGAVUHE)!! >= seed)
+        assertEquals(0, FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size)
+        assertTrue(baselineOf(BookSource.KNIGAVUHE)!! >= khBaseline)
     }
 
     @Test
     fun theFailedSourcesCatchUpAfterTheSourceRecovers() = runTest {
         enableSources(BookSource.ABS_SERVER)
         follow(source = BookSource.ABS_SERVER, name = "Author A")
+        browsePage(BookSource.ABS_SERVER, emptyList())
         scanner.scan()
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
+        val baseline = baselineOf(BookSource.ABS_SERVER)!!
         FakeHolder.bookRepository.throwOnBrowseSources = setOf(BookSource.ABS_SERVER)
         assertTrue(scanner.scan().isEmpty())
+        assertEquals(baseline, baselineOf(BookSource.ABS_SERVER))
 
         // Recovery: the book that arrived during the outage now emits - the
         // untouched baseline kept the window open.
         FakeHolder.bookRepository.throwOnBrowseSources = emptySet()
-        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs-outage", addedAt = seed + 5_000)))
+        browsePage(BookSource.ABS_SERVER, listOf(absBook("abs-outage", addedAt = baseline + 5_000)))
         val created = scanner.scan()
         assertEquals(listOf("ABS_SERVER:abs-outage:AUTHOR"), created.map { it.id })
     }
 
     @Test
-    fun partialAndCachedPagesNeverAdvanceTheBaseline() = runTest {
+    fun partialAndCachedPagesEmitButNeverAdvanceTheState() = runTest {
         enableSources(BookSource.ABS_SERVER)
         follow(source = BookSource.ABS_SERVER, name = "Author A")
-        scanner.scan()
-        val seed = prefs.data.first()[KEY_UPDATE_BASELINE]!!
-        // One complete scan with an empty page: the source's own baseline
-        // now exists and has moved past the global seed.
         browsePage(BookSource.ABS_SERVER, emptyList())
-        assertTrue(scanner.scan().isEmpty())
+        scanner.scan()
         val baseline = baselineOf(BookSource.ABS_SERVER)!!
-        // The source's own baseline now exists (it was seeded from the global
-        // seed before this scan).
-        assertTrue(baseline >= seed)
         val waitingBook = absBook("abs-part", addedAt = baseline + 5_000)
 
-        // A PARTIAL page: known incomplete. Nothing emits and the baseline
-        // does not move.
+        // A PARTIAL page (e.g. Knigavuhe's validation budget ran out): the
+        // validated match emits against the unchanged baseline (F8.2 review
+        // round), but the baseline does not move.
         FakeHolder.bookRepository.perSourceBrowsePages =
             mapOf(BookSource.ABS_SERVER to SourcePage(books = listOf(waitingBook), partial = true))
-        assertTrue(scanner.scan().isEmpty())
-        assertEquals(baseline, baselineOf(BookSource.ABS_SERVER))
-
-        // A CACHED page is not a confirmed-live observation either.
-        FakeHolder.bookRepository.perSourceBrowsePages =
-            mapOf(BookSource.ABS_SERVER to SourcePage(books = listOf(waitingBook), fromCache = true))
-        assertTrue(scanner.scan().isEmpty())
-        assertEquals(baseline, baselineOf(BookSource.ABS_SERVER))
-
-        // The complete page that follows emits the waiting book once.
-        FakeHolder.bookRepository.perSourceBrowsePages = null
-        browsePage(BookSource.ABS_SERVER, listOf(waitingBook))
         assertEquals(
             listOf("ABS_SERVER:abs-part:AUTHOR"),
             scanner.scan().map { it.id },
         )
+        assertEquals(baseline, baselineOf(BookSource.ABS_SERVER))
+
+        // A CACHED page is not a confirmed-live observation either: it emits,
+        // and still advances nothing.
+        val cachedBook = absBook("abs-cached", addedAt = baseline + 6_000)
+        FakeHolder.bookRepository.perSourceBrowsePages =
+            mapOf(BookSource.ABS_SERVER to SourcePage(books = listOf(cachedBook), fromCache = true))
+        assertEquals(
+            listOf("ABS_SERVER:abs-cached:AUTHOR"),
+            scanner.scan().map { it.id },
+        )
+        assertEquals(baseline, baselineOf(BookSource.ABS_SERVER))
+
+        // The complete page that follows advances the baseline; its books
+        // dedupe to nothing.
+        FakeHolder.bookRepository.perSourceBrowsePages = null
+        browsePage(BookSource.ABS_SERVER, listOf(waitingBook, cachedBook))
+        assertTrue(scanner.scan().isEmpty())
+        assertTrue(baselineOf(BookSource.ABS_SERVER)!! >= baseline)
     }
 
     // --- F8.3/H24: day-precision addedAt across zones ---
 
     @Test
     fun dayPrecisionSourcesCompareAgainstTheBaselinesDayInTheirZone() = runTest {
-        // Baseline 2026-06-10T12:00Z = 15:00 in Moscow (day 10 in both zones).
+        // Baseline 2026-06-10T12:00Z = 15:00 in Moscow (day 10 in both zones,
+        // so the day windows only differ through their zones' offsets).
         val baseline = Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
-        enableSources(BookSource.KNIGAVUHE, BookSource.INTERNET_ARCHIVE)
-        follow(source = BookSource.KNIGAVUHE, name = "Author K")
-        follow(source = BookSource.INTERNET_ARCHIVE, name = "Author IA")
-        // Seed the per-source baselines directly (the upgrade-seeded state);
-        // the global seed is present too, exactly as on an upgraded install.
-        prefs.updateData {
-            it.toMutablePreferences()
-                .apply {
-                    this[KEY_UPDATE_BASELINE] = baseline
-                    this[baselineKey(BookSource.KNIGAVUHE)] = baseline
-                    this[baselineKey(BookSource.INTERNET_ARCHIVE)] = baseline
-                }
-        }
+        seedDayWindowBaselines(baseline)
 
         // Knigavuhe (Europe/Moscow): its dates are Moscow midnights.
         // 2026-06-10 00:00 Moscow = 2026-06-09T21:00Z: the same Moscow DAY as
@@ -428,6 +493,62 @@ class UpdateScannerTest {
         )
     }
 
+    @Test
+    fun dayWindowsDivergeWhenTheUtcAndMoscowDaysDisagree() = runTest {
+        // F8.3 review round, minor 11: baseline 2026-06-10T22:00Z is 01:00 on
+        // June 11 in Moscow but still June 10 in UTC - the zones disagree, so
+        // each source's window pins its own zone.
+        val baseline = Instant.parse("2026-06-10T22:00:00Z").toEpochMilli()
+        seedDayWindowBaselines(baseline)
+
+        val middayUtc = Instant.parse("2026-06-10T12:00:00Z").toEpochMilli()
+        // Moscow midnight of June 11 = 2026-06-10T21:00Z.
+        val moscowMidnight11 = Instant.parse("2026-06-10T21:00:00Z").toEpochMilli()
+
+        FakeHolder.bookRepository.perSourceBrowsePages = mapOf(
+            BookSource.KNIGAVUHE to SourcePage(
+                books = listOf(
+                    // Midday UTC June 10 is still June 10 in MOSCOW, one day
+                    // BEFORE the baseline's Moscow day: suppressed. If the
+                    // scanner wrongly used UTC for Knigavuhe, this would emit.
+                    Book("kh-utc", BookSource.KNIGAVUHE, "Kh Utc", "Author K", addedAt = middayUtc),
+                    // Moscow midnight of June 11: the baseline's own Moscow
+                    // day - a candidate.
+                    Book("kh-msk", BookSource.KNIGAVUHE, "Kh Msk", "Author K", addedAt = moscowMidnight11),
+                ),
+            ),
+            BookSource.INTERNET_ARCHIVE to SourcePage(
+                books = listOf(
+                    // Midday UTC June 10 is the baseline's own UTC day: a
+                    // candidate. If the scanner wrongly used Moscow for IA,
+                    // this would be suppressed.
+                    Book("ia-utc", BookSource.INTERNET_ARCHIVE, "Ia Utc", "Author IA", addedAt = middayUtc),
+                ),
+            ),
+        )
+        val created = scanner.scan()
+        assertEquals(
+            setOf("INTERNET_ARCHIVE:ia-utc:AUTHOR", "KNIGAVUHE:kh-msk:AUTHOR"),
+            created.map { it.id }.toSet(),
+        )
+    }
+
+    /** Seeds the upgrade-shaped state: a global baseline and per-source keys. */
+    private suspend fun seedDayWindowBaselines(baseline: Long) {
+        enableSources(BookSource.KNIGAVUHE, BookSource.INTERNET_ARCHIVE)
+        follow(source = BookSource.KNIGAVUHE, name = "Author K")
+        follow(source = BookSource.INTERNET_ARCHIVE, name = "Author IA")
+        prefs.updateData {
+            it.toMutablePreferences()
+                .apply {
+                    this[KEY_UPDATE_BASELINE] = baseline
+                    this[KEY_BASELINES_SEEDED] = true
+                    this[baselineKey(BookSource.KNIGAVUHE)] = baseline
+                    this[baselineKey(BookSource.INTERNET_ARCHIVE)] = baseline
+                }
+        }
+    }
+
     // --- F8.4/M45: the scan_seen window for sources without addedAt ---
 
     @Test
@@ -435,11 +556,10 @@ class UpdateScannerTest {
         enableSources(BookSource.LIBRIVOX)
         follow(source = BookSource.LIBRIVOX, name = "Author A")
         seedBook("b1")
-        scanner.scan() // global seed only; nothing fetched
-        assertTrue(updateRepository.events.value.isEmpty())
 
         // A PARTIAL page during the first observation: the window is NOT
-        // recorded (a complete success only).
+        // recorded (a complete success only) and nothing emits - the empty
+        // window keeps the flood guard up.
         FakeHolder.bookRepository.perSourceBrowsePages =
             mapOf(
                 BookSource.LIBRIVOX to
@@ -479,9 +599,7 @@ class UpdateScannerTest {
         FakeHolder.bookRepository.books.add(
             Book("b9", BookSource.LIBRIVOX, "Book b9", "Author B"),
         )
-        scanner.scan() // seed
-        // First observation: the window (b1, b9) is recorded; even b1 - whose
-        // author was followed before this scan - waits for the next arrival.
+        scanner.scan() // records the window (b1, b9); first observation
         assertTrue(scanner.scan().isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
 
@@ -493,9 +611,9 @@ class UpdateScannerTest {
 
     @Test
     fun dismissedEventsStayDismissedAcrossRescans() = runTest {
+        enableSources(BookSource.LIBRIVOX)
         follow(source = BookSource.LIBRIVOX, name = "Author A")
         seedBook("b1")
-        scanner.scan() // seed
         scanner.scan() // window recorded, nothing emitted
         FakeHolder.bookRepository.books.add(
             Book("b2", BookSource.LIBRIVOX, "Book b2", "Author A"),
@@ -508,6 +626,26 @@ class UpdateScannerTest {
         assertTrue(scanner.scan().isEmpty())
         val dismissed = updateRepository.get("LIBRIVOX:b2:AUTHOR")
         assertTrue(dismissed != null && dismissed.dismissed)
+    }
+
+    @Test
+    fun aBookStayingOnThePageIsNeverAgedOutOfTheWindow() = runTest {
+        // F8.4 review round, minor 7: pruning follows last_seen_at, so a book
+        // that keeps its page slot stays in the window however old its first
+        // sighting is.
+        enableSources(BookSource.LIBRIVOX)
+        follow(source = BookSource.LIBRIVOX, name = "Author A")
+        seedBook("b1")
+        scanner.scan() // first observation records b1 with now
+
+        // Force the window to look ancient, then rescan: the complete page
+        // refreshes last_seen_at, so the pruning pass cannot remove b1.
+        val dao = FakeHolder.database.scanSeenDao()
+        dao.touch("LIBRIVOX", listOf("b1"), 1_000L)
+        scanner.scan()
+        val seen = dao.allFor("LIBRIVOX")
+        assertEquals(1, seen.size)
+        assertTrue(seen.single().lastSeenAt > 1_000L)
     }
 
     // --- F8.7/M43, M44: the rotating bounded tracked-work recheck ---
@@ -536,7 +674,7 @@ class UpdateScannerTest {
             ),
         )
 
-        scanner.scan() // baseline only: no emission
+        scanner.scan() // first scan: no recheck, no emission
         assertTrue(updateRepository.events.value.isEmpty())
 
         val created = scanner.scan()
@@ -566,27 +704,30 @@ class UpdateScannerTest {
                 Book(id = "ia1", source = BookSource.INTERNET_ARCHIVE, title = "Dune", author = "Herbert"),
             ),
         )
-        scanner.scan() // baseline
+        scanner.scan() // first scan
         assertTrue(scanner.scan().isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
     }
 
     @Test
     fun trackedRecheckFailureIsNotUnavailabilityAndDoesNotAdvance() = runTest {
-        // A failed check emits nothing (it is incompleteness, never a claim)
-        // and leaves last_checked_at alone (F8.7/M43): the work is first in
-        // line for the next scan. A later successful check emits the
-        // deduplicated event.
+        // A failed check emits nothing (it is incompleteness, never a claim),
+        // leaves last_checked_at alone (F8.7/M43) - but the ATTEMPT is
+        // recorded, so the work keeps its rotation slot.
         trackWork()
         FakeHolder.bookRepository.throwOnSources = setOf(
             BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA,
         )
-        scanner.scan() // baseline
+        scanner.scan() // first scan
         assertTrue(scanner.scan().isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
         assertNull(
             "a FAILED/TIMED_OUT recheck must not advance last_checked_at",
             FakeHolder.trackedWorkRepository.get("OL1W")!!.lastCheckedAt,
+        )
+        assertNotNull(
+            "the failed recheck must still record the attempt",
+            FakeHolder.trackedWorkRepository.get("OL1W")!!.lastAttemptedAt,
         )
 
         FakeHolder.bookRepository.throwOnSources = emptySet()
@@ -599,6 +740,51 @@ class UpdateScannerTest {
         assertEquals(1, retry.size)
         assertEquals("AVAIL:OL1W:LIBRIVOX:lv1", retry.single().id)
         assertTrue(FakeHolder.trackedWorkRepository.get("OL1W")!!.lastCheckedAt != null)
+    }
+
+    @Test
+    fun aPermanentlyFailingRecheckStillRotatesTheBatch() = runTest {
+        // F8.7 review round (major 4): every outcome fails forever. The
+        // rotation runs on last_attempted_at, so the batch still moves past
+        // the works it just attempted - it must not freeze on the same ten.
+        kotlinx.coroutines.runBlocking {
+            repeat(12) { i ->
+                trackWork(
+                    workKey = "OL$i",
+                    title = "Work $i",
+                    trackedAt = System.currentTimeMillis() + i,
+                )
+            }
+        }
+        FakeHolder.bookRepository.throwOnSources = setOf(
+            BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA,
+        )
+        scanner.scan() // first scan
+        assertTrue(scanner.scan().isEmpty())
+
+        // The first ten were attempted (never checked); the other two lead
+        // the next batch.
+        (0..9).forEach {
+            assertNotNull(
+                "OL$it must have been attempted",
+                FakeHolder.trackedWorkRepository.get("OL$it")!!.lastAttemptedAt,
+            )
+            assertNull(FakeHolder.trackedWorkRepository.get("OL$it")!!.lastCheckedAt)
+        }
+        assertNull(FakeHolder.trackedWorkRepository.get("OL10")!!.lastAttemptedAt)
+        assertNull(FakeHolder.trackedWorkRepository.get("OL11")!!.lastAttemptedAt)
+
+        // The second scan reaches the two never-attempted works.
+        assertTrue(scanner.scan().isEmpty())
+        assertNotNull(FakeHolder.trackedWorkRepository.get("OL10")!!.lastAttemptedAt)
+        assertNotNull(FakeHolder.trackedWorkRepository.get("OL11")!!.lastAttemptedAt)
+        (0..9).forEach {
+            assertEquals(
+                "a failed work must never be marked checked",
+                null,
+                FakeHolder.trackedWorkRepository.get("OL$it")!!.lastCheckedAt,
+            )
+        }
     }
 
     @Test
@@ -620,13 +806,13 @@ class UpdateScannerTest {
                 Book(id = "lv$it", source = BookSource.LIBRIVOX, title = "Work $it", author = "A")
             },
         )
-        scanner.scan() // baseline
+        scanner.scan() // first scan
         assertEquals(10, scanner.scan().size)
     }
 
     @Test
     fun secondBoundedScanRotatesTheWorks() = runTest {
-        // F8.9/M43: the batch is the LEAST RECENTLY CHECKED, so the second
+        // F8.9/M43: the batch is the LEAST RECENTLY ATTEMPTED, so the second
         // bounded scan moves past the works the first one already saw.
         kotlinx.coroutines.runBlocking {
             repeat(12) { i ->
@@ -642,9 +828,9 @@ class UpdateScannerTest {
                 Book(id = "lv$it", source = BookSource.LIBRIVOX, title = "Work $it", author = "A")
             },
         )
-        scanner.scan() // baseline
+        scanner.scan() // first scan
         val first = scanner.scan()
-        // Rotation order (NULL last_checked_at first, then oldest track):
+        // Rotation order (NULL last_attempted_at first, then oldest track):
         // OL0..OL9, not the newest tracks first.
         assertEquals(
             (0..9).map { "AVAIL:OL$it:LIBRIVOX:lv$it" }.toSet(),
@@ -652,7 +838,7 @@ class UpdateScannerTest {
         )
 
         val second = scanner.scan()
-        // The two never-checked works lead the batch; the eight oldest
+        // The two never-attempted works lead the batch; the eight oldest
         // rechecked works fill the rest (their events dedupe to nothing).
         assertEquals(
             setOf("AVAIL:OL10:LIBRIVOX:lv10", "AVAIL:OL11:LIBRIVOX:lv11"),
@@ -697,7 +883,7 @@ class UpdateScannerTest {
                 Book(id = "lv1", source = BookSource.LIBRIVOX, title = "Dune", author = "Someone Else"),
             ),
         )
-        scanner.scan() // baseline
+        scanner.scan() // first scan
         val created = scanner.scan()
         // OL2W (no author) matches on the title; OL1W (Herbert vs Someone
         // Else) is rejected - the false merge M44 reported.
@@ -710,8 +896,10 @@ class UpdateScannerTest {
         val created = scanner.scan()
         assertTrue(created.isEmpty())
         assertTrue(updateRepository.events.value.isEmpty())
-        // With no follows there is nothing to match; the baseline stays unset
-        // so the first real scan still starts clean.
-        assertNull(prefs.data.first()[KEY_UPDATE_BASELINE])
+        // With no follows and no tracked works there is nothing to do: the
+        // scan returns before touching the store, so the first real scan
+        // still starts clean.
+        assertNull(prefs.data.first()[KEY_BASELINES_SEEDED])
+        assertEquals(0, FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size)
     }
 }

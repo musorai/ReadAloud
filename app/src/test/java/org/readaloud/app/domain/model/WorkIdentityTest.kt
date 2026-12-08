@@ -38,6 +38,71 @@ class WorkIdentityTest {
     }
 
     @Test
+    fun titlePunctuationIsStripped() {
+        // F8.7 review round: \p{P} folding - a trailing "!" or a colon in a
+        // subtitle must not break the identity.
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Мост троллей!",
+                workAuthor = "Пратчетт",
+                candidateTitle = "Мост троллей",
+                candidateAuthor = "Пратчетт",
+            ),
+        )
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Dune: Part One",
+                workAuthor = null,
+                candidateTitle = "Dune Part One",
+                candidateAuthor = null,
+            ),
+        )
+    }
+
+    @Test
+    fun authorsCompareOrderInsensitively() {
+        // F8.7 review round: "Толстой Лев" and "Лев Толстой" are the same
+        // person; providers disagree on given/family order.
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Война и мир",
+                workAuthor = "Толстой Лев",
+                candidateTitle = "Война и мир",
+                candidateAuthor = "Лев Толстой",
+            ),
+        )
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Dune",
+                workAuthor = "Herbert, Frank",
+                candidateTitle = "Dune",
+                candidateAuthor = "Frank Herbert",
+            ),
+        )
+    }
+
+    @Test
+    fun ёFoldsToеInTitlesAndAuthors() {
+        // F8.7 review round: the same ё->е folding the series matcher uses.
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Алёша",
+                workAuthor = "Леонов",
+                candidateTitle = "Алеша",
+                candidateAuthor = "Леонов",
+            ),
+        )
+        assertTrue(
+            WorkIdentity.matches(
+                workTitle = "Алеша",
+                workAuthor = "Алёша Леонов",
+                candidateTitle = "Алёша",
+                candidateAuthor = "АЛЕША Леонов",
+            ),
+        )
+    }
+
+    @Test
     fun aDifferentTitleNeverMatches() {
         assertFalse(
             WorkIdentity.matches(
@@ -45,6 +110,15 @@ class WorkIdentityTest {
                 workAuthor = "Frank Herbert",
                 candidateTitle = "Dune Messiah",
                 candidateAuthor = "Frank Herbert",
+            ),
+        )
+        // Punctuation folding must not erase digits: "Work 1" is not "Work 2".
+        assertFalse(
+            WorkIdentity.matches(
+                workTitle = "Work 1",
+                workAuthor = null,
+                candidateTitle = "Work 2",
+                candidateAuthor = null,
             ),
         )
     }
@@ -107,6 +181,15 @@ class WorkIdentityTest {
                 workTitle = "Dune",
                 workAuthor = null,
                 candidateTitle = "  ",
+                candidateAuthor = null,
+            ),
+        )
+        // F8.7 review round: a blank title matches nothing - not even itself.
+        assertFalse(
+            WorkIdentity.matches(
+                workTitle = "",
+                workAuthor = null,
+                candidateTitle = "",
                 candidateAuthor = null,
             ),
         )

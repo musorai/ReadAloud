@@ -826,14 +826,15 @@ class FakeTrackedWorkRepository :
         works.value.firstOrNull { it.workKey == workKey }
 
     /**
-     * Mirrors the Room rotation query (F8.7/M43): least recently checked
-     * first, NULL `lastCheckedAt` first, then oldest track.
+     * Mirrors the Room rotation query (F8.7/M43; review round): least
+     * recently ATTEMPTED first, NULL `lastAttemptedAt` first, then oldest
+     * track.
      */
     override suspend fun nextForRecheck(
         limit: Int,
     ): List<org.readaloud.app.domain.model.TrackedWork> =
         works.value.sortedWith(
-            compareBy({ it.lastCheckedAt ?: Long.MIN_VALUE }, { it.trackedAt }),
+            compareBy({ it.lastAttemptedAt ?: Long.MIN_VALUE }, { it.trackedAt }),
         ).take(limit)
 
     override suspend fun track(work: org.readaloud.app.domain.model.TrackedWork) {
@@ -851,6 +852,14 @@ class FakeTrackedWorkRepository :
         works.update { current ->
             current.map {
                 if (it.workKey == workKey) it.copy(lastCheckedAt = checkedAt) else it
+            }
+        }
+    }
+
+    override suspend fun recordAttempt(workKey: String, attemptedAt: Long) {
+        works.update { current ->
+            current.map {
+                if (it.workKey == workKey) it.copy(lastAttemptedAt = attemptedAt) else it
             }
         }
     }

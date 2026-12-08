@@ -201,17 +201,37 @@ object DatabaseModule {
     }
 
     /**
-     * F8.4 (M45): the scan window for sources without `addedAt`. Additive new
-     * table only; nothing existing is touched. The per-source scan baselines
-     * live in the updates DataStore, seeded lazily from the global baseline
-     * that is already there on every upgraded install - no data move here.
+     * F8: the update scanner's own additions (M45, F8.7/F8.4 review round).
+     * Additive only; nothing existing is touched. This block is merged with
+     * the playback block below into ONE unreleased migration 11 -> 12.
      */
+    // --- scan_seen / tracked_works (F8): begin ---
+    private const val MIGRATION_11_12_CREATE_SCAN_SEEN =
+        "CREATE TABLE `scan_seen` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, " +
+            "`first_seen_at` INTEGER NOT NULL, `last_seen_at` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`source`, `book_id`))"
+
+    private const val MIGRATION_11_12_TRACKED_LAST_ATTEMPTED =
+        "ALTER TABLE `tracked_works` ADD COLUMN `last_attempted_at` INTEGER"
+    // --- scan_seen / tracked_works (F8): end ---
+
     val MIGRATION_11_12 = object : Migration(11, 12) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL(
-                "CREATE TABLE `scan_seen` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, " +
-                    "`first_seen_at` INTEGER NOT NULL, PRIMARY KEY(`source`, `book_id`))",
-            )
+            // --- scan_seen / tracked_works (F8): begin ---
+            // F8.4 (M45): the scan window for sources without `addedAt`. The
+            // per-source scan baselines live in the updates DataStore, seeded
+            // lazily from the global baseline that is already there on every
+            // upgraded install - no data move here. `last_seen_at` is the
+            // pruning key (F8.4 review round): a book that keeps its page
+            // slot stays in the window.
+            db.execSQL(MIGRATION_11_12_CREATE_SCAN_SEEN)
+            // F8.7 review round: the recheck ATTEMPT timestamp, so the
+            // rotation cannot freeze on a permanently failing source.
+            db.execSQL(MIGRATION_11_12_TRACKED_LAST_ATTEMPTED)
+            // --- scan_seen / tracked_works (F8): end ---
+            // Other lanes' statements for the combined 11 -> 12 are appended
+            // here at merge time; keep every block self-contained and
+            // commented like this one.
         }
     }
 

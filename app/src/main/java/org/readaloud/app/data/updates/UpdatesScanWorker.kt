@@ -39,23 +39,16 @@ class UpdatesScanWorker @AssistedInject constructor(
 
     /**
      * Digest OFF posts as soon as a scan creates events; DAILY/WEEKLY defer
-     * the summary to the digest job. Only the events THIS scan created are
-     * considered (review remediation F8.6, finding M42): an old unseen event
-     * never triggers a post, and muted types never notify - the feed keeps
-     * every event either way.
+     * the summary to the digest job. The pure decision lives in
+     * [UpdateNotificationRules.toPostOnScan] (review remediation F8.6/M42):
+     * only the events THIS scan created are considered, so an old unseen
+     * event never triggers a post, and muted types never notify - the feed
+     * keeps every event either way.
      */
     private suspend fun notifyIfSelected(created: List<UpdateEvent>) {
-        if (created.isEmpty()) return
-        val settings = settingsRepository.settings.first()
         val eligible = org.readaloud.app.data.notifications.UpdateNotificationRules
-            .eligible(created, settings.mutedUpdateTypes)
-        if (eligible.isEmpty()) return
-        if (org.readaloud.app.data.notifications.UpdateNotificationRules.shouldPostOnScan(
-                notificationsEnabled = settings.updateNotificationsEnabled,
-                digest = settings.updateDigest,
-                created = created.size,
-            )
-        ) {
+            .toPostOnScan(created, settingsRepository.settings.first())
+        if (eligible.isNotEmpty()) {
             notifier.postSummary(eligible)
         }
     }

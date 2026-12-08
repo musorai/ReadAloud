@@ -21,4 +21,10 @@ data class ScanSeenEntity(
     @ColumnInfo(name = "book_id") val bookId: String,
     /** When the scan first observed the book on the source's first page. */
     @ColumnInfo(name = "first_seen_at") val firstSeenAt: Long,
+    /**
+     * When a complete scan LAST saw the book on the page (F8.4 review round):
+     * the pruning key, so a book that keeps its page slot is never aged out
+     * of the window while it is still being served.
+     */
+    @ColumnInfo(name = "last_seen_at") val lastSeenAt: Long,
 )

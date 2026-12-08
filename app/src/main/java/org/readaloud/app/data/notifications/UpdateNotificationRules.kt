@@ -1,5 +1,6 @@
 package org.readaloud.app.data.notifications
 
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.UpdateDigest
 import org.readaloud.app.domain.model.UpdateEvent
 
@@ -25,6 +26,19 @@ object UpdateNotificationRules {
         digest: UpdateDigest,
         created: Int,
     ): Boolean = notificationsEnabled && digest == UpdateDigest.OFF && created > 0
+
+    /**
+     * The events a scan that just finished should post NOW (review
+     * remediation F8.6/M42, review round: the pure decision the worker
+     * executes). Only the scan's OWN created events are considered - an old
+     * unseen event never triggers a post - muted types are dropped, and
+     * DAILY/WEEKLY defer to the digest job. Empty result: post nothing.
+     */
+    fun toPostOnScan(created: List<UpdateEvent>, settings: AppSettings): List<UpdateEvent> {
+        if (!settings.updateNotificationsEnabled) return emptyList()
+        if (settings.updateDigest != UpdateDigest.OFF) return emptyList()
+        return eligible(created, settings.mutedUpdateTypes)
+    }
 
     /** Whether the digest worker posts now (cadence selected, something to say). */
     fun shouldPostDigest(
