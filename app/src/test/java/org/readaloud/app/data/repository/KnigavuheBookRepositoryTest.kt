@@ -152,6 +152,8 @@ class KnigavuheBookRepositoryTest {
             if (chapters.none { it.id == chapter.id }) chapters.add(chapter)
         }
         override suspend fun updateChapterFields(
+            bookId: String,
+            source: String,
             chapterId: String,
             position: Int,
             title: String,
@@ -161,14 +163,14 @@ class KnigavuheBookRepositoryTest {
             urlResolvedAt: Long?,
         ) {
             chapters.replaceAll { current ->
-                if (current.id == chapterId) {
+                if (current.id == chapterId && current.bookId == bookId && current.bookSource == source) {
                     current.copy(
                         position = position,
                         title = title,
                         audioUrl = audioUrl,
                         durationMs = durationMs,
                         startOffsetMs = startOffsetMs,
-                        urlResolvedAt = urlResolvedAt,
+                        urlResolvedAt = urlResolvedAt ?: current.urlResolvedAt,
                     )
                 } else {
                     current
@@ -177,7 +179,16 @@ class KnigavuheBookRepositoryTest {
         }
         override suspend fun deleteStaleNotDownloaded(bookId: String, source: String, ids: List<String>) {
             chapters.removeAll { c ->
-                c.bookId == bookId && c.bookSource == source && !c.isDownloaded && c.id !in ids
+                c.bookId == bookId && c.bookSource == source && !c.isDownloaded && c.id in ids
+            }
+        }
+        override suspend fun clearDownloadState(bookId: String, source: String) {
+            chapters.replaceAll { current ->
+                if (current.bookId == bookId && current.bookSource == source) {
+                    current.copy(isDownloaded = false, localPath = null, downloadedAt = null)
+                } else {
+                    current
+                }
             }
         }
         override suspend fun cacheChapters(bookId: String, source: String, chapters: List<ChapterEntity>) {
@@ -185,12 +196,14 @@ class KnigavuheBookRepositoryTest {
             chapters.forEach { insertOrIgnore(it) }
             chapters.forEach {
                 updateChapterFields(
-                    chapterId = it.id, position = it.position, title = it.title,
-                    audioUrl = it.audioUrl, durationMs = it.durationMs,
+                    bookId = bookId, source = source, chapterId = it.id, position = it.position,
+                    title = it.title, audioUrl = it.audioUrl, durationMs = it.durationMs,
                     startOffsetMs = it.startOffsetMs, urlResolvedAt = it.urlResolvedAt,
                 )
             }
-            deleteStaleNotDownloaded(bookId, source, chapters.map { c -> c.id })
+            val incoming = chapters.map { it.id }.toSet()
+            val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
+            deleteStaleNotDownloaded(bookId, source, stale)
         }
         override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> =
             flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })

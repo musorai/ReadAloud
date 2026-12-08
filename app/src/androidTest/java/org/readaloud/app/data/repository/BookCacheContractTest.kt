@@ -187,6 +187,10 @@ class BookCacheContractTest {
         assertEquals("the enrichment work key survives a null incoming value", "wk:seed", book.workKey)
         assertEquals("first-seen survives", 111L, book.firstSeenAt)
         assertEquals("metadata still refreshes", refreshedTitle, book.title)
+        assertTrue(
+            "cached_at is refreshed by the load (was seeded at 50)",
+            (book.cachedAt ?: 0L) > 50L,
+        )
 
         val downloaded = database.chapterDao().getChapter(downloadedChapterId)!!
         assertTrue("the download flag survives the chapter refresh", downloaded.isDownloaded)
@@ -215,10 +219,9 @@ class BookCacheContractTest {
             database.searchCacheDao(), onlineMonitor, json, FakeHolder.settingsRepository,
         )
         val details = repo.getBookDetails("libri1", BookSource.LIBRIVOX)
-        assertTrue(
-            "the refreshed listing carries both chapters",
-            details.chapters.map { it.id }.containsAll(listOf("s1", "s2")),
-        )
+        // The read-back carries exactly the incoming listing: the stale
+        // downloaded row stays in the DB but is not shown.
+        assertEquals(listOf("s1", "s2"), details.chapters.map { it.id })
         assertTrue(details.chapters.none { it.audioUrl.isBlank() })
         assertUserOwnedSurvived("libri1", "LIBRIVOX", "s1", "s9", "LibriVox Book")
         assertTrue(freshFileIntact("s1"))
@@ -233,12 +236,9 @@ class BookCacheContractTest {
             FakeHolder.settingsRepository, targetContext, json,
         )
         val details = repo.getBookDetails("ia1", BookSource.INTERNET_ARCHIVE)
-        // The read-back carries the persisted rows: the refreshed chapter AND
-        // the stale downloaded row that stays for the reconciler.
-        assertTrue(
-            "the refreshed chapter is in the persisted read-back",
-            details.chapters.any { it.id == "ia1:ia1_64kb.mp3" },
-        )
+        // Only the incoming chapter is visible: the stale downloaded row
+        // (ia1:stale.mp3) stays in the DB but is NOT in the returned details.
+        assertEquals(listOf("ia1:ia1_64kb.mp3"), details.chapters.map { it.id })
         assertUserOwnedSurvived("ia1", "INTERNET_ARCHIVE", "ia1:ia1_64kb.mp3", "ia1:stale.mp3", "IA Book")
         assertTrue(freshFileIntact("ia1:ia1_64kb.mp3"))
     }
@@ -253,8 +253,8 @@ class BookCacheContractTest {
             database.chapterDao(), bookCache, database.searchCacheDao(), json,
         )
         val details = repo.getBookDetails("akniga1", BookSource.AKNINGA)
-        assertTrue("the refreshed chapter is in the persisted read-back", details.chapters.any { it.id == "akniga1-ch0" })
-        assertNotNull("the audio url decrypted from the fixture", details.chapters.first { it.id == "akniga1-ch0" }.audioUrl)
+        assertEquals(listOf("akniga1-ch0"), details.chapters.map { it.id })
+        assertNotNull("the audio url decrypted from the fixture", details.chapters[0].audioUrl)
         assertUserOwnedSurvived("akniga1", "AKNINGA", "akniga1-ch0", "akniga1-ch9", "Akniga Book")
         assertTrue(freshFileIntact("akniga1-ch0"))
     }
@@ -273,11 +273,10 @@ class BookCacheContractTest {
             database.chapterDao(), bookCache, database.searchCacheDao(), json,
         )
         val details = repo.getBookDetails("most-trollejj", BookSource.KNIGAVUHE)
-        assertTrue(
-            "the refreshed chapters are in the persisted read-back",
-            details.chapters.map { it.id }.containsAll(
-                listOf("most-trollejj-tr1647865", "most-trollejj-tr1647866", "most-trollejj-tr1647867"),
-            ),
+        assertEquals(
+            "the returned details carry exactly the incoming listing",
+            listOf("most-trollejj-tr1647865", "most-trollejj-tr1647866", "most-trollejj-tr1647867"),
+            details.chapters.map { it.id },
         )
         assertUserOwnedSurvived(
             "most-trollejj", "KNIGAVUHE",
@@ -313,9 +312,10 @@ class BookCacheContractTest {
             ),
         )
         val details = repo.getBookDetails("abs1", BookSource.ABS_SERVER)
-        assertTrue(
-            "the refreshed tracks are in the persisted read-back",
-            details.chapters.map { it.id }.containsAll(listOf("abs1-1", "abs1-2")),
+        assertEquals(
+            "the returned details carry exactly the incoming listing",
+            listOf("abs1-1", "abs1-2"),
+            details.chapters.map { it.id },
         )
         assertUserOwnedSurvived("abs1", "ABS_SERVER", "abs1-1", "abs1-9", "ABS Book")
         assertTrue(freshFileIntact("abs1-1"))

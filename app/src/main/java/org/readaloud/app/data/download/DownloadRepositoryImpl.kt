@@ -1,12 +1,17 @@
 package org.readaloud.app.data.download
 
 import android.content.Context
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.await
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.toDomain
@@ -82,16 +87,19 @@ class DownloadRepositoryImpl @Inject constructor(
         WorkManager.getInstance(context).cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId))
     }
 
-    override suspend fun deleteDownload(bookId: String, source: BookSource) {
-        // Cancel queued/running chapter work first, so a worker cannot recreate
+    override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
+        // Cancel queued/running chapter work first, so nothing can recreate
         // what this is about to delete (review remediation plan F1.6, A29).
-        // The operation's future is awaited: after this returns, no chain
-        // member of this book is still scheduled.
+        // The operation is awaited: after this returns, every QUEUED chain
+        // member of this book is cancelled.
         catching {
             WorkManager.getInstance(context)
                 .cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId))
-                .result.get()
+                .await()
         }
+        // Cancelling does not stop an already-RUNNING worker: wait (bounded)
+        // until no work under the tag is running before touching its files.
+        awaitNoRunningWork(bookId)
         val chapters = chapterDao.getChapters(bookId, source.name)
         chapters.filter { it.isDownloaded }.forEach { chapter ->
             chapter.localPath?.let { path -> catching { File(path).delete() } }
@@ -103,8 +111,28 @@ class DownloadRepositoryImpl @Inject constructor(
             File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
                 .deleteRecursively()
         }
-        chapterDao.deleteForBook(bookId, source.name)
+        // The rows survive with their download state cleared: the cached
+        // chapter metadata backs Continue Listening progress and offline
+        // detail views. Only the files and flags are gone.
+        chapterDao.clearDownloadState(bookId, source.name)
         // Book row intentionally kept so bookmarks survive download deletion
+    }
+
+    /**
+     * Waits (bounded) until no work under the book's tag is RUNNING, so a
+     * worker that already started cannot re-write a file after deletion.
+     */
+    private suspend fun awaitNoRunningWork(bookId: String) {
+        val tag = ChapterDownloadWorker.bookTag(bookId)
+        val deadline = android.os.SystemClock.elapsedRealtime() + RUNNING_WAIT_MS
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val running = catching {
+                WorkManager.getInstance(context).getWorkInfosByTag(tag).get()
+                    .any { it.state == WorkInfo.State.RUNNING }
+            }.getOrDefault(false)
+            if (!running) return
+            delay(50)
+        }
     }
 
     override suspend fun setPinned(bookId: String, source: BookSource, pinned: Boolean) {
@@ -172,4 +200,9 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private fun org.readaloud.app.data.local.db.entity.ChapterEntity.fileSize(): Long =
         localPath?.let { path -> catching { File(path).length() }.getOrDefault(0L) } ?: 0L
+
+    private companion object {
+        /** Bounded wait for an in-flight worker to notice its cancellation. */
+        const val RUNNING_WAIT_MS = 5_000L
+    }
 }
