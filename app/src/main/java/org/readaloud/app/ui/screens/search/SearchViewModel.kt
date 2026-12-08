@@ -730,15 +730,21 @@ class SearchViewModel @Inject constructor(
                     // An already-expanded query refreshes its metadata-only
                     // section with the fresh results; expansion itself is never
                     // automatic, and only for the text it was expanded with
-                    // (F7.10 review).
+                    // (F7.10 review). F7 re-check: the refresh goes through
+                    // [expansionJob] - cancel, then reassign - so an Expand
+                    // tapped while this page-0 load was in flight cannot race
+                    // the refresh; at most one expansion runs.
                     if (!append &&
                         _uiState.value.discoveryMode == DiscoveryMode.EXPANDED &&
                         query.text.trim() == expandedText
                     ) {
-                        expansion.runExpansion(
-                            confirmedPrivateScope = false,
-                            expectedText = expandedText,
-                        )
+                        expansionJob?.cancel()
+                        expansionJob = viewModelScope.launch {
+                            expansion.runExpansion(
+                                confirmedPrivateScope = false,
+                                expectedText = expandedText,
+                            )
+                        }
                     }
                 }.onFailure { e ->
                     _uiState.update {

@@ -150,6 +150,8 @@ class HomeViewModelTest {
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = Unit
         override suspend fun setMutedUpdateTypes(types: List<String>) = Unit
         override suspend fun setUpdateDigest(digest: UpdateDigest) = Unit
+        override suspend fun lastDigestAt(): Long? = null
+        override suspend fun setLastDigestAt(epochMs: Long) = Unit
     }
 
     private class StubSavedSearchRepository : SavedSearchRepository {

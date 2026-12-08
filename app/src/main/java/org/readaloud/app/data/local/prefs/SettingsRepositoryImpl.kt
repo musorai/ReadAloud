@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
@@ -18,6 +19,7 @@ import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
@@ -26,7 +28,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
     override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
         AppSettings(
             preferredSource = prefs[KEY_PREFERRED_SOURCE]
-                ?.let { runCatching { SourcePreference.valueOf(it) }.getOrNull() }
+                ?.let { catching { SourcePreference.valueOf(it) }.getOrNull() }
                 ?: SourcePreference.AUTO,
             enabledSources = prefs[KEY_ENABLED_SOURCES]
                 ?.split(',')
@@ -34,7 +36,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
             browseSort = prefs[KEY_BROWSE_SORT]
-                ?.let { runCatching { BrowseSort.valueOf(it) }.getOrNull() }
+                ?.let { catching { BrowseSort.valueOf(it) }.getOrNull() }
                 ?: BrowseSort.NEWEST,
             playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
             skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
@@ -45,7 +47,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
             absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
             downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
-                ?.let { runCatching { DownloadDestination.valueOf(it) }.getOrNull() }
+                ?.let { catching { DownloadDestination.valueOf(it) }.getOrNull() }
                 ?: DownloadDestination.ASK,
             rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
             preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
@@ -54,7 +56,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
             narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
-                ?.let { runCatching { NarrationPreference.valueOf(it) }.getOrNull() }
+                ?.let { catching { NarrationPreference.valueOf(it) }.getOrNull() }
                 ?: NarrationPreference.ANY,
             skippedSeriesIds = prefs[KEY_SKIPPED_SERIES]
                 ?.split(',')
@@ -182,6 +184,13 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_UPDATE_DIGEST] = digest.name }
     }
 
+    override suspend fun lastDigestAt(): Long? =
+        dataStore.data.first()[KEY_LAST_DIGEST_AT]
+
+    override suspend fun setLastDigestAt(epochMs: Long) {
+        dataStore.edit { it[KEY_LAST_DIGEST_AT] = epochMs }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source") // legacy, decoded but unused
         val KEY_ENABLED_SOURCES = stringPreferencesKey("enabled_sources")
@@ -207,5 +216,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_UPDATE_NOTIFICATIONS = booleanPreferencesKey("update_notifications")
         val KEY_MUTED_UPDATE_TYPES = stringPreferencesKey("muted_update_types")
         val KEY_UPDATE_DIGEST = stringPreferencesKey("update_digest")
+        val KEY_LAST_DIGEST_AT = longPreferencesKey("last_digest_at")
     }
 }

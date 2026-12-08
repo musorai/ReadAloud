@@ -23,7 +23,12 @@ object SeriesMerge {
         }
         val ownHasAnyLabel = own.any { it.seriesPosition != null }
         val partnerHasAnyLabel = partnerDeduped.any { it.seriesPosition != null }
-        return if (ownHasAnyLabel || partnerHasAnyLabel) {
+        // M46: BOTH sides must carry labels before a global order is attempted.
+        // A labelled partner next to an unlabelled own listing used to sort the
+        // whole own side last (its null labels became MAX_VALUE), moving the
+        // FOLLOWED provider's books behind the partner's - provider sections
+        // are the honest order whenever one side cannot participate.
+        return if (ownHasAnyLabel && partnerHasAnyLabel) {
             // Interleave: labelled entries sort by their position value;
             // unlabelled entries keep their relative order at the END (an
             // unknown position is never invented, design 4).
@@ -31,8 +36,8 @@ object SeriesMerge {
                 compareBy<Book> { SeriesCrossMatcher.parsePosition(it.seriesPosition) ?: Double.MAX_VALUE },
             )
         } else {
-            // No labels on either side: provider-grouped sections, the
-            // followed source's order first.
+            // No interleave: one side has no labels (or neither does) - keep
+            // provider-grouped sections, the followed source's order first.
             own + partnerDeduped
         }
     }

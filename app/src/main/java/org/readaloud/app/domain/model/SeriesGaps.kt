@@ -10,7 +10,9 @@ package org.readaloud.app.domain.model
 object SeriesGaps {
 
     fun missingVolumes(positions: List<String?>): List<Int> {
-        val known = positions.mapNotNull { it?.trim()?.toIntOrNull() }.toSortedSet()
+        // Knigavuhe labels end with a dot ("1.", M47); trim it before the
+        // integer parse. "1.5" keeps its dot in the middle and stays unknown.
+        val known = positions.mapNotNull { it?.trim()?.removeSuffix(".")?.toIntOrNull() }.toSortedSet()
         if (known.size < 2) return emptyList()
         val gaps = mutableListOf<Int>()
         var previous = known.first()

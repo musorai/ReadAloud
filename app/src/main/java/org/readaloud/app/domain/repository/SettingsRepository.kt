@@ -33,4 +33,13 @@ interface SettingsRepository {
     suspend fun setMutedUpdateTypes(types: List<String>)
     suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest)
     suspend fun setNarrationPreference(preference: NarrationPreference)
+
+    /**
+     * Epoch ms of the last digest notification the worker delivered (H22),
+     * or null when none was delivered yet. The digest worker skips a run
+     * whose cadence period has not elapsed since this moment - WorkManager's
+     * periodic clock alone is not trusted for the user-facing cadence.
+     */
+    suspend fun lastDigestAt(): Long?
+    suspend fun setLastDigestAt(epochMs: Long)
 }

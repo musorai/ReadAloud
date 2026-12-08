@@ -69,6 +69,8 @@ class ExpandedDiscoveryTest {
         override suspend fun setMutedUpdateTypes(types: List<String>) {}
         override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {}
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {}
+        override suspend fun lastDigestAt(): Long? = null
+        override suspend fun setLastDigestAt(epochMs: Long) {}
     }
 
     private fun book(id: String, title: String) =

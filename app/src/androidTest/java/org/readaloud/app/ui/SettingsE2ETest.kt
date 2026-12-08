@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import android.Manifest
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
+import androidx.test.rule.GrantPermissionRule
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertEquals
@@ -24,7 +26,9 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.ui.screens.settings.SettingsTags
 
 /**
- * E2E: settings screen (plan Phase 7, settings rows).
+ * E2E: settings screen (plan Phase 7, settings rows). The notification
+ * permission is granted up front (M49): enabling update notifications on
+ * API 33+ would otherwise stop on the system dialog mid-test.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -35,6 +39,9 @@ class SettingsE2ETest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val grantNotifications = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before

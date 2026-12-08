@@ -287,6 +287,7 @@ object FakeHolder {
         }
         playbackSessionHolder.clear()
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
+        settingsRepository.lastDigestAt = null
         serverCopyRepository.resetAll()
         playbackRepository.resetAll()
         downloadRepository.run {

@@ -73,4 +73,61 @@ class UpdateNotificationRulesTest {
         assertEquals(UpdateDigest.OFF, UpdateDigest.fromStored("nonsense"))
         assertEquals(UpdateDigest.OFF, UpdateDigest.fromStored(null))
     }
+
+    // --- H22: the digest worker's lastDigestAt pacing ---
+
+    @Test
+    fun digestPeriodFollowsTheCadence() {
+        assertEquals(24L * 60 * 60 * 1000, UpdateNotificationRules.digestPeriodMs(UpdateDigest.DAILY))
+        assertEquals(7L * 24 * 60 * 60 * 1000, UpdateNotificationRules.digestPeriodMs(UpdateDigest.WEEKLY))
+    }
+
+    @Test
+    fun digestIsDueWhenNeverDeliveredOrPastThePeriod() {
+        val day = UpdateNotificationRules.digestPeriodMs(UpdateDigest.DAILY)
+        // Never delivered: due immediately.
+        assertTrue(UpdateNotificationRules.isDigestDue(nowMs = 1_000, lastDigestAtMs = null, periodMs = day))
+        // Exactly one period after the delivery: due (the period has elapsed).
+        assertTrue(UpdateNotificationRules.isDigestDue(nowMs = 1_000 + day, lastDigestAtMs = 1_000L, periodMs = day))
+        // Inside the period: skipped (H22 - no double post).
+        assertFalse(UpdateNotificationRules.isDigestDue(nowMs = 1_000 + day - 1, lastDigestAtMs = 1_000L, periodMs = day))
+    }
+
+    // --- M49: the POST_NOTIFICATIONS permission decision ---
+
+    @Test
+    fun enablingRequestsThePermissionOnlyOn33PlusWhenUngranted() {
+        assertEquals(
+            NotificationPermissionAction.REQUEST,
+            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 33, granted = false),
+        )
+        // Granted already: nothing to ask.
+        assertEquals(
+            NotificationPermissionAction.NONE,
+            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 33, granted = true),
+        )
+        // Pre-13 installs hold the permission at install time.
+        assertEquals(
+            NotificationPermissionAction.NONE,
+            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 29, granted = false),
+        )
+    }
+
+    @Test
+    fun deniedRequestOffersTheSettingsLinkOn33PlusOnly() {
+        assertEquals(
+            NotificationPermissionAction.OFFER_SETTINGS,
+            UpdateNotificationRules.permissionActionAfterRequest(sdkInt = 34, granted = false),
+        )
+        // The dialog (or settings) granted: no hint.
+        assertEquals(
+            NotificationPermissionAction.NONE,
+            UpdateNotificationRules.permissionActionAfterRequest(sdkInt = 34, granted = true),
+        )
+        // Pre-13: notifications are always on; no hint and no link.
+        assertEquals(
+            NotificationPermissionAction.NONE,
+            UpdateNotificationRules.permissionActionAfterRequest(sdkInt = 30, granted = false),
+        )
+    }
 }
