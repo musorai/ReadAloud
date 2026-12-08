@@ -452,8 +452,17 @@ decision, 7 December 2026).
    one-time migration rewrites a stored scheme-less URL to `http://`.
 4. **Library selection (H8).** Stored `absLibraryId` first; the first
    library only when none is stored (and then persisted).
-5. **Filter encoding (H7).** Per F0.6: base64 then URL-encode in one helper
-   inside `AbsClient.items`; update the MockWebServer matchers.
+5. **Filter encoding (H7) and item tracks (C6).** F0.6 (ABS 2.38.0, local
+   Docker server, fixtures in `app/src/test/fixtures/abs/live/`) confirmed:
+   raw filter values return 0 items (a raw Cyrillic value crashed the
+   server); base64 then URL-encode in one helper inside `AbsClient.items`
+   and update the MockWebServer matchers. New finding C6 (critical):
+   `GET /api/items/{id}` without `?expanded=1` has no `media.tracks`, only
+   `media.audioFiles`; the app reads only `tracks`, so every ABS book falls
+   back to one chapter at `file/0` and playback fails in every shipped
+   version. Request `?expanded=1` (tracks carry `startOffset`, `duration`,
+   `ino`) and fall back to `audioFiles` when `tracks` is absent; contract
+   tests on the live fixtures.
 6. **Auth retry (H11, M27, M28).** `withAuthRetry` also checks
    `Response<T>.code() == 401`; a `Mutex` single-flights re-login and skips
    it when the token changed while waiting; a session generation counter
@@ -570,7 +579,12 @@ decision, 7 December 2026).
    - M22: "Both" passes a copy-after flag through the download chain; the
      worker that finds no next chapter enqueues the copy, which uploads the
      device files (A12).
-   - A pre-upload lookup reports "already on your server".
+   - A pre-upload lookup reports "already on your server". It is
+     mandatory: on ABS 2.38 a duplicate upload returns 200 and appends the
+     files to the existing item (no 409), and two files with the same name
+     in one request collapse to one (F0.6). Chapters are posted as
+     `{"chapters": [{index, start, end, title}]}` to
+     `POST /api/items/{id}/chapters` (D3).
 9. **Library state (M20).** `LibraryViewModel` combines and collects
    settings and the network flow, so "Waiting for Wi-Fi" shows; the copy
    queue names the failure reason.
