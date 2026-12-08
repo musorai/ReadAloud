@@ -191,6 +191,9 @@ class LibriVoxBookRepository @Inject constructor(
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
                 fromCache = true,
+                // The window is the UNFILTERED page (F8.4 review round): the
+                // envelope stores the curated pre-language-filter set.
+                windowIds = envelope.books.map { it.id },
             )
         }
         if (!networkMonitor.isCurrentlyOnline()) {
@@ -204,6 +207,7 @@ class LibriVoxBookRepository @Inject constructor(
                 fullPage = stale.fullPage,
                 nextCursor = stale.nextCursor,
                 fromCache = true,
+                windowIds = stale.books.map { it.id },
             )
         }
         // Newest-first uploads are dominated by in-progress projects without cover
@@ -239,6 +243,10 @@ class LibriVoxBookRepository @Inject constructor(
             books = books.filtered(null),
             fullPage = fullPage,
             nextCursor = if (fullPage) (page + 1).toString() else null,
+            // `books` is the curated set BEFORE the language filter (F8.4
+            // review round): the scan window must not lose what the filter
+            // hides today.
+            windowIds = books.map { it.id },
         )
     }
 

@@ -20,13 +20,6 @@ object UpdateNotificationRules {
     fun eligible(events: List<UpdateEvent>, mutedTypes: List<String>): List<UpdateEvent> =
         events.filterNot { it.reasonType.name in mutedTypes }
 
-    /** Whether a scan that just created [created] events posts immediately. */
-    fun shouldPostOnScan(
-        notificationsEnabled: Boolean,
-        digest: UpdateDigest,
-        created: Int,
-    ): Boolean = notificationsEnabled && digest == UpdateDigest.OFF && created > 0
-
     /**
      * The events a scan that just finished should post NOW (review
      * remediation F8.6/M42, review round: the pure decision the worker

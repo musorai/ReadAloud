@@ -379,15 +379,37 @@ class UpdateScannerTest {
                 ),
             ),
         )
-        // Knigavuhe's first complete scan records its baseline and emits
-        // nothing; LibriVox throws from the very first scan.
+        // Knigavuhe's first complete scan records its baseline, captures the
+        // page as the first-observation window (F8 re-check round, item a)
+        // and emits nothing; LibriVox throws from the very first scan.
         FakeHolder.bookRepository.throwOnBrowseSources = setOf(BookSource.LIBRIVOX)
         assertTrue(scanner.scan().isEmpty())
         val khBaseline = baselineOf(BookSource.KNIGAVUHE)!!
+        assertEquals(1, FakeHolder.database.scanSeenDao().allFor("KNIGAVUHE").size)
 
-        // Knigavuhe advances and emits; LibriVox stays skipped and untouched.
+        // Knigavuhe advances; kh1 - already on page 0 at the first scan -
+        // stays silent on the same-day rescan, and the NEW arrival kh2 emits.
+        browsePage(
+            BookSource.KNIGAVUHE,
+            listOf(
+                Book(
+                    id = "kh1",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Book kh1",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() + 86_400_000,
+                ),
+                Book(
+                    id = "kh2",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Book kh2",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() + 86_400_000,
+                ),
+            ),
+        )
         val created = scanner.scan()
-        assertEquals(listOf("KNIGAVUHE:kh1:AUTHOR"), created.map { it.id })
+        assertEquals(listOf("KNIGAVUHE:kh2:AUTHOR"), created.map { it.id })
         assertNull(baselineOf(BookSource.LIBRIVOX))
         assertEquals(0, FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size)
         assertTrue(baselineOf(BookSource.KNIGAVUHE)!! >= khBaseline)
@@ -629,8 +651,133 @@ class UpdateScannerTest {
     }
 
     @Test
-    fun aBookStayingOnThePageIsNeverAgedOutOfTheWindow() = runTest {
-        // F8.4 review round, minor 7: pruning follows last_seen_at, so a book
+    fun sameDayRescanDoesNotReemitTheFirstObservationPage() = runTest {
+        // F8 re-check round (item a): a day-precision source's first scan
+        // lands the baseline on `now`, so a same-day rescan compares against
+        // midnight and would present the page-0 history as new. The first
+        // observation records the page; the same-day rescan skips those ids
+        // and emits only the genuinely new arrival.
+        enableSources(BookSource.KNIGAVUHE)
+        follow(source = BookSource.KNIGAVUHE, name = "Author K")
+        browsePage(
+            BookSource.KNIGAVUHE,
+            listOf(
+                Book(
+                    id = "kh0",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Kh Zero",
+                    author = "Author K",
+                    addedAt = null, // date unknown: the day window cannot exclude it
+                ),
+            ),
+        )
+        assertTrue(scanner.scan().isEmpty())
+
+        browsePage(
+            BookSource.KNIGAVUHE,
+            listOf(
+                Book(
+                    id = "kh0",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Kh Zero",
+                    author = "Author K",
+                    addedAt = null,
+                ),
+                Book(
+                    id = "kh-new",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Kh New",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() + 3_600_000,
+                ),
+            ),
+        )
+        val created = scanner.scan()
+        assertEquals(listOf("KNIGAVUHE:kh-new:AUTHOR"), created.map { it.id })
+    }
+
+    @Test
+    fun aFailingSourceWriteDoesNotDiscardEarlierSourcesEvents() = runTest {
+        // F8 re-check round (item c): a throw in a LATER source's write
+        // stage (here Knigavuhe's baseline advance) must not lose the events
+        // an earlier source (LibriVox) already stored - the scan returns
+        // everything created so far, so the worker can still notify.
+        enableSources(BookSource.LIBRIVOX, BookSource.KNIGAVUHE)
+        follow(source = BookSource.LIBRIVOX, name = "Author A")
+        follow(source = BookSource.KNIGAVUHE, name = "Author K")
+        // Both sources complete one observation each: LibriVox's window
+        // captures b1, Knigavuhe's baseline lands on now.
+        FakeHolder.bookRepository.perSourceBrowse = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                Book("b1", BookSource.LIBRIVOX, "Book b1", "Author A"),
+            ),
+            BookSource.KNIGAVUHE to emptyList(),
+        )
+        assertTrue(scanner.scan().isEmpty()) // both sources captured once
+
+        // LibriVox creates b2's event; Knigavuhe's write stage then fails.
+        // The flag goes on the SCANNER's own store (`prefs`), which is the
+        // DataStore this test wired into UpdateScanner.
+        prefs.failUpdateData = java.io.IOException("store broken")
+        FakeHolder.bookRepository.perSourceBrowse = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                Book("b1", BookSource.LIBRIVOX, "Book b1", "Author A"),
+                Book("b2", BookSource.LIBRIVOX, "Book b2", "Author A"),
+            ),
+            BookSource.KNIGAVUHE to listOf(
+                Book(
+                    id = "kh1",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Book kh1",
+                    author = "Author K",
+                    addedAt = System.currentTimeMillis() + 3_600_000,
+                ),
+            ),
+        )
+        val created = scanner.scan()
+        prefs.failUpdateData = null
+
+        assertEquals(listOf("LIBRIVOX:b2:AUTHOR"), created.map { it.id })
+        // b2 is in the feed; Knigavuhe's own event was recorded but is not
+        // part of this scan's return (its write stage never completed).
+        assertTrue(updateRepository.events.value.any { it.id == "LIBRIVOX:b2:AUTHOR" })
+    }
+
+    @Test
+    fun theWindowRecordsTheUnfilteredPageIds() = runTest {
+        // F8.4 review round (nit d): the window is the UNFILTERED first page.
+        // A book hidden by the language filter today is recorded as seen, so
+        // adding the language tomorrow never surfaces it as new.
+        enableSources(BookSource.LIBRIVOX)
+        follow(source = BookSource.LIBRIVOX, name = "Author A")
+        FakeHolder.bookRepository.perSourceBrowsePages = mapOf(
+            BookSource.LIBRIVOX to SourcePage(
+                books = listOf(
+                    // The filter kept only the German card.
+                    Book("lv-de", BookSource.LIBRIVOX, "Lv De", "Author A"),
+                ),
+                windowIds = listOf("lv-de", "lv-en"),
+            ),
+        )
+        assertTrue(scanner.scan().isEmpty()) // first observation
+        assertEquals(2, FakeHolder.database.scanSeenDao().allFor("LIBRIVOX").size)
+
+        // The language preference now includes the second book's language:
+        // it is on the page, but it was seen at the first observation.
+        FakeHolder.bookRepository.perSourceBrowsePages = mapOf(
+            BookSource.LIBRIVOX to SourcePage(
+                books = listOf(
+                    Book("lv-de", BookSource.LIBRIVOX, "Lv De", "Author A"),
+                    Book("lv-en", BookSource.LIBRIVOX, "Lv En", "Author A"),
+                ),
+            ),
+        )
+        assertTrue(scanner.scan().isEmpty())
+        assertTrue(updateRepository.events.value.isEmpty())
+    }
+
+    @Test
+    fun aBookStayingOnThePageIsNeverAgedOutOfTheWindow() = runTest {        // F8.4 review round, minor 7: pruning follows last_seen_at, so a book
         // that keeps its page slot stays in the window however old its first
         // sighting is.
         enableSources(BookSource.LIBRIVOX)

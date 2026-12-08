@@ -107,7 +107,13 @@ class UpdateScanner @Inject constructor(
                 .getOrNull()
             if (page == null) continue
             val complete = !page.partial && !page.fromCache
-            created += scanSource(source, page, follows, prefsSnapshot, now, complete)
+            // The per-source write stages (window, baseline) must not
+            // discard the events EARLIER sources already created (F8.6
+            // review round, minor 10 remainder): a throw here loses only
+            // this source's contribution.
+            created += catching {
+                scanSource(source, page, follows, prefsSnapshot, now, complete)
+            }.getOrDefault(emptyList())
         }
         // The post-source stages must not discard the events the sources
         // already created (F8.6 review round, minor 10): a failure here
@@ -158,12 +164,24 @@ class UpdateScanner @Inject constructor(
                         record(buildEvent(book, match, now), events)
                     }
                 }
-                if (complete) recordWindow(source, page.books, now)
+                if (complete) {
+                    // The window is the UNFILTERED first page (F8.4 review
+                    // round): a book today's language filter hides is still
+                    // recorded as seen.
+                    recordWindow(source, windowIdsOf(page), now)
+                }
             }
             AddedAtPrecision.FULL, AddedAtPrecision.DAY -> {
                 if (baseline == null) {
                     // First completed observation of this source: flood
-                    // suppression. The baseline advance below records `now`.
+                    // suppression. A DAY source's baseline lands on `now`,
+                    // so a same-day rescan would otherwise present the page-0
+                    // history as new (the day window starts at midnight):
+                    // capture this page's ids as the first-observation
+                    // marker (F8 re-check round, item a).
+                    if (complete && precision == AddedAtPrecision.DAY) {
+                        recordWindow(source, page.books.map { it.id }, now)
+                    }
                 } else {
                     // Day-precision sources compare against the START of the
                     // baseline's day in their own zone (F8.3/H24); full-
@@ -172,11 +190,23 @@ class UpdateScanner @Inject constructor(
                         AddedAtPrecision.DAY -> startOfDay(baseline, zoneId(source))
                         else -> baseline
                     }
+                    // While this scan still runs on the baseline's day, the
+                    // first observation's page-0 ids are not new (F8 re-check
+                    // round, item a); on a later day the day window alone
+                    // decides.
+                    val seenIds = if (precision == AddedAtPrecision.DAY &&
+                        startOfDay(now, zoneId(source)) == windowStart
+                    ) {
+                        scanSeenDao.allFor(source.name).mapTo(mutableSetOf()) { it.bookId }
+                    } else {
+                        emptySet()
+                    }
                     for (book in page.books) {
                         val addedAt = book.addedAt
                         // A card without a parseable date cannot be proven old
                         // - it stays a candidate and the event id dedupes it.
                         if (addedAt != null && addedAt < windowStart) continue
+                        if (book.id in seenIds) continue
                         val match = matchReason(book, follows) ?: continue
                         record(buildEvent(book, match, now), events)
                     }
@@ -189,19 +219,22 @@ class UpdateScanner @Inject constructor(
         return events
     }
 
+    /** The scan window of a page: its raw ids when the source filtered. */
+    private fun windowIdsOf(page: org.readaloud.app.domain.model.SourcePage): List<String> =
+        page.windowIds ?: page.books.map { it.id }
+
     /**
      * Records the scan window for a COMPLETE page (F8.4): `last_seen_at` is
      * refreshed for the ids the page still carries (the pruning key follows
      * current presence, F8.4 review round), and missing ids are inserted
      * with their first sighting - never overwriting an existing one.
      */
-    private suspend fun recordWindow(source: BookSource, books: List<Book>, now: Long) {
-        val ids = books.map { it.id }
+    private suspend fun recordWindow(source: BookSource, ids: List<String>, now: Long) {
         if (ids.isNotEmpty()) {
             scanSeenDao.touch(source.name, ids, now)
         }
         scanSeenDao.insertIfAbsent(
-            books.map { ScanSeenEntity(source.name, it.id, firstSeenAt = now, lastSeenAt = now) },
+            ids.map { ScanSeenEntity(source.name, it, firstSeenAt = now, lastSeenAt = now) },
         )
     }
 

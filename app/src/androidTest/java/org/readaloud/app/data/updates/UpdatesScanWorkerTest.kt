@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -74,6 +75,14 @@ class UpdatesScanWorkerTest {
                 android.Manifest.permission.POST_NOTIFICATIONS,
             )
         }
+    }
+
+    @After
+    fun tearDown() {
+        // The hook resets itself after one throw; belt and braces for a test
+        // that fails before consuming it.
+        FakeHolder.updatesDataStore.failUpdateData = null
+        notificationManager.cancelAll()
     }
 
     /** Builds the @HiltWorker with the test component's factory and runs it. */

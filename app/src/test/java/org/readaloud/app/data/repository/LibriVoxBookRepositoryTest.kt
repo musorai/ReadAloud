@@ -41,6 +41,7 @@ class LibriVoxBookRepositoryTest {
     private lateinit var server: MockWebServer
     private lateinit var repository: LibriVoxBookRepository
     private lateinit var cacheDao: FakeSearchCacheDao
+    private val settings = org.readaloud.app.testing.TestSettingsRepository()
     private var online = true
     private var feedBody: String? = null
     private var respond404 = false
@@ -108,7 +109,7 @@ class LibriVoxBookRepositoryTest {
             searchCacheDao = cacheDao,
             networkMonitor = monitor,
             json = json,
-            settingsRepository = TestSettingsRepository(),
+            settingsRepository = settings,
         )
     }
 
@@ -198,5 +199,33 @@ class LibriVoxBookRepositoryTest {
         assertFalse(page.fullPage)
         assertNull(page.nextCursor)
         assertEquals(1, page.books.size)
+    }
+
+    @Test
+    fun theBrowseWindowCarriesTheUnfilteredPageIds() = runTest {
+        // F8.4 review round: the scan window is the UNFILTERED first page.
+        // With German preferred, the language filter drops the English card
+        // from `books` - but the window keeps both ids, so a later language
+        // change never surfaces page-0 history as new. Both cards carry cover
+        // art so the curation keeps them; the filter is what shrinks the page.
+        feedBody = """{"books":[
+            {"id":"first-1","title":"first A","language":"German",
+             "coverart_jpg":"https://covers.test/1.jpg"},
+            {"id":"first-2","title":"first B","language":"English",
+             "coverart_jpg":"https://covers.test/2.jpg"}
+        ]}"""
+        // "de" is the normalised tag (the mapper folds the API's display
+        // name "German" to a tag at parse time).
+        settings.setPreferredLanguages(listOf("de"))
+        val fresh = repository.getNewReleases(BookSource.LIBRIVOX)
+        assertEquals(listOf("first-1"), fresh.books.map { it.id })
+        assertEquals(listOf("first-1", "first-2"), fresh.windowIds)
+
+        // The cached page keeps the raw ids too (the envelope stores the
+        // curated pre-filter set; the filter runs at the return boundary).
+        val cached = repository.getNewReleases(BookSource.LIBRIVOX)
+        assertTrue(cached.fromCache)
+        assertEquals(listOf("first-1"), cached.books.map { it.id })
+        assertEquals(listOf("first-1", "first-2"), cached.windowIds)
     }
 }

@@ -12,16 +12,20 @@ class InMemoryPreferencesDataStore(initial: Preferences = emptyPreferences()) : 
     private val flow = MutableStateFlow(initial)
 
     /**
-     * Test hook (UpdatesScanWorkerTest): when set, the next [updateData] fails
-     * with it - modeling a broken store for the worker's retry mapping.
-     * Cleared by hand in the test's @Before.
+     * Test hook (UpdatesScanWorkerTest): when set, the NEXT [updateData]
+     * fails ONCE with it and the hook resets itself, so a test models a
+     * single broken write without leaking the failure into later tests.
      */
     var failUpdateData: Exception? = null
 
     override val data: Flow<Preferences> = flow.asStateFlow()
 
     override suspend fun updateData(block: suspend (Preferences) -> Preferences): Preferences {
-        failUpdateData?.let { throw it }
+        val failure = failUpdateData
+        if (failure != null) {
+            failUpdateData = null
+            throw failure
+        }
         val next = block(flow.value)
         flow.value = next
         return next

@@ -51,15 +51,6 @@ class UpdateNotificationRulesTest {
     }
 
     @Test
-    fun scanPostsImmediatelyOnlyWhenDigestOff() {
-        assertTrue(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.OFF, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(false, UpdateDigest.OFF, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.DAILY, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.WEEKLY, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.OFF, 0))
-    }
-
-    @Test
     fun digestPostsOnlyOnCadenceWithSomethingToSay() {
         assertTrue(UpdateNotificationRules.shouldPostDigest(true, UpdateDigest.DAILY, 2))
         assertTrue(UpdateNotificationRules.shouldPostDigest(true, UpdateDigest.WEEKLY, 1))
