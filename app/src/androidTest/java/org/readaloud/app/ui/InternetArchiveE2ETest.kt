@@ -111,6 +111,7 @@ class InternetArchiveE2ETest {
             api = api,
             bookDao = db.bookDao(),
             chapterDao = db.chapterDao(),
+            bookCache = org.readaloud.app.data.local.RoomBookCache(db, db.bookDao(), db.chapterDao()),
             networkMonitor = alwaysOnline,
             settingsRepository = FakeHolder.settingsRepository,
             context = context,
