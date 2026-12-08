@@ -48,6 +48,16 @@ object UpdateNotificationRules {
     fun isDigestDue(nowMs: Long, lastDigestAtMs: Long?, periodMs: Long): Boolean =
         lastDigestAtMs == null || nowMs - lastDigestAtMs >= periodMs
 
+    /**
+     * The initial delay for a FRESH digest enqueue (H22): the first run of a
+     * newly created schedule must not land before the current period is
+     * over - after [lastDigestAtMs] + [periodMs], or a full period from now
+     * when nothing was ever delivered. The worker's own [isDigestDue] guard
+     * stays as the second line of defence.
+     */
+    fun freshEnqueueDelayMs(nowMs: Long, lastDigestAtMs: Long?, periodMs: Long): Long =
+        lastDigestAtMs?.let { maxOf(0L, it + periodMs - nowMs) } ?: periodMs
+
     // --- M49: the POST_NOTIFICATIONS permission decision (pure, JVM-tested) ---
 
     /**

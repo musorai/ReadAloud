@@ -1,38 +1,46 @@
 package org.readaloud.app.data.notifications
 
 import android.content.Context
-import android.os.SystemClock
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.UpdateDigest
+import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
 
-private const val POLL_MS = 20L
-
 /**
  * The digest schedule (H22, F8.1) under the F0.3 WorkManager rule:
- * - a cold start enqueues only the selected cadence and never fires it
- *   immediately;
+ * - a cold start enqueues only the selected cadence, waits out the current
+ *   period before the first run (a seeded eligible event proves nothing
+ *   fires immediately), and never runs inside the enqueue;
  * - an already-scheduled job survives a cold start unchanged (KEEP, no
- *   period reset - the old code cancelled every cadence first, restarting
- *   the clock on every app start);
+ *   period reset);
  * - a cadence change cancels the old cadence's unique work and enqueues the
  *   new one;
  * - a reschedule whose cadence did not change (the notifications toggle)
- *   touches WorkManager not at all.
+ *   leaves the scheduled work alone.
+ *
+ * The scheduler exposes [UpdateDigestScheduler.applyNow] and awaits the
+ * WorkManager operations, so every assertion here is synchronous: no
+ * polling, no timing windows. Stale scheduler coroutines from an earlier
+ * test cannot reach this test - [FakeHolder.reset] cancels and joins the
+ * scheduler scope before each test method.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -50,95 +58,102 @@ class UpdateDigestSchedulerTest {
 
     private lateinit var workManager: WorkManager
 
+    private val dayMs = TimeUnit.DAYS.toMillis(1)
+
     @Before
     fun setUp() {
         hiltRule.inject()
         FakeHolder.reset()
         workManager = WorkManager.getInstance(context)
-        // Drain: schedulers are process-lifetime singletons whose reschedule
-        // coroutines can outlive their test (they run on Dispatchers.Default).
-        // A stale apply that reads the just-reset OFF state would cancel every
-        // cadence in THIS test's fresh work database before the test acts.
-        // While no WorkManager delegate is installed those applies die caught;
-        // the wait only closes the gap between rule install and test body.
-        SystemClock.sleep(200)
     }
 
     /** A fresh scheduler stands in for a fresh process (a "cold start"). */
     private fun newScheduler(): UpdateDigestScheduler =
-        UpdateDigestScheduler(context, FakeHolder.settingsRepository)
+        UpdateDigestScheduler(context, FakeHolder.settingsRepository, FakeHolder.digestSchedulerScope)
+
+    /** The synchronous apply: asserts run against the settled schedule. */
+    private fun applySync(scheduler: UpdateDigestScheduler) {
+        runBlocking { scheduler.applyNow() }
+    }
 
     private fun setSettings(digest: UpdateDigest, notifications: Boolean = true) {
         FakeHolder.settingsRepository.state.value =
             AppSettings(updateDigest = digest, updateNotificationsEnabled = notifications)
     }
 
-    /** Waits (bounded) until the unique work exists and returns its infos. */
-    private fun awaitWork(name: String, timeoutMs: Long = 5_000): List<WorkInfo> {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (true) {
-            val infos = workManager.getWorkInfosForUniqueWork(name).get()
-            if (infos.isNotEmpty()) return infos
-            val remaining = deadline - SystemClock.elapsedRealtime()
-            if (remaining <= 0) {
-                throw AssertionError("no work enqueued under $name within ${timeoutMs}ms")
-            }
-            SystemClock.sleep(POLL_MS)
+    /** An unseen event: if the schedule fired, the digest would post it. */
+    private fun seedUnseenEvent() {
+        runBlocking {
+            FakeHolder.updateRepository.recordIfAbsent(
+                UpdateEvent(
+                    id = "LIBRIVOX:b1:AUTHOR",
+                    bookSource = BookSource.LIBRIVOX,
+                    bookId = "b1",
+                    title = "New Book",
+                    author = "Author A",
+                    reasonType = FollowEntityType.AUTHOR,
+                    reasonLabel = "Author A",
+                    createdAt = System.currentTimeMillis(),
+                    seen = false,
+                    dismissed = false,
+                ),
+            )
         }
     }
 
-    /** Fails when the work under [name] changes its id within [windowMs]. */
-    private fun assertWorkIdStays(name: String, id: String, windowMs: Long = 1_000) {
-        val deadline = SystemClock.elapsedRealtime() + windowMs
-        while (true) {
-            val infos = workManager.getWorkInfosForUniqueWork(name).get()
-            val replaced = infos.firstOrNull { it.id.toString() != id }
-            if (replaced != null) {
-                throw AssertionError(
-                    "the work under $name was replaced; expected $id, found " +
-                        infos.joinToString { "${it.id}=${it.state}" },
-                )
-            }
-            if (SystemClock.elapsedRealtime() >= deadline) return
-            SystemClock.sleep(POLL_MS)
-        }
+    private fun uniqueWork(digest: UpdateDigest): List<WorkInfo> =
+        workManager.getWorkInfosForUniqueWork(UpdateDigestScheduler.uniqueName(digest)).get()
+
+    @Test
+    fun coldStartEnqueuesTheCadenceWithoutRunningIt() {
+        seedUnseenEvent()
+        val marker = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1)
+        FakeHolder.settingsRepository.lastDigestAt = marker
+        setSettings(UpdateDigest.DAILY)
+
+        applySync(newScheduler())
+
+        val info = uniqueWork(UpdateDigest.DAILY).single()
+        assertEquals(WorkInfo.State.ENQUEUED, info.state)
+        // The seeded event is still unseen: nothing ran on the cold start.
+        assertEquals(marker, FakeHolder.settingsRepository.lastDigestAt)
+        // The first run waits out the rest of the delivery period: the
+        // enqueue's initial delay pushes it past the marker's day.
+        assertTrue(
+            "first run too early: ${info.nextScheduleTimeMillis} < ${marker + dayMs}",
+            info.nextScheduleTimeMillis >= marker + dayMs,
+        )
+        // No job was created for the other cadences.
+        assertTrue(uniqueWork(UpdateDigest.WEEKLY).isEmpty())
+        assertTrue(uniqueWork(UpdateDigest.OFF).isEmpty())
     }
 
     @Test
-    fun coldStartEnqueuesOnlyTheSelectedCadenceWithoutRunningIt() {
+    fun freshInstallWithNoDeliveryWaitsAFullPeriod() {
+        val before = System.currentTimeMillis()
         setSettings(UpdateDigest.DAILY)
-        newScheduler().reschedule()
-        val infos = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY))
-        assertEquals(
-            "the digest must not fire on a cold start: enqueued, never attempted",
-            WorkInfo.State.ENQUEUED,
-            infos.single().state,
-        )
-        assertEquals(0, infos.single().runAttemptCount)
-        assertEquals(null, FakeHolder.settingsRepository.lastDigestAt)
-        // No job was created for the other cadences.
+
+        applySync(newScheduler())
+
+        val info = uniqueWork(UpdateDigest.DAILY).single()
+        assertEquals(WorkInfo.State.ENQUEUED, info.state)
+        assertNull(FakeHolder.settingsRepository.lastDigestAt)
         assertTrue(
-            workManager.getWorkInfosForUniqueWork(
-                UpdateDigestScheduler.uniqueName(UpdateDigest.WEEKLY),
-            ).get().isEmpty(),
-        )
-        assertTrue(
-            workManager.getWorkInfosForUniqueWork(
-                UpdateDigestScheduler.uniqueName(UpdateDigest.OFF),
-            ).get().isEmpty(),
+            "first run too early: ${info.nextScheduleTimeMillis} < ${before + dayMs}",
+            info.nextScheduleTimeMillis >= before + dayMs,
         )
     }
 
     @Test
     fun coldStartKeepsTheScheduledJobInsteadOfResettingIt() {
         setSettings(UpdateDigest.DAILY)
-        newScheduler().reschedule()
-        val before = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY)).single()
+        applySync(newScheduler())
+        val before = uniqueWork(UpdateDigest.DAILY).single()
 
         // A new process applies the unchanged setting: the scheduled job must
         // keep its identity (KEEP), not be cancelled and re-enqueued.
-        newScheduler().reschedule()
-        val after = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY)).single()
+        applySync(newScheduler())
+        val after = uniqueWork(UpdateDigest.DAILY).single()
         assertEquals(
             "the cold start reset the schedule: the job id changed",
             before.id,
@@ -150,37 +165,41 @@ class UpdateDigestSchedulerTest {
     @Test
     fun cadenceChangeCancelsTheOldJobAndEnqueuesTheNewOne() {
         setSettings(UpdateDigest.DAILY)
-        newScheduler().reschedule()
-        awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY))
+        applySync(newScheduler())
 
         setSettings(UpdateDigest.WEEKLY)
-        newScheduler().reschedule()
-        val weekly = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.WEEKLY)).single()
+        applySync(newScheduler())
+        val weekly = uniqueWork(UpdateDigest.WEEKLY).single()
         assertEquals(WorkInfo.State.ENQUEUED, weekly.state)
-        val daily = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY))
         assertEquals(
             "the old cadence's unique work is cancelled, not left scheduled",
             WorkInfo.State.CANCELLED,
-            daily.single().state,
+            uniqueWork(UpdateDigest.DAILY).single().state,
         )
     }
 
     @Test
     fun toggleWithoutCadenceChangeLeavesTheWorkAlone() {
         setSettings(UpdateDigest.DAILY)
-        newScheduler().reschedule()
-        val scheduled = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY)).single()
+        applySync(newScheduler())
+        val scheduled = uniqueWork(UpdateDigest.DAILY).single()
 
         // The notifications toggle runs reschedule() with the cadence
         // unchanged: the job keeps its id through off and on.
         setSettings(UpdateDigest.DAILY, notifications = false)
-        newScheduler().reschedule()
-        assertWorkIdStays(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY), scheduled.id.toString())
+        applySync(newScheduler())
+        val toggledOff = uniqueWork(UpdateDigest.DAILY).single()
+        assertEquals(
+            "the work was replaced by a notifications-only reschedule",
+            scheduled.id,
+            toggledOff.id,
+        )
+        assertEquals(WorkInfo.State.ENQUEUED, toggledOff.state)
 
         setSettings(UpdateDigest.DAILY, notifications = true)
-        newScheduler().reschedule()
-        assertWorkIdStays(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY), scheduled.id.toString())
-        val after = awaitWork(UpdateDigestScheduler.uniqueName(UpdateDigest.DAILY)).single()
-        assertEquals(scheduled.id, after.id)
+        applySync(newScheduler())
+        val toggledOn = uniqueWork(UpdateDigest.DAILY).single()
+        assertEquals(scheduled.id, toggledOn.id)
+        assertEquals(WorkInfo.State.ENQUEUED, toggledOn.state)
     }
 }

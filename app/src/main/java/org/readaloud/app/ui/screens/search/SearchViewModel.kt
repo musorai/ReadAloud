@@ -510,7 +510,9 @@ class SearchViewModel @Inject constructor(
         if (mode == _uiState.value.discoveryMode) return
         if (mode == DiscoveryMode.AVAILABLE) {
             // One action back: metadata-only results are removed; the query,
-            // facets and recording results are untouched.
+            // facets and recording results are untouched. An in-flight
+            // expansion belongs to the withdrawn mode: cancel it.
+            expansionJob?.cancel()
             _uiState.update { it.copy(discoveryMode = mode, expandedWorks = emptyList(), expandedFailed = false) }
             return
         }
@@ -738,11 +740,15 @@ class SearchViewModel @Inject constructor(
                         _uiState.value.discoveryMode == DiscoveryMode.EXPANDED &&
                         query.text.trim() == expandedText
                     ) {
+                        // Capture before launch: the coroutine must not read a
+                        // `expandedText` that a later tap may already have
+                        // replaced - this refresh belongs to THIS query's text.
+                        val expectedText = expandedText
                         expansionJob?.cancel()
                         expansionJob = viewModelScope.launch {
                             expansion.runExpansion(
                                 confirmedPrivateScope = false,
-                                expectedText = expandedText,
+                                expectedText = expectedText,
                             )
                         }
                     }

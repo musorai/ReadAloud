@@ -17,12 +17,17 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 /**
  * Posts the updates summary notification (plan Task 15.3). Opt-in only, and
  * only with the runtime permission: with permission denied nothing posts and
  * the in-app feed remains the contract. The notification opens the app; the
  * feed itself lists every event regardless of mute state.
+ *
+ * [postSummary] returns true ONLY after the notification was actually
+ * posted - a denied permission or a failed notify returns false, so the
+ * caller (the digest worker) does not advance its delivery marker.
  */
 @Singleton
 class UpdateNotifier @Inject constructor(
@@ -30,13 +35,13 @@ class UpdateNotifier @Inject constructor(
     private val settingsRepository: SettingsRepository,
 ) {
 
-    suspend fun postSummary(eligible: List<UpdateEvent>) {
-        if (eligible.isEmpty()) return
+    suspend fun postSummary(eligible: List<UpdateEvent>): Boolean {
+        if (eligible.isEmpty()) return false
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
         ) {
             // Denied: the feed stays useful; nothing is posted.
-            return
+            return false
         }
         ensureChannel()
         val title = context.getString(R.string.notification_updates_title)
@@ -54,9 +59,10 @@ class UpdateNotifier @Inject constructor(
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, 0, intent, flags))
             .build()
-        runCatching {
+        return catching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        }
+            true
+        }.getOrDefault(false)
     }
 
     private fun ensureChannel() {

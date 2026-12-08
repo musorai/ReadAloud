@@ -38,8 +38,17 @@ class SettingsE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * The permission is a runtime grant on API 33+ only; on 29-32
+     * GrantPermissionRule would fail, and the toggle needs no dialog there.
+     */
     @get:Rule(order = 1)
-    val grantNotifications = GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+    val grantNotifications: org.junit.rules.TestRule =
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            org.junit.rules.TestRule { base, _ -> base }
+        }
 
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()

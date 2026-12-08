@@ -93,6 +93,24 @@ class UpdateNotificationRulesTest {
         assertFalse(UpdateNotificationRules.isDigestDue(nowMs = 1_000 + day - 1, lastDigestAtMs = 1_000L, periodMs = day))
     }
 
+    @Test
+    fun freshEnqueueDelayWaitsOutTheCurrentPeriod() {
+        val day = UpdateNotificationRules.digestPeriodMs(UpdateDigest.DAILY)
+        // Nothing delivered yet: a fresh schedule waits a full period.
+        assertEquals(day, UpdateNotificationRules.freshEnqueueDelayMs(nowMs = 5_000, lastDigestAtMs = null, periodMs = day))
+        // Delivered an hour ago: the first run waits out the rest of the day.
+        val oneHour = 60L * 60 * 1000
+        assertEquals(
+            day - oneHour,
+            UpdateNotificationRules.freshEnqueueDelayMs(nowMs = 5_000 + oneHour, lastDigestAtMs = 5_000L, periodMs = day),
+        )
+        // A stale marker (older than the period) never delays into the past.
+        assertEquals(
+            0L,
+            UpdateNotificationRules.freshEnqueueDelayMs(nowMs = 5_000 + 2 * day, lastDigestAtMs = 5_000L, periodMs = day),
+        )
+    }
+
     // --- M49: the POST_NOTIFICATIONS permission decision ---
 
     @Test

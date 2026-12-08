@@ -49,9 +49,12 @@ class UpdatesDigestWorker @AssistedInject constructor(
                     notificationsEnabled = settings.updateNotificationsEnabled,
                     digest = settings.updateDigest,
                     eligibleCount = eligible.size,
-                )
-            ) {
+                ) &&
+                // H22: the marker advances only when the notification really
+                // went out - a denied permission or a failed notify leaves the
+                // schedule untouched.
                 notifier.postSummary(eligible)
+            ) {
                 settingsRepository.setLastDigestAt(System.currentTimeMillis())
             }
             Result.success()

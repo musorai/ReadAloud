@@ -3,7 +3,7 @@ package org.readaloud.app.ui.screens.settings
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,7 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -491,12 +491,15 @@ private fun UpdateNotificationsSection(
             UpdateNotificationRules.permissionActionAfterRequest(Build.VERSION.SDK_INT, granted) ==
                 NotificationPermissionAction.OFFER_SETTINGS
     }
-    // Returning from the system settings re-checks the grant: a permission
-    // granted there dismisses the hint without touching the toggle again.
+    // Returning from the system settings re-checks the grant on every resume:
+    // a permission granted there dismisses the hint without touching the
+    // toggle again. The check reads the CURRENT permission state (never a
+    // captured composition value); the hint itself is gated on the toggle
+    // being on, so an unconditional write here is safe when it is off.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && settings.updateNotificationsEnabled) {
+            if (event == Lifecycle.Event.ON_RESUME) {
                 permissionDenied = !notificationPermissionGranted(context)
             }
         }
@@ -530,8 +533,13 @@ private fun UpdateNotificationsSection(
                             notificationPermissionGranted(context),
                         )
                     ) {
-                        NotificationPermissionAction.REQUEST ->
+                        // The lint-visible SDK guard (the constant is API 33);
+                        // permissionActionOnEnable already decided REQUEST.
+                        NotificationPermissionAction.REQUEST -> if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                         // Granted (or pre-13): any earlier hint is stale.
                         NotificationPermissionAction.NONE -> permissionDenied = false
                         NotificationPermissionAction.OFFER_SETTINGS -> Unit
@@ -553,7 +561,7 @@ private fun UpdateNotificationsSection(
                 .testTag(SettingsTags.NOTIFICATION_PERMISSION_HINT),
         )
         TextButton(
-            onClick = { context.startActivity(appNotificationSettingsIntent(context)) },
+            onClick = { openNotificationSettings(context) },
             modifier = Modifier.testTag(SettingsTags.NOTIFICATION_SETTINGS),
         ) {
             Text(stringResource(R.string.settings_notifications_open_settings))
@@ -589,16 +597,37 @@ private fun UpdateNotificationsSection(
     }
 }
 
-/** True when the app may post notifications (pre-13 installs always may). */
+/**
+ * True when the app may post notifications. Read from the notification
+ * manager (not just the runtime permission): it also answers false when the
+ * listener switched the app's notifications off in system settings on an
+ * older API level, which is exactly the state the hint should describe.
+ */
 private fun notificationPermissionGranted(context: Context): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
+    NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-/** The system page holding this app's notification switch (M49's link target). */
-private fun appNotificationSettingsIntent(context: Context) =
-    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+/**
+ * The system page holding this app's notification switch (M49's link target).
+ * Falls back to the app's system-settings page when the dedicated screen is
+ * unavailable (some OEM builds) or the launch fails.
+ */
+private fun openNotificationSettings(context: Context) {
+    val opened = catching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+        )
+        true
+    }.getOrDefault(false)
+    if (!opened) {
+        catching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.fromParts("package", context.packageName, null)),
+            )
+        }
+    }
+}
 
 /** Reuse the following/entity labels for consistency. */
 private fun org.readaloud.app.domain.model.FollowEntityType.typeLabelRes(): Int = when (this) {

@@ -106,4 +106,20 @@ class SeriesMergeTest {
         val own = listOf(book("a1", BookSource.KNIGAVUHE, "1."))
         assertEquals(listOf("a1"), SeriesMerge.merge(own, emptyList()).map { it.id })
     }
+
+    /**
+     * Review (M46 follow-up): HomeViewModel always merges, partner possibly
+     * empty. An own-only LABELLED listing still sorts by its labels - the
+     * provider section keeps its order, the empty partner adds none.
+     */
+    @Test
+    fun ownOnlyLabelledListingSortsByLabel() {
+        val own = listOf(
+            book("a2", BookSource.KNIGAVUHE, "2."),
+            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a3", BookSource.KNIGAVUHE, "3."),
+        )
+        val merged = SeriesMerge.merge(own, emptyList())
+        assertEquals(listOf("a1", "a2", "a3"), merged.map { it.id })
+    }
 }
