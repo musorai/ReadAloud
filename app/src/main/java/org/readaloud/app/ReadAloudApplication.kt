@@ -22,6 +22,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     lateinit var digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler
 
     @Inject
+    lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
+
+    @Inject
     lateinit var downloadRepository: DownloadRepository
 
     @Inject
@@ -36,6 +39,15 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
+        // F3.1 (H10): restore the Audiobookshelf session (token, host and the
+        // storage migrations) eagerly, so every consumer — UI, playback queue,
+        // workers — finds the credentials in place instead of reading storage
+        // per process. The call is idempotent; later awaitReady() calls are
+        // immediate. A storage failure degrades to no session; it must never
+        // crash the app at startup (minor 7).
+        appScope.launch {
+            catching { absSessionBootstrap.awaitReady() }
+        }
         // Phase 15: the updates scan is periodic, network-constrained work;
         // KEEP keeps a single scheduled scan across launches. The digest
         // schedule re-syncs with the setting on every start.

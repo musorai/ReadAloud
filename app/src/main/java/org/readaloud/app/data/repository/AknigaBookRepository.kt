@@ -20,6 +20,7 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.util.catching
 import java.io.IOException
@@ -37,8 +38,14 @@ import javax.inject.Singleton
  * Chapters are time offsets inside ONE MP3 per book (see docs/akniga-token-flow.md);
  * each Chapter carries startOffsetMs.
  *
- * When the token flow or decryption fails, [getBookDetails] still returns metadata
- * and chapters WITHOUT audio URLs is not an option - instead it throws
+ * Result contract (review remediation F5.0, findings B3/B4): `search` and
+ * `getNewReleases` return a [SourcePage]; a failed fetch throws after the
+ * session is invalidated (review remediation F5.3: any non-cancellation
+ * failure resets the akniga session, so the next call starts fresh) - no
+ * failure is cached as an empty page, and a cached page reports
+ * `fromCache = true`.
+ *
+ * When the token flow or decryption fails, [getBookDetails] throws
  * [AknigaUnavailableException] so the UI can offer the browser fallback.
  */
 @Singleton
@@ -54,7 +61,7 @@ class AknigaBookRepository @Inject constructor(
 
     class AknigaUnavailableException(message: String) : IOException(message)
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.AKNINGA) {
             "AknigaBookRepository cannot search ${query.source}"
         }
@@ -62,51 +69,94 @@ class AknigaBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson)
+            // F5 review fix 3: the envelope carries the page's continuation
+            // flags, so a cache hit keeps load-more working.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+            return SourcePage(
+                books = envelope.books,
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
+                fromCache = true,
+            )
         }
 
-        val results = if (query.genre != null) {
-            // For akniga, genre carries the section slug (e.g. "fantasy")
-            scraper.getSection(query.genre, query.page)
-        } else if (query.query.isBlank()) {
-            scraper.getUpdated()
-        } else {
-            scraper.search(query.query, query.page)
-        }
+        val listing = catching {
+            if (query.genre != null) {
+                // For akniga, genre carries the section slug (e.g. "fantasy")
+                scraper.getSection(query.genre, query.page)
+            } else if (query.query.isBlank()) {
+                scraper.getUpdated(query.page)
+            } else {
+                scraper.search(query.query, query.page)
+            }
+        }.fold(
+            onSuccess = { it },
+            onFailure = { t ->
+                // Review remediation F5.3 + F5 review fix 13: a
+                // NON-cancellation failure resets the session. The
+                // federation's outer withTimeout also lands here (as a
+                // TimeoutCancellationException captured by catching) - a slow
+                // page must not wipe the session, only the listener's real
+                // cancellation and genuine failures may.
+                if (t !is kotlin.coroutines.cancellation.CancellationException) {
+                    httpClient.invalidateSession()
+                }
+                throw t
+            },
+        )
 
-        val books = results.map { it.toBook() }
+        val books = listing.results.map { it.toBook() }
         searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = query.source.name,
                 query = query.query,
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, listing.fullPage,
+                    if (listing.fullPage) (query.page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books
+        return SourcePage(
+            books = books,
+            fullPage = listing.fullPage,
+            nextCursor = if (listing.fullPage) (query.page + 1).toString() else null,
+        )
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         require(source == BookSource.AKNINGA) { "AknigaBookRepository cannot load $source books" }
 
         val cachedBook = bookDao.getById(bookId, source.name)
-        val bookUrl = cachedBook?.sourceUrl
 
-        // 1. Token flow: chapters + audio URL. Referer: book page when known, else homepage.
-        val referer = bookUrl ?: AknigaHttpClient.BASE_URL
-        val bookData: AknigaBookData = try {
-            httpClient.getBookData(bookId, referer)
-        } catch (e: AknigaHttpClient.AknigaException) {
-            httpClient.invalidateSession()
-            throw AknigaUnavailableException("akniga.org is unavailable: ${e.message}")
-        }
+        // 1. Token flow: chapters + audio URL. Referer: book page when known,
+        // else this client's site base.
+        val bookData: AknigaBookData = catching {
+            httpClient.getBookData(bookId, referer = cachedBook?.sourceUrl ?: httpClient.baseUrl)
+        }.fold(
+            onSuccess = { it },
+            onFailure = { t ->
+                httpClient.invalidateSession()
+                if (t is AknigaHttpClient.AknigaException) {
+                    throw AknigaUnavailableException("akniga.org is unavailable: ${t.message}")
+                }
+                throw t
+            },
+        )
 
         if (bookData.audioUrl == null) {
+            // The session cannot produce audio (rotated keys): reset it so the
+            // next attempt starts fresh, then fail into the browser fallback.
+            httpClient.invalidateSession()
             throw AknigaUnavailableException("Could not decrypt audio URL (site may have rotated keys)")
         }
 
-        // 2. Metadata: JSON-LD when we have the book URL, else book data fields
+        // 2. Metadata: JSON-LD when we know the book URL. Review remediation
+        // M11 (first-open metadata): a book opened for the FIRST time has no
+        // cached row, and bookData carries the page URL - use it instead of
+        // skipping metadata until the second open.
+        val bookUrl = cachedBook?.sourceUrl ?: bookData.bookUrl
         val metadata = bookUrl?.let { scraper.fetchBookMetadata(it) }
 
         val book = Book(
@@ -117,7 +167,7 @@ class AknigaBookRepository @Inject constructor(
             genre = metadata?.genre,
             description = metadata?.description,
             coverUrl = metadata?.coverUrl ?: bookData.previewUrl,
-            url = bookUrl ?: bookData.bookUrl,
+            url = bookUrl,
             // K3 prerequisite (review finding 8): akniga books expose their
             // series identity from the "Серия" block, so the series link on
             // the detail page and cross-provider matching have an identity
@@ -167,25 +217,55 @@ class AknigaBookRepository @Inject constructor(
         return BookDetails(book = book, chapters = chapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.AKNINGA) { "AknigaBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.AKNINGA.name}:updated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-            return deserialize(cached.resultsJson)
+            // F5 review fix 3: the envelope keeps the cached page's flags.
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+            return SourcePage(
+                books = envelope.books,
+                fullPage = envelope.fullPage,
+                nextCursor = envelope.nextCursor,
+                fromCache = true,
+            )
         }
-        val results = catching { scraper.getUpdated(page) }.getOrDefault(emptyList())
-        val books = results.map { it.toBook() }
+        // Review remediation F5.0 + F8.2 support: a failed /updated/ fetch
+        // throws (after the session reset) - it is never cached as empty.
+        val listing = catching { scraper.getUpdated(page) }.fold(
+            onSuccess = { it },
+            onFailure = { t ->
+                // F5 review fix 13: a cancellation (the federation's timeout
+                // included) never wipes the session.
+                if (t !is kotlin.coroutines.cancellation.CancellationException) {
+                    httpClient.invalidateSession()
+                }
+                throw t
+            },
+        )
+        val books = listing.results.map { it.toBook() }
         searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = BookSource.AKNINGA.name,
                 query = "",
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, listing.fullPage,
+                    if (listing.fullPage) (page + 1).toString() else null,
+                ),
                 cachedAt = System.currentTimeMillis(),
             )
         )
-        return books
+        return SourcePage(
+            books = books,
+            fullPage = listing.fullPage,
+            nextCursor = if (listing.fullPage) (page + 1).toString() else null,
+        )
     }
 
     private fun AknigaSearchResult.toBook(): Book = Book(

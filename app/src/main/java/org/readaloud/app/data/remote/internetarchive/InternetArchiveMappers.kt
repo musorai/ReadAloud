@@ -1,10 +1,15 @@
 package org.readaloud.app.data.remote.internetarchive
 
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.readaloud.app.data.remote.internetarchive.dto.IADoc
 import org.readaloud.app.data.remote.internetarchive.dto.IAMetadata
 import org.readaloud.app.data.remote.internetarchive.dto.IAMetadataResponse
 import org.readaloud.app.data.remote.internetarchive.dto.IAFile
 import org.readaloud.app.data.remote.internetarchive.dto.creatorName
+import org.readaloud.app.data.remote.internetarchive.dto.iaJoined
+import org.readaloud.app.data.remote.internetarchive.dto.iaStrings
+import org.readaloud.app.data.remote.internetarchive.dto.trackInt
 import org.readaloud.app.data.remote.internetarchive.dto.yearInt
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
@@ -47,54 +52,109 @@ private fun IAFile.isAudio(): Boolean {
     return AUDIO_EXTENSIONS.any { name.endsWith(it, ignoreCase = true) }
 }
 
-/** Pick one quality tier (streaming prefers the smaller 64Kbps MP3), then sort by name. */
+/**
+ * Chapter order (review remediation M6): by the item's own `track` field when
+ * the files carry one, then by NATURAL name order ("track2" after "track10",
+ * digit runs compared numerically) - a lexicographic sort would put
+ * "chapter_10" before "chapter_2" and shuffle the listening order.
+ */
+internal fun naturalCompare(a: String, b: String): Int {
+    val aRuns = TOKEN_REGEX.findAll(a.lowercase()).toList()
+    val bRuns = TOKEN_REGEX.findAll(b.lowercase()).toList()
+    for (i in 0 until minOf(aRuns.size, bRuns.size)) {
+        val ra = aRuns[i].value
+        val rb = bRuns[i].value
+        val cmp = when {
+            ra[0].isDigit() && rb[0].isDigit() -> {
+                val na = ra.toLongOrNull()
+                val nb = rb.toLongOrNull()
+                if (na != null && nb != null) na.compareTo(nb) else ra.compareTo(rb)
+            }
+            else -> ra.compareTo(rb)
+        }
+        if (cmp != 0) return cmp
+    }
+    return aRuns.size.compareTo(bRuns.size)
+}
+
+private val TOKEN_REGEX = Regex("\\d+|\\D+")
+
+private fun sortForPlayback(files: List<IAFile>): List<IAFile> =
+    files.sortedWith(
+        compareBy<IAFile> { it.trackInt() ?: Int.MAX_VALUE }
+            .thenComparator { a, b -> naturalCompare(a.name, b.name) },
+    )
+
+/** Pick one quality tier (streaming prefers the smaller 64Kbps MP3), then order for playback. */
 private fun selectAudioFiles(files: List<IAFile>): List<IAFile> {
     val audio = files.filter { it.isAudio() }
     for (tier in listOf("64Kbps MP3", "VBR MP3", "Ogg Vorbis", "Audiobook", "128Kbps MP3")) {
         val tierFiles = audio.filter { it.format?.trim().equals(tier, ignoreCase = true) }
-        if (tierFiles.isNotEmpty()) return tierFiles.sortedBy { it.name }
+        if (tierFiles.isNotEmpty()) return sortForPlayback(tierFiles)
     }
-    return audio.sortedBy { it.name }
+    return sortForPlayback(audio)
 }
 
 fun IADoc.toBook(): Book {
-    val lang = language?.let { LanguageTags.normalize(it) }
+    val lang = language.iaStrings().firstNotNullOfOrNull { LanguageTags.normalize(it) }
+    val id = identifier
     return Book(
-        id = identifier,
+        id = id,
         source = BookSource.INTERNET_ARCHIVE,
-        title = title?.takeIf { it.isNotBlank() } ?: identifier,
-        author = creator?.takeIf { it.isNotBlank() } ?: "Unknown",
-        coverUrl = "https://archive.org/services/img/$identifier",
+        title = title.iaJoined()?.takeIf { it.isNotBlank() } ?: id,
+        author = creator.iaJoined()?.takeIf { it.isNotBlank() } ?: "Unknown",
+        coverUrl = "https://archive.org/services/img/$id",
         language = lang?.tag,
-        languageNative = language,
+        languageNative = language.iaStrings().firstOrNull(),
         publishedYear = yearInt(),
+        // Review remediation F6.7/B18: IA's publicdate is the catalogue
+        // addition date - the addedAt the updates scanner (F8.4) needs, so IA
+        // items leave the seen-set path.
+        addedAt = publicDate?.let { parseIaDate(it) },
     )
 }
 
-fun IAMetadataResponse.toBookDetails(): BookDetails {
+/**
+ * IA timestamps ("2011-08-11 03:04:05", occasionally ISO with T) to epoch
+ * millis at UTC midnight when only a date parses; null when unparseable.
+ */
+internal fun parseIaDate(raw: String): Long? = try {
+    val head = raw.trim().replace('T', ' ').substringBefore(' ')
+    LocalDate.parse(head).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Details for one metadata response. [requestedId] (M8) fills in the identity
+ * when the response's identifier is blank: the book is built with the id the
+ * user asked for, never a blank one.
+ */
+fun IAMetadataResponse.toBookDetails(requestedId: String? = null): BookDetails {
     val meta = metadata
-    val lang = meta.language?.let { LanguageTags.normalize(it) }
+    val id = meta.identifier.takeIf { it.isNotBlank() } ?: requestedId.orEmpty()
+    val lang = meta.language.iaStrings().firstNotNullOfOrNull { LanguageTags.normalize(it) }
     val book = Book(
-        id = meta.identifier,
+        id = id,
         source = BookSource.INTERNET_ARCHIVE,
-        title = meta.title?.takeIf { it.isNotBlank() } ?: meta.identifier,
+        title = meta.title.iaJoined()?.takeIf { it.isNotBlank() } ?: id,
         author = meta.creatorName() ?: "Unknown",
-        coverUrl = "https://archive.org/services/img/${meta.identifier}",
-        description = meta.description?.takeIf { it.isNotBlank() },
+        coverUrl = "https://archive.org/services/img/$id",
+        description = meta.description.iaJoined()?.takeIf { it.isNotBlank() },
         language = lang?.tag,
-        languageNative = meta.language,
+        languageNative = meta.language.iaStrings().firstOrNull(),
     )
     val chapters = selectAudioFiles(files).mapIndexed { index, file ->
         Chapter(
-            id = "${meta.identifier}:${file.name}",
-            bookId = meta.identifier,
+            id = "$id:${file.name}",
+            bookId = id,
             bookSource = BookSource.INTERNET_ARCHIVE,
             position = index + 1,
             title = file.title?.takeIf { it.isNotBlank() } ?: file.name.substringBeforeLast('.'),
             // Percent-encoded path segment: IA file names carry spaces ("The
             // Hobbit BBC Radio 4 Drama E1 ... .m4a"); a raw-space URL is not a
             // valid request target for the player.
-            audioUrl = "https://archive.org/download/${meta.identifier}/${encodePathSegment(file.name)}",
+            audioUrl = "https://archive.org/download/$id/${encodePathSegment(file.name)}",
             durationMs = parseLength(file.length),
         )
     }

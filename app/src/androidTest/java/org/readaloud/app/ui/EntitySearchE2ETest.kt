@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -39,11 +40,14 @@ import org.readaloud.app.data.remote.abs.AbsHostHolder
 import org.readaloud.app.data.remote.abs.AbsTokenHolder
 import org.readaloud.app.data.repository.EntitySearchRepositoryImpl
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.entity.EntityTags
 import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.screens.series.SeriesDetailTags
 import retrofit2.Retrofit
 import androidx.room.Room
 
@@ -88,7 +92,7 @@ class EntitySearchE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val ok = OkHttpClient.Builder().build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -96,9 +100,12 @@ class EntitySearchE2ETest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         return client to manager
     }
@@ -120,12 +127,7 @@ class EntitySearchE2ETest {
                 client, manager, FakeHolder.settingsRepository,
                 // The Knigavuhe branch never fires in these ABS tests; the
                 // handler exists only to satisfy the dispatch constructor.
-                org.readaloud.app.data.repository.KnigavuheEntityHandler(
-                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
-                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
-                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
-                    ),
-                ),
+                org.readaloud.app.testing.KnigavuheTestStack.handler(),
                 // The akniga series scraper: never invoked in these ABS tests
                 // (the dispatch is explicit), constructed to satisfy the
                 // per-source dispatch constructor.
@@ -133,6 +135,7 @@ class EntitySearchE2ETest {
                     org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                         org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                        okhttp3.OkHttpClient(),
                     ),
                     kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                 ),
@@ -158,12 +161,15 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=authors.a1") -> MockResponse()
+                    // F3.5: filter values are base64- then URL-encoded inside
+                    // AbsClient.items ("a1" -> "YTE%3D", "s1" -> "czE%3D",
+                    // "Fantasy" -> "RmFudGFzeQ%3D%3D").
+                    path.contains("filter=authors.YTE%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One","series":[{"id":"s9","name":"Author Series"}]}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=series.s1") -> MockResponse()
+                    path.contains("filter=series.czE%3D") -> MockResponse()
                         .setBody(
                             """
                             {"results":[
@@ -173,7 +179,7 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=genres.Fantasy") -> MockResponse()
+                    path.contains("filter=genres.RmFudGFzeQ%3D%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}""",
                         )
@@ -288,5 +294,111 @@ class EntitySearchE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(SearchTags.RETRY).assertExists()
+    }
+
+    /**
+     * F7.10 (M38) route round trip: an entity name carrying "+", "%", "/"
+     * and Cyrillic survives the Entity route's Uri.encode and Navigation's
+     * single argument decode verbatim - the page title shows the exact name
+     * (no "+"-to-space corruption, no decode throw on the trailing "%").
+     */
+    @Test
+    fun entityRouteRoundTripsSpecialCharacters() {
+        val nastyName = "Тест+50% / Автор"
+        wireAbsRepositories()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val body = if (path.contains("/search")) {
+                    """
+                    {"book":[],"narrators":[],"tags":[],"genres":[],"series":[],
+                     "authors":[{"id":"a9","name":"$nastyName","numBooks":1}]}
+                    """.trimIndent()
+                } else {
+                    """{"results":[],"total":0,"limit":20,"page":0}"""
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
+        )
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("nasty")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        composeRule.onNodeWithText(nastyName).assertExists()
+    }
+
+    /**
+     * F7.11 route round trip: the SeriesDetail route's seriesId and
+     * seriesName carrying "+", "%" and Cyrillic survive BookDetail's series
+     * row -> createRoute -> Navigation's single argument decode verbatim -
+     * the page title shows the exact name and the provider listing opens
+     * with its books.
+     */
+    @Test
+    fun seriesDetailRouteRoundTripsSpecialCharacters() {
+        val nastySeriesId = "sr+100%"
+        val nastySeriesName = "Серия 50%+1"
+        val holder = org.readaloud.app.domain.model.Book(
+            id = "abs-ser", source = BookSource.ABS_SERVER, title = "Holder Book",
+            author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+            seriesPosition = "2.",
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(BookSource.ABS_SERVER to listOf(holder))
+        FakeHolder.bookRepository.detailsToReturn = org.readaloud.app.domain.model.BookDetails(
+            book = holder,
+            chapters = org.readaloud.app.testing.fakeChapters(holder.id, BookSource.ABS_SERVER),
+        )
+        FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            // The route args arrived decoded exactly once: the listing is
+            // requested for THIS series id, not a corrupted one.
+            org.junit.Assert.assertEquals(nastySeriesId, target.id)
+            org.junit.Assert.assertEquals(nastySeriesName, target.name)
+            listOf(
+                org.readaloud.app.domain.model.Book(
+                    id = "sb1", source = BookSource.ABS_SERVER, title = "Series Book One",
+                    author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+                ),
+                org.readaloud.app.domain.model.Book(
+                    id = "sb2", source = BookSource.ABS_SERVER, title = "Series Book Two",
+                    author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+                ),
+            )
+        }
+        // The ABS source is discovery-eligible with just a configured URL;
+        // every fetch below runs on the fake graph (no server traffic).
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = "http://abs.local/",
+            enabledSources = listOf("ABS_SERVER"),
+        )
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.OPEN)
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("holder")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.abs-ser")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.abs-ser").performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+
+        // The detail's series row opens the SeriesDetail route.
+        composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
+        composeRule.awaitTag(SeriesDetailTags.TITLE)
+        composeRule.onNodeWithText(nastySeriesName).assertExists()
+        composeRule.awaitTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.sb1")
+        composeRule.onNodeWithTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.sb2").assertExists()
     }
 }

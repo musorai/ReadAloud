@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,10 +33,13 @@ import org.readaloud.app.domain.repository.FollowRepository
 
 /**
  * Cross-provider series resolution (Knigavuhe provider design 4, K3) against
- * RECORDED LIVE FIXTURES: the Химеролог anthology on akniga and the
- * khimerolog cycle on Knigavuhe share their first author - the documented
- * comparison case. The conservative rules decide; disabled sources are never
- * probed; a persisted partner short-circuits the network.
+ * RECORDED LIVE FIXTURES: the Химеролог cycle on Knigavuhe and the akniga
+ * series page of the same name share their first author (Олег Сапфир /
+ * Марк Альтергот vs "Сапфир Олег, Альтергот Марк") - the documented
+ * comparison case. (F5.1 premise fix: the akniga side is a co-authored
+ * cycle; the old parse's sidebar leak made it look like an anthology.)
+ * The conservative rules decide; disabled sources are never probed; a
+ * persisted partner short-circuits the network.
  */
 class SeriesCrossResolverTest {
 
@@ -90,8 +94,8 @@ class SeriesCrossResolverTest {
         )
         // Both scrapers point at the same MockWebServer; the dispatcher tells
         // the two providers' pages apart by path.
-        val kvClient = KnigavuheHttpClient(base)
-        val akClient = AknigaHttpClient(AknigaCrypto(), json, base)
+        val kvClient = KnigavuheHttpClient(base, OkHttpClient())
+        val akClient = AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient())
         resolver = SeriesCrossResolver(
             knigavuheScraper = KnigavuheScraper(kvClient, json, base),
             aknigaScraper = AknigaScraper(akClient, json),
@@ -137,10 +141,13 @@ class SeriesCrossResolverTest {
         )
 
     @Test
-    fun knigavuheFollowResolvesTheAknigaAnthologyPartner() {
-        // The documented comparison case: akniga's Химеролог listing is a
-        // multi-author anthology; the Khimerolog cycle shares its first
-        // author (Олег Сапфир / Марк Альтергот) - a verified merge.
+    fun knigavuheFollowResolvesTheAknigaPartner() {
+        // The documented comparison case (F5.1 premise fix): the akniga
+        // Химеролог listing is a co-authored cycle ("Сапфир Олег, Альтергот
+        // Марк" - one author string, several tokens), NOT the multi-author
+        // anthology the old parse manufactured from sidebar leaks. The
+        // Knigavuhe cycle shares its first author (Олег Сапфир / Марк
+        // Альтергот) - a verified merge through the token-sharing branch.
         val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
         assertTrue("partner resolved, got $partner", partner != null)
         assertEquals(BookSource.AKNINGA, partner!!.source)
@@ -196,8 +203,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         val scopedResolver = SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsOnly,
         )
@@ -253,8 +260,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         return SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsRepo,
         )

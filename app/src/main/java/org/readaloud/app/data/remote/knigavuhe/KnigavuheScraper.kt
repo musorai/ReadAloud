@@ -6,12 +6,14 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.readaloud.app.util.catching
 
 /** One parsed search/listing card (verified against fixtures 2026-12-07). */
 data class KnigavuheSearchResult(
@@ -187,7 +189,7 @@ class KnigavuheScraper internal constructor(
     suspend fun seriesInfo(slug: String): KnigavuheSeriesInfo? =
         withContext(Dispatchers.IO) {
             val url = "$baseUrl/series/$slug/"
-            runCatching { parseSeriesInfo(httpClient.fetchHtml(url)) }.getOrNull()
+            catching { parseSeriesInfo(httpClient.fetchHtml(url)) }.getOrNull()
         }
 
     /** Pure parse of the page_title header block. */
@@ -297,9 +299,7 @@ class KnigavuheScraper internal constructor(
         val addedAt = ADDED_LABEL_DATE_REGEX.find(doc.body()?.text().orEmpty())
             ?.let { parseRussianDate(it.groupValues[1]) }
         val tracks = parseTracks(html)
-        val playable = tracks.any { track ->
-            track.error == 0 && CDN_AUDIO_REGEX.matches(track.url)
-        }
+        val playable = playableTracks(tracks).isNotEmpty()
         val serieItems = doc.select("div.book_serie_block_item").mapNotNull { item ->
             val a = item.selectFirst("a[href^=/book/]") ?: return@mapNotNull null
             val href = a.attr("href").trim()
@@ -329,7 +329,14 @@ class KnigavuheScraper internal constructor(
         )
     }
 
-    /** Extracts the `new BookPlayer(<id>, [tracks])` JSON array by bracket matching. */
+    /**
+     * Extracts the `new BookPlayer(<id>, [tracks])` JSON array by bracket matching.
+     *
+     * Per-track parsing (review remediation M9): each element is decoded on
+     * its own, every field reads through `contentOrNull` (a JSON `null` must
+     * not throw), and an entry that cannot be parsed is skipped - one broken
+     * track never discards the whole list.
+     */
     fun parseTracks(html: String): List<KnigavuheTrack> {
         val marker = "new BookPlayer("
         val start = html.indexOf(marker)
@@ -363,25 +370,31 @@ class KnigavuheScraper internal constructor(
             }
         }
         if (end < 0) return emptyList()
-        return runCatching {
-            val array = json.parseToJsonElement(html.substring(arrayStart, end)).jsonArray
-            array.map { element ->
-                val obj = element.jsonObject
-                val playerData = obj["player_data"]?.jsonObject
-                KnigavuheTrack(
-                    id = obj["id"]?.jsonPrimitive?.content?.toLongOrNull() ?: -1L,
-                    title = obj["title"]?.jsonPrimitive?.content.orEmpty(),
-                    url = obj["url"]?.jsonPrimitive?.content.orEmpty(),
-                    durationSec = obj["duration_float"]?.jsonPrimitive?.content?.toDoubleOrNull()
-                        ?: obj["duration"]?.jsonPrimitive?.content?.toDoubleOrNull(),
-                    error = obj["error"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0,
-                    playerTitle = playerData?.get("title")?.jsonPrimitive?.content,
-                    playerAuthors = playerData?.get("authors")?.jsonPrimitive?.content,
-                    playerReaders = playerData?.get("readers")?.jsonPrimitive?.content,
-                    playerSeries = playerData?.get("series")?.jsonPrimitive?.content,
-                )
-            }
-        }.getOrDefault(emptyList())
+        val array = catching {
+            json.parseToJsonElement(html.substring(arrayStart, end)).jsonArray
+        }.getOrNull() ?: return emptyList()
+        return array.mapNotNull { element ->
+            val obj = catching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
+            // A JSON null under player_data is JsonNull, not Kotlin null:
+            // cast, never call (review remediation M9). F5 review fix 15:
+            // every field read casts to JsonPrimitive instead of calling
+            // .jsonPrimitive - an object or array in a field must yield null,
+            // not throw out of parseTracks.
+            val playerData = obj["player_data"] as? kotlinx.serialization.json.JsonObject
+            fun str(name: String): String? = (obj[name] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+            KnigavuheTrack(
+                id = str("id")?.toLongOrNull() ?: -1L,
+                title = str("title").orEmpty(),
+                url = str("url").orEmpty(),
+                durationSec = (obj["duration_float"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+                    ?: str("duration")?.toDoubleOrNull(),
+                error = str("error")?.toIntOrNull() ?: 0,
+                playerTitle = playerData?.get("title")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerAuthors = playerData?.get("authors")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerReaders = playerData?.get("readers")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+                playerSeries = playerData?.get("series")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull },
+            )
+        }
     }
 
     fun parseSeriesItems(html: String): List<KnigavuheSerieItem> {
@@ -439,6 +452,19 @@ class KnigavuheScraper internal constructor(
         /** The CDN audio path: https://s<NN>.knigavuhe.org/<n>/audio/<bookId>/<hash>/<file>.mp3 */
         private val CDN_AUDIO_REGEX =
             Regex("""https://s\d+\.knigavuhe\.org/\d+/audio/\d+/[a-f0-9]+/[^/]+\.mp3""")
+
+        /**
+         * M9 (review remediation): a track is PLAYABLE only when it carries
+         * error == 0 AND its URL matches the CDN audio pattern. Tracks failing
+         * either check are skipped everywhere - the playable verdict, the
+         * chapter list and every duration sum are built from this predicate.
+         */
+        fun isPlayableTrack(track: KnigavuheTrack): Boolean =
+            track.error == 0 && CDN_AUDIO_REGEX.matches(track.url)
+
+        /** The playable subset of a page's tracks (M9). */
+        fun playableTracks(tracks: List<KnigavuheTrack>): List<KnigavuheTrack> =
+            tracks.filter { isPlayableTrack(it) }
         private val ADDED_DATE_REGEX =
             Regex("(\\d{1,2})\\s+([а-яё]+)\\s+(\\d{4})")
         private val ADDED_LABEL_DATE_REGEX =
@@ -471,7 +497,7 @@ class KnigavuheScraper internal constructor(
             val month = RU_MONTHS[monthWord.lowercase()] ?: return null
             val day = dayStr.toIntOrNull() ?: return null
             val year = yearStr.toIntOrNull() ?: return null
-            return runCatching {
+            return catching {
                 java.util.Calendar.getInstance().apply {
                     clear()
                     set(year, month - 1, day, 0, 0, 0)
@@ -482,7 +508,7 @@ class KnigavuheScraper internal constructor(
         /** "Mon, 07 Dec 2026 14:00:03 +0300" -> epoch millis; null when unparseable. */
         fun parseRfc822Date(text: String?): Long? {
             if (text.isNullOrBlank()) return null
-            return runCatching {
+            return catching {
                 java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", java.util.Locale.ENGLISH)
                     .parse(text)?.time
             }.getOrNull()

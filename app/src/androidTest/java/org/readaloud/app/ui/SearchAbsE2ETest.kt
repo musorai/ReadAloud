@@ -97,7 +97,10 @@ class SearchAbsE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        // The PRODUCTION Json config (NetworkModule): the fixtures carry the
+        // server's unquoted/quoted ino values, which parse as strings only
+        // under the lenient production config (A4).
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val ok = OkHttpClient.Builder().build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -105,9 +108,12 @@ class SearchAbsE2ETest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         return AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, db.bookDao(), db.chapterDao(),
@@ -186,12 +192,15 @@ class SearchAbsE2ETest {
         // books. The /search endpoint returns the entity-grouped envelope
         // {book:[{libraryItem}],...}, not the items {results} envelope; the old
         // single-path parse returned zero books for every query.
+        // The delegate is wired BEFORE the settings change (the established
+        // pattern in this file): the enablement change re-runs the browse
+        // immediately, and it must reach the MockWebServer-backed repository.
+        FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
-        FakeHolder.bookRepository.absDelegate = configuredRepo()
         // A path-based dispatcher is robust against how many browse/search requests
         // the UI fires and in what order: any /search gets the entity-grouped
         // envelope, any /items gets the browse envelope. A fixed enqueue queue let a
@@ -208,7 +217,12 @@ class SearchAbsE2ETest {
             }
         }
         goToSearch()
-        // Browse renders from the items envelope.
+        // Browse renders from the items envelope. The fetch is async, so
+        // wait for the row like the sibling tests do, then assert the text.
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li0")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Server Browse Book").assertExists()
 
         composeRule.onNodeWithTag(SearchTags.OPEN).performClick()

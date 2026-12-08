@@ -38,6 +38,7 @@ import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackSessionHolder
+import org.readaloud.app.testing.CdnRewriteTarget
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.RestrictedForegroundUpdater
 import org.readaloud.app.testing.WorkManagerTestRule
@@ -79,6 +80,16 @@ class ChapterDownloadWorkerTest {
     private val bookId = "wbook"
     private val source = "LIBRIVOX"
 
+    /**
+     * The M9 CDN-shaped fresh URL the Knigavuhe rotation fixtures serve: the
+     * track URL must match KnigavuheScraper's CDN_AUDIO_REGEX for
+     * refreshChapterUrls to apply it; the test graph's download client
+     * ([FakeNetworkModule], via [CdnRewriteTarget]) rewrites the request to
+     * this test's MockWebServer.
+     */
+    private val CDN_FRESH_URL = "https://s1.knigavuhe.org/1/audio/2/abc123/fresh1.mp3"
+    private val CDN_FRESH_PATH = "/1/audio/2/abc123/fresh1.mp3"
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -96,6 +107,7 @@ class ChapterDownloadWorkerTest {
 
     @After
     fun tearDown() {
+        CdnRewriteTarget.baseUrl = null
         server.shutdown()
         cleanOwnBookDirs()
     }
@@ -381,6 +393,7 @@ class ChapterDownloadWorkerTest {
     fun anHtmlErrorPageFromAnExpiredKnigavuheUrlTriggersTheRotationRefresh() {
         val kvSource = BookSource.KNIGAVUHE.name
         seedBook(sourceName = kvSource, bookIdValue = "kvbook", sourceUrl = server.url("/book/kvbook/").toString())
+        CdnRewriteTarget.baseUrl = server.url("/").toString()
         val chapter = ChapterEntity(
             id = "kvbook-tr1", bookId = "kvbook", bookSource = kvSource, position = 1,
             title = "Track 1", audioUrl = server.url("/audio/expired1.mp3").toString(), durationMs = 60_000L,
@@ -399,11 +412,13 @@ class ChapterDownloadWorkerTest {
                 request.path!!.startsWith("/book/kvbook/") -> MockResponse().setResponseCode(200).setBody(
                     """
                     <html><head><title>kv</title></head><body>
-                    <script>new BookPlayer(1, [{"id":1,"title":"Track 1","url":"${server.url("/audio/fresh1.mp3")}","error":0,"duration":10,"duration_float":10.0}]);</script>
+                    <script>new BookPlayer(1, [{"id":1,"title":"Track 1","url":"$CDN_FRESH_URL","error":0,"duration":10,"duration_float":10.0}]);</script>
                     </body></html>
                     """.trimIndent(),
                 )
-                request.path!!.startsWith("/audio/fresh1.mp3") -> bytesResponse(ByteArray(20) { 7 })
+                // The M9-matching CDN URL, rewritten to this server by the
+                // test graph's download client (CdnRewriteTarget).
+                request.path!!.startsWith(CDN_FRESH_PATH) -> bytesResponse(ByteArray(20) { 7 })
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -417,7 +432,7 @@ class ChapterDownloadWorkerTest {
         val page = server.takeRequest()
         assertTrue(page.path!!.startsWith("/book/kvbook/"))
         val third = server.takeRequest()
-        assertTrue(third.path!!.startsWith("/audio/fresh1.mp3"))
+        assertTrue(third.path!!.startsWith(CDN_FRESH_PATH))
         val target = File(File(context.filesDir, "downloads/$kvSource/kvbook"), "kvbook-tr1.mp3")
         assertEquals(20, target.length())
         runBlocking {
@@ -603,6 +618,7 @@ class ChapterDownloadWorkerTest {
     fun knigavuheRotatedUrlRefreshKeepsThePartNameAndResumes() {
         val kvSource = BookSource.KNIGAVUHE.name
         seedBook(sourceName = kvSource, bookIdValue = "kvbook", sourceUrl = server.url("/book/kvbook/").toString())
+        CdnRewriteTarget.baseUrl = server.url("/").toString()
         val chapter = ChapterEntity(
             id = "kvbook-tr1", bookId = "kvbook", bookSource = kvSource, position = 1,
             title = "Track 1", audioUrl = server.url("/audio/old1.mp3").toString(), durationMs = 60_000L,
@@ -620,11 +636,14 @@ class ChapterDownloadWorkerTest {
                 request.path!!.startsWith("/book/kvbook/") -> MockResponse().setResponseCode(200).setBody(
                     """
                     <html><head><title>kv</title></head><body>
-                    <script>new BookPlayer(1, [{"id":1,"title":"Track 1","url":"${server.url("/audio/fresh1.mp3")}","error":0,"duration":10,"duration_float":10.0}]);</script>
+                    <script>new BookPlayer(1, [{"id":1,"title":"Track 1","url":"$CDN_FRESH_URL","error":0,"duration":10,"duration_float":10.0}]);</script>
                     </body></html>
                     """.trimIndent(),
                 )
-                request.path!!.startsWith("/audio/fresh1.mp3") ->
+                // The M9-matching CDN URL, rewritten to this server by the
+                // test graph's download client (CdnRewriteTarget): the resume
+                // continues at the .part length.
+                request.path!!.startsWith(CDN_FRESH_PATH) ->
                     MockResponse()
                         .setResponseCode(206)
                         .setHeader("Content-Range", "bytes 3-9/10")
@@ -649,10 +668,10 @@ class ChapterDownloadWorkerTest {
         // Request 2: the rotation refresh fetches the book page.
         val page = server.takeRequest()
         assertTrue("second request was ${page.path}", page.path!!.startsWith("/book/kvbook/"))
-        // Request 3: the FRESH url resumes at the .part length - the rotation
-        // refresh kept the resume state.
+        // Request 3: the FRESH (CDN-shaped) url resumes at the .part length -
+        // the rotation refresh kept the resume state.
         val second = server.takeRequest()
-        assertTrue("third request was ${second.path}", second.path!!.startsWith("/audio/fresh1.mp3"))
+        assertTrue("third request was ${second.path}", second.path!!.startsWith(CDN_FRESH_PATH))
         assertEquals("bytes=3-", second.getHeader("Range"))
         runBlocking {
             val row = chapterDao.getChapter("kvbook-tr1")!!

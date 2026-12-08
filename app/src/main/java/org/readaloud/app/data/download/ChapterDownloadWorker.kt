@@ -83,9 +83,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val chapterDao: ChapterDao,
-    private val okHttpClient: OkHttpClient,
+    @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
+    private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
     private val downloadRepository: DownloadRepository,
     private val downloadLocks: DownloadLocks,
@@ -114,6 +115,11 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val unitKey = inputData.getString(KEY_UNIT_KEY) ?: return@withContext failure(null, chain = false, message = "no unit key")
         val chain = inputData.getBoolean(KEY_CHAIN, false)
         if (isStopped) return@withContext Result.success()
+
+        // F3.1 (H10): a worker can run in a process where no UI ever restored
+        // the session; restore token/host/storage migrations before the first
+        // request. No-op after the first call in the process.
+        absSessionBootstrap.awaitReady()
 
         // Every unit asks for the dataSync foreground (F4.2): the size is
         // unknown before the response headers arrive, and an akniga unit is
@@ -162,7 +168,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (isStopped) return@withContext Result.success()
         if (!dir.exists() && !dir.mkdirs()) return@withContext retryOrFail(unit.key, chain)
 
-        val part = File(dir, "${unit.key}.part")
+        val part = File(dir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(unit.key)}.part")
 
         // F1.5/H14 recovery probe: rows lost their flags (the C1 bug) while a
         // file survived, or a flagged row's file vanished while a sibling copy
@@ -240,7 +246,9 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val candidates = sequence {
             yield(unitFile(dir, unit.key, audioUrl, contentType = null))
             unit.chapters.forEach { chapter ->
-                LEGACY_EXTENSIONS.forEach { ext -> yield(File(dir, "${chapter.id}.$ext")) }
+                LEGACY_EXTENSIONS.forEach { ext ->
+                    yield(File(dir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapter.id)}.$ext"))
+                }
             }
         }
         return candidates.firstOrNull { it.exists() && it.length() > 0 }
@@ -411,12 +419,13 @@ class ChapterDownloadWorker @AssistedInject constructor(
             .url(audioUrl)
             .apply { if (rangeStart != null && rangeStart > 0) header("Range", "bytes=$rangeStart-") }
             .apply {
-                // Audiobookshelf chapters need the Bearer header; host-scoped so
-                // public sources never receive the token.
-                val absHost = absHostHolder.host.value
+                // Audiobookshelf chapters need the Bearer header; F3.2 (H9):
+                // full base-URL match (scheme, host, port, path prefix), so
+                // public sources and neighbour ports never receive the token.
+                val audioHttpUrl = audioUrl.toHttpUrlOrNull()
                 val token = absTokenHolder.token.value
-                if (absHost != null && !token.isNullOrBlank() &&
-                    audioUrl.toHttpUrlOrNull()?.host == absHost
+                if (audioHttpUrl != null && !token.isNullOrBlank() &&
+                    absHostHolder.matches(audioHttpUrl)
                 ) {
                     header("Authorization", "Bearer $token")
                 }

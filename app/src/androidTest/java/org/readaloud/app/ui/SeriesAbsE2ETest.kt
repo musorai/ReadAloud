@@ -101,16 +101,19 @@ class SeriesAbsE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         return client to manager
     }
@@ -127,12 +130,7 @@ class SeriesAbsE2ETest {
                 client, manager, FakeHolder.settingsRepository,
                 // The Knigavuhe branch never fires in these ABS tests; the
                 // handler exists only to satisfy the dispatch constructor.
-                org.readaloud.app.data.repository.KnigavuheEntityHandler(
-                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
-                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
-                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
-                    ),
-                ),
+                org.readaloud.app.testing.KnigavuheTestStack.handler(),
                 // The akniga series scraper: never invoked in these ABS tests
                 // (the dispatch is explicit), constructed to satisfy the
                 // per-source dispatch constructor.
@@ -140,6 +138,7 @@ class SeriesAbsE2ETest {
                     org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                         org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                        okhttp3.OkHttpClient(),
                     ),
                     kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                 ),
@@ -156,7 +155,9 @@ class SeriesAbsE2ETest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 val body = when {
-                    path.contains("filter=series.s1") -> """
+                    // F3.5: the filter value is base64- then URL-encoded inside
+                    // AbsClient.items ("s1" -> "czE=" -> "czE%3D").
+                    path.contains("filter=series.czE%3D") -> """
                         {"results":[
                           {"id":"li1","media":{"metadata":{"title":"Part One","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1"}]}}},
                           {"id":"li3","media":{"metadata":{"title":"Part Three","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"3"}]}}}

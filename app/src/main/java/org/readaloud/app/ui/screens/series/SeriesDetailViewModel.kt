@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +20,7 @@ import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SeriesRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /** One row of the series page: a membership with its own state, never merged. */
@@ -39,6 +39,10 @@ data class SeriesDetailUiState(
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
+    val loadFailed: Boolean = false,
+    /** Review round 4, item 8: the listing omitted unvalidated candidates. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -58,10 +62,12 @@ class SeriesDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    // F7.10 (M38): Navigation decoded the route arguments once; no second
+    // decode (it corrupted "+" to space and threw on a trailing "%").
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.ABS_SERVER)
-    val seriesId: String = decode(savedStateHandle["seriesId"])
-    val seriesName: String = decode(savedStateHandle["seriesName"])
+    val seriesId: String = savedStateHandle.get<String>("seriesId").orEmpty()
+    val seriesName: String = savedStateHandle.get<String>("seriesName").orEmpty()
 
     private val _uiState = MutableStateFlow(SeriesDetailUiState())
     val uiState: StateFlow<SeriesDetailUiState> = _uiState.asStateFlow()
@@ -78,7 +84,24 @@ class SeriesDetailViewModel @Inject constructor(
         } else {
             viewModelScope.launch {
                 val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
-                var fetched = entitySearchRepository.booksFor(target)
+                // F5 review fix 4: a failed listing is a NAMED error - the old
+                // uncaught throw killed the loader coroutine, leaving the
+                // screen spinning or reading as an empty series.
+                val primary = org.readaloud.app.util.catching {
+                    entitySearchRepository.booksFor(target)
+                }
+                if (primary.isFailure) {
+                    _uiState.update { it.copy(loading = false, loadFailed = true) }
+                    return@launch
+                }
+                val fetchedPage = primary.getOrDefault(
+                    org.readaloud.app.domain.model.EntityBooksPage(),
+                )
+                // Review round 6, item 2: the listing is incomplete when the
+                // OWN page OR the partner page says so (the last write used to
+                // lose the partner's verdict).
+                var incomplete = fetchedPage.incomplete
+                var fetched = fetchedPage.books
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
                 // per SeriesMerge, with workKey-verified dedupe. Resolution
@@ -88,20 +111,30 @@ class SeriesDetailViewModel @Inject constructor(
                         it.source == source && it.externalId == seriesId
                 }
                 if (follow != null) {
-                    val partner = runCatching {
+                    val partner = catching {
                         seriesCrossResolver.resolvePartner(follow)
                     }.getOrNull()
                     if (partner != null) {
-                        val partnerBooks = runCatching {
+                        val partnerPage = catching {
                             entitySearchRepository.booksFor(
                                 EntityRefTarget(
                                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
                                 ),
                             )
-                        }.getOrNull().orEmpty()
-                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
+                        }.getOrNull()
+                        // Review round 5, minor 2 + review round 6, item 2:
+                        // the partner page's incompleteness is the merged
+                        // listing's too.
+                        if (partnerPage?.incomplete == true) {
+                            incomplete = true
+                        }
+                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(
+                            fetched,
+                            partnerPage?.books.orEmpty(),
+                        )
                     }
                 }
+                _uiState.update { it.copy(incomplete = incomplete) }
                 booksFlow.value = fetched
             }
         }
@@ -179,7 +212,4 @@ class SeriesDetailViewModel @Inject constructor(
 
     private fun workKeyFor(book: Book): String =
         book.workKey ?: "rec:${book.source.name}:${book.id}"
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

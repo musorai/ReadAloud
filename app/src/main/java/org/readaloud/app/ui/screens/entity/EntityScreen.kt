@@ -1,7 +1,6 @@
 package org.readaloud.app.ui.screens.entity
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +48,10 @@ object EntityTags {
  * Phase 12: entity page (product doc section 4.1/4.3). Header carries the
  * entity name and its provider-scoped follow toggle; the list shows the books
  * the source itself attributes to this entity.
+ *
+ * Layout (F7.9, M37): the header and the series rows live INSIDE the
+ * LazyColumn like on the Discover screen, so the whole page scrolls as one
+ * list. All test tags are unchanged.
  */
 @Composable
 fun EntityScreen(
@@ -58,83 +61,132 @@ fun EntityScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = viewModel.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.testTag(EntityTags.TITLE),
-                )
-                Text(
-                    text = stringResource(viewModel.kind.labelRes()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag(EntityTags.KIND),
-                )
-            }
-            IconButton(
-                onClick = viewModel::toggleFollow,
-                modifier = Modifier.testTag(EntityTags.FOLLOW),
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item(key = "header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = if (state.isFollowed) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = stringResource(
-                        if (state.isFollowed) R.string.detail_unfollow else R.string.detail_follow,
-                    ),
-                    tint = if (state.isFollowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = viewModel.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.testTag(EntityTags.TITLE),
+                    )
+                    Text(
+                        text = stringResource(viewModel.kind.labelRes()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(EntityTags.KIND),
+                    )
+                }
+                IconButton(
+                    onClick = viewModel::toggleFollow,
+                    modifier = Modifier.testTag(EntityTags.FOLLOW),
+                ) {
+                    Icon(
+                        imageVector = if (state.isFollowed) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = stringResource(
+                            if (state.isFollowed) R.string.detail_unfollow else R.string.detail_follow,
+                        ),
+                        tint = if (state.isFollowed) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
             }
         }
 
         when {
             state.loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.testTag(EntityTags.LOADING))
+                item(key = "loading") {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.testTag(EntityTags.LOADING))
+                    }
                 }
             }
 
             state.unsupported -> {
-                Text(
-                    text = stringResource(R.string.entity_unsupported),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .testTag(EntityTags.UNSUPPORTED),
-                )
+                item(key = "unsupported") {
+                    Text(
+                        text = stringResource(R.string.entity_unsupported),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag(EntityTags.UNSUPPORTED),
+                    )
+                }
+            }
+
+            state.loadFailed -> {
+                // F5 review fix 4: a dead page is an error the screen names,
+                // never an empty list that reads as "nothing here".
+                item(key = "loadFailed") {
+                    Text(
+                        text = stringResource(R.string.entity_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag("entity.loadFailed"),
+                    )
+                }
             }
 
             state.books.isEmpty() -> {
-                Text(
-                    text = stringResource(R.string.entity_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .testTag(EntityTags.EMPTY),
-                )
+                item(key = "empty") {
+                    Text(
+                        text = stringResource(R.string.entity_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag(EntityTags.EMPTY),
+                    )
+                }
             }
 
             else -> {
-                Column(modifier = Modifier.fillMaxSize()) {
+                if (state.incomplete) {
+                    // Review round 3, m3: the page omitted unvalidated
+                    // candidates - the omission is on the screen, the list
+                    // never reads as the complete listing.
+                    item(key = "incomplete") {
+                        Text(
+                            text = stringResource(R.string.entity_incomplete_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("entity.incomplete"),
+                        )
+                    }
+                }
                 // Series exposure (design 6) on author pages: the series the
                 // provider attributes to these books. A row without a series
                 // identity is a label, never a link to an invented page.
                 if (viewModel.kind == org.readaloud.app.domain.model.EntityPageKind.AUTHOR &&
                     state.series.isNotEmpty()
                 ) {
-                    Text(
-                        text = stringResource(R.string.entity_series),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .testTag(EntityTags.SERIES_SECTION),
-                    )
-                    state.series.forEach { entry ->
+                    item(key = "series_header") {
+                        Text(
+                            text = stringResource(R.string.entity_series),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag(EntityTags.SERIES_SECTION),
+                        )
+                    }
+                    items(
+                        items = state.series,
+                        key = { "series:${it.source.name}:${it.seriesId ?: it.name}" },
+                    ) { entry ->
                         val rowModifier = if (entry.seriesId != null) {
                             Modifier
                                 .fillMaxWidth()
@@ -168,39 +220,36 @@ fun EntityScreen(
                             )
                         }
                     }
-                    HorizontalDivider()
+                    item(key = "series_divider") { HorizontalDivider() }
                 }
-                LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(state.books, key = { "${it.source.name}:${it.id}" }) { book ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .testTag("${EntityTags.BOOK_ROW}.${book.source.name}.${book.id}")
-                                .clickable { onBookClick(book) },
-                        ) {
+                items(state.books, key = { "${it.source.name}:${it.id}" }) { book ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("${EntityTags.BOOK_ROW}.${book.source.name}.${book.id}")
+                            .clickable { onBookClick(book) },
+                    ) {
+                        Text(
+                            // Series pages show the provider's own sequence
+                            // label verbatim ("1.5" stays "1.5"); no row ever
+                            // invents a position.
+                            text = book.seriesPosition?.let { "$it · ${book.title}" } ?: book.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (book.author.isNotBlank()) {
                             Text(
-                                // Series pages show the provider's own sequence
-                                // label verbatim ("1.5" stays "1.5"); no row ever
-                                // invents a position.
-                                text = book.seriesPosition?.let { "$it · ${book.title}" } ?: book.title,
-                                style = MaterialTheme.typography.bodyLarge,
+                                text = book.author,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (book.author.isNotBlank()) {
-                                Text(
-                                    text = book.author,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
-                        HorizontalDivider()
                     }
-                }
+                    HorizontalDivider()
                 }
             }
         }

@@ -15,6 +15,7 @@ import org.readaloud.app.domain.model.EntitySearchResults
 import org.readaloud.app.domain.model.SourceCapabilityRegistry
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 /**
  * Entity search over the sources that support it. Today that is the user's
@@ -44,7 +45,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
     override suspend fun search(query: String, source: BookSource): EntitySearchResults {
         if (!supports(source)) return EntitySearchResults()
         if (source == BookSource.KNIGAVUHE) {
-            return runCatching { knigavuheHandler.search(query) }.fold(
+            return catching { knigavuheHandler.search(query) }.fold(
                 onSuccess = { it },
                 onFailure = {
                     EntitySearchResults(
@@ -53,7 +54,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
                 },
             )
         }
-        return runCatching {
+        return catching {
             val libraryId = effectiveLibraryId() ?: return EntitySearchResults(
                 failures = listOf(EntitySearchFailure(source, "No library selected")),
             )
@@ -64,32 +65,38 @@ class EntitySearchRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun booksFor(target: EntityRefTarget): List<Book> {
+    override suspend fun booksFor(
+        target: EntityRefTarget,
+    ): org.readaloud.app.domain.model.EntityBooksPage {
         // K3: akniga SERIES listings are gated separately (review finding 7's
         // posture: akniga's supportsEntitySearch stays false - flipping it
         // would enable the entity fan-out K3 does not implement, and the
         // dispatch above would misroute). Only the series listing is read.
+        // F5 review fix 4: failures THROW - the old swallowing turned a dead
+        // page into "no books", which reads as an empty series.
         if (target.source == BookSource.AKNINGA && target.kind == EntityPageKind.SERIES) {
-            return runCatching { aknigaSeriesBooks(target) }.getOrDefault(emptyList())
+            return org.readaloud.app.domain.model.EntityBooksPage(books = aknigaSeriesBooks(target))
         }
-        if (!supports(target.source)) return emptyList()
+        if (!supports(target.source)) return org.readaloud.app.domain.model.EntityBooksPage()
         if (target.source == BookSource.KNIGAVUHE) {
-            return runCatching { knigavuheHandler.booksFor(target) }.getOrDefault(emptyList())
+            return knigavuheHandler.booksFor(target)
         }
         val filter = when (target.kind) {
-            // The server filter uses the dot syntax; names are URL-encoded with
-            // the whole filter value (AbsClient.items).
+            // The server filter uses the dot syntax; F3.5 encodes the VALUE
+            // (base64 then URL) inside AbsClient.items — this call site keeps
+            // passing the raw `group.value` pair.
             EntityPageKind.AUTHOR -> "authors.${target.id}"
             EntityPageKind.SERIES -> "series.${target.id}"
             EntityPageKind.NARRATOR -> "narrators.${target.name}"
             EntityPageKind.GENRE -> "genres.${target.name}"
         }
-        val libraryId = effectiveLibraryId() ?: return emptyList()
+        val libraryId = effectiveLibraryId()
+            ?: throw IllegalStateException("No library selected")
         // Series membership orders by the server's CAST(sequence) ordering;
         // everything else lists by recency.
         val sort = if (target.kind == EntityPageKind.SERIES) "sequence" else "addedAt"
-        return runCatching {
-            client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
+        return org.readaloud.app.domain.model.EntityBooksPage(
+            books = client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
                 .results
                 .map { item ->
                     val meta = item.media?.metadata ?: item.mediaMetadata
@@ -107,8 +114,8 @@ class EntitySearchRepositoryImpl @Inject constructor(
                         seriesId = seriesLink?.id,
                         seriesPosition = seriesLink?.sequence,
                     )
-                }
-        }.getOrDefault(emptyList())
+                },
+        )
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> = when (source) {
@@ -119,7 +126,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
             org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS.map { it.first }
         BookSource.ABS_SERVER -> {
             val libraryId = effectiveLibraryId() ?: return emptyList()
-            runCatching { client.filterData(libraryId).genres }.getOrDefault(emptyList())
+            catching { client.filterData(libraryId).genres }.getOrDefault(emptyList())
         }
         // Knigavuhe: the static vocabulary (review finding 13). The SLUG is
         // the canonical routing token across lane, chips, vocabulary and
@@ -132,18 +139,19 @@ class EntitySearchRepositoryImpl @Inject constructor(
 
     /**
      * Akniga series listing (K3): the public series page, mapped to books.
-     * The site gives no position labels on these pages (verified): null
-     * positions, never invented.
+     * Positions stay null: the site gives no position labels on these pages
+     * (verified; and review remediation F5.1 keeps `span.number` out of the
+     * picture until a recorded multi-volume fixture proves it is a position).
      */
     private suspend fun aknigaSeriesBooks(target: EntityRefTarget): List<Book> {
         val page = aknigaScraper.seriesList(target.id.ifBlank { target.name }) ?: return emptyList()
         return page.books.map { book ->
             Book(
-                id = book.slug,
+                id = book.id,
                 source = BookSource.AKNINGA,
                 title = book.title,
                 author = book.author.orEmpty(),
-                url = "https://akniga.org/${book.slug}",
+                url = book.url,
                 language = "ru",
                 languageNative = "Русский",
                 seriesName = page.name,

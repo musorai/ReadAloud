@@ -10,6 +10,11 @@ import org.junit.Test
  * Cross-provider series matching (Knigavuhe provider design 4, review
  * finding 3): the conservative rules, the normalization the providers force
  * (name order, ё/е, quotes), and the anthology separation.
+ *
+ * F5.1 premise note: the akniga Химеролог listing is a co-authored cycle
+ * (Сапфир Олег, Альтергот Марк), not an anthology - the old series parse
+ * leaked sidebar picks into the listing, which manufactured the anthology
+ * appearance (finding C5). The conservative rules themselves are unchanged.
  */
 class SeriesCrossMatcherTest {
 
@@ -48,24 +53,36 @@ class SeriesCrossMatcherTest {
 
     @Test
     fun anthologyMergesOnlyWithSharedAuthorToken() {
-        // The akniga Химеролог listing is a multi-author anthology; the
-        // Knigavuhe cycle shares its first author.
-        val anthology = listing(
+        // F5.1 premise fix: the akniga Химеролог listing is NOT a multi-author
+        // anthology - the series parse used to leak sidebar books into the
+        // listing, which made it look like one. It is a co-authored cycle
+        // ("Сапфир Олег, Альтергот Марк"), and the Knigavuhe cycle shares its
+        // first author (Олег Сапфир / Марк Альтергот): one author STRING per
+        // side, several tokens - the multi-author branch decides on shared
+        // tokens and keeps authorless sides separate.
+        val coAuthored = listing(
             "Химеролог",
             "Сапфир Олег, Альтергот Марк",
-            "Бойер Ричард Л.",
-            "Кристи Агата",
         )
         val single = listing("Химеролог", "Олег Сапфир, Марк Альтергот")
-        assertTrue(SeriesCrossMatcher.matches(anthology, single))
-        assertTrue(SeriesCrossMatcher.matches(single, anthology))
-        // An anthology sharing NO author stays separate.
+        assertTrue(SeriesCrossMatcher.matches(coAuthored, single))
+        assertTrue(SeriesCrossMatcher.matches(single, coAuthored))
+        // A multi-author listing sharing NO author stays separate.
         assertFalse(
             SeriesCrossMatcher.matches(
-                anthology,
+                coAuthored,
                 listing("Химеролог", "Шекли Роберт"),
             ),
         )
+        // A true anthology (several distinct author strings) still merges only
+        // through a shared author token - the conservative rule is unchanged.
+        val anthology = listing(
+            "Антология",
+            "Бойер Ричард Л.",
+            "Кристи Агата",
+        )
+        assertTrue(SeriesCrossMatcher.matches(anthology, listing("Антология", "Кристи Агата")))
+        assertFalse(SeriesCrossMatcher.matches(anthology, listing("Антология", "Шекли Роберт")))
     }
 
     @Test

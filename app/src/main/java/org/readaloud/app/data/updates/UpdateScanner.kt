@@ -7,6 +7,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import org.readaloud.app.data.local.prefs.KEY_UPDATE_BASELINE
+import org.readaloud.app.data.local.prefs.dataWithIoFallback
 import org.readaloud.app.di.UpdatesDataStore
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -17,6 +18,7 @@ import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.repository.UpdateRepository
+import org.readaloud.app.util.catching
 
 /**
  * Scans the enabled sources for new items matching the listener's follows and
@@ -49,7 +51,8 @@ class UpdateScanner @Inject constructor(
         if (follows.isEmpty() && tracked.isEmpty()) return 0
 
         val now = System.currentTimeMillis()
-        val baseline = updatePrefs.data.first()[KEY_UPDATE_BASELINE]
+        // M31: a failed store read degrades to defaults instead of crashing the scan.
+        val baseline = updatePrefs.dataWithIoFallback().first()[KEY_UPDATE_BASELINE]
 
         if (baseline == null) {
             // First catalogue scan: flood suppression. Record the baseline and
@@ -62,7 +65,10 @@ class UpdateScanner @Inject constructor(
         if (follows.isNotEmpty()) {
             val books = mutableListOf<Book>()
             for (source in enabledSources()) {
-                runCatching { books += bookRepository.getNewReleases(source, page = 0) }
+                // Review remediation F5.0: a failed source page throws; the
+                // scan skips the source and continues with the rest. The page
+                // itself carries the books (SourcePage).
+                catching { books += bookRepository.getNewReleases(source, page = 0).books }
             }
             for (book in books) {
                 val match = matchReason(book, follows) ?: continue
@@ -102,7 +108,7 @@ class UpdateScanner @Inject constructor(
             .take(MAX_TRACKED_RECHECK_PER_SCAN)
         var created = 0
         for (work in works) {
-            val results = runCatching {
+            val results = catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = work.title),
                 )

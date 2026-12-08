@@ -13,6 +13,7 @@ import org.readaloud.app.data.local.db.entity.EnrichmentEntity
 import org.readaloud.app.data.remote.enrichment.OlDoc
 import org.readaloud.app.data.remote.enrichment.OpenLibraryApi
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.domain.repository.EnrichmentRepository
@@ -25,30 +26,55 @@ import org.readaloud.app.domain.repository.SettingsRepository
  * are cached with provenance; an exact normalized-title match links the work
  * identity, anything else stays unlinked (ambiguous), and failures are never
  * cached.
+ *
+ * Review remediation M51: records (exact, ambiguous AND "nothing found")
+ * carry a TTL - a cached record past its [RECORD_TTL_MS] is re-looked-up,
+ * so a match added to Open Library later is still found. An empty lookup is
+ * cached as a [EnrichmentConfidence.NONE] record: the placeholder author
+ * "Unknown" (IA's fallback) is never sent as a real author query.
  */
 @Singleton
-class EnrichmentRepositoryImpl @Inject constructor(
+class EnrichmentRepositoryImpl internal constructor(
     private val api: OpenLibraryApi,
     private val dao: EnrichmentDao,
     private val settingsRepository: SettingsRepository,
+    /** JVM/instrumented-test seam: the record TTL (M51). */
+    private val recordTtlMillis: Long,
 ) : EnrichmentRepository {
+
+    @Inject
+    constructor(
+        api: OpenLibraryApi,
+        dao: EnrichmentDao,
+        settingsRepository: SettingsRepository,
+    ) : this(api, dao, settingsRepository, RECORD_TTL_MS)
 
     override fun observeFor(bookKey: String): Flow<EnrichmentRecord?> =
         dao.observe(bookKey).map { it?.toDomain() }
 
     override suspend fun lookup(book: Book): EnrichmentRecord? {
         val bookKey = "${book.source.name}:${book.id}"
-        // Cached results (including unlinked/ambiguous ones) end the lookup.
-        dao.get(bookKey)?.toDomain()?.let { return it }
+        // Cached results (including unlinked/ambiguous/empty ones) end the
+        // lookup, until the record's TTL runs out (M51).
+        val cached = dao.get(bookKey)
+        if (cached != null && isFresh(cached.verifiedAt)) {
+            return cached.toDomain()?.takeUnless { it.confidence == EnrichmentConfidence.NONE }
+        }
 
+        val settings = settingsRepository.settings.first()
         // Opt-in gate: default off means nothing ever leaves the device.
-        if (!settingsRepository.settings.first().enrichmentEnabled) return null
+        if (!settings.enrichmentEnabled) return null
+        // S5 (plan F3.11): the user's own Audiobookshelf server is private
+        // scope. Sending its titles/Authors to a public provider needs the
+        // same private-scope confirmation as expanded discovery; without it,
+        // server books are skipped entirely.
+        if (book.source == BookSource.ABS_SERVER && !settings.expansionDisclosureAccepted) return null
         if (book.title.isBlank()) return null
 
         val query = buildString {
             append("search.json?limit=10&fields=key%2Ctitle%2Cfirst_publish_year%2Cauthor_name")
             append("&title=").append(URLEncoder.encode(book.title.trim(), "UTF-8"))
-            if (book.author.isNotBlank()) {
+            if (hasRealAuthor(book.author)) {
                 append("&author=").append(URLEncoder.encode(book.author.trim(), "UTF-8"))
             }
         }
@@ -63,9 +89,29 @@ class EnrichmentRepositoryImpl @Inject constructor(
             return null
         }
         val docs = response.docs.take(MAX_DOCS)
-        if (docs.isEmpty()) return null
+        if (docs.isEmpty()) {
+            // M51: cache the empty lookup so the same book does not re-query
+            // until the TTL expires. The UI sees no record (lookup returns
+            // null), but the provider was asked once and the answer is kept.
+            val empty = EnrichmentRecord(
+                bookKey = bookKey,
+                workKey = null,
+                title = null,
+                firstPublishYear = null,
+                source = PROVIDER,
+                confidence = EnrichmentConfidence.NONE,
+                verifiedAt = System.currentTimeMillis(),
+            )
+            dao.upsert(empty.toEntity())
+            return null
+        }
 
-        val exact = docs.firstOrNull { normalize(it.title) == normalize(book.title) }
+        // A title match without a real author query is WEAK evidence (review
+        // round 2, item 10): the author filter is what disambiguates same-name
+        // works, so a title-only hit stays UNLINKED (ambiguous).
+        val exact = docs.firstOrNull { doc ->
+            hasRealAuthor(book.author) && normalize(doc.title) == normalize(book.title)
+        }
         val record = if (exact != null) {
             EnrichmentRecord(
                 bookKey = bookKey,
@@ -91,6 +137,13 @@ class EnrichmentRepositoryImpl @Inject constructor(
         dao.upsert(record.toEntity())
         return record
     }
+
+    /** IA's placeholder is the literal "Unknown"; never query it as an author. */
+    private fun hasRealAuthor(author: String): Boolean =
+        author.isNotBlank() && !author.equals("Unknown", ignoreCase = true)
+
+    private fun isFresh(verifiedAt: Long): Boolean =
+        verifiedAt >= System.currentTimeMillis() - recordTtlMillis
 
     private fun normalize(title: String?): String =
         title.orEmpty().lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")
@@ -121,5 +174,8 @@ class EnrichmentRepositoryImpl @Inject constructor(
     private companion object {
         const val PROVIDER = "openlibrary"
         const val MAX_DOCS = 10
+
+        /** M51: a record (any confidence) is re-looked-up after 30 days. */
+        const val RECORD_TTL_MS = 30L * 24L * 60L * 60L * 1000L
     }
 }

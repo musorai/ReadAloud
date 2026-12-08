@@ -1,8 +1,10 @@
 package org.readaloud.app.domain.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LanguageTagsTest {
@@ -73,5 +75,35 @@ class LanguageTagsTest {
         assertEquals(NarrationType.UNKNOWN, NarrationType.fromStored("UNKNOWN"))
         assertEquals(NarrationType.UNKNOWN, NarrationType.fromStored(null))
         assertEquals(NarrationType.UNKNOWN, NarrationType.fromStored("nonsense"))
+    }
+
+    @Test
+    fun estonianIsEtNotEs() {
+        // M5: "est" is ISO 639-2 Estonian - it wrongly mapped to Spanish before.
+        assertEquals("et", LanguageTags.normalize("est")?.tag)
+        // The native representation stays the source's own value.
+        assertEquals("est", LanguageTags.normalize("est")?.native)
+    }
+
+    @Test
+    fun junkDigitSuffixedAliasesAreGone() {
+        // M5: no source emits the "*2" junk keys; they must not resolve.
+        assertNull(LanguageTags.normalize("ell2"))
+        assertNull(LanguageTags.normalize("est2"))
+    }
+
+    @Test
+    fun primarySubtagIsTheFirstSubtag() {
+        // F6.3: comparison by primary subtag - "en-US" satisfies an "en" preference.
+        assertEquals("en", LanguageTags.primarySubtag("en-US"))
+        assertEquals("zh", LanguageTags.primarySubtag("zh-Hant"))
+        assertEquals("de", LanguageTags.primarySubtag("de"))
+        assertEquals("de", LanguageTags.primarySubtag("DE"))
+        assertEquals("en", LanguageTags.primarySubtag("en_US"))
+        assertNull(LanguageTags.primarySubtag(null))
+        assertNull(LanguageTags.primarySubtag(" "))
+        assertTrue(LanguageTags.matchesPrimary("en-US", "en"))
+        assertTrue(LanguageTags.matchesPrimary("en", "en-GB"))
+        assertFalse(LanguageTags.matchesPrimary("de", "en"))
     }
 }

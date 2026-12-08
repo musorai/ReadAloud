@@ -124,4 +124,39 @@ class ContinueSeriesPlannerTest {
         )
         assertEquals("li3", planned.single().book.id)
     }
+
+    @Test
+    fun aBookIsPlannedAtMostOnceAcrossSeries() {
+        // H20: the same instalment surfaced by two series listings (own +
+        // merged partner, overlapping series) is planned once - under its
+        // first eligible series - so the lane never shows it twice.
+        val shared = book("shared")
+        val s1 = candidate("ABS_SERVER:s1", name = "First", books = listOf(shared))
+        val s2 = candidate("ABS_SERVER:s2", name = "Second", books = listOf(shared, book("s2b")))
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(s1, s2),
+            finishedKeys = emptySet(),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals(1, planned.size)
+        assertEquals("ABS_SERVER:s1", planned.single().seriesId)
+        assertEquals("shared", planned.single().book.id)
+    }
+
+    @Test
+    fun duplicateNextInstalmentCollapsesToOneRow() {
+        // The partner merge can hand the planner the same book twice in one
+        // candidate; the plan still yields a single row for it.
+        val s1 = candidate("ABS_SERVER:s1", books = listOf(li1, li1))
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(s1),
+            finishedKeys = emptySet(),
+            readElsewhereKeys = emptySet(),
+            currentBookKey = null,
+            skippedSeriesIds = emptySet(),
+        )
+        assertEquals("li1", planned.single().book.id)
+    }
 }

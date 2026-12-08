@@ -11,6 +11,7 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.util.catching
 import java.io.IOException
@@ -20,7 +21,8 @@ import javax.inject.Singleton
 /**
  * Routes [BookRepository] calls to the per-source implementation. Bookmarks and
  * cached books live in shared Room tables, so those are source-agnostic and served
- * by either delegate.
+ * by either delegate. `search`/`getNewReleases` pass the per-source
+ * [SourcePage] through unchanged (review remediation F5.0).
  *
  * The detail fallback lives HERE, in one place (review remediation plan F2.2,
  * finding A28 - the per-repository fallbacks were divergent: akniga and
@@ -52,7 +54,7 @@ class BookRepositoryRouter @Inject constructor(
         BookSource.KNIGAVUHE -> knigavuhe
     }
 
-    override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)
+    override suspend fun search(query: SearchQuery): SourcePage = repo(query.source).search(query)
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         if (!networkMonitor.isCurrentlyOnline()) {
@@ -66,18 +68,31 @@ class BookRepositoryRouter @Inject constructor(
         // Two cases share the cached fallback:
         // - an online FAILURE (any non-cancellation cause); and
         // - an online SUCCESS without chapters - since the F1 review fixes a
-        //   non-playable Knigavuhe page is a SUCCESS with an empty list, which
-        //   would strand a downloaded book that has playable cached chapters.
-        // Without usable cached details the original outcome propagates: a
-        // fetch failure rethrows, an empty success stays an empty success.
-        val cached = cachedDetails(bookId, source)?.takeIf { it.chapters.isNotEmpty() }
-        if (cached != null) return cached
+        //   non-playable Knigavuhe page is a SUCCESS with an empty list.
+        // For the EMPTY-SUCCESS case only DOWNLOADED cached chapters are
+        // usable (second re-check, finding 1): the not-downloaded rows of a
+        // no-longer-playable page carry dead URLs - they would queue, fail,
+        // rebuild from this same cache and pause again, looping forever. When
+        // nothing downloaded remains, the online result stands. For a FAILURE
+        // the cached listing stands in for the detail page as before. Without
+        // any usable cache the original outcome propagates.
+        val cached = cachedDetails(bookId, source)
+        val usable = when {
+            cached == null -> null
+            online != null -> cached.copy(chapters = cached.chapters.filter { it.localPath != null })
+            else -> cached
+        }?.takeIf { it.chapters.isNotEmpty() }
+        if (usable != null) return usable
         online?.let { return it }
         throw fetched.exceptionOrNull() ?: BookUnavailableOfflineException(bookId, source)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
-        repo(source).getNewReleases(source, page)
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage =
+        repo(source).getNewReleases(source, page, languageOverride)
 
     override fun getBookmarks(): Flow<List<Book>> = librivox.getBookmarks()
 

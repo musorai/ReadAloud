@@ -13,6 +13,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -24,6 +25,17 @@ data class AknigaSearchResult(
     val author: String,
     val genre: String?,
     val coverUrl: String?,
+)
+
+/**
+ * One parsed akniga listing page (review remediation F5.0/M10): the cards
+ * plus the RAW page's fullness. [fullPage] is judged against akniga's
+ * 12-card page size BEFORE any filtering, because exclusions (subscription
+ * cards) can legitimately shrink a full page.
+ */
+data class AknigaListingPage(
+    val results: List<AknigaSearchResult>,
+    val fullPage: Boolean,
 )
 
 /** JSON-LD metadata from a book page. */
@@ -44,12 +56,23 @@ data class AknigaBookMetadata(
     val seriesPosition: String? = null,
 )
 
-/** One book on an akniga series page (the listing is caption/author cards). */
+/**
+ * One book on an akniga series page (the listing is caption/author cards).
+ *
+ * [id] is the card's `data-bid` (review remediation F5.1, finding C5): the
+ * akniga book id, so the merged series view carries real identities.
+ * [url] keeps the card's own book link for detail routing. [positionLabel]
+ * stays null: the site's `span.number` markers are NOT treated as series
+ * positions until a recorded multi-volume akniga series fixture with a
+ * numbering gap proves the marker is one (none is recorded yet - the only
+ * recorded series page carries a single volume), so positions are never
+ * invented.
+ */
 data class AknigaSeriesBook(
-    val slug: String,
+    val id: String,
+    val url: String,
     val title: String,
     val author: String?,
-    /** The site gives no position labels on series pages (verified): null. */
     val positionLabel: String? = null,
 )
 
@@ -75,14 +98,16 @@ class AknigaScraper @Inject constructor(
     private val json: Json,
 ) {
 
-    suspend fun search(query: String, page: Int): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, page: Int): AknigaListingPage = withContext(Dispatchers.IO) {
         val url = if (page == 0) {
             "${httpClient.baseUrl}/search/books/?q=${encode(query)}"
         } else {
-            "${httpClient.baseUrl}/search/books/page$page/?q=${encode(query)}"
+            // The site paginates /page2/ for the second page (verified
+            // 2026-12-05 on /updated/; review remediation M10 applies the same
+            // rule to every akniga listing path).
+            "${httpClient.baseUrl}/search/books/page${page + 1}/?q=${encode(query)}"
         }
-        val html = httpClient.fetchHtml(url)
-        parseListing(html)
+        parseListing(httpClient.fetchHtml(url))
     }
 
     /**
@@ -90,80 +115,101 @@ class AknigaScraper @Inject constructor(
      * Section pages use the same pageBooks card structure as search,
      * with pagination at /section/{slug}/pageN/ (verified 2026-12-05).
      */
-    suspend fun getSection(slug: String, page: Int): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
+    suspend fun getSection(slug: String, page: Int): AknigaListingPage = withContext(Dispatchers.IO) {
         val url = if (page == 0) {
             "${httpClient.baseUrl}/section/$slug/"
         } else {
-            "${httpClient.baseUrl}/section/$slug/page$page/"
+            "${httpClient.baseUrl}/section/$slug/page${page + 1}/"
         }
-        val html = httpClient.fetchHtml(url)
-        parseListing(html)
+        parseListing(httpClient.fetchHtml(url))
     }
 
     /** Newest-updated books, one page per call. The site paginates at /updated/pageN/
      * with N starting at 2 for the second page (links verified 2026-12-05). */
-    suspend fun getUpdated(page: Int = 0): List<AknigaSearchResult> = withContext(Dispatchers.IO) {
+    suspend fun getUpdated(page: Int = 0): AknigaListingPage = withContext(Dispatchers.IO) {
         val url = if (page == 0) {
-            "${AknigaHttpClient.BASE_URL}/updated/"
+            "${httpClient.baseUrl}/updated/"
         } else {
-            "${AknigaHttpClient.BASE_URL}/updated/page${page + 1}/"
+            "${httpClient.baseUrl}/updated/page${page + 1}/"
         }
-        val html = httpClient.fetchHtml(url)
-        parseListing(html)
+        parseListing(httpClient.fetchHtml(url))
     }
 
     /** Fetches a book page and extracts JSON-LD metadata. Returns null on any failure. */
     suspend fun fetchBookMetadata(bookUrl: String): AknigaBookMetadata? = withContext(Dispatchers.IO) {
-        runCatching {
+        catching {
             parseBookPage(httpClient.fetchHtml(bookUrl))
         }.getOrNull()
     }
 
     /**
-     * Fetches and parses a series page (K3, provider design 4). Akniga series
-     * slugs are the Cyrillic name itself, so a probe by name is one GET. The
-     * JSON-LD BookSeries name is authoritative; its hasPart UNDERCOUNTS the
-     * visible listing (verified: 1 entry in JSON-LD vs 8+ links on the page),
-     * so the visible cards are the source of truth and the page is never
-     * claimed complete.
+     * Fetches and parses a series page (K3, provider design 4; parse fixed by
+     * review remediation F5.1, finding C5). Akniga series slugs are the
+     * Cyrillic name itself, so a probe by name is one GET. The JSON-LD
+     * BookSeries name is authoritative; its hasPart UNDERCOUNTS the visible
+     * listing (verified: 1 entry in JSON-LD vs 8+ links on the page), so the
+     * visible cards are the source of truth and the page is never claimed
+     * complete.
      */
     suspend fun seriesList(name: String): AknigaSeriesPage? = withContext(Dispatchers.IO) {
         val url = "${httpClient.baseUrl}/series/${encode(name)}/"
-        runCatching {
-            parseSeriesPage(httpClient.fetchHtml(url))
-        }.getOrNull()
+        // F5 review fix 4: a FETCH failure propagates (the caller reports the
+        // dead page instead of an empty series); null now means only "the page
+        // parsed and holds no series books".
+        parseSeriesPage(httpClient.fetchHtml(url))
     }
 
-    /** Pure parsing of a series page, testable against fixtures. */
+    /**
+     * Pure parsing of a series page, testable against fixtures.
+     *
+     * Only the SERIES CARDS are read (`.content__main__articles--series-item`,
+     * falling back to the generic `pageBooks` cards; review remediation F5.1,
+     * finding C5): `data-bid` becomes the book id, author and title come from
+     * `h2.caption__article-main` via [splitAuthorTitle] exactly as [parseCard]
+     * splits them, so cross-provider matching gets real authors. The sidebar
+     * ("recommended" small cards) and `#fragment` links are ignored - the old
+     * parse took EVERY root-level akniga link and turned sidebar picks into
+     * phantom series members ("the Химеролог anthology").
+     */
     internal fun parseSeriesPage(html: String): AknigaSeriesPage? {
         val doc = Jsoup.parse(html)
         val name = extractJsonLdSeriesName(doc)
             ?: doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null }
             ?: return null
+        val cards = doc.select("""div.content__main__articles--series-item""")
+            .ifEmpty { doc.select("""div[class*="pageBooks"]""") }
         val books = mutableListOf<AknigaSeriesBook>()
         val seen = mutableSetOf<String>()
-        for (a in doc.select("""a[href^="https://akniga.org/"]""")) {
-            val href = a.attr("href").removePrefix("https://akniga.org/").trim('/')
-            if (href.isEmpty() || href.contains('/')) continue
-            if (href in RESERVED_SERIES_PATHS || href == "index") continue
-            if (!seen.add(href)) continue
-            val img = a.selectFirst("img")
-            val alt = img?.attr("alt")?.trim()?.ifBlank { null }
-            val caption = a.selectFirst("span.caption")?.text()?.trim()?.ifBlank { null }
-            val authorSpan = a.selectFirst("span.author")?.text()?.trim()?.ifBlank { null }
-            val (author, title) = when {
-                caption != null -> authorSpan to caption
-                alt != null -> {
-                    val split = splitAuthorTitle(alt)
-                    if (split.first != null) split else null to alt
-                }
-                else -> null to a.text().trim().ifBlank { href }
-            }
+        for (card in cards) {
+            // F5 review fix 6: subscription-only cards ("Подписка") are
+            // excluded here exactly as parseCard excludes them from search -
+            // the audio is not part of a normal session (K1.6/F5.3).
+            val preview = card.selectFirst("span.caption__article-preview")?.text()?.trim()
+            if (preview == SUBSCRIPTION_MARKER) continue
+            val bookId = card.attr("data-bid").takeIf { it.isNotBlank() && it != "0" }
+                ?: continue
+            if (!seen.add(bookId)) continue
+            // The book link: the card's own page link (never a #fragment and
+            // never a section/author/performer/series index link).
+            val bookLink = card.select("""a[href^="https://akniga.org/"]""")
+                .firstOrNull { a ->
+                    val path = a.attr("href").removePrefix("https://akniga.org/")
+                    path.isNotBlank() && !path.contains('#') &&
+                        !path.startsWith("section/") && !path.startsWith("author/") &&
+                        !path.startsWith("performer/") && !path.startsWith("series/")
+                } ?: continue
+            val (author, title) = splitAuthorTitle(
+                card.selectFirst("h2.caption__article-main")?.text()?.trim(),
+            )
             books.add(
                 AknigaSeriesBook(
-                    slug = href,
-                    title = title ?: href,
-                    author = author?.trim()?.ifBlank { null },
+                    id = bookId,
+                    url = bookLink.attr("href"),
+                    title = title ?: "Unknown",
+                    author = author,
+                    // span.number is not proven to be a series position: null
+                    // until a recorded multi-volume fixture with a gap says so.
+                    positionLabel = null,
                 ),
             )
         }
@@ -173,7 +219,7 @@ class AknigaScraper @Inject constructor(
 
     private fun extractJsonLdSeriesName(doc: Document): String? {
         for (script in doc.select("""script[type="application/ld+json"]""")) {
-            runCatching {
+            catching {
                 val root = json.parseToJsonElement(script.data())
                 val graph = (root as? JsonObject)?.get("@graph")
                 val items = (graph as? kotlinx.serialization.json.JsonArray) ?: continue
@@ -218,7 +264,7 @@ class AknigaScraper @Inject constructor(
         // identity is the plain name (akniga series slugs ARE the name) and
         // downstream routing encodes exactly once (no double-encoding).
         val rawSlug = href.substringAfterLast('/', "")
-        val slug = runCatching {
+        val slug = catching {
             java.net.URLDecoder.decode(rawSlug, "UTF-8")
         }.getOrDefault(rawSlug).trim().ifBlank { return null }
         val text = link.text().trim()
@@ -231,18 +277,28 @@ class AknigaScraper @Inject constructor(
 
     private companion object {
         val SERIES_POSITION_REGEX = Regex("""\(([^)]+)\)\s*$""")
-        val RESERVED_SERIES_PATHS = setOf(
-            "sections", "authors", "performers", "search", "random", "updated",
-        )
+        /** akniga serves 12-card listing pages (search fixture, 2026-12-05). */
+        const val AKNIGA_PAGE_SIZE = 12
+        /** Subscription-only card marker ("Подписка"); excluded like paid books (F5.3). */
+        const val SUBSCRIPTION_MARKER = "Подписка"
     }
 
-    internal fun parseListing(html: String): List<AknigaSearchResult> {
+    internal fun parseListing(html: String): AknigaListingPage {
         val doc = Jsoup.parse(html)
         val cards = doc.select("""div[class*="pageBooks"]""")
-        return cards.mapNotNull { card -> parseCard(card) }
+        val results = cards.mapNotNull { card -> parseCard(card) }
+        // fullPage judges the RAW page (review remediation F5.0/M10): akniga
+        // serves 12-card pages; anything shorter is the last page.
+        return AknigaListingPage(results = results, fullPage = cards.size >= AKNIGA_PAGE_SIZE)
     }
 
     private fun parseCard(card: Element): AknigaSearchResult? {
+        // Subscription-only cards ("Подписка") are excluded from search,
+        // series and updated pages (review remediation F5.3), matching the
+        // K1.6 paid-book rule: the audio is not part of a normal session.
+        val preview = card.selectFirst("span.caption__article-preview")?.text()?.trim()
+        if (preview == SUBSCRIPTION_MARKER) return null
+
         val bookId = card.attr("data-bid").takeIf { it.isNotBlank() && it != "0" } ?: return null
 
         // First link to a book page (skip /section/, /author/ etc.)
@@ -284,7 +340,7 @@ class AknigaScraper @Inject constructor(
     private fun extractJsonLdBook(doc: Document): JsonObject? {
         for (script in doc.select("""script[type="application/ld+json"]""")) {
             val text = script.data()
-            runCatching {
+            catching {
                 val root = json.parseToJsonElement(text)
                 val graph = (root as? JsonObject)?.get("@graph")
                 if (graph != null) {

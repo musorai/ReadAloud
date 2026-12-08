@@ -91,6 +91,8 @@ fun contentTypeExtension(contentType: String?): String? {
  * The final file of a unit inside [dir]: `<key>.<extension>`. [contentType]
  * breaks ties when the URL has no extension. The caller renames the finished
  * `.part` file onto this name (F4.2), replacing any legacy file in the way.
+ * The key is sanitized as a FILE NAME part (F3's M3: an ABS ino id must never
+ * smuggle path separators; normal ids stay byte-identical).
  */
 fun unitFile(dir: java.io.File, key: String, audioUrl: String, contentType: String?): java.io.File =
-    java.io.File(dir, "$key.${urlExtension(audioUrl) ?: contentTypeExtension(contentType) ?: "mp3"}")
+    java.io.File(dir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(key)}.${urlExtension(audioUrl) ?: contentTypeExtension(contentType) ?: "mp3"}")

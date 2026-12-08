@@ -146,6 +146,25 @@ class NavigationE2ETest {
         composeRule.onNodeWithTag(DownloadsTags.STORAGE_LABEL).assertExists()
     }
 
+    /**
+     * F7.10 review: a pushed flow, a tab switch, then system back returns to
+     * the last visited tab - the popped tab entry is the one the tab
+     * navigation pushed underneath the pushed flow.
+     */
+    @Test
+    fun pushedFlowSwitchTabBackReturnsToLastTab() {
+        openBookFromSearch()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE).assertExists()
+        // Switch to Library: the pushed detail is popped above the last tab.
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_ALL).assertExists()
+        // System back: Library was pushed over Search, so back lands on Search.
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.awaitTag(SearchTags.OPEN)
+    }
+
     private fun openBookFromSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")

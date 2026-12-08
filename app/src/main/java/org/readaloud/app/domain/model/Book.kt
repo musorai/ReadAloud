@@ -159,4 +159,11 @@ data class SearchQuery(
      * sources post-filter locally where their metadata is reliable.
      */
     val languageOverride: List<String>? = null,
+    /**
+     * Wall-clock deadline for candidate validation (review remediation M13):
+     * the federation sets ONE deadline across every genre a query selects, so
+     * Knigavuhe's shared budget cannot multiply per genre. Null (the default)
+     * = the source applies its own per-call budget. Other sources ignore it.
+     */
+    val deadlineAt: Long? = null,
 )
