@@ -843,6 +843,49 @@ the manifest declares `foregroundServiceType="mediaPlayback"`.
   the own listing. An incomplete page (own or partner) shows an explicit
   note; two complete pages show none.
 
+### Copy to server (F4.8)
+
+A copy job stages a book's audio and uploads it to the user's
+Audiobookshelf server. The safety rule is that the app never uploads blind:
+
+- **Mandatory pre-upload lookup.** Per attempt the row's status is read
+  first, then the server is searched for an existing item. Found: the item
+  id is stored and the job goes COPIED without uploading. Inconclusive: the
+  row ends FAILED_INCONCLUSIVE and the book is never uploaded. A failed
+  lookup never uploads either - the retry-cap path ends FAILED_PENDING_SCAN
+  ("on the next scan it would land").
+- **The UPLOAD_SENT marker.** Right before the send, the row is marked
+  UPLOAD_SENT. Callers enqueue through `markCopyingUnlessSent`, which never
+  overwrites a marker row (UPLOAD_SENT or FAILED_PENDING_SCAN) with COPYING:
+  a second enqueue of a book whose upload was already sent turns into a
+  lookup poll, never a second upload. A user cancel and a detail-side copy
+  on a pending-scan row keep the marker too, and a marker row with no
+  visible chapters still polls. A retry cap ends the job FAILED_PENDING_SCAN.
+- **akniga (D3).** akniga serves one MP3 per book: the single file uploads
+  once (chapters sharing a file never upload it twice), and the chapter
+  offsets post to `POST /api/items/{id}/chapters` - but only to an item
+  reached through this app's UPLOAD_SENT marker, so an item the app did not
+  upload never gets its chapters overwritten.
+- **Status mapping.** Upload 500s during the poll window end
+  FAILED_PENDING_SCAN; 403 maps to FAILED_FORBIDDEN; other failures map to
+  FAILED (or FAILED_INCONCLUSIVE for the lookup). The library names the
+  failure reason and offers Retry for the retryable statuses.
+- **Staging.** Chapter audio is staged as files under
+  `files/copy-staging/{copyKey}/`. Staging survives retries (a staged file
+  from a previous attempt is reused) and is deleted when the job reaches a
+  terminal state. A staging fetch failure never marks UPLOAD_SENT; the
+  retry redoes the lookup from the top. For akniga the chapter URLs are
+  refreshed before staging.
+- **Network constraints.** A copy's constraint is fixed at enqueue:
+  UNMETERED when the user gated copies on Wi-Fi, else CONNECTED. The
+  `CopyWifiSettingWatcher` observes the setting for the app's lifetime and
+  re-enqueues still-ENQUEUED copy work (never a running upload) when the
+  setting changes; the queue shows "Waiting for Wi-Fi" from the ENQUEUED
+  work state.
+- **"Both".** The Device + server destination downloads to the device and
+  chains the copy after the last download unit; a copy-after enqueued on a
+  pending-scan row stays poll-only.
+
 ## Data Persistence
 
 ### Room Database
