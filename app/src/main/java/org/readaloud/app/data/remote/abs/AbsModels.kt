@@ -287,6 +287,8 @@ data class AbsProgress(
     val currentTime: Double = 0.0,
     val duration: Double = 0.0,
     val isFinished: Boolean = false,
+    /** Epoch ms (recorded live in progress_get.json) — DESIGN's merge stamp. */
+    val lastUpdate: Long? = null,
 )
 
 @Serializable

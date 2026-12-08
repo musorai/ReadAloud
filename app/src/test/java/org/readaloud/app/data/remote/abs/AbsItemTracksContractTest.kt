@@ -95,6 +95,10 @@ class AbsItemTracksContractTest {
         assertEquals("41", tracks.first().ino)
         assertEquals(24.0, tracks.first().duration!!, 1e-9)
         assertEquals(0.0, tracks.first().startOffset!!, 1e-9)
+        // F3.7: the single chapter carries the whole duration and offset 0.
+        val chapter = chapters(item).single()
+        assertEquals(24_000L, chapter.durationMs)
+        assertEquals(0L, chapter.startOffsetMs)
         // The embedded chapters stay in media.chapters (F3.7 will map them).
         assertEquals(
             listOf("Part One", "Part Two", "Part Three"),
@@ -111,6 +115,10 @@ class AbsItemTracksContractTest {
         val item = parse("item_multitrack_default.json")
         val chapters = chapters(item)
         assertEquals(3, chapters.size)
+        // F3.7: the fallback chapters carry durations and ACCUMULATED start
+        // offsets (0 / 8000 / 16000 ms — the files are 8s each).
+        assertEquals(listOf(0L, 8_000L, 16_000L), chapters.map { it.startOffsetMs })
+        assertEquals(listOf(8_000L, 8_000L, 8_000L), chapters.map { it.durationMs })
         assertEquals(
             listOf(
                 Chapter(
@@ -120,6 +128,8 @@ class AbsItemTracksContractTest {
                     position = 1,
                     title = "Track 1",
                     audioUrl = "/api/items/${item.id}/file/34",
+                    durationMs = 8_000,
+                    startOffsetMs = 0,
                 ),
                 Chapter(
                     id = "${item.id}-35",
@@ -128,6 +138,8 @@ class AbsItemTracksContractTest {
                     position = 2,
                     title = "Track 2",
                     audioUrl = "/api/items/${item.id}/file/35",
+                    durationMs = 8_000,
+                    startOffsetMs = 8_000,
                 ),
                 Chapter(
                     id = "${item.id}-36",
@@ -136,6 +148,8 @@ class AbsItemTracksContractTest {
                     position = 3,
                     title = "Track 3",
                     audioUrl = "/api/items/${item.id}/file/36",
+                    durationMs = 8_000,
+                    startOffsetMs = 16_000,
                 ),
             ),
             chapters,

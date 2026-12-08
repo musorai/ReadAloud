@@ -40,7 +40,8 @@ import okhttp3.OkHttpClient
 import org.readaloud.app.MainActivity
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsQualified
-import org.readaloud.app.data.remote.abs.mergeStartPosition
+import org.readaloud.app.data.remote.abs.mapBookPositionToChapter
+import org.readaloud.app.data.remote.abs.serverResumePositionMs
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -373,17 +374,31 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
 
-                // Server-side resume: seed from the server when the caller did
-                // not pass an explicit position (merge rule: server value when
-                // newer, ties and missing timestamps prefer the server).
+                // Server-side resume (F3.7): whenever the user did not pick a
+                // chapter, fetch the server progress and merge by DESIGN's
+                // rule (the newer timestamp wins: server lastUpdate vs local
+                // updatedAt; ties and missing timestamps prefer the server;
+                // finished/zero/missing server records never win). A winning
+                // server position is BOOK-ABSOLUTE and maps back to (track,
+                // offset within the track) — a position inside track 2 starts
+                // track 2 there, not track 1 at a book offset.
                 var startPosition = startPositionMs
-                if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
+                var serverResumeIndex: Int? = null
+                if (source == BookSource.ABS_SERVER && chapterId == null) {
                     val server = catching {
                         absClient.progressAll().firstOrNull {
                             it.libraryItemId == bookId && it.episodeId == null
                         }
                     }.getOrNull()
-                    startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
+                    val localUpdatedAt = catching {
+                        playbackRepository.getPosition(bookId, source)?.updatedAt
+                    }.getOrNull()
+                    val serverPositionMs = serverResumePositionMs(localUpdatedAt, server)
+                    if (serverPositionMs != null) {
+                        val (index, offsetMs) = mapBookPositionToChapter(details.chapters, serverPositionMs)
+                        startPosition = offsetMs
+                        serverResumeIndex = index
+                    }
                 }
 
                 // The requested chapter may be MISSING from the list (the
@@ -395,8 +410,16 @@ class PlaybackService : MediaSessionService() {
                 val requestedIndex = chapterId?.let { id ->
                     details.chapters.indexOfFirst { it.id == id }
                 } ?: -1
-                val startIndex = if (requestedIndex >= 0) requestedIndex else 0
-                val safePosition = if (requestedIndex >= 0) startPosition else 0L
+                val startIndex = if (requestedIndex >= 0) {
+                    requestedIndex
+                } else {
+                    serverResumeIndex ?: 0
+                }
+                val safePosition = if (requestedIndex >= 0 || serverResumeIndex != null) {
+                    startPosition
+                } else {
+                    0L
+                }
 
                 // M14: the user's default speed applies to every freshly built
                 // queue. Read BEFORE setMediaItems: a cancellation at this
@@ -873,10 +896,17 @@ class PlaybackService : MediaSessionService() {
 
     private suspend fun persistSnapshot(snapshot: PositionSnapshot) {
         if (snapshot.isAbs) {
-            // The ABS push runs through the reporter seam (F2.5, A17) so F3.7
-            // can add the server coordinate mapping without touching the
-            // service again.
-            catching { progressReporter.report(snapshot.bookId, snapshot.positionMs, snapshot.durationMs) }
+            // The ABS push runs through the reporter seam (F2.5, A17); F3.7's
+            // coordinate mapping (chapter start offset + position, book
+            // duration) lives behind it.
+            catching {
+                progressReporter.report(
+                    snapshot.bookId,
+                    snapshot.chapterId,
+                    snapshot.positionMs,
+                    snapshot.durationMs,
+                )
+            }
         }
         catching {
             playbackRepository.savePosition(

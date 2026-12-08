@@ -27,6 +27,8 @@ object AbsChapterMapper {
         // still applies.
         val tracks = item.media?.tracks.orEmpty().filter { it.ino.isNotBlank() }
         if (tracks.isNotEmpty()) {
+            // F3.7: chapters carry the durations and book-absolute start
+            // offsets the player's progress coordinates need (seconds -> ms).
             return tracks.sortedBy { it.index }.mapIndexed { index, track ->
                 Chapter(
                     id = "${item.id}-${track.ino}",
@@ -35,6 +37,8 @@ object AbsChapterMapper {
                     position = index + 1,
                     title = track.displayTitle(index),
                     audioUrl = fileUrl(track.ino),
+                    durationMs = track.duration?.let { (it * 1000).toLong() },
+                    startOffsetMs = track.startOffset?.let { (it * 1000).toLong() } ?: 0L,
                 )
             }
         }
@@ -42,8 +46,12 @@ object AbsChapterMapper {
             .orEmpty()
             .filter { it.ino.isNotBlank() && it.exclude != true && it.invalid != true }
         if (audioFiles.isNotEmpty()) {
+            // One chapter per file, ordered by index; the start offsets
+            // accumulate the preceding KNOWN durations (F3.7).
+            var offsetMs = 0L
             return audioFiles.sortedBy { it.index }.mapIndexed { index, file ->
-                Chapter(
+                val durationMs = file.duration?.let { (it * 1000).toLong() }
+                val chapter = Chapter(
                     id = "${item.id}-${file.ino}",
                     bookId = item.id,
                     bookSource = BookSource.ABS_SERVER,
@@ -51,7 +59,11 @@ object AbsChapterMapper {
                     title = file.metadata?.filename?.substringBeforeLast('.')
                         ?: "Chapter ${index + 1}",
                     audioUrl = fileUrl(file.ino),
+                    durationMs = durationMs,
+                    startOffsetMs = offsetMs,
                 )
+                if (durationMs != null && durationMs > 0) offsetMs += durationMs
+                chapter
             }
         }
         return listOf(

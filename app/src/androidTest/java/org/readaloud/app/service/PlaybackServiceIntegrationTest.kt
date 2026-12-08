@@ -51,6 +51,10 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.PlaybackServiceTearDown
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.Retrofit
 import okhttp3.MediaType.Companion.toMediaType
 import javax.inject.Inject
@@ -1330,6 +1334,157 @@ class PlaybackServiceIntegrationTest {
             releaseController()
         }
     }
+
+    /**
+     * F3.7 (H6): the ABS progress push carries BOOK-ABSOLUTE time. The book
+     * has three 3s chapters with offsets 0/3000/6000 ms; playback runs inside
+     * chapter TWO at ~1s, so the pushed `currentTime` must be
+     * chapter offset + position (>= 4s — a track-relative value would be
+     * < 3s), and the pushed duration must be the BOOK's 9s, not the
+     * chapter's 3s. The push travels through the REAL
+     * [AbsProgressReporter]/[AbsClient] of the test graph against a
+     * MockWebServer that records the body.
+     */
+    @Test
+    fun absProgressPushSendsBookAbsoluteTimeAndBookDuration() {
+        val progressBodies = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        MockWebServer().let { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/api/me/progress/batch") -> {
+                            progressBodies.add(request.body.readUtf8())
+                            MockResponse().setBody("OK")
+                        }
+                        path.startsWith("/api/me/progress") ->
+                            MockResponse().setBody("[]").setHeader("Content-Type", "application/json")
+                        path.startsWith("/api/libraries") ->
+                            MockResponse().setBody("""{"libraries":[]}""")
+                                .setHeader("Content-Type", "application/json")
+                        else -> MockResponse().setBody("OK")
+                    }
+                }
+            }
+            server.start()
+
+            // The SERVICE's AbsClient resolves the base from the settings
+            // store and the credentials from the secrets store (the pinned
+            // test-graph instances it was injected with).
+            val secrets = org.readaloud.app.data.local.prefs.SecureSecretStore(
+                FakeHolder.secretsDataStore,
+                org.readaloud.app.data.local.prefs.AndroidSecretCipher(),
+            )
+            runBlocking {
+                FakeHolder.settingsDataStore.updateData { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")] =
+                            server.url("/").toString()
+                    }
+                }
+                secrets.save(org.readaloud.app.data.local.prefs.SecretKey.TOKEN, "tok")
+                secrets.save(org.readaloud.app.data.local.prefs.SecretKey.PASSWORD, "pass")
+            }
+
+            // Room chapters with offsets/durations: the reporter maps through
+            // them (the fake repository does not cache, so they are seeded).
+            val db = FakeHolder.database
+            runBlocking {
+                db.bookDao().insertOrIgnore(
+                    org.readaloud.app.data.local.db.entity.BookEntity(
+                        id = "absbook",
+                        source = BookSource.ABS_SERVER.name,
+                        title = "ABS Playback",
+                        author = "Tester",
+                        genre = null,
+                        description = null,
+                        coverUrl = null,
+                        durationMs = 9000,
+                    ),
+                )
+                listOf(0L to "absbook-ch1", 3000L to "absbook-ch2", 6000L to "absbook-ch3")
+                    .forEachIndexed { index, (offset, id) ->
+                        db.chapterDao().insertOrIgnore(
+                            org.readaloud.app.data.local.db.entity.ChapterEntity(
+                                id = id,
+                                bookId = "absbook",
+                                bookSource = BookSource.ABS_SERVER.name,
+                                position = index + 1,
+                                title = "Chapter ${index + 1}",
+                                audioUrl = "file://${audioDirFile(if (index == 1) "test-a.mp3" else "test-b.mp3")}",
+                                durationMs = 3000,
+                                startOffsetMs = offset,
+                            ),
+                        )
+                    }
+            }
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "absbook", source = BookSource.ABS_SERVER, title = "ABS Playback", author = "Tester"),
+                chapters = listOf(
+                    Chapter("absbook-ch1", "absbook", BookSource.ABS_SERVER, 1, "One", "file://${audioDirFile("test-b.mp3")}", 3000, startOffsetMs = 0),
+                    Chapter("absbook-ch2", "absbook", BookSource.ABS_SERVER, 2, "Two", "file://${audioDirFile("test-a.mp3")}", 3000, startOffsetMs = 3000),
+                    Chapter("absbook-ch3", "absbook", BookSource.ABS_SERVER, 3, "Three", "file://${audioDirFile("test-b.mp3")}", 3000, startOffsetMs = 6000),
+                ),
+            )
+
+            try {
+                startQueue(bookId = "absbook", source = BookSource.ABS_SERVER, firstChapterId = "absbook-ch1")
+                playFromTheStart()
+                // Move INTO chapter two, ~1s past its start.
+                onMain { controller.seekTo(1, 1000) }
+                // waitUntil conditions run ON MAIN: the controller is read directly.
+                waitUntil(timeoutMs = 15_000) {
+                    controller.currentMediaItem?.mediaId == "absbook-ch2" &&
+                        controller.currentPosition >= 900
+                }
+                // Freeze the position before the STOP, so the exit push is
+                // deterministic (chapter offset 3s + the paused position).
+                pauseAndConfirmOnTheSession()
+
+                // Early saves legitimately push chapter one at 0:00; the
+                // book-absolute push (offset 3s + the position inside chapter
+                // two) follows once playback is inside chapter two.
+                waitUntil(timeoutMs = 15_000) {
+                    progressBodies.any { body -> pushedCurrentTime(body) >= 3.9 }
+                }
+
+                sendStop()
+                waitUntil(timeoutMs = 15_000) {
+                    progressBodies.any { body -> pushedCurrentTime(body) >= 3.9 }
+                }
+
+                val body = progressBodies.last { pushedCurrentTime(it) >= 3.9 }
+                val payload = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject
+                val mediaProgress = payload["mediaProgress"]?.jsonArray?.firstOrNull()?.jsonObject
+                assertNotNull("the push must carry mediaProgress", mediaProgress)
+                assertEquals(
+                    "absbook",
+                    mediaProgress!!["libraryItemId"]?.jsonPrimitive?.content,
+                )
+                val currentTime = mediaProgress["currentTime"]?.jsonPrimitive?.double
+                val duration = mediaProgress["duration"]?.jsonPrimitive?.double
+                assertTrue(
+                    "currentTime must be BOOK-ABSOLUTE (chapter offset 3s + >=0.9s), was $currentTime",
+                    currentTime != null && currentTime >= 3.9 && currentTime < 6.5,
+                )
+                assertEquals(
+                    "the pushed duration must be the BOOK's 9s",
+                    9.0,
+                    duration!!,
+                    0.01,
+                )
+            } finally {
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /** The currentTime (seconds) of the first mediaProgress entry of a push body. */
+    private fun pushedCurrentTime(body: String): Double =
+        kotlinx.serialization.json.Json.parseToJsonElement(body)
+            .jsonObject["mediaProgress"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("currentTime")?.jsonPrimitive?.double ?: 0.0
 
     /**
      * F2.4 (S4/A4): PLAY_BOOK is granted only to THIS app's own controllers.
