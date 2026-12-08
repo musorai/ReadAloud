@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -220,15 +221,31 @@ class SearchViewModelTest {
      * releases - baseQuery's settings.first() then hangs inside the launched
      * page-0 job, exactly like a slow DataStore read in production.
      */
+    /**
+     * Review round 5, MAJOR 1 / review round 6, item 6: a settings flow
+     * whose NEW collections suspend while the gate is closed - so a page-0
+     * job launched by a facet change really hangs inside its settings read
+     * (like a slow DataStore read in production) until the test re-opens
+     * the gate. Already-subscribed collects are unaffected.
+     */
     private class GatedSettingsRepository(
         private val delegate: FakeSettingsRepository,
     ) : SettingsRepository by delegate {
-        val releaseSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+        private val gate = MutableStateFlow(false)
+        fun open() {
+            gate.value = true
+        }
+
+        fun close() {
+            gate.value = false
+        }
+
         override val settings: Flow<org.readaloud.app.domain.model.AppSettings> =
             kotlinx.coroutines.flow.flow {
-                releaseSignal.await()
+                gate.first { it }
                 emitAll(delegate.settings)
-            }    }
+            }
+    }
 
     private val bookRepository = FakeBookRepository()
     private val settingsRepository = FakeSettingsRepository()
@@ -392,35 +409,85 @@ class SearchViewModelTest {
             discoveryRepository = discoveryRepository,
             expandedDiscoveryRepository = expandedDiscoveryRepository,
         )
-        testScheduler.advanceUntilIdle()
-        // A landed query with a pagination offer (the gate does not affect
-        // the already-running browse feed's OWN settings read - init's read
-        // completed through the same gated flow? It waits: release the gate
-        // once for init, then re-gate for the facet change.)
-        // Simpler: release for init, then re-gate via a fresh deferred by
-        // swapping the signal is impossible - so this test releases ONCE and
-        // relies on the SYNCHRONOUS retirement for the facet change.
-        gated.releaseSignal.complete(Unit)
+        // The gate opens for the init browse and the "landed" search.
+        gated.open()
         discoveryRepository.textPages.addLast(
             DiscoveryResults(books = listOf(book("l1")), hasMore = true),
         )
         viewModel.onQueryChanged("landed")
         testScheduler.advanceUntilIdle()
         assertEquals("landed", discoveryRepository.searchCalls.last().text)
+        assertTrue(viewModel.uiState.value.canLoadMore)
 
-        // The facet change: its page-0 job suspends on the (already
-        // released) settings flow - the SYNCHRONOUS retirement is what
-        // guards the window here.
+        // Review round 6, item 6: re-gate, then the facet change - its
+        // page-0 job now SUSPENDS inside its settings read.
+        gated.close()
         viewModel.onGenreToggled("Drama")
-        assertFalse(viewModel.uiState.value.canLoadMore)
+        assertFalse("retired synchronously", viewModel.uiState.value.canLoadMore)
         viewModel.loadMore()
         testScheduler.advanceUntilIdle()
-        // Only the new genre page 0 ran: no append of the old query.
-        assertEquals("Drama", discoveryRepository.searchCalls.last().genres.single())
-        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertTrue(
+            "the genre page-0 job is still suspended on settings",
+            discoveryRepository.searchCalls.none { it.genres == listOf("Drama") },
+        )
+
+        // Re-open: only the new genre page 0 runs - no append of the old
+        // query anywhere.
+        gated.open()
+        testScheduler.advanceUntilIdle()
+        val genreCall = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("Drama"), genreCall.genres)
+        assertEquals(0, genreCall.page)
         assertTrue(
             "no page-1 append of the old query",
             discoveryRepository.searchCalls.none { it.page == 1 },
+        )
+    }
+
+    @Test
+    fun genreLoadMoreContinuesTheLandedLanguagesAndFocus() = runTest {
+        // Review round 6, item 1: the genre append continues the LANDED query
+        // exactly - a settings language change after page 0 must not leak
+        // into page N+1.
+        viewModel = createViewModel()
+        settingsRepository.state.update {
+            it.copy(preferredLanguages = listOf("en"))
+        }
+        // One browse page for the init feed, one for the genre page 0.
+        discoveryRepository.browsePages.addLast(DiscoveryResults())
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(
+                books = listOf(book("g1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "2"),
+            ),
+        )
+        viewModel.onGenreToggled("Drama")
+        testScheduler.advanceUntilIdle()
+        val pageZero = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("Drama"), pageZero.genres)
+        assertEquals(listOf("en"), pageZero.languages)
+        assertEquals(DiscoveryFocus.ALL, pageZero.focus)
+
+        // The settings change AFTER page 0 lands.
+        settingsRepository.state.update {
+            it.copy(preferredLanguages = listOf("de"))
+        }
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        val appendCall = discoveryRepository.searchCalls.last()
+        assertEquals("the append continues the landed page", 1, appendCall.page)
+        assertEquals(
+            "the landed languages survive",
+            listOf("en"),
+            appendCall.languages,
+        )
+        assertEquals(DiscoveryFocus.ALL, appendCall.focus)
+        assertEquals(
+            "the landed cursors ride along",
+            mapOf(BookSource.LIBRIVOX to "2"),
+            appendCall.cursors,
         )
     }
 

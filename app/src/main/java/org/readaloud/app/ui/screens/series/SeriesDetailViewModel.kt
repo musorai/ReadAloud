@@ -97,6 +97,10 @@ class SeriesDetailViewModel @Inject constructor(
                 val fetchedPage = primary.getOrDefault(
                     org.readaloud.app.domain.model.EntityBooksPage(),
                 )
+                // Review round 6, item 2: the listing is incomplete when the
+                // OWN page OR the partner page says so (the last write used to
+                // lose the partner's verdict).
+                var incomplete = fetchedPage.incomplete
                 var fetched = fetchedPage.books
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
@@ -118,10 +122,11 @@ class SeriesDetailViewModel @Inject constructor(
                                 ),
                             )
                         }.getOrNull()
-                        // Review round 5, minor 2: the partner page's
-                        // incompleteness is the merged listing's too.
+                        // Review round 5, minor 2 + review round 6, item 2:
+                        // the partner page's incompleteness is the merged
+                        // listing's too.
                         if (partnerPage?.incomplete == true) {
-                            _uiState.update { it.copy(incomplete = true) }
+                            incomplete = true
                         }
                         fetched = org.readaloud.app.domain.model.SeriesMerge.merge(
                             fetched,
@@ -129,7 +134,7 @@ class SeriesDetailViewModel @Inject constructor(
                         )
                     }
                 }
-                _uiState.update { it.copy(incomplete = fetchedPage.incomplete) }
+                _uiState.update { it.copy(incomplete = incomplete) }
                 booksFlow.value = fetched
             }
         }

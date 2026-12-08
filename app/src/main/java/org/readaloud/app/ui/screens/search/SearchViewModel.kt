@@ -181,6 +181,9 @@ class SearchViewModel @Inject constructor(
 
     /** Closes the field and returns to the unfiltered browse list. */
     fun closeSearch() {
+        // Review round 6, item 4: the close relaunches the browse feed - the
+        // same page-0 retire rule applies.
+        retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
         // Closing keeps the active query as a recent (autocomplete v1).
@@ -520,7 +523,14 @@ class SearchViewModel @Inject constructor(
         landedQuery = null
         sourceCursors = emptyMap()
         _uiState.update {
-            it.copy(canLoadMore = false, isLoadingMore = false, loadMoreBlocked = false)
+            // Review round 6, item 5: a page-0 path starting makes any append
+            // footer disappear with the pagination offer it belonged to.
+            it.copy(
+                canLoadMore = false,
+                isLoadingMore = false,
+                loadMoreBlocked = false,
+                appendError = null,
+            )
         }
     }
 
@@ -535,14 +545,11 @@ class SearchViewModel @Inject constructor(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             val page = currentPage + 1
-            if (landed.genres.isNotEmpty()) {
-                searchGenres(landed.genres, page = page, append = true)
-            } else {
-                // Query mode paginates the search; idle browse paginates the
-                // merged feed. Both continue the LANDED query with its
-                // facets, text and cursors.
-                runDiscovery(landed, page = page, append = true)
-            }
+            // Review round 6, item 1: BOTH routes continue the landed query
+            // EXACTLY - searchGenres rebuilds from live UI state, so a
+            // settings language change would append page N+1 with different
+            // languages and the old cursors.
+            runDiscovery(landed, page = page, append = true)
         }
     }
 
@@ -861,15 +868,12 @@ class SearchViewModel @Inject constructor(
      */
     private fun continueQuery(query: DiscoveryQuery) {
         val page = currentPage + 1
-        // Review round 5, MAJOR 1: the auto-continue rebuilds from the LANDED
-        // query (the one these results belong to), never the live UI state.
+        // Review round 5, MAJOR 1 + review round 6, item 1: the auto-continue
+        // runs the LANDED query EXACTLY (its languages, focus, facets) - a
+        // live-state rebuild would append with changed settings.
         val landed = landedQuery ?: query
         searchJob = viewModelScope.launch {
-            if (landed.genres.isNotEmpty()) {
-                searchGenres(landed.genres, page = page, append = true)
-            } else {
-                runDiscovery(landed, page = page, append = true)
-            }
+            runDiscovery(landed, page = page, append = true)
         }
     }
 

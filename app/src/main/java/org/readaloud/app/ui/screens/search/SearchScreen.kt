@@ -365,13 +365,7 @@ fun SearchScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = stringResource(
-                                when (state.appendError) {
-                                    SearchErrorKind.NETWORK -> R.string.search_error_network
-                                    SearchErrorKind.RATE_LIMITED -> R.string.search_error_rate_limited
-                                    else -> R.string.search_error_generic
-                                }
-                            ),
+                            text = stringResource(R.string.search_append_failed),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.testTag(SearchTags.APPEND_ERROR),
@@ -385,7 +379,9 @@ fun SearchScreen(
                     }
                 }
             }
-            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore) {
+            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore &&
+                state.appendError == null
+            ) {
                 item(key = "load_more") {
                     Box(
                         modifier = Modifier
