@@ -57,6 +57,9 @@ class SeriesDetailViewModelTest {
         /** Targets whose listing fetch throws (the dead page). */
         val failTargets = mutableSetOf<String>()
 
+        /** Every booksFor target, in order - the enablement-gate probe. */
+        val booksForCalls = mutableListOf<EntityRefTarget>()
+
         val booksBySource = mutableMapOf(
             BookSource.KNIGAVUHE to listOf(
                 Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
@@ -74,6 +77,7 @@ class SeriesDetailViewModelTest {
             EntitySearchResults()
 
         override suspend fun booksFor(target: EntityRefTarget): EntityBooksPage {
+            booksForCalls.add(target)
             val key = "${target.source.name}:${target.id}"
             if (key in hangTargets) awaitCancellation()
             if (key in failTargets) throw IOException("listing failed")
@@ -269,13 +273,18 @@ class SeriesDetailViewModelTest {
     @Test
     fun aDisabledPartnerSourceKeepsTheOwnListing() = runTest {
         // F8.5: the persisted partner's source is disabled - the own listing
-        // shows and the partner's books never join it.
+        // shows and the partner's books never join it. The call-site gate
+        // keeps the partner's LISTING from even being requested.
         settingsRepository.state.value = AppSettings(enabledSources = listOf("KNIGAVUHE"))
         val viewModel = createViewModel()
         val state = viewModel.uiState.value
         assertFalse(state.loadFailed)
         assertEquals(listOf("kv1", "kv2"), state.rows.map { it.book.id })
         assertTrue(state.rows.none { it.book.source == BookSource.AKNINGA })
+        assertTrue(
+            "a disabled partner's listing is never fetched",
+            entitySearchRepository.booksForCalls.none { it.source == BookSource.AKNINGA },
+        )
     }
 
     @Test

@@ -97,20 +97,35 @@ object ContinueSeriesPlanner {
             val label = SeriesCrossMatcher.parsePosition(book.seriesPosition)
             label != null && label in finishedOwnLabels
         }
+        fun unread(book: Book): Boolean =
+            bookKey(book) !in finishedKeys && bookKey(book) !in readElsewhereKeys
+
         val eligible: List<Book> = when {
             partnerKept.isEmpty() && partner.isEmpty() -> candidate.books
             partnerKept.isEmpty() -> own
-            own.any { it.seriesPosition != null } && partnerKept.any { it.seriesPosition != null } ->
-                // Both sides labelled: the interleave IS the evidenced order.
-                own + partnerKept
-            else ->
-                // Provider-grouped merge: only the own section's order is
-                // evidenced; the partner section never guesses a next.
-                own
+            own.any { it.seriesPosition != null } && partnerKept.any { it.seriesPosition != null } -> {
+                // Both sides labelled: the MERGED listing is the evidenced
+                // interleave - keep its order, minus the suppressed books
+                // (F8.5 review round, major 1: the interleave must survive).
+                candidate.books.filter { it.source == candidate.source || it in partnerKept }
+            }
+            else -> {
+                // Provider-grouped merge: the own section's order is the only
+                // evidenced one. When it is exhausted, K3.5's "offered per
+                // provider" applies: the partner's next volume is offered
+                // only when the listener is demonstrably progressing in that
+                // provider (an earlier partner volume finished or read
+                // elsewhere) - never a cold volume 1 (minor 9).
+                val ownNext = own.firstOrNull { unread(it) }
+                if (ownNext != null) {
+                    listOf(ownNext)
+                } else {
+                    val progressing = partner.any { !unread(it) }
+                    if (progressing) partnerKept.filter { unread(it) } else emptyList()
+                }
+            }
         }
-        val next = eligible.firstOrNull {
-            bookKey(it) !in finishedKeys && bookKey(it) !in readElsewhereKeys
-        } ?: return null
+        val next = eligible.firstOrNull { unread(it) } ?: return null
         return Planned(candidate.seriesId, candidate.seriesName, next)
     }
 }

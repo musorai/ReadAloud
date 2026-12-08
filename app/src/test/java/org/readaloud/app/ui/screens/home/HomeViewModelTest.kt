@@ -104,7 +104,20 @@ class HomeViewModelTest {
             source: BookSource,
             externalId: String,
             partner: SeriesPartner?,
-        ) = Unit
+        ) {
+            // The REAL fake's semantics: the persisted partner lands on the
+            // follow, so the follows flow re-emits (a NEW list instance) -
+            // exactly the mid-fetch emission major 2 guards against.
+            follows.update { current ->
+                current.map { follow ->
+                    if (follow.type == type && follow.source == source && follow.externalId == externalId) {
+                        follow.copy(partner = partner)
+                    } else {
+                        follow
+                    }
+                }
+            }
+        }
     }
 
     private class StubSeriesRepository : SeriesRepository {
@@ -196,12 +209,20 @@ class HomeViewModelTest {
         /** Every booksFor target, in order - the "no network" probe. */
         val booksForCalls = mutableListOf<EntityRefTarget>()
 
+        /** Sources whose booksFor suspends forever (mid-fetch scenarios). */
+        var hangSources: Set<BookSource> = emptySet()
+
+        /** Sources whose booksFor throws (failed-lane scenarios). */
+        var throwSources: Set<BookSource> = emptySet()
+
         override fun supports(source: BookSource): Boolean = source in supported
         override suspend fun search(query: String, source: BookSource): EntitySearchResults =
             EntitySearchResults()
 
         override suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage {
             booksForCalls.add(target)
+            if (target.source in hangSources) awaitCancellation()
+            if (target.source in throwSources) throw IOException("listing failed")
             return org.readaloud.app.domain.model.EntityBooksPage(
                 books = seriesBooks[target.source].orEmpty(),
             )
@@ -498,5 +519,182 @@ class HomeViewModelTest {
         val planned = viewModel.uiState.value.continueSeries
         assertEquals(1, planned.size)
         assertEquals("kv2", planned.single().book.id)
+    }
+
+    @Test
+    fun aPartnerPersistedMidFetchDoesNotRestartTheLane() = runTest {
+        // F8.5 review round (major 2): the resolver persists the partner
+        // DURING the lane's first fetch - setPartner re-emits follows - and
+        // the same-identity refresh must NOT cancel/restart the running
+        // fetch. The listings are fetched exactly once per follow.
+        seedSeriesLane()
+        // The partner's source is disabled: the resolver's gate returns
+        // before any probe, so this JVM test never touches the network.
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("KNIGAVUHE"))
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        val followNoPartner = kvFollow().copy(partner = null)
+        entitySearchRepository.hangSources = setOf(BookSource.KNIGAVUHE)
+        followRepository.follows.value = listOf(followNoPartner)
+        testScheduler.advanceUntilIdle() // the fetch hangs on KNIGAVUHE
+        val kvCallsWhileHanging = entitySearchRepository.booksForCalls
+            .count { it.source == BookSource.KNIGAVUHE }
+        assertEquals(1, kvCallsWhileHanging)
+
+        // The resolver persists mid-fetch (the stub writes the follow, the
+        // follows flow re-emits, the collector refreshes).
+        followRepository.setPartner(
+            FollowEntityType.SERIES,
+            BookSource.KNIGAVUHE,
+            "kh",
+            SeriesPartner(BookSource.AKNINGA, "Химеролог", "Химеролог", 1L),
+        )
+        testScheduler.advanceUntilIdle()
+        val kvCallsAfterEmission = entitySearchRepository.booksForCalls
+            .count { it.source == BookSource.KNIGAVUHE }
+        assertEquals(
+            "the same-identity refresh must not restart the fetch",
+            kvCallsWhileHanging,
+            kvCallsAfterEmission,
+        )
+
+        // The fetch completes ONCE - the Retry (force) supersedes the hung
+        // job and lands the row from the same single-own-fetch pattern.
+        entitySearchRepository.hangSources = emptySet()
+        viewModel.onRetrySeriesLane()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            "one hung attempt + one retry: no silent restarts in between",
+            2,
+            entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE },
+        )
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
+
+    @Test
+    fun aDisabledPartnerSourceLosesItsRowsAtPlanTime() = runTest {
+        // F8.5 review round (minor 4): disabling the partner's source after
+        // the fetch removes its rows from the planned lane.
+        entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
+        entitySearchRepository.seriesBooks = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
+                Book("kv2", BookSource.KNIGAVUHE, "Книга 2", "Сапфир", seriesPosition = "2."),
+            ),
+            BookSource.AKNINGA to listOf(
+                Book("ak1", BookSource.AKNINGA, "Ак книга", "Сапфир", seriesPosition = "3."),
+            ),
+        )
+        playbackRepository.continueItemsState.value = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир"),
+                position = PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 60_000, 1L),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+            org.readaloud.app.domain.model.ContinueItem(
+                book = Book("kv2", BookSource.KNIGAVUHE, "Книга 2", "Сапфир"),
+                position = PlaybackPosition("kv2", BookSource.KNIGAVUHE, "ch2", 60_000, 2L),
+                chapterIndex = 0,
+                chapterCount = 1,
+                progressFraction = 1f,
+                isFinished = true,
+            ),
+        )
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        // Both own volumes finished; the partner's labelled 3. is the
+        // evidenced next instalment.
+        assertEquals("ak1", viewModel.uiState.value.continueSeries.single().book.id)
+
+        // The partner source is disabled: its row disappears and, with the
+        // own section exhausted, the lane offers nothing for the series.
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("KNIGAVUHE"))
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.continueSeries.isEmpty())
+    }
+
+    @Test
+    fun aFailedListingIsNotCachedAndIsRefetched() = runTest {
+        // F8.5 review round (minor 8): a listing set with failures is never
+        // cached - the failing follow is refetched on the next rebuild and
+        // lands after a Retry.
+        seedSeriesLane()
+        entitySearchRepository.throwSources = setOf(BookSource.KNIGAVUHE)
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, entitySearchRepository.booksForCalls.size)
+        assertTrue(viewModel.uiState.value.continueSeriesError)
+
+        // A same-identity rebuild refetches: nothing was cached. (The flows
+        // go through an empty emission first - StateFlow dedupes equal
+        // lists - mirroring a follow set that settles to the same series.)
+        followRepository.follows.value = emptyList()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+
+        // The failure clears; the Retry lands the row - refetching the OWN
+        // listing and, with the partner's source enabled, the partner's too.
+        entitySearchRepository.throwSources = emptySet()
+        viewModel.onRetrySeriesLane()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            3,
+            entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE },
+        )
+        assertEquals(1, entitySearchRepository.booksForCalls.count { it.source == BookSource.AKNINGA })
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
+
+    @Test
+    fun aLapsedCacheRefetchesOnTheCollectorPath() = runTest {
+        // F8.5 review round (minor 5): the collector honors the TTL - a
+        // lapsed cache refetches instead of planning from stale listings.
+        seedSeriesLane()
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, entitySearchRepository.booksForCalls.size)
+
+        // A position save lands after the TTL: the collector refetches.
+        viewModel.nowMs = { System.currentTimeMillis() + 11 * 60_000 }
+        playbackRepository.positionsState.value = listOf(
+            PlaybackPosition("kv1", BookSource.KNIGAVUHE, "ch1", 1_000, 2L),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(4, entitySearchRepository.booksForCalls.size)
+    }
+
+    @Test
+    fun aDisabledPartnerSourceIsNeverFetched() = runTest {
+        // F8.5 review round (nit): the fetch-time enablement gate - with the
+        // partner's source disabled, its listing is never requested.
+        entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
+        entitySearchRepository.seriesBooks = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
+            ),
+            BookSource.AKNINGA to listOf(
+                Book("ak1", BookSource.AKNINGA, "Ак книга", "Сапфир"),
+            ),
+        )
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("KNIGAVUHE"))
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        followRepository.follows.value = listOf(kvFollow())
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(entitySearchRepository.booksForCalls.none { it.source == BookSource.AKNINGA })
+        assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
     }
 }

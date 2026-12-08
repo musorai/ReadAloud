@@ -52,6 +52,10 @@ class SeriesCrossResolverTest {
      *  verified non-match - the resolver must tell the two apart). */
     private var failAkniga = false
 
+    /** When set, akniga's series probe answers 404 (a VERIFIED non-match:
+     *  the slug IS the name, and the site says there is no such series). */
+    private var failAkniga404 = false
+
     private class FakeFollowRepo : FollowRepository {
         val state = MutableStateFlow<List<Follow>>(emptyList())
         val partnerCalls = mutableListOf<Triple<String, String, SeriesPartner?>>()
@@ -112,6 +116,11 @@ class SeriesCrossResolverTest {
                 requestedPaths.add(path)
                 if (failAkniga && path.startsWith("/series/")) {
                     return MockResponse().setResponseCode(500)
+                }
+                if (failAkniga404 && path.startsWith("/series/") && !path.contains("khimerolog")) {
+                    // Only the akniga PROBE (its path carries the Cyrillic
+                    // name, never the knigavuhe slug) answers 404.
+                    return MockResponse().setResponseCode(404)
                 }
                 val body = when {
                     // Knigavuhe's own series page (slug khimerolog).
@@ -275,6 +284,27 @@ class SeriesCrossResolverTest {
         val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
         assertTrue("the retry re-probed and resolved, got $partner", partner != null)
         assertTrue(requestedPaths.count { it.startsWith("/series/") } > seriesCallsAfterFailure)
+    }
+
+    @Test
+    fun anAkniga404IsAVerifiedNonMatchAndIsCached() {
+        // F8.5 review round (minor 7): the akniga slug IS the name - a 404
+        // page is the probe's "no such series" answer, a VERIFIED non-match,
+        // not a failure. It is cached: the next resolution stays off the
+        // network entirely (unlike the failure case, which retries). The own
+        // listing still resolves (khimerolog); the probed name does not
+        // exist on akniga.
+        failAkniga404 = true
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow(name = "Несуществующая серия")) })
+        assertTrue(requestedPaths.any { it.startsWith("/series/") })
+
+        failAkniga404 = false
+        requestedPaths.clear()
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow(name = "Несуществующая серия")) })
+        assertTrue(
+            "the verified non-match was cached: no fetch at all",
+            requestedPaths.isEmpty(),
+        )
     }
 
     /** A resolver over a settings store with the given enabled_sources value. */

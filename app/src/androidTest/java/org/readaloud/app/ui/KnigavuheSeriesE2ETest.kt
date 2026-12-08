@@ -74,8 +74,8 @@ class KnigavuheSeriesE2ETest {
     }
 
     /** Seeds the follow with the partner already resolved (persisted state). */
-    private fun seedFollowWithPartner() {
-        FakeHolder.followRepository.follows.value = listOf(
+    private fun seedFollowWithPartner(): List<Follow> {
+        val follows = listOf(
             Follow(
                 id = "SERIES:KNIGAVUHE:khimerolog",
                 type = FollowEntityType.SERIES,
@@ -91,6 +91,8 @@ class KnigavuheSeriesE2ETest {
                 ),
             ),
         )
+        FakeHolder.followRepository.follows.value = follows
+        return follows
     }
 
     /** Own (labelled) + partner listings; the partner is unlabelled, as real
@@ -100,10 +102,6 @@ class KnigavuheSeriesE2ETest {
         partnerLabelled: Boolean = false,
     ) {
         FakeHolder.entitySearchRepository.seriesBooks = { target ->
-            android.util.Log.d(
-                "F8SeriesE2E",
-                "booksFor source=${target.source} id=${target.id} partnerLabelled=$partnerLabelled",
-            )
             when {
                 target.source == BookSource.KNIGAVUHE -> listOf(
                     Book(id = "kv1", source = BookSource.KNIGAVUHE, title = "Книга 1", author = "Сапфир", seriesPosition = "1.", language = "ru"),
@@ -148,7 +146,6 @@ class KnigavuheSeriesE2ETest {
         // different narration's volume 1 is a wrong "next".)
         seedSeriesBooks(ownFinished = true, partnerLabelled = true)
         seedFollowWithPartner()
-        android.util.Log.d("F8SeriesE2E", "continueYourSeries seeded, starting activity waits")
 
         // The home screen first, then the lane: in a multi-class batch the
         // activity launch overlaps the previous tests' teardowns, and the
@@ -171,14 +168,41 @@ class KnigavuheSeriesE2ETest {
         // and the partner's order is ambiguous against the own one. With the
         // own volumes exhausted the lane offers no guess at all - the series
         // page is where the provider-grouped listing is picked explicitly.
+        // A SECOND followed series (ABS, unambiguous) anchors the wait on a
+        // POSITIVE signal first: the lane is planned, its rows rendered -
+        // then the absence is meaningful, not just a slow start.
         seedSeriesBooks(ownFinished = true, partnerLabelled = false)
-        seedFollowWithPartner()
-
-        composeRule.awaitTag("nav.home")
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
-                .fetchSemanticsNodes().isEmpty()
+        FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            when {
+                target.source == BookSource.KNIGAVUHE -> listOf(
+                    Book(id = "kv1", source = BookSource.KNIGAVUHE, title = "Книга 1", author = "Сапфир", seriesPosition = "1.", language = "ru"),
+                    Book(id = "kv2", source = BookSource.KNIGAVUHE, title = "Книга 2", author = "Сапфир", seriesPosition = "2.", language = "ru"),
+                )
+                target.source == BookSource.AKNINGA -> listOf(
+                    Book(id = "ak1", source = BookSource.AKNINGA, title = "Идеальный мир для Химеролога. Книга 1", author = "Сапфир Олег", language = "ru"),
+                )
+                target.source == BookSource.ABS_SERVER -> listOf(
+                    Book(id = "abs1", source = BookSource.ABS_SERVER, title = "Abs Cycle 1", author = "Author", seriesPosition = "1."),
+                )
+                else -> emptyList()
+            }
         }
+        FakeHolder.followRepository.follows.value = listOf(
+            seedFollowWithPartner().first(),
+            Follow(
+                id = "SERIES:ABS_SERVER:abs1",
+                type = FollowEntityType.SERIES,
+                source = BookSource.ABS_SERVER,
+                externalId = "abs1",
+                displayName = "Abs Cycle",
+                followedAt = System.currentTimeMillis(),
+            ),
+        )
+
+        composeRule.awaitTag("nav.home", timeoutMs = 8000)
+        // The positive signal: the unambiguous series' card is rendered.
+        composeRule.awaitTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.abs1", timeoutMs = 12000)
+        // Then the absence: the ambiguous partner is never guessed.
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1").assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv1").assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.KNIGAVUHE.kv2").assertDoesNotExist()

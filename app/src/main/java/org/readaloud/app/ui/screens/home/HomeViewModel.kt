@@ -162,10 +162,25 @@ class HomeViewModel @Inject constructor(
         val currentUnfinishedKey: String?,
         val readElsewhereKeys: Set<String>,
         val skippedSeriesIds: Set<String>,
+        /** Enabled source names (F8.5 review round, minor 4): a disabled
+         *  partner's source loses its rows at plan time. */
+        val enabledSourceNames: Set<String> = emptySet(),
     )
 
     private var seriesCandidates: CachedSeriesCandidates? = null
     private var seriesLaneJob: Job? = null
+
+    /**
+     * The identity the running lane job was started for (F8.5 review round,
+     * major 2): the same-identity refresh must never cancel it.
+     */
+    private var seriesLaneRunningIdentity: SeriesLaneIdentity? = null
+
+    /**
+     * The wall clock, injectable for tests (F8.5 review round nit: the TTL
+     * is verified against this, not the system clock).
+     */
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
 
     /** Feed change markers: re-run only when the inputs really changed (H21). */
     private var lastFeedSources: List<BookSource>? = null
@@ -226,7 +241,16 @@ class HomeViewModel @Inject constructor(
             )
                 .distinctUntilChanged()
                 .collect {
-                    seriesCandidates?.let { cached -> planSeriesLane(cached.candidates) }
+                    seriesCandidates?.let { cached ->
+                        // F8.5 review round (minor 5): the collector path
+                        // honors the cache TTL too - a lapsed cache refetches
+                        // instead of planning from stale listings.
+                        if (nowMs() - cached.fetchedAt > SERIES_LANE_TTL_MS) {
+                            refreshSeriesLane(forceFetch = true)
+                        } else {
+                            planSeriesLane(cached.candidates)
+                        }
+                    }
                 }
         }
         // Finished recordings suppress re-recommendation; the current book and
@@ -368,10 +392,36 @@ class HomeViewModel @Inject constructor(
         refreshSeriesLane(forceFetch = true)
     }
 
-    /** One rebuild job for the series lane; a newer request supersedes it. */
+    /**
+     * One rebuild job for the series lane. Refresh rules (F8.5 review round,
+     * major 2): a fetch already running for THIS identity is never cancelled
+     * - a partner persisted mid-fetch re-emits follows and must not restart
+     * the lane; a fresh cache for this identity only re-plans; only an
+     * identity change, a lapsed cache or an explicit Retry refetches.
+     */
     private fun refreshSeriesLane(forceFetch: Boolean) {
-        seriesLaneJob?.cancel()
-        seriesLaneJob = viewModelScope.launch { rebuildSeriesLane(forceFetch) }
+        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id })
+        val runningForSameIdentity = seriesLaneJob?.isActive == true &&
+            seriesLaneRunningIdentity == identity
+        val cacheUsable = !forceFetch &&
+            seriesCandidates?.identity == identity &&
+            nowMs() - (seriesCandidates?.fetchedAt ?: 0L) <= SERIES_LANE_TTL_MS
+        when {
+            runningForSameIdentity && !forceFetch -> return
+            cacheUsable -> {
+                if (seriesLaneJob?.isActive != true) {
+                    seriesLaneRunningIdentity = identity
+                    seriesLaneJob = viewModelScope.launch {
+                        rebuildSeriesLane(forceFetch = false)
+                    }
+                }
+            }
+            else -> {
+                seriesLaneJob?.cancel()
+                seriesLaneRunningIdentity = identity
+                seriesLaneJob = viewModelScope.launch { rebuildSeriesLane(forceFetch) }
+            }
+        }
     }
 
     /**
@@ -394,15 +444,26 @@ class HomeViewModel @Inject constructor(
         val cached = seriesCandidates
         val cacheUsable = !forceFetch && cached != null &&
             cached.identity == identity &&
-            System.currentTimeMillis() - cached.fetchedAt <= SERIES_LANE_TTL_MS
+            nowMs() - cached.fetchedAt <= SERIES_LANE_TTL_MS
         val candidates = if (cacheUsable) {
             cached.candidates
         } else {
             _uiState.update { it.copy(continueSeriesLoading = true, continueSeriesError = false) }
             recomputeShelves()
             val fetched = fetchCandidates(follows)
-            seriesCandidates = CachedSeriesCandidates(identity, System.currentTimeMillis(), fetched)
-            fetched
+            // F8.5 review round (minor 8): a listing set that contains
+            // failures is never cached - the failing follow would stay
+            // missing until the TTL. Nothing is saved, so the next rebuild
+            // (or the lane's Retry) refetches it; the lane surfaces the
+            // error state directly (a cached identity swap must not swallow
+            // it into planSeriesLane's stale guard).
+            if (fetched.failedFollowIds.isNotEmpty()) {
+                _uiState.update { it.copy(continueSeriesLoading = false, continueSeriesError = true) }
+                recomputeShelves()
+                return
+            }
+            seriesCandidates = CachedSeriesCandidates(identity, nowMs(), fetched.candidates)
+            fetched.candidates
         }
         planSeriesLane(candidates)
     }
@@ -410,20 +471,41 @@ class HomeViewModel @Inject constructor(
     /**
      * Follows' listings fetch in parallel under a bounded concurrency limit
      * (F8.5); a failing lane is isolated (its follow contributes no
-     * candidate; the others survive).
+     * candidate; the others survive) and reported, so the caller can refuse
+     * to cache a partially failed set (minor 8). A verified-empty listing is
+     * not a failure - it just yields no candidate.
      */
+    private data class SeriesLaneOutcome(
+        val followId: String,
+        val candidate: ContinueSeriesPlanner.Candidate?,
+        val failed: Boolean,
+    )
+
     private suspend fun fetchCandidates(
         follows: List<Follow>,
-    ): List<ContinueSeriesPlanner.Candidate> = coroutineScope {
+    ): SeriesLaneFetch = coroutineScope {
         val lanes = Semaphore(SERIES_LANE_CONCURRENCY)
-        follows.map { follow ->
+        val outcomes = follows.map { follow ->
             async {
                 lanes.withPermit {
-                    catching { buildCandidate(follow) }.getOrNull()
+                    val result = catching { buildCandidate(follow) }
+                    SeriesLaneOutcome(
+                        followId = follow.id,
+                        candidate = result.getOrNull(),
+                        failed = result.isFailure,
+                    )
                 }
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll()
+        SeriesLaneFetch(
+            candidates = outcomes.mapNotNull { it.candidate },
+            failedFollowIds = outcomes.filter { it.failed }.map { it.followId },
+        )
     }
+    private data class SeriesLaneFetch(
+        val candidates: List<ContinueSeriesPlanner.Candidate>,
+        val failedFollowIds: List<String>,
+    )
 
     /**
      * One follow's merged candidate: the provider's own ordered listing plus
@@ -458,9 +540,25 @@ class HomeViewModel @Inject constructor(
 
     /** Plans the lane from CACHED candidates and the freshly read inputs. */
     private suspend fun planSeriesLane(candidates: List<ContinueSeriesPlanner.Candidate>) {
+        // F8.5 review round (minor 6): while a refetch for a NEW identity is
+        // in flight, the cached set belongs to the previous one - plan
+        // nothing rather than flashing an unfollowed row.
+        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id })
+        if (seriesCandidates?.identity != identity) return
         val inputs = computePlanInputs()
+        // F8.5 review round (minor 4): a partner source disabled since the
+        // fetch loses its rows at plan time - the enablement gate at fetch
+        // time cannot retroactively cover a cached listing.
+        val enabled = inputs.enabledSourceNames
+        val plannable = candidates.map { candidate ->
+            candidate.copy(
+                books = candidate.books.filter { book ->
+                    book.source == candidate.source || book.source.name in enabled
+                },
+            )
+        }
         val planned = ContinueSeriesPlanner.plan(
-            candidates = candidates,
+            candidates = plannable,
             finishedKeys = inputs.finishedKeys,
             readElsewhereKeys = inputs.readElsewhereKeys,
             currentBookKey = inputs.currentUnfinishedKey,
@@ -470,7 +568,7 @@ class HomeViewModel @Inject constructor(
             it.copy(
                 continueSeries = planned,
                 continueSeriesLoading = false,
-                continueSeriesError = lastSeriesFollows.isNotEmpty() && candidates.isEmpty(),
+                continueSeriesError = lastSeriesFollows.isNotEmpty() && plannable.isEmpty(),
             )
         }
         recomputeShelves()
@@ -508,6 +606,9 @@ class HomeViewModel @Inject constructor(
                 }
                 .toSet(),
             skippedSeriesIds = settings.skippedSeriesIds.toSet(),
+            // F8.5 review round (minor 4): source enablement is a plan input -
+            // disabling a partner's source replans without its rows.
+            enabledSourceNames = DiscoveryScope.enabledSources(settings).map { it.name }.toSet(),
         )
     }
 

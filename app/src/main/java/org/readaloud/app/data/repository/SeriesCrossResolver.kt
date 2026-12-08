@@ -161,9 +161,20 @@ class SeriesCrossResolver @Inject constructor(
 
     /** akniga: the series slug IS the name; one probe GET, then verify the page name. */
     private suspend fun probeAkniga(name: String): Resolution {
-        val page = catching { aknigaScraper.seriesList(name) }.getOrNull()
-            ?: return Resolution.Failed
-        if (page.books.isEmpty()) return Resolution.Verified(null)
+        val page = catching { aknigaScraper.seriesList(name) }.getOrElse { t ->
+            // F8.5 review round (minor 7): a 404 IS the probe's answer - the
+            // slug IS the name, and the site says there is no such series
+            // page. A verified non-match (cached); anything else is a
+            // failure the next rebuild retries.
+            if (t is org.readaloud.app.data.remote.akniga.AknigaHttpClient.AknigaHttpException &&
+                t.message?.startsWith("HTTP 404") == true
+            ) {
+                null
+            } else {
+                return Resolution.Failed
+            }
+        }
+        if (page == null || page.books.isEmpty()) return Resolution.Verified(null)
         if (SeriesCrossMatcher.normalizeName(page.name) != SeriesCrossMatcher.normalizeName(name)) {
             return Resolution.Verified(null) // the probe found a different cycle: stay separate
         }
