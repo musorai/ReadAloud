@@ -62,13 +62,36 @@ full background playback. Light and dark themes follow the system setting.
 Planned sections, not yet written here:
 
 - **Offline playback** - (added with the playback and downloads packages)
-- **Release signing** - (added with release signing)
+
+## Release signing
+
+Release builds are signed with a pinned release key. It is the former debug
+key copied to its own keystore with new passwords, and its certificate is
+kept, so existing installs update in place - no reinstall, no lost data.
+The key must be backed up off the machine: without the backup a lost or
+regenerated keystore means a different certificate and a fresh install for
+every user. Note that Android Studio silently regenerates a missing debug
+keystore, which is exactly why the release key is pinned outside
+`~/.android`.
+
+The signing properties are read from `local.properties` (never committed)
+or, when absent there, from the environment:
+
+    release.storeFile       (RELEASE_STORE_FILE)
+    release.storePassword   (RELEASE_STORE_PASSWORD)
+    release.keyAlias        (RELEASE_KEY_ALIAS)
+    release.keyPassword     (RELEASE_KEY_PASSWORD)
+
+With no key configured, debug builds, unit tests, lint and
+`assembleDebugAndroidTest` keep working, and `assembleRelease` fails with a
+message naming the missing properties - it never produces an unsigned APK.
 
 ## Install
 
 - **Obtainium:** add `https://github.com/musorai/ReadAloud` and track releases
 - **Manual:** download the APK from [Releases](https://github.com/musorai/ReadAloud/releases)
-  and sideload it (APKs are signed with the debug key until a release keystore is set up)
+  and sideload it (release APKs are signed with the pinned release key -
+  see "Release signing" above)
 
 Requires Android 10+ (minSdk 29).
 
@@ -78,7 +101,7 @@ Requirements: JDK 17, Android SDK with platform 37.2 (Android Studio installs th
 
 ```bash
 ./gradlew assembleDebug            # debug APK
-./gradlew assembleRelease          # R8-minified release APK (unsigned)
+./gradlew assembleRelease          # R8-minified, signed release APK (needs the pinned key configured)
 ./gradlew testDebugUnitTest        # unit tests
 ./gradlew connectedDebugAndroidTest # instrumented tests (needs a device/emulator)
 ```
