@@ -81,7 +81,7 @@ internal object AbsUrls {
                 append(
                     when {
                         c == '/' || c == '\\' -> '_'
-                        c < ' ' || c == '\u0000' -> '_'
+                        c < ' ' -> '_' // control characters, NUL included
                         else -> c
                     },
                 )

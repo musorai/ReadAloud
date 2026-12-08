@@ -56,11 +56,12 @@ class AbsConnectionManager @Inject constructor(
 
     /**
      * The init restore, split in two (review M1): [restoreStatusJob] settles
-     * the STATUS only (storage, no network); [restoreJob] additionally runs
-     * the network refresh. A connect waits only for the status so it never
-     * stalls on a slow old server, and the committed session's generation
-     * bump (AbsClient.commitSession) makes an in-flight OLD-session refresh
-     * drop its result instead of overwriting the new libraries.
+     * the STATUS only (storage, no network); the launch below it additionally
+     * runs the network refresh. A connect waits only for the status so it
+     * never stalls on a slow old server, and the committed session's
+     * generation bump (AbsClient.commitSession) makes an in-flight
+     * OLD-session refresh drop its result instead of overwriting the new
+     * libraries.
      */
     private val restoreStatusJob: Job = scope.launch {
         val outcome = catching { bootstrap.awaitReady() }
