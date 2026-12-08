@@ -1,0 +1,18 @@
+{
+  "request": {
+    "endpoint": "POST /api/upload (multipart)",
+    "fields": [
+      "title=Upload Probe",
+      "author=Probe Writer",
+      "library=<libraryId>",
+      "folder=<folderId>"
+    ],
+    "files": [
+      "Part 1.mp3",
+      "Part 2.mp3"
+    ]
+  },
+  "status": 200,
+  "response_body": "OK",
+  "result": "new library item created under Author/Title folder; needs a library scan to appear"
+}

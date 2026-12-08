@@ -1,0 +1,23 @@
+{
+  "_status": 200,
+  "filter": "authors.e5c98f37-23c9-42cc-b7b4-6a26390e6e5d",
+  "query": "filter=authors.e5c98f37-23c9-42cc-b7b4-6a26390e6e5d",
+  "raw": {
+    "status": 200,
+    "total": 0,
+    "titles": [],
+    "response": {
+      "results": [],
+      "total": 0,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "authors.e5c98f37-23c9-42cc-b7b4-6a26390e6e5d",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}

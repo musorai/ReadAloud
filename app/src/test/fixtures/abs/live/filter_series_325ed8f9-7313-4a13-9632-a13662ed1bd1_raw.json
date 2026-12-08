@@ -1,0 +1,23 @@
+{
+  "_status": 200,
+  "filter": "series.325ed8f9-7313-4a13-9632-a13662ed1bd1",
+  "query": "filter=series.325ed8f9-7313-4a13-9632-a13662ed1bd1",
+  "raw": {
+    "status": 200,
+    "total": 0,
+    "titles": [],
+    "response": {
+      "results": [],
+      "total": 0,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "series.325ed8f9-7313-4a13-9632-a13662ed1bd1",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}
