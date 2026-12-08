@@ -1,6 +1,7 @@
 package org.readaloud.app.data.remote.internetarchive
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -157,18 +158,35 @@ class InternetArchiveQueryTest {
     fun restExclusionsNegateExactlyTheTaggedSignal() {
         // The exclusions are the De Morgan complement of the tagged clause's
         // positive signals, which is what makes the merged list duplication-free.
-        val exclusions = InternetArchiveQuery.audiobookRestExclusions()
+        // Review B3: the exclusions are MODE-DEPENDENT - AUDIOBOOKS excludes
+        // podcasts in its rest tail; ALL keeps everything untagged.
+        val audiobooksExclusions = InternetArchiveQuery.audiobookRestExclusions(
+            org.readaloud.app.domain.model.IaAudioType.AUDIOBOOKS,
+        )
+        assertEquals(
+            listOf("-collection:librivoxaudio", "-collection:folksoundomy_audiobooks",
+                "-subject:audiobooks", "-subject:audiobook", "-subject:podcast"),
+            audiobooksExclusions,
+        )
         assertEquals(
             listOf("-collection:librivoxaudio", "-collection:folksoundomy_audiobooks",
                 "-subject:audiobooks", "-subject:audiobook"),
-            exclusions,
+            InternetArchiveQuery.audiobookRestExclusions(org.readaloud.app.domain.model.IaAudioType.ALL),
         )
-        val q = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, exclusions)
-        assertEquals(
-            "(title:(\"hobbit\") OR creator:(\"hobbit\") OR series:(\"hobbit\")) AND mediatype:audio" +
-                " -collection:librivoxaudio -collection:folksoundomy_audiobooks" +
-                " -subject:audiobooks -subject:audiobook",
-            q,
+        // The AUDIOBOOKS rest query carries the podcast exclusion; the ALL
+        // mode's does not (B3).
+        val qAudiobooks = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, audiobooksExclusions)
+        assertTrue(
+            "AUDIOBOOKS rest excludes podcasts",
+            qAudiobooks.contains("-subject:podcast"),
+        )
+        val allExclusions = InternetArchiveQuery.audiobookRestExclusions(
+            org.readaloud.app.domain.model.IaAudioType.ALL,
+        )
+        val qAll = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, allExclusions)
+        assertFalse(
+            "ALL rest keeps podcasts",
+            qAll.contains("-subject:podcast"),
         )
     }
 }

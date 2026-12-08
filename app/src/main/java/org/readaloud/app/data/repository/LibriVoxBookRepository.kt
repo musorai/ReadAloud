@@ -2,6 +2,7 @@ package org.readaloud.app.data.repository
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -44,7 +45,7 @@ import javax.inject.Singleton
  * the API.
  */
 @Singleton
-class LibriVoxBookRepository @Inject constructor(
+class LibriVoxBookRepository internal constructor(
     private val api: LibriVoxApi,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
@@ -53,7 +54,24 @@ class LibriVoxBookRepository @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val json: Json,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    /** Review round: test seam for the author-enrichment budget. */
+    private val authorEnrichmentBudgetMs: Long,
 ) : BookRepository {
+
+    @Inject
+    constructor(
+        api: LibriVoxApi,
+        bookDao: BookDao,
+        chapterDao: ChapterDao,
+        bookCache: BookCache,
+        searchCacheDao: SearchCacheDao,
+        networkMonitor: NetworkMonitor,
+        json: Json,
+        settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    ) : this(
+        api, bookDao, chapterDao, bookCache, searchCacheDao, networkMonitor,
+        json, settingsRepository, AUTHOR_ENRICHMENT_BUDGET_MS,
+    )
 
     /**
      * The cache stores RAW (unfiltered) results keyed by query, so changing the
@@ -109,6 +127,8 @@ class LibriVoxBookRepository @Inject constructor(
             )
         }
 
+        var partial = false
+        val searchStartedAt = System.currentTimeMillis()
         val (books, fullPage) = if (query.genre != null) {
             // Genre browse: only verified-working genre names must be passed (plan Phase 2)
             val fetched = fetch {
@@ -121,6 +141,8 @@ class LibriVoxBookRepository @Inject constructor(
             fetched to (fetched.size >= query.pageSize)
         } else {
             coroutineScope {
+                // The title query drives the page: it lands first, whatever
+                // the author query does.
                 val titleDeferred = async { fetch { api.getBooks(title = "^${query.query}", limit = query.pageSize, offset = query.page * query.pageSize) } }
                 // Author results only enrich the first page; deeper pagination is title-only
                 val authorDeferred = if (query.page == 0) {
@@ -129,28 +151,76 @@ class LibriVoxBookRepository @Inject constructor(
                     null
                 }
                 val titleBooks = titleDeferred.await()
-                val authorBooks = authorDeferred?.await().orEmpty()
+                // Review: the author query has been seen taking 13s+ while the
+                // title query finished - letting it run unbounded pushed the
+                // whole source past the federation's per-source timeout, and
+                // the page was dropped entirely. The author enrichment gets
+                // the remaining REPOSITORY budget minus a margin; when it
+                // does not land in time it is dropped and the page is marked
+                // PARTIAL (the title books still show - that is why the page
+                // keeps fullPage from the raw title page, F5.0).
+                val authorBooks = if (authorDeferred != null) {
+                    // B2: the budget derives from the CALLER's deadline (the
+                    // federation passes sourceTimeoutMs through
+                    // SearchQuery.deadlineAt - streaming 30s, search 8s), so
+                    // the title-only partial page is reachable under BOTH
+                    // budgets. Without a deadline (direct JVM tests) the
+                    // injected seam applies. Review N3: the wait is CAPPED at
+                    // the deadline - never past it, even with the MIN floor.
+                    val budgetDeadline = query.deadlineAt
+                        ?: (searchStartedAt + authorEnrichmentBudgetMs)
+                    val wait = (budgetDeadline -
+                        System.currentTimeMillis() - AUTHOR_ENRICHMENT_MARGIN_MS)
+                        .coerceAtLeast(MIN_AUTHOR_WAIT_MS)
+                        .coerceAtMost(
+                            (query.deadlineAt ?: (searchStartedAt + authorEnrichmentBudgetMs)) -
+                                System.currentTimeMillis(),
+                        )
+                    val landed = withTimeoutOrNull(wait) {
+                        authorDeferred.await()
+                    }
+                    if (landed == null) {
+                        // Review A1: withTimeoutOrNull only stops the WAIT -
+                        // the async author child keeps running and the outer
+                        // coroutineScope waits for IT. Cancel the call so the
+                        // search returns at the budget (the Retrofit suspend
+                        // call cancels the OkHttp call).
+                        authorDeferred.cancel()
+                        partial = true
+                        emptyList()
+                    } else {
+                        landed
+                    }
+                } else {
+                    emptyList()
+                }
                 // fullPage is the RAW title page's fullness (review remediation
                 // F5.0/F6.3 direction): the merged page shrinks on dedupe.
                 (titleBooks + authorBooks).distinctBy { it.id } to (titleBooks.size >= query.pageSize)
             }
         }
 
-        searchCacheDao.upsert(
-            SearchCacheEntity(
-                key = cacheKey,
-                source = query.source.name,
-                query = query.query,
-                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
-                    json, books, fullPage,
-                    if (fullPage) (query.page + 1).toString() else null,
+        // Review A2: a PARTIAL page (the author enrichment was dropped) is
+        // never cached - the envelope would serve the incomplete page as a
+        // complete cache hit for the TTL. The next search re-fetches.
+        if (!partial) {
+            searchCacheDao.upsert(
+                SearchCacheEntity(
+                    key = cacheKey,
+                    source = query.source.name,
+                    query = query.query,
+                    resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                        json, books, fullPage,
+                        if (fullPage) (query.page + 1).toString() else null,
+                    ),
+                    cachedAt = System.currentTimeMillis(),
                 ),
-                cachedAt = System.currentTimeMillis(),
             )
-        )
+        }
         return SourcePage(
             books = books.filtered(query.languageOverride),
             fullPage = fullPage,
+            partial = partial,
             nextCursor = if (fullPage) (query.page + 1).toString() else null,
         )
     }
@@ -289,6 +359,17 @@ class LibriVoxBookRepository @Inject constructor(
 
     private companion object {
         const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (plan Task 2.3)
+
+        /**
+         * Review round B2: with streaming a slow source no longer holds the
+         * others, so the LibriVox budget follows ITS source budget (30s)
+         * minus the 1s margin: the author query gets the remaining slice
+         * after the title landed. A dropped author enrichment marks the
+         * page PARTIAL; the title books keep showing.
+         */
+        const val AUTHOR_ENRICHMENT_BUDGET_MS = 29_000L
+        const val AUTHOR_ENRICHMENT_MARGIN_MS = 1_000L
+        const val MIN_AUTHOR_WAIT_MS = 500L
 
         /** Feed window scanned per browse page; the API rejects limits above 500. */
         const val NEW_RELEASES_WINDOW = 500

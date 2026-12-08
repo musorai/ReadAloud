@@ -118,13 +118,29 @@ class InternetArchiveBookRepository internal constructor(
         val term = query.query.trim().ifEmpty { null }
         val baseSort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList()
         return when (query.audioType) {
-            IaAudioType.ALL -> {
-                val (docs, numFound) = fetchDocsResult(
-                    InternetArchiveQuery.build(collections, term, langClause),
-                    query.page, query.pageSize, baseSort,
-                )
-                pageFrom(docs, numFound, query)
-            }
+            // F8-review user report: with a term, "All audio" orders TAGGED
+            // audiobook items first and everything else after - the exact
+            // tagged/rest split and pagination of AUDIOBOOKS (the split is an
+            // exact set difference, so no item repeats and none is lost at
+            // the boundary). Plain IA relevance put single-chapter uploads,
+            // foreign editions and news clips above the real LibriVox
+            // audiobooks on the first screen.
+            IaAudioType.ALL ->
+                if (term != null) {
+                    searchAudiobooksFirst(
+                        collections, term, langClause, query.page, query.pageSize,
+                        audioType = query.audioType,
+                    )
+                } else {
+                    // Browse (no term) keeps publicdate desc: the feed IS a
+                    // recency feed - tagged-first would reorder "recent"
+                    // into audiobook-first and change its meaning.
+                    val (docs, numFound) = fetchDocsResult(
+                        InternetArchiveQuery.build(collections, term, langClause),
+                        query.page, query.pageSize, baseSort,
+                    )
+                    pageFrom(docs, numFound, query)
+                }
 
             IaAudioType.PODCASTS -> {
                 val (docs, numFound) = fetchDocsResult(
@@ -140,7 +156,10 @@ class InternetArchiveBookRepository internal constructor(
             // 2026-12-06): the tagged/rest split is an exact set difference,
             // so the merged list never repeats an item.
             IaAudioType.AUDIOBOOKS ->
-                searchAudiobooksFirst(collections, term, langClause, query.page, query.pageSize)
+                searchAudiobooksFirst(
+                    collections, term, langClause, query.page, query.pageSize,
+                    audioType = query.audioType,
+                )
         }
     }
 
@@ -185,47 +204,53 @@ class InternetArchiveBookRepository internal constructor(
         langClause: String?,
         page: Int,
         pageSize: Int,
+        audioType: org.readaloud.app.domain.model.IaAudioType,
     ): SourcePage {
         val offset = page * pageSize
-        val cacheKey = term.orEmpty() + "|" + langClause
+        // Review A6: the modes' REST indices differ (AUDIOBOOKS also excludes
+        // podcasts), so the tagged-count cache key includes the mode and the
+        // two modes can never share counts.
+        val cacheKey = "${audioType.name}|$term|$langClause"
         val taggedClause = listOf(InternetArchiveQuery.audiobookTaggedClause())
-        // F5 review fix 18: a failed tagged-count probe no longer silently
-        // drops the page to rest-only - the page reports itself PARTIAL.
         var taggedCountFailed = false
-        val taggedTotal = catching {
-            val cached = taggedCountCache?.takeIf { it.first == cacheKey }?.second
-            if (cached != null) {
-                cached
-            } else {
-                api.advancedSearch(
-                    query = InternetArchiveQuery.buildWithExtras(
-                        collections, term, langClause, taggedClause,
-                    ),
-                    fields = SEARCH_FIELDS,
-                    rows = 1,
-                    page = 1,
-                ).response.numFound.also { taggedCountCache = cacheKey to it }
-            }
-        }.getOrElse {
-            taggedCountFailed = true
-            0
+        val taggedQuery = InternetArchiveQuery.buildWithExtras(
+            collections, term, langClause, taggedClause,
+        )
+        // Review A5: the separate rows=1 count probe is gone. On a cache
+        // miss the TAGGED PAGE is fetched first and its numFound IS the
+        // tagged total - one request instead of two. On a hit only the
+        // window is fetched.
+        val cachedTotal = taggedCountCache?.takeIf { it.first == cacheKey }?.second
+        var taggedTotal = cachedTotal ?: 0
+        var taggedDocs: List<org.readaloud.app.data.remote.internetarchive.dto.IADoc> = emptyList()
+        if (cachedTotal == null) {
+            catching {
+                fetchDocsResult(taggedQuery, page, pageSize, emptyList())
+            }.fold(
+                onSuccess = { (docs, total) ->
+                    taggedDocs = docs
+                    taggedTotal = total
+                    taggedCountCache = cacheKey to total
+                },
+                onFailure = { taggedCountFailed = true },
+            )
         }
 
         val taggedTo = minOf(offset + pageSize, taggedTotal)
         val taggedBooks = if (taggedTo > offset) {
-            // Failures propagate (review remediation F5.0): a broken fetch is
-            // a failed page, never a silently shorter one.
-            fetchDocsResult(
-                InternetArchiveQuery.buildWithExtras(
-                    collections, term, langClause, taggedClause,
-                ),
-                page, pageSize, emptyList(),
-            ).first
-                .take(taggedTo - offset)
-                .map { it.toBook() }
+            if (cachedTotal != null) {
+                // Cache hit: the total came from the cache - fetch the window.
+                fetchDocsResult(
+                    taggedQuery, page, pageSize, emptyList(),
+                ).first
+            } else {
+                taggedDocs
+            }
         } else {
             emptyList()
         }
+            .take((taggedTo - offset).coerceAtLeast(0))
+            .map { it.toBook() }
 
         val need = pageSize - taggedBooks.size
         if (need <= 0) {
@@ -248,7 +273,7 @@ class InternetArchiveBookRepository internal constructor(
         // AND page k+1 are fetched and the window sliced out - never rows
         // beyond the page size. Failures propagate (F5.0).
         val restQuery = InternetArchiveQuery.buildWithExtras(
-            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
+            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(audioType),
         )
         val (firstDocs, restTotal) = fetchDocsResult(
             restQuery,

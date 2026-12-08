@@ -118,6 +118,23 @@ class LibriVoxBookRepositoryTest {
             networkMonitor = monitor,
             json = json,
             settingsRepository = settings,
+            authorEnrichmentBudgetMs = 12_000L,
+        )
+    }
+
+    /** Production wiring with an injectable author-enrichment budget. */
+    private fun makeRepository(api: LibriVoxApi, authorBudgetMs: Long): LibriVoxBookRepository {
+        val json = Json { ignoreUnknownKeys = true }
+        return LibriVoxBookRepository(
+            api = api,
+            bookDao = FakeBookDao(),
+            chapterDao = FakeChapterDao(),
+            bookCache = FakeBookCache(FakeBookDao(), FakeChapterDao()),
+            searchCacheDao = cacheDao,
+            networkMonitor = monitor,
+            json = json,
+            settingsRepository = settings,
+            authorEnrichmentBudgetMs = authorBudgetMs,
         )
     }
 
@@ -268,5 +285,154 @@ class LibriVoxBookRepositoryTest {
         assertTrue(cached.fromCache)
         assertEquals(listOf("first-1"), cached.books.map { it.id })
         assertEquals(listOf("first-1", "first-2"), cached.windowIds)
+
+    }
+
+    // --- Review: a slow author query degrades the page to PARTIAL ---
+
+    /** Fake API: the title query lands at once; the author query hangs. */
+    private class SlowAuthorApi : LibriVoxApi {
+        var authorCalls = 0
+        var authorCancelled = false
+        override suspend fun getBooks(
+            title: String?, author: String?, genre: String?, id: String?,
+            format: String, extended: Int, coverart: Int, limit: Int,
+            offset: Int, sort_order: String?,
+        ): org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed {
+            if (author != null) {
+                authorCalls++
+                try {
+                    kotlinx.coroutines.delay(60_000)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    authorCancelled = true
+                    throw e
+                }
+            }
+            return org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed(
+                books = listOf(
+                    org.readaloud.app.data.remote.librivox.dto.LibriVoxBookDto(
+                        id = "t1", title = "Title Book", language = "English",
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun aSlowAuthorQueryIsCancelledAtTheBudgetAndMarksThePagePartial() = runTest {
+        // Review A1: withTimeoutOrNull only stops the WAIT - the async author
+        // child must be CANCELLED explicitly, or coroutineScope keeps the
+        // whole search alive until the author call ends (a 30s stall). With
+        // virtual time the search returns AT the budget (~1s), not at the
+        // author's 60s stall.
+        cacheDao.cache.clear()
+        val fakeApi = SlowAuthorApi()
+        val slowRepo = makeRepository(fakeApi, authorBudgetMs = 2_000L)
+        val started = testScheduler.currentTime
+        val page = slowRepo.search(
+            SearchQuery(query = "copperfield", source = BookSource.LIBRIVOX, pageSize = 2),
+        )
+        val elapsed = testScheduler.currentTime - started
+        assertTrue("returned at ~the budget, took ${elapsed}ms virtual", elapsed in 900..2_500)
+        assertTrue("the page is PARTIAL", page.partial)
+        assertTrue("the title books kept showing", page.books.isNotEmpty())
+        assertEquals(1, fakeApi.authorCalls)
+        assertTrue("the author child was cancelled", fakeApi.authorCancelled)
+    }
+
+    @Test
+    fun anAuthorQueryThatLandsKeepsThePageComplete() = runTest {
+        // Both queries answer quickly: the page is complete, not partial.
+        val page = search()
+        assertFalse(page.partial)
+        assertEquals(2, page.books.size)
+    }
+
+    // --- Review B2: the author budget derives from SearchQuery.deadlineAt ---
+
+    /** Fake API with per-call delays: title lands after [titleDelay], the
+     *  author query hangs for 60s. Virtual time under runTest. */
+    private class ScriptedApi(
+        private val titleDelayMs: Long,
+        private val authorDelayMs: Long = 60_000L,
+    ) : LibriVoxApi {
+        var authorCancelled = false
+        override suspend fun getBooks(
+            title: String?, author: String?, genre: String?, id: String?,
+            format: String, extended: Int, coverart: Int, limit: Int,
+            offset: Int, sort_order: String?,
+        ): org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed {
+            val isAuthor = author != null
+            kotlinx.coroutines.delay(if (isAuthor) authorDelayMs else titleDelayMs)
+            return org.readaloud.app.data.remote.librivox.dto.LibriVoxFeed(
+                books = listOf(
+                    org.readaloud.app.data.remote.librivox.dto.LibriVoxBookDto(
+                        id = if (isAuthor) "by-author" else "by-title",
+                        title = "T", language = "English",
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun theAuthorBudgetDerivesFromTheDeadlineAndDropsLateEnrichment() = runTest {
+        // B2: search() gives LibriVox an 8s deadline. The title lands at 7s;
+        // the author enrichment's wait ends a margin before the deadline, so
+        // the page returns BEFORE 8s as PARTIAL (title books only).
+        val api = ScriptedApi(titleDelayMs = 7_000)
+        val repo = makeRepository(api, authorBudgetMs = 60_000L)
+        val page = repo.search(
+            SearchQuery(
+                query = "deadline",
+                source = BookSource.LIBRIVOX,
+                pageSize = 2,
+                deadlineAt = testScheduler.currentTime + 8_000L,
+            ),
+        )
+        assertTrue("the late author enrichment is dropped", page.partial)
+        assertEquals(listOf("by-title"), page.books.map { it.id })
+        assertTrue("the page lands inside the deadline", testScheduler.currentTime <= 8_000L)
+    }
+
+    @Test
+    fun aFastTitleAndFastAuthorStayCompleteUnderTheDeadline() = runTest {
+        val api = ScriptedApi(titleDelayMs = 500, authorDelayMs = 500)
+        val repo = makeRepository(api, authorBudgetMs = 60_000L)
+        val page = repo.search(
+            SearchQuery(
+                query = "quick",
+                source = BookSource.LIBRIVOX,
+                pageSize = 2,
+                deadlineAt = System.currentTimeMillis() + 8_000L,
+            ),
+        )
+        assertFalse(page.partial)
+        assertEquals(
+            listOf("by-title", "by-author").sorted(),
+            page.books.map { it.id }.sorted(),
+        )
+    }
+
+    @Test
+    fun aTitleLandingInTheLast500MsStillReturnsAsPartial() = runTest {
+        // Review N3: the author wait is CAPPED at the deadline - the title
+        // landing in the deadline's last stretch still returns its books
+        // (partial; the author wait never runs past the deadline, even with
+        // the MIN floor).
+        val api = ScriptedApi(titleDelayMs = 500, authorDelayMs = 60_000)
+        val repo = makeRepository(api, authorBudgetMs = 60_000L)
+        val deadline = System.currentTimeMillis() + 500L
+        val page = repo.search(
+            SearchQuery(
+                query = "late title",
+                source = BookSource.LIBRIVOX,
+                pageSize = 2,
+                deadlineAt = deadline,
+            ),
+        )
+        assertTrue("the title books still return", page.books.map { it.id } == listOf("by-title"))
+        assertTrue(page.partial)
     }
 }
+

@@ -59,9 +59,6 @@ internal fun FederatedBanner(
             it.status == SourceStatus.OFFLINE ||
             it.status == SourceStatus.RATE_LIMITED
     }
-    val rateLimited = state.outcomes.filter {
-        it.status == SourceStatus.RATE_LIMITED
-    }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
     if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
         !state.resultsCached && !state.resultsFromCache && !state.partialSources
@@ -107,6 +104,24 @@ internal fun FederatedBanner(
                 modifier = Modifier.testTag("${SearchTags.CACHE_NOTE}.online"),
             )
         }
+        if (!state.pageComplete) {
+            // B3 streaming + review round: the in-progress line stays up for
+            // the WHOLE page run - including the gap between the last source
+            // and the entity fan-out, when pendingSources is momentarily
+            // empty (neutral wording then).
+            val text = if (state.pendingSources.isEmpty()) {
+                stringResource(R.string.search_still_searching)
+            } else {
+                val pending = state.pendingSources.map { stringResource(sourceLabelRes(it)) }
+                stringResource(R.string.search_pending_sources, pending.joinToString(", "))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.pending"),
+            )
+        }
         if (state.partialSources) {
             // F5 review fix 8: a source's partial page says so.
             Text(
@@ -116,25 +131,30 @@ internal fun FederatedBanner(
                 modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.partial"),
             )
         }
-        if (rateLimited.isNotEmpty()) {
-            // Review round 2, major 3: rate-limited sources are named with the
-            // dedicated string (the banner's labels list them too).
-            Text(
-                text = stringResource(R.string.search_error_rate_limited),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.ratelimited"),
-            )
-        }
         if (failures.isNotEmpty()) {
-            val labels = failures.map { stringResource(sourceLabelRes(it.source)) }
+            // Review A4: EVERY status carries its own wording (timeout,
+            // unavailable, needs a connection, rate limiting) - one line per
+            // failing source, no duplicate rate-limiting block.
+            // Review B7: every outcome renders through
+            // sourceOutcomeNoteRes - RATE_LIMITED sources carry their own
+            // wording WITH the source name, once per source.
+            failures.forEach { failure ->
+                val label = stringResource(sourceLabelRes(failure.source))
+                Text(
+                    text = stringResource(sourceOutcomeNoteRes(failure.status), label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(
+                        "${SearchTags.COVERAGE_NOTE}.outcome.${failure.source.name}",
+                    ),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(
                         R.string.discover_partial,
                         state.outcomes.count { it.status == SourceStatus.OK },
                         state.outcomes.size,
-                        labels.joinToString(", "),
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
@@ -151,4 +171,12 @@ internal fun FederatedBanner(
             }
         }
     }
+}
+
+/** Review A4: the per-source outcome wording for EVERY status. */
+internal fun sourceOutcomeNoteRes(status: SourceStatus): Int = when (status) {
+    SourceStatus.TIMED_OUT -> R.string.source_timed_out_note
+    SourceStatus.RATE_LIMITED -> R.string.source_rate_limited_note
+    SourceStatus.OFFLINE -> R.string.source_needs_connection_note
+    else -> R.string.source_unavailable_note
 }

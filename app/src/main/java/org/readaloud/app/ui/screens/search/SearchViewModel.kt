@@ -73,6 +73,14 @@ class SearchViewModel @Inject constructor(
     private var sourceCursors: Map<BookSource, String> = emptyMap()
 
     /**
+     * B3 generation guard: bumped by every retirePagination (new query,
+     * facet change, close). A stream collection started under generation N
+     * drops any emission that arrives after N changed - no stale emission
+     * lands even if cancellation is slow.
+     */
+    private var discoveryGeneration = 0L
+
+    /**
      * Review round 4, item 5: the query whose results are ON SCREEN. Every
      * append continues THIS query - never the text a debounce is still
      * holding - so a load-more fired during the 300ms window cannot fetch
@@ -520,6 +528,9 @@ class SearchViewModel @Inject constructor(
      * append the OLD landed query under the NEW facet.
      */
     private fun retirePagination() {
+        // B3: bump the generation - the in-flight stream collection drops
+        // every emission from before this bump (generation guard).
+        discoveryGeneration++
         landedQuery = null
         sourceCursors = emptyMap()
         _uiState.update {
@@ -530,6 +541,7 @@ class SearchViewModel @Inject constructor(
                 isLoadingMore = false,
                 loadMoreBlocked = false,
                 appendError = null,
+                pendingSources = emptyList(),
             )
         }
     }
@@ -721,6 +733,7 @@ class SearchViewModel @Inject constructor(
                     resultsFromCache = false,
                     partialSources = false,
                     appendError = null,
+                    pageComplete = false,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
                     // F7.10 review: a fresh page-0 run owns the session - the
@@ -734,7 +747,7 @@ class SearchViewModel @Inject constructor(
             }
         }
         try {
-            val booksBefore = if (append) _uiState.value.books.size else 0
+            val booksBefore = if (append) _uiState.value.books else emptyList()
             // F7.2 (review round 3, major 5): the ViewModel owns the
             // per-source cursors - carried from the previous page and passed
             // back on this one; the repository keeps no session state.
@@ -742,68 +755,90 @@ class SearchViewModel @Inject constructor(
                 page = page,
                 cursors = if (append) sourceCursors else emptyMap(),
             )
-            session.execute(queryWithCursors, page)
-                .onSuccess { results ->
-                    _uiState.update { s ->
-                        val merged = if (append) {
-                            // F7.2: workKey dedupe ACROSS pages, then the
-                            // union is re-sorted under the active facet (each
-                            // page sorts only itself).
-                            mergeAppendedPage(s.books, results.books, query.sort)
-                        } else {
-                            results.books
-                        }
-                        val allFailed = results.allFailed && !append
-                        // Review round 5, MAJOR 2: an APPEND whose sources
-                        // ALL failed keeps the list (it is real), names the
-                        // failure in the footer, and offers a retry that
-                        // continues with the cursors already kept.
-                        val appendAllFailed = append && results.allFailed
-                        val failureStatuses = results.outcomes
-                            .filter {
-                                it.status != org.readaloud.app.domain.model.SourceStatus.OK &&
-                                    it.status != org.readaloud.app.domain.model.SourceStatus.UNSUPPORTED
-                            }
-                            .map { it.status }
-                            .toSet()
-                        s.copy(
-                            status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
-                            errorKind = if (allFailed) mapFailureKind(failureStatuses) else null,
-                            appendError = if (appendAllFailed) mapFailureKind(failureStatuses) else null,
-                            books = merged,
-                            // Append pages merge outcomes: a source whose books are
-                            // already on screen is never reported unavailable by a
-                            // later page's failure (mergePageOutcomes).
-                            outcomes = if (append) {
-                                mergePageOutcomes(s.outcomes, results.outcomes)
-                            } else {
-                                results.outcomes
-                            },
-                            scopeNote = results.scopeNote,
-                            coverageNote = results.coverageNote,
-                            // F7.4: entity groups ride page 0 only; an append
-                            // keeps the groups already on screen.
-                            entityResults = when {
-                                query.includeEntities && query.text.isNotBlank() && page == 0 ->
-                                    results.entityResults()
-                                append -> s.entityResults
-                                else -> null
-                            },
-                            localFacetCoverage = results.localFacetCoverage,
-                            resultsCached = results.cached,
-                            resultsFromCache = results.fromCache,
-                            partialSources = results.partialPages,
-                            // Review round 5, MAJOR 2: the failed append keeps
-                            // pagination usable through the footer retry.
-                            canLoadMore = if (appendAllFailed) true else results.hasMore,
-                            isLoadingMore = false,
-                        )
+            // B3 (owner decision): page 0 and appends STREAM per source.
+            // Generation guard: a new query, facet change or retirePagination
+            // bumps the generation and cancels this job - a stale emission
+            // landing anyway is dropped.
+            val generation = discoveryGeneration
+            session.searchStream(queryWithCursors).collect { results ->
+                if (generation != discoveryGeneration) return@collect
+                // B1 (review): the repository marks EXACTLY one emission
+                // complete - intermediate snapshots are never final even when
+                // their pendingSources happen to be empty.
+                val final = results.complete
+                // B3: an append's snapshots merge against the CURRENT list -
+                // each snapshot carries a per-source slice, so the union
+                // accumulates (and the two-identity dedupe collapses the
+                // overlap).
+                val currentBooks = if (append) _uiState.value.books else emptyList()
+                _uiState.update { s ->
+                    val merged = if (append) {
+                        mergeAppendedPage(currentBooks, results.books, query.sort)
+                    } else {
+                        results.books // page 0 snapshots REPLACE the list
                     }
-                    // F7.2 + review round 4, item 3: page 0 RESETS the
-                    // cursors; an append MERGES - a source missing from the
-                    // new continuations (it failed, timed out or was rate
-                    // limited on THIS page) keeps its PREVIOUS cursor and is
-                    // retried at its own next page, never at page 0.
+                    // Page-0 Error state: only on the FINAL emission. An
+                    // append's all-failed goes to the append footer instead
+                    // (appendError below), never to the page-level Error.
+                    val allFailed = results.allFailed && !append && final
+                    // Review round 5, MAJOR 2: an APPEND whose sources ALL
+                    // failed keeps the list, names the failure in the footer,
+                    // and offers a retry that continues with the cursors
+                    // already kept - evaluated on the FINAL emission only.
+                    val appendAllFailed = append && final && results.allFailed
+                    val failureStatuses = results.outcomes
+                        .filter {
+                            it.status != org.readaloud.app.domain.model.SourceStatus.OK &&
+                                it.status != org.readaloud.app.domain.model.SourceStatus.UNSUPPORTED
+                        }
+                        .map { it.status }
+                        .toSet()
+                    s.copy(
+                        // Page 0: the FIRST emission already shows the books
+                        // (B3 streaming); the Error state lands on the final
+                        // emission only.
+                        status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
+                        errorKind = if (allFailed) mapFailureKind(failureStatuses) else null,
+                        appendError = if (appendAllFailed) mapFailureKind(failureStatuses) else null,
+                        books = merged,
+                        outcomes = if (append) {
+                            mergePageOutcomes(s.outcomes, results.outcomes)
+                        } else {
+                            results.outcomes
+                        },
+                        scopeNote = results.scopeNote,
+                        coverageNote = results.coverageNote,
+                        entityResults = when {
+                            query.includeEntities && query.text.isNotBlank() && page == 0 && final ->
+                                results.entityResults()
+                            append -> s.entityResults
+                            else -> null
+                        },
+                        localFacetCoverage = results.localFacetCoverage,
+                        resultsCached = results.cached,
+                        resultsFromCache = results.fromCache,
+                        partialSources = results.partialPages,
+                        // B3: the in-progress line - sources still running.
+                        pendingSources = results.pendingSources,
+                        // Review round 6: the page is complete only on the
+                        // repository's one complete emission.
+                        pageComplete = results.complete,
+                        // Page 0: canLoadMore stays false until the final
+                        // emission (a load-more before that would restart
+                        // unfinished sources at page 0 and duplicate them).
+                        // A failed append keeps pagination usable through the
+                        // footer retry (round 5, MAJOR 2 + B3).
+                        canLoadMore = when {
+                            appendAllFailed -> true
+                            final -> results.hasMore
+                            else -> s.canLoadMore
+                        },
+                        isLoadingMore = if (final) false else append,
+                    )
+                }
+                if (final) {
+                    // Review round 4, item 3 + B3: cursors merge ONLY from the
+                    // final emission; a fresh page-0 run resets the map.
                     sourceCursors = if (append) {
                         sourceCursors + results.continuations
                     } else {
@@ -813,62 +848,75 @@ class SearchViewModel @Inject constructor(
                     // query - appends continue exactly it.
                     landedQuery = queryWithCursors
                     currentPage = page
-                    if (append && results.allFailed) {
-                        // Review round 5, MAJOR 2: the failed append's retry
-                        // lives in the footer - no empty-append accounting and
-                        // no auto-continue over a failure.
-                    } else if (append) {
-                        val added = _uiState.value.books.size - booksBefore
-                        emptyAppendRuns = if (added == 0) emptyAppendRuns + 1 else 0
-                        when {
-                            // B11 cap: the viewport observer never re-fires on
-                            // an unchanged list, so the ViewModel continues by
-                            // itself while under the cap; once hit, retire the
-                            // automatic offer behind a manual "Load more".
-                            emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS ->
-                                _uiState.update { it.copy(loadMoreBlocked = true) }
+                }
+                if (append && final) {
+                    val added = _uiState.value.books.size - booksBefore.size
+                    emptyAppendRuns = if (added == 0) emptyAppendRuns + 1 else 0
+                    when {
+                        // B11 cap: the auto-continue never runs over a failed
+                        // append (the footer owns that retry).
+                        results.allFailed -> Unit
+                        emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS ->
+                            _uiState.update { it.copy(loadMoreBlocked = true) }
 
-                            added == 0 && _uiState.value.canLoadMore ->
-                                continueQuery(query)
-                        }
+                        added == 0 && _uiState.value.canLoadMore ->
+                            continueQuery(query)
                     }
-                    // An already-expanded query refreshes its metadata-only
-                    // section with the fresh results; expansion itself is never
-                    // automatic, and only for the text it was expanded with
-                    // (F7.10 review). F7 re-check: the refresh goes through
-                    // [expansionJob] - cancel, then reassign - so an Expand
-                    // tapped while this page-0 load was in flight cannot race
-                    // the refresh; at most one expansion runs.
-                    if (!append &&
-                        _uiState.value.discoveryMode == DiscoveryMode.EXPANDED &&
-                        query.text.trim() == expandedText
-                    ) {
-                        // Capture before launch: the coroutine must not read a
-                        // `expandedText` that a later tap may already have
-                        // replaced - this refresh belongs to THIS query's text.
-                        val expectedText = expandedText
-                        expansionJob?.cancel()
-                        expansionJob = viewModelScope.launch {
-                            expansion.runExpansion(
-                                confirmedPrivateScope = false,
-                                expectedText = expectedText,
-                            )
-                        }
-                    }
-                }.onFailure { e ->
-                    _uiState.update {
-                        it.copy(
-                            status = SearchStatus.Error,
-                            errorKind = errorKindOf(e),
-                            isLoadingMore = false,
+                }
+                // An already-expanded query refreshes its metadata-only
+                // section with the fresh results; expansion itself is never
+                // automatic, and only for the text it was expanded with
+                // (F7.10 review). F7 re-check: the refresh goes through
+                // [expansionJob] - cancel, then reassign - so an Expand
+                // tapped while this page-0 load was in flight cannot race
+                // the refresh; at most one expansion runs.
+                if (!append &&
+                    final &&
+                    _uiState.value.discoveryMode == DiscoveryMode.EXPANDED &&
+                    query.text.trim() == expandedText
+                ) {
+                    // Capture before launch: the coroutine must not read a
+                    // `expandedText` that a later tap may already have
+                    // replaced - this refresh belongs to THIS query's text.
+                    val expectedText = expandedText
+                    expansionJob?.cancel()
+                    expansionJob = viewModelScope.launch {
+                        expansion.runExpansion(
+                            confirmedPrivateScope = false,
+                            expectedText = expectedText,
                         )
                     }
                 }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // F7.0 review: cancellation must not leave lane flags stuck - a
-            // cancelled search never writes Error (F7.11 row).
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                // A timeout is a failure, not the caller's cancellation.
+                _uiState.update {
+                    it.copy(
+                        status = SearchStatus.Error,
+                        errorKind = errorKindOf(e),
+                        isLoadingMore = false,
+                        pendingSources = emptyList(),
+                    )
+                }
+                return
+            }
+            // Cancellation must not leave lane flags stuck - a cancelled
+            // search never writes Error (F7.0/F7.11 rows).
             _uiState.update { it.copy(isLoadingMore = false, expandedLoading = false) }
             throw e
+        } catch (t: Throwable) {
+            // Review B5: the broad catch is back - a Room SQLiteException in
+            // applyLocalFacets (or any infra failure) must not crash the app.
+            // pendingSources clears so the "Still searching" line cannot stick.
+            _uiState.update {
+                it.copy(
+                    status = SearchStatus.Error,
+                    errorKind = errorKindOf(t),
+                    isLoadingMore = false,
+                    pendingSources = emptyList(),
+                )
+            }
         }
     }
 

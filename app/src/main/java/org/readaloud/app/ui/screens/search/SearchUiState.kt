@@ -66,6 +66,12 @@ data class SearchUiState(
      * "Load more" retry that continues with the cursors already kept.
      */
     val appendError: SearchErrorKind? = null,
+    /** B3 streaming: sources still being searched while this snapshot shows. */
+    val pendingSources: List<BookSource> = emptyList(),
+    /** Review round 6: false while the page is INCOMPLETE - gates the empty
+     *  state, the Expand prompt and the spinner even when pendingSources is
+     *  momentarily empty (between the last source and the entity fan-out). */
+    val pageComplete: Boolean = true,
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,

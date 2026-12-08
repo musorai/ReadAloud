@@ -559,4 +559,45 @@ class KnigavuheBookRepositoryTest {
 
     private fun syntheticSearchPage(cards: List<String>): String =
         """<html><body><div id="books_list">${cards.joinToString("")}</div></body></html>"""
+
+    // --- Review round: the margin-adjusted deadline (partial wins over TIMED_OUT) ---
+
+    @Test
+    fun aValidationStillRunningNearTheDeadlineReturnsValidatedBooksAsPartial() {
+        // Review N1 (end-to-end through deadlineAt): the federation passes a
+        // deadline that ends 1s BEFORE the outer source timeout. A validation
+        // batch still running at that instant is CUT by its own deadline -
+        // the validated books return as a PARTIAL page, never a TIMED_OUT
+        // with no books.
+        val playable = fixture("book_most_trolley.html")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/search/") -> MockResponse()
+                        .setBody(
+                            syntheticSearchPage(
+                                listOf(
+                                    card("quick1", "Quick One", stats = true),
+                                    card("stall1", "Stalled One", stats = true),
+                                ),
+                            ),
+                        )
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    // quick1 validates at once; stall1 stalls past the deadline.
+                    path.contains("quick1") -> MockResponse().setBody(playable)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    else -> MockResponse().setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody(playable)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val page = search("near deadline", deadlineAt = System.currentTimeMillis() + 700)
+        assertEquals("the validation that landed inside the deadline is kept", listOf("quick1"), page.books.map { it.id })
+        assertTrue("the stalled candidate is reported as a gap", page.partial)
+        assertFalse(page.fromCache)
+    }
 }
+

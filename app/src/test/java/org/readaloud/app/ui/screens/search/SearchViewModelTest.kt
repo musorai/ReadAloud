@@ -20,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -219,6 +220,43 @@ class SearchViewModelTest {
         }
 
         override suspend fun enabledSources(): List<BookSource> = listOf(BookSource.LIBRIVOX)
+
+        /**
+         * B4: scripted per-source streaming. When [streamScript] is queued,
+         * searchStream emits EXACTLY those snapshots (with their
+         * pendingSources) and never touches search(); otherwise the single-
+         * source scope emits search()'s result as one final emission.
+         */
+        val streamScript = ArrayDeque<DiscoveryResults>()
+        private var midStreamGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+        /** Parks the stream after the NEXT emission until opened. */
+        fun holdAfterNextEmission() {
+            midStreamGate = kotlinx.coroutines.CompletableDeferred()
+        }
+
+        fun releaseStream() {
+            midStreamGate?.complete(Unit)
+            midStreamGate = null
+        }
+
+        override fun searchStream(query: DiscoveryQuery): Flow<DiscoveryResults> =
+            kotlinx.coroutines.flow.flow {
+                if (streamScript.isNotEmpty()) {
+                    while (streamScript.isNotEmpty()) {
+                        val emission = streamScript.removeFirst()
+                        // B1: the LAST scripted emission is the complete one
+                        // (mirrors the real repository's exactly-one-complete
+                        // emission contract).
+                        val out = if (streamScript.isEmpty()) emission.copy(complete = true) else emission
+                        emit(out)
+                        midStreamGate?.let { it.await() }
+                    }
+                    return@flow
+                }
+                val result = search(query) // consumes the queue + hang/gate hooks
+                emit(result.copy(complete = true))
+            }
     }
 
     private class FakeExpandedDiscoveryRepository : ExpandedDiscoveryRepository {
@@ -300,9 +338,12 @@ class SearchViewModelTest {
 
     private lateinit var viewModel: SearchViewModel
 
-    private fun book(id: String) = Book(
+    private fun book(
+        id: String,
+        source: BookSource = BookSource.LIBRIVOX,
+    ) = Book(
         id = id,
-        source = BookSource.LIBRIVOX,
+        source = source,
         title = "Book $id",
         author = "Author",
     )
@@ -643,6 +684,356 @@ class SearchViewModelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
         assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
+    }
+
+    @Test
+    fun aTimedOutOutcomeCarriesTheTimeoutWording() = runTest {
+        // Review: a TIMED_OUT source surfaces the "did not respond in time"
+        // wording (sourceOutcomeNoteRes), never the "unavailable" one - and
+        // the outcome itself rides the uiState to the screen.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.TIMED_OUT,
+                        "did not respond in time",
+                    ),
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("slow source")
+        testScheduler.advanceUntilIdle()
+        val outcome = viewModel.uiState.value.outcomes.firstOrNull {
+            it.status == org.readaloud.app.domain.model.SourceStatus.TIMED_OUT
+        }
+        assertTrue("the TIMED_OUT outcome reaches the ui state", outcome != null)
+        assertEquals(
+            "did not respond in time",
+            outcome!!.detail,
+        )
+        assertEquals(
+            "the note wording for TIMED_OUT is the timeout string",
+            R.string.source_timed_out_note,
+            sourceOutcomeNoteRes(org.readaloud.app.domain.model.SourceStatus.TIMED_OUT),
+        )
+        assertEquals(
+            "the wording for everything else is the unavailable string",
+            R.string.source_unavailable_note,
+            sourceOutcomeNoteRes(org.readaloud.app.domain.model.SourceStatus.FAILED),
+        )
+    }
+
+    // --- B4 streaming tests ---
+
+    private fun streamSnapshot(
+        books: List<Book>,
+        pending: List<BookSource>,
+        outcomes: List<org.readaloud.app.domain.model.SourceOutcome> = emptyList(),
+        allFailed: Boolean = false,
+    ): DiscoveryResults {
+        val results = DiscoveryResults(
+            books = books,
+            outcomes = outcomes,
+            pendingSources = pending,
+        )
+        return if (allFailed) {
+            results.copy(
+                outcomes = outcomes.ifEmpty {
+                    listOf(
+                        org.readaloud.app.domain.model.SourceOutcome(
+                            BookSource.LIBRIVOX, org.readaloud.app.domain.model.SourceStatus.FAILED, "boom",
+                        ),
+                    )
+                },
+            )
+        } else {
+            results
+        }
+    }
+
+    @Test
+    fun aFastSourceStreamsBeforeTheSlowSourceFinishes() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        viewModel.onQueryChanged("stream") // retires + cancels init; debounce queued
+        // Snapshot 1: LIBRIVOX done, IA still pending. Snapshot 2: final.
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("fast")),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+            ),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("fast"), book("slow", source = BookSource.INTERNET_ARCHIVE)),
+                pending = emptyList(),
+            ),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        viewModel.onQueryChanged("stream")
+        testScheduler.advanceUntilIdle()
+        // After snapshot 1: the fast books show, the in-progress line names IA.
+        assertEquals(listOf("fast"), viewModel.uiState.value.books.map { it.id })
+        assertEquals(
+            listOf(BookSource.INTERNET_ARCHIVE),
+            viewModel.uiState.value.pendingSources,
+        )
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        // Release: the final emission adds the slow source's books.
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            listOf("LIBRIVOX:fast", "INTERNET_ARCHIVE:slow"),
+            viewModel.uiState.value.books.map { "${it.source.name}:${it.id}" },
+        )
+        assertTrue(viewModel.uiState.value.pendingSources.isEmpty())
+    }
+
+    @Test
+    fun canLoadMoreAndCursorsArriveOnlyWithTheFinalEmission() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        viewModel.onQueryChanged("cursors") // retires + cancels init; debounce queued
+        // Snapshot 1 carries a continuation (page 0) - it must NOT become the
+        // landed cursor state until the stream ends.
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("p0")),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+            ).copy(
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "7"),
+            ),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("p0")),
+                pending = emptyList(),
+            ).copy(
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        viewModel.onQueryChanged("cursors")
+        testScheduler.advanceUntilIdle()
+        assertFalse("canLoadMore stays false mid-stream", viewModel.uiState.value.canLoadMore)
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // The load-more query carries the FINAL emission's cursor (3), not the
+        // mid-stream one (7).
+        assertEquals(
+            mapOf(BookSource.LIBRIVOX to "3"),
+            discoveryRepository.searchCalls.last().cursors,
+        )
+    }
+
+    @Test
+    fun anAppendStreamsAndDeduplicatesAgainstTheExistingList() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(
+                    book("keep1"),
+                    Book(
+                        id = "dup", source = BookSource.LIBRIVOX, title = "Dup",
+                        author = "A", workKey = "WK",
+                    ),
+                ),
+                hasMore = true,
+            ),
+        )
+        viewModel.onQueryChanged("append")
+        testScheduler.advanceUntilIdle()
+        // Snapshot 1 of the append: a book already on screen (same workKey) +
+        // a new one; pending non-empty. (Page 0 already settled above, so the
+        // script is consumed by the append's stream only.)
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(
+                    Book(
+                        id = "dup", source = BookSource.LIBRIVOX, title = "Dup",
+                        author = "A", workKey = "WK",
+                    ),
+                    book("new1"),
+                ),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+            ),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("new2")),
+                pending = emptyList(),
+            ),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Mid-stream: the duplicate workKey never shows twice.
+        assertEquals(
+            listOf("keep1", "dup", "new1"),
+            viewModel.uiState.value.books.map { it.id },
+        )
+        // Release: the final snapshot adds new2, dedupes keep1/dup.
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            listOf("keep1", "dup", "new1", "new2"),
+            viewModel.uiState.value.books.map { it.id },
+        )
+    }
+
+    @Test
+    fun aNewQueryCancelsTheOldStreamAndNoStaleEmissionLands() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        viewModel.onQueryChanged("old query") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("stale")),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+            ),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("stale"), viewModel.uiState.value.books.map { it.id })
+
+        // A new query: retires the session (generation bump + cancel) and
+        // drops every emission of the old stream.
+        viewModel.onQueryChanged("new query")
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertEquals("new query", discoveryRepository.searchCalls.last().text)
+        assertTrue(
+            "no stale emission landed",
+            viewModel.uiState.value.books.none { it.id == "stale" },
+        )
+    }
+
+    @Test
+    fun theInProgressLineShowsAndClears() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        viewModel.onQueryChanged("pending line") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("p1")),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+            ),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = emptyList(), pending = emptyList()),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertEquals(
+            listOf(BookSource.INTERNET_ARCHIVE),
+            viewModel.uiState.value.pendingSources,
+        )
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.pendingSources.isEmpty())
+    }
+
+    @Test
+    fun theAllFailedErrorAppearsOnlyAtTheFinalEmission() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // let the init browse feed settle first
+        viewModel.onQueryChanged("all fail") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = listOf(book("survivor")),
+                pending = listOf(BookSource.INTERNET_ARCHIVE),
+                allFailed = true, // LIBRIVOX failed; IA still pending
+            ),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(
+                books = emptyList(),
+                pending = emptyList(),
+                allFailed = true,
+            ),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertNull("mid-stream failures are not yet the final verdict", viewModel.uiState.value.errorKind)
+        assertEquals(listOf("survivor"), viewModel.uiState.value.books.map { it.id })
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
+        assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
+    }
+
+    @Test
+    fun incompleteEmptySnapshotsNeverEnableLoadMoreUntilTheCompleteEmission() = runTest {
+        // Review B1: the repository emits pending-empty-but-INCOMPLETE
+        // snapshots (the last source's own snapshot precedes the entity
+        // fan-out), then exactly ONE complete emission. The ViewModel keys
+        // ALL final-only logic on `complete`: canLoadMore stays false and
+        // landed cursors are not set until it lands.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles first
+        viewModel.onQueryChanged("shape") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = listOf(book("s1")), pending = emptyList())
+                .copy(hasMore = true, complete = false),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = listOf(book("s1")), pending = emptyList())
+                .copy(hasMore = true, complete = true),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertFalse("incomplete snapshot: no load-more offer", viewModel.uiState.value.canLoadMore)
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertTrue("the complete emission enables load-more", viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // The load-more query carries the page (1) - cursors were landed by
+        // the COMPLETE emission only.
+        assertEquals(1, discoveryRepository.searchCalls.last().page)
+    }
+
+    @Test
+    fun anEmptyIncompleteSnapshotKeepsTheLoadingShape() = runTest {
+        // Review B4: an empty INCOMPLETE snapshot keeps the loading shape -
+        // no "No results", no load-more offer; the screen shows the spinner
+        // and the "Still searching" line carries the state.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles first
+        viewModel.onQueryChanged("empty stream") // retires + cancels init; debounce queued
+        // The gap-window snapshot: EMPTY books, pendingSources momentarily
+        // EMPTY (between the last source and the entity fan-out) but the page
+        // INCOMPLETE - the real shape the review flagged. The trailing
+        // emission is the complete one.
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = emptyList(), pending = emptyList())
+                .copy(complete = false),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = emptyList(), pending = emptyList())
+                .copy(complete = true),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.books.isEmpty())
+        assertFalse("the incomplete page is not complete", viewModel.uiState.value.pageComplete)
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        // The complete emission: the empty state becomes eligible.
+        assertTrue(viewModel.uiState.value.pageComplete)
+        assertTrue(viewModel.uiState.value.pendingSources.isEmpty())
+        assertFalse(viewModel.uiState.value.canLoadMore)
     }
 
     // --- H16/F7.11: a cancelled search never writes Error ---

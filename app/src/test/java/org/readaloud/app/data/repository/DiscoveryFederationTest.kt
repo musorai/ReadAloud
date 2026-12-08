@@ -3,6 +3,8 @@ package org.readaloud.app.data.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,21 +57,28 @@ class DiscoveryFederationTest {
         private val searchCallIndex = mutableMapOf<BookSource, Int>()
         /** Review round 2, major 5: scripted per-source pages consumed in call order. */
         var searchScript: Map<BookSource, List<org.readaloud.app.domain.model.SourcePage>> = emptyMap()
+        /** Review: sources whose search suspends forever (drives TIMED_OUT). */
+        var hangSources: Set<BookSource> = emptySet()
+        /** Review A7: per-source virtual delay (ms) before the answer. */
+        var delaySources: Map<BookSource, Long> = emptyMap()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
+            delaySources[query.source]?.let { kotlinx.coroutines.delay(it) }
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             if (query.source in rateLimitedSources) {
                 throw org.readaloud.app.data.remote.RateLimitException(retryAfterSeconds = 12)
             }
+            if (query.source in hangSources) {
+                awaitCancellation()
+            }
             val script = searchScript[query.source]
+            searchCalls.add(query)
             if (script != null) {
                 val index = searchCallIndex.getOrDefault(query.source, 0)
                 searchCallIndex[query.source] = index + 1
-                searchCalls.add(query)
                 return script[index]
             }
-            searchCalls.add(query)
             val books = searchResults[query.source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
@@ -418,6 +427,133 @@ class DiscoveryFederationTest {
             .groupBy({ it.source }, { it.page })
         assertEquals(setOf(0, 5), pagesBySource[BookSource.KNIGAVUHE]?.toSet())
         assertEquals(setOf(0, 1), pagesBySource[BookSource.LIBRIVOX]?.toSet())
+    }
+
+    @Test
+    fun eachSourceRunsOnItsOwnBudgetWithVirtualTime() = runTest {
+        // Review A7/B2: LibriVox answers at virtual 10s - INSIDE its
+        // streaming budget - while IA (default 8s budget) times out at the
+        // same moment. One global budget would have dropped LibriVox's
+        // answer.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE")),
+        )
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv1", BookSource.LIBRIVOX)),
+        )
+        books.delaySources = mapOf(BookSource.LIBRIVOX to 10_000L)
+        books.hangSources = setOf(BookSource.INTERNET_ARCHIVE)
+        // searchStream (the Discover screen): LibriVox's 30s budget admits the
+        // 10s answer; IA's default 8s budget times it out at the same moment.
+        val results = discovery.searchStream(DiscoveryQuery(text = "t")).toList()
+        assertEquals(
+            SourceStatus.TIMED_OUT,
+            results.last().outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }.status,
+        )
+        assertEquals(
+            SourceStatus.OK,
+            results.last().outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        assertEquals(listOf("lv1"), results.last().books.map { it.id })
+    }
+
+    @Test
+    fun searchStreamEmitsInCompletionOrderAndFinalEqualsSearch() = runTest {
+        // B4: per-source snapshots in completion order (LIBRIVOX fast, IA
+        // delayed via virtual time); the FINAL emission equals search().
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE")),
+        )
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv1", BookSource.LIBRIVOX)),
+            BookSource.INTERNET_ARCHIVE to listOf(book("ia1", BookSource.INTERNET_ARCHIVE)),
+        )
+        books.delaySources = mapOf(BookSource.INTERNET_ARCHIVE to 5_000L)
+        // includeEntities off: the entity fan-out is not a stream participant
+        // in this test (its snapshot would add a fourth emission).
+        val query = DiscoveryQuery(text = "t", includeEntities = false)
+        val emissions: List<org.readaloud.app.domain.model.DiscoveryResults> =
+            discovery.searchStream(query).toList()
+        assertEquals("one snapshot per completed source + final", 3, emissions.size)
+        // Snapshot 1: LIBRIVOX only; IA still pending.
+        assertEquals(listOf("lv1"), emissions[0].books.map { it.id })
+        assertEquals(listOf(BookSource.INTERNET_ARCHIVE), emissions[0].pendingSources)
+        // Snapshot 2: both done (scoped order: LibriVox first).
+        assertEquals(listOf("lv1", "ia1"), emissions[1].books.map { it.id })
+        assertTrue(emissions[1].pendingSources.isEmpty())
+        // Review B1: exactly ONE complete emission per stream - the FINAL
+        // one; intermediate snapshots are complete = false.
+        assertTrue(emissions[0].let { !it.complete })
+        assertTrue(emissions[1].let { !it.complete })
+        assertTrue(emissions[2].complete)
+        // Final emission == search() for the SAME query: outcomes,
+        // continuations, hasMore and the notes all match.
+        val nonStream = discovery.search(query)
+        assertEquals(nonStream.books, emissions[2].books)
+        assertEquals(
+            nonStream.outcomes,
+            emissions[2].outcomes,
+        )
+        assertEquals(nonStream.continuations, emissions[2].continuations)
+        assertEquals(nonStream.hasMore, emissions[2].hasMore)
+        assertEquals(
+            nonStream.outcomes.map { it.detail },
+            emissions[2].outcomes.map { it.detail },
+        )
+        assertTrue(emissions[2].pendingSources.isEmpty())
+        assertTrue(emissions[2].complete)
+    }
+
+    @Test
+    fun searchKeepsTheShortLibriVoxBudgetWhileStreamingUsesTheLongOne() = runTest {
+        // Review B2: LibriVox answering at virtual 20s is TIMED_OUT under
+        // search()'s 8s budget, but its books arrive through the STREAM
+        // (30s budget).
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX")),
+        )
+        books.delaySources = mapOf(BookSource.LIBRIVOX to 20_000L)
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv-slow", BookSource.LIBRIVOX)),
+        )
+        val searchResults = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(
+            SourceStatus.TIMED_OUT,
+            searchResults.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        val streamed = discovery.searchStream(DiscoveryQuery(text = "t")).toList()
+        val finalEmission = streamed.last()
+        assertEquals(
+            SourceStatus.OK,
+            finalEmission.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        assertEquals(listOf("lv-slow"), finalEmission.books.map { it.id })
+    }
+
+    @Test
+    fun aSlowSourceIsReportedAsTimedOutWithTheTimeoutWording() = runTest {
+        // Review round: a source whose page does not land within ITS budget
+        // (LibriVox: 15s, raised from 8s) is TIMED_OUT with the
+        // "did not respond in time" wording - not a generic failure.
+        val (discovery, books) = newRepo()
+        books.hangSources = setOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA, BookSource.KNIGAVUHE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val timedOut = results.outcomes.filter { it.status == SourceStatus.TIMED_OUT }
+        assertTrue("the slow sources time out", timedOut.isNotEmpty())
+        assertTrue(
+            "the wording distinguishes a timeout",
+            timedOut.all { it.detail == "did not respond in time" },
+        )
+    }
+
+    @Test
+    fun aFailingSourceIsReportedAsUnavailable() = runTest {
+        val (discovery, books) = newRepo()
+        books.throwOnSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val failed = results.outcomes.filter { it.status == SourceStatus.FAILED }
+        assertTrue(failed.isNotEmpty())
+        assertEquals("unavailable", failed.first().detail)
     }
 
     @Test

@@ -41,6 +41,8 @@
     <string name="search_error_rate_limited">The catalogue is limiting requests right now. Try again in a minute.</string>
     <string name="search_error_generic">Something went wrong. Try again.</string>
     <string name="search_append_failed">Couldn\'t load the next page.</string>
+    <string name="search_pending_sources">Still searching: %1$s</string>
+    <string name="search_still_searching">Still searching\u2026</string>
     <string name="search_loading">Searching…</string>
     <string name="search_add_bookmark">Add bookmark</string>
     <string name="search_remove_bookmark">Remove bookmark</string>
@@ -311,7 +313,11 @@
     <string name="discover_filter_languages">Languages</string>
     <string name="discover_languages_preferred">Preferred</string>
     <string name="discover_languages_all">All languages</string>
-    <string name="discover_partial">%1$d of %2$d sources searched · %3$s unavailable</string>
+    <string name="discover_partial">%1$d of %2$d sources searched</string>
+    <string name="source_timed_out_note">%1$s did not respond in time</string>
+    <string name="source_unavailable_note">%1$s is unavailable</string>
+    <string name="source_needs_connection_note">%1$s needs a connection</string>
+    <string name="source_rate_limited_note">%1$s is rate limiting requests</string>
     <string name="discover_scope_note">This search is scoped to disabled or unconfigured sources.</string>
     <string name="discover_manage_sources">Manage sources</string>
     <string name="discover_genre_coverage">Genre filtering applies only to sources that support it.</string>
