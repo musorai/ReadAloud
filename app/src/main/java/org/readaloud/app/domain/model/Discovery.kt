@@ -218,6 +218,12 @@ data class DiscoveryResults(
      *  (distinct from the computed [partial], which judges whole sources). */
     val partialPages: Boolean = false,
     /**
+     * B3 streaming (owner decision): sources still running while this
+     * snapshot was emitted. Empty on the FINAL emission - the snapshot that
+     * equals [org.readaloud.app.domain.repository.DiscoveryRepository.search].
+     */
+    val pendingSources: List<BookSource> = emptyList(),
+    /**
      * F7.2 per-source continuations (review round 3, major 5): the cursor
      * each fetched source continues at - a numeric string (its next page),
      * or "" when its index ended. A source that FAILED, TIMED OUT or was

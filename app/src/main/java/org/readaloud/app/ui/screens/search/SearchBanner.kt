@@ -104,6 +104,16 @@ internal fun FederatedBanner(
                 modifier = Modifier.testTag("${SearchTags.CACHE_NOTE}.online"),
             )
         }
+        if (state.pendingSources.isNotEmpty()) {
+            // B3 streaming: a quiet in-progress line - sources still running.
+            val pending = state.pendingSources.map { stringResource(sourceLabelRes(it)) }
+            Text(
+                text = stringResource(R.string.search_pending_sources, pending.joinToString(", ")),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.pending"),
+            )
+        }
         if (state.partialSources) {
             // F5 review fix 8: a source's partial page says so.
             Text(

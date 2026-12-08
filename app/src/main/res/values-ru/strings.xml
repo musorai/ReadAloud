@@ -41,6 +41,7 @@
     <string name="search_error_rate_limited">Каталог сейчас ограничивает частоту запросов. Попробуйте через минуту.</string>
     <string name="search_error_generic">Что-то пошло не так. Попробуйте ещё раз.</string>
     <string name="search_append_failed">Не удалось загрузить следующую страницу.</string>
+    <string name="search_pending_sources">Продолжаем поиск: %1$s</string>
     <string name="search_loading">Поиск…</string>
     <string name="search_add_bookmark">Добавить в закладки</string>
     <string name="search_remove_bookmark">Убрать из закладок</string>

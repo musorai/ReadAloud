@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.search
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
@@ -32,6 +33,14 @@ internal class SearchSession(
      */
     suspend fun execute(query: DiscoveryQuery, page: Int): Result<DiscoveryResults> =
         catching { discoveryRepository.search(query.copy(page = page)) }
+
+    /**
+     * B3: streams per-source snapshots for the search screen. The query
+     * carries the caller's per-source cursors (F7.2) - the repository keeps
+     * no session state.
+     */
+    fun searchStream(query: DiscoveryQuery): Flow<DiscoveryResults> =
+        discoveryRepository.searchStream(query)
 
     /** Builds the common query intent from the current session state. */
     suspend fun baseQuery(

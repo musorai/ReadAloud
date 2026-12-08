@@ -347,14 +347,13 @@ class LibriVoxBookRepository internal constructor(
         const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (plan Task 2.3)
 
         /**
-         * Review: the author-enrichment request is the slow half (13s+
-         * observed). The whole repository must stay inside the federation's
-         * per-source timeout (15s), so the total budget is 12s and the
-         * author query gets only the remaining slice after the title
-         * landed, minus a 1s margin. A dropped author enrichment marks the
+         * Review round B2: with streaming a slow source no longer holds the
+         * others, so the LibriVox budget follows ITS source budget (30s)
+         * minus the 1s margin: the author query gets the remaining slice
+         * after the title landed. A dropped author enrichment marks the
          * page PARTIAL; the title books keep showing.
          */
-        const val AUTHOR_ENRICHMENT_BUDGET_MS = 12_000L
+        const val AUTHOR_ENRICHMENT_BUDGET_MS = 29_000L
         const val AUTHOR_ENRICHMENT_MARGIN_MS = 1_000L
         const val MIN_AUTHOR_WAIT_MS = 500L
 

@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,13 +73,12 @@ class DiscoveryFederationTest {
                 awaitCancellation()
             }
             val script = searchScript[query.source]
+            searchCalls.add(query)
             if (script != null) {
                 val index = searchCallIndex.getOrDefault(query.source, 0)
                 searchCallIndex[query.source] = index + 1
-                searchCalls.add(query)
                 return script[index]
             }
-            searchCalls.add(query)
             val books = searchResults[query.source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
@@ -452,6 +452,36 @@ class DiscoveryFederationTest {
             results.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
         )
         assertEquals(listOf("lv1"), results.books.map { it.id })
+    }
+
+    @Test
+    fun searchStreamEmitsInCompletionOrderAndFinalEqualsSearch() = runTest {
+        // B4: per-source snapshots in completion order (LIBRIVOX fast, IA
+        // delayed via virtual time); the FINAL emission equals search().
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE")),
+        )
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv1", BookSource.LIBRIVOX)),
+            BookSource.INTERNET_ARCHIVE to listOf(book("ia1", BookSource.INTERNET_ARCHIVE)),
+        )
+        books.delaySources = mapOf(BookSource.INTERNET_ARCHIVE to 5_000L)
+        // includeEntities off: the entity fan-out is not a stream participant
+        // in this test (its snapshot would add a fourth emission).
+        val query = DiscoveryQuery(text = "t", includeEntities = false)
+        val emissions: List<org.readaloud.app.domain.model.DiscoveryResults> =
+            discovery.searchStream(query).toList()
+        assertEquals("one snapshot per completed source + final", 3, emissions.size)
+        // Snapshot 1: LIBRIVOX only; IA still pending.
+        assertEquals(listOf("lv1"), emissions[0].books.map { it.id })
+        assertEquals(listOf(BookSource.INTERNET_ARCHIVE), emissions[0].pendingSources)
+        // Snapshot 2: both done (scoped order: LibriVox first).
+        assertEquals(listOf("lv1", "ia1"), emissions[1].books.map { it.id })
+        assertTrue(emissions[1].pendingSources.isEmpty())
+        // Final == search().
+        val nonStream = discovery.search(query.copy(text = "other"))
+        assertEquals(nonStream.books.sortedBy { it.id }, emissions[2].books.sortedBy { it.id })
+        assertTrue(emissions[2].pendingSources.isEmpty())
     }
 
     @Test

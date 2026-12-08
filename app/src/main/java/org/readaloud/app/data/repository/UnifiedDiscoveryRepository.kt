@@ -5,6 +5,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readaloud.app.data.remote.NetworkMonitor
@@ -62,48 +65,92 @@ class UnifiedDiscoveryRepository @Inject constructor(
     override suspend fun enabledSources(): List<BookSource> =
         DiscoveryScope.enabledSources(settingsRepository.settings.first())
 
-    override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
-        val settings = settingsRepository.settings.first()
+    override suspend fun search(query: DiscoveryQuery): DiscoveryResults =
+        // B3: search() IS the stream's final emission - the non-streaming API
+        // for Home, saved searches, ShelfList, the scanner and the work page.
+        searchStream(query).last()
+
+    /** Scoped sources for [query], with the design-7.1 explanations. */
+    private fun scopedSources(
+        query: DiscoveryQuery,
+        settings: AppSettings,
+    ): Pair<List<BookSource>, org.readaloud.app.domain.model.DiscoveryResults?> {
         val enabled = DiscoveryScope.enabledSources(settings)
-        val scoped = if (query.sources.isEmpty()) {
-            enabled
-        } else {
-            enabled.filter { it in query.sources }
-        }
+        val scoped = if (query.sources.isEmpty()) enabled else enabled.filter { it in query.sources }
         if (query.sources.isNotEmpty() && scoped.isEmpty()) {
             // Design 7.1: explain, with a way to manage sources; never fall back.
-            return DiscoveryResults(
+            val explained = org.readaloud.app.domain.model.DiscoveryResults(
                 outcomes = query.sources.map {
                     SourceOutcome(it, SourceStatus.UNSUPPORTED, "disabled-or-unconfigured")
                 },
                 scopeNote = "disabled-or-unconfigured",
             )
+            return Pair(emptyList(), explained)
         }
         if (scoped.isEmpty()) {
             // Zero enabled sources: the screen shows the manage-sources CTA.
-            return DiscoveryResults()
+            return Pair(emptyList(), org.readaloud.app.domain.model.DiscoveryResults())
+        }
+        return Pair(scoped, null)
+    }
+
+    /**
+     * B3 (owner decision): streams per-source snapshots. Every source runs in
+     * parallel with its own budget as in [search]; after EACH source completes
+     * (ok, partial, failed, timed out) one snapshot is emitted: the merge of
+     * all sources finished so far, their outcomes, and [DiscoveryResults.pendingSources]
+     * for the rest. The final emission has pendingSources empty and is
+     * identical to [search].
+     */
+    override fun searchStream(query: DiscoveryQuery): Flow<DiscoveryResults> =
+        kotlinx.coroutines.flow.channelFlow {
+            val settings = settingsRepository.settings.first()
+            val (scoped, early) = scopedSources(query, settings)
+            if (early != null) {
+                send(early)
+                return@channelFlow
+            }
+            val done = java.util.concurrent.ConcurrentHashMap<BookSource, SourceFetch>()
+            val entityDone = java.util.concurrent.atomic.AtomicReference<EntityFetch?>(null)
+            val snapshot: suspend (EntityFetch?) -> Unit = { entity ->
+                val fetches = scoped.mapNotNull { s -> done[s] }
+                val localActive = query.narration == NarrationType.HUMAN ||
+                    query.duration != DurationFacet.ANY ||
+                    query.listening != ListeningFacet.ANY
+                send(buildResults(fetches, entity, query, scoped.filter { s2 -> !done.containsKey(s2) }, localActive))
+            }
+            coroutineScope {
+                // The entity fan-out completes like a source: its snapshot
+                // carries the entity refs once they are in.
+                val entityJob = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
+                    launch {
+                        entityDone.set(fetchEntityGroups(query.text.trim(), scoped))
+                        snapshot(entityDone.get())
+                    }
+                } else {
+                    null
+                }
+                scoped.map { source ->
+                    launch {
+                        val fetch = fetchSource(source, query, settings)
+                        done[source] = fetch
+                        snapshot(entityDone.get())
+                    }
+                }
+                entityJob?.join()
+            }
+            // Final emission: everything finished, pendingSources empty -
+            // identical to what search() returned before the split.
+            snapshot(entityDone.get())
         }
 
-        val (bookFetches, entity) = coroutineScope {
-            val bookDeferrals = scoped.map { source ->
-                async { fetchSource(source, query, settings) }
-            }
-            // F7.4 (H19), F7.10 review: entity groups ride page-0 text queries
-            // for every caller that shows them ([DiscoveryQuery.includeEntities];
-            // the view-only focus no longer gates the fetch). The per-source
-            // calls run in PARALLEL under one scope, each with its own bounded
-            // timeout; a slow or hanging entity source can neither delay the
-            // books beyond that bound nor blank the refs of the sources that
-            // already answered. Honest bound: the merged page waits for the
-            // entity fan-out up to ENTITY_TIMEOUT_MS per entity source.
-            val entityDeferred = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
-                async { fetchEntityGroups(query.text.trim(), scoped) }
-            } else {
-                null
-            }
-            bookDeferrals.awaitAll() to entityDeferred?.await()
-        }
-
+    private suspend fun buildResults(
+        bookFetches: List<SourceFetch>,
+        entity: EntityFetch?,
+        query: DiscoveryQuery,
+        pendingSources: List<BookSource>,
+        localActive: Boolean,
+    ): DiscoveryResults {
         // Round-robin interleave keeps every source's page visible early and
         // starves none; dedupe preserves the first (highest-ranked) copy.
         val merged = mutableListOf<Book>()
@@ -117,31 +164,22 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 if (seen.add(dedupeKey)) merged.add(book)
             }
         }
-
-        // Local facets filter the merged page (sources cannot all enforce
-        // them); the coverage flag tells the UI results are page-local.
-        val localActive = query.narration == NarrationType.HUMAN ||
-            query.duration != DurationFacet.ANY ||
-            query.listening != ListeningFacet.ANY
-        val filtered = applyLocalFacets(merged, query)
-        // Sorting: unknown values place consistently AFTER known ones, never
-        // invented (design 5.3).
-        val sorted = when (query.sort) {
-            DiscoverySort.TITLE -> filtered.sortedBy { it.title.lowercase() }
-            DiscoverySort.AUTHOR -> filtered.sortedBy { it.author.lowercase() }
+        val filteredAll = applyLocalFacets(merged, query)
+        val filtered = when (query.sort) {
+            DiscoverySort.TITLE -> filteredAll.sortedBy { it.title.lowercase() }
+            DiscoverySort.AUTHOR -> filteredAll.sortedBy { it.author.lowercase() }
             DiscoverySort.DURATION ->
-                filtered.sortedWith(compareBy({ it.durationMs == null }, { it.durationMs ?: 0L }))
+                filteredAll.sortedWith(compareBy({ it.durationMs == null }, { it.durationMs ?: 0L }))
             DiscoverySort.RECENT ->
-                filtered.sortedWith(compareBy({ it.addedAt == null }, { -(it.addedAt ?: 0L) }))
+                filteredAll.sortedWith(compareBy({ it.addedAt == null }, { -(it.addedAt ?: 0L) }))
             DiscoverySort.RELEASE ->
-                filtered.sortedWith(compareBy({ it.releaseDate == null }, { -(it.releaseDate ?: 0L) }))
-            else -> filtered // RELEVANCE keeps the merge order
+                filteredAll.sortedWith(compareBy({ it.releaseDate == null }, { -(it.releaseDate ?: 0L) }))
+            else -> filteredAll // RELEVANCE keeps the merge order
         }
-
         val entityRefs = entity?.refs.orEmpty()
         val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
         return DiscoveryResults(
-            books = sorted,
+            books = filtered,
             authors = entityRefs.filter { it.kind == EntityPageKind.AUTHOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
             series = entityRefs.filter { it.kind == EntityPageKind.SERIES }
@@ -172,6 +210,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 .associate { it.outcome.source to it.continuation!! },
             coverageNote = coverageNote(bookFetches, query),
             localFacetCoverage = localActive,
+            pendingSources = pendingSources,
         )
     }
 
@@ -513,9 +552,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
          *  validation with ONE budget shared across the query's genres. */
         const val KNIGAVUHE_TIMEOUT_MS = 15_000L
 
-        /** Review: LibriVox answers in 13s+ regularly; 8s made the source
-         *  report "unavailable" on every search. */
-        const val LIBRIVOX_TIMEOUT_MS = 15_000L
+        /** Review round B2 (streaming): a slow source no longer holds the
+         *  others - the screen streams per source. LibriVox answers in
+         *  13-45s regularly; the raised budget only delays ITS snapshot. */
+        const val LIBRIVOX_TIMEOUT_MS = 30_000L
 
         /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L

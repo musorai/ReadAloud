@@ -66,6 +66,8 @@ data class SearchUiState(
      * "Load more" retry that continues with the cursors already kept.
      */
     val appendError: SearchErrorKind? = null,
+    /** B3 streaming: sources still being searched while this snapshot shows. */
+    val pendingSources: List<BookSource> = emptyList(),
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,
