@@ -573,8 +573,18 @@ private fun AbsSection(
                 UnconfiguredStatusText(connection.status)
             }
             connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED -> {
+                // Re-check MAJOR-1: a FAILED sign-in-again must say why — the
+                // one-shot failure replaces the standing "session expired"
+                // text until the next attempt clears it (ONE ABS_STATUS node).
+                val failureText = when (connection.lastConnectFailure) {
+                    org.readaloud.app.data.remote.abs.AbsConnectFailure.BAD_CREDENTIALS ->
+                        stringResource(R.string.settings_abs_bad_credentials)
+                    org.readaloud.app.data.remote.abs.AbsConnectFailure.UNREACHABLE ->
+                        stringResource(R.string.settings_abs_unreachable)
+                    null -> stringResource(R.string.settings_abs_session_expired)
+                }
                 Text(
-                    stringResource(R.string.settings_abs_session_expired),
+                    failureText,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
                 )

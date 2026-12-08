@@ -128,8 +128,9 @@ class SettingsViewModel @Inject constructor(
 
     fun onRestoreShelfDefaults() {
         viewModelScope.launch {
-            settingsRepository.clearHiddenShelves()
-            settingsRepository.setShelfOrder(emptyList())
+            // ONE edit (re-check MINOR-6): hidden shelves and the custom order
+            // reset together, never a half-restored shelf state.
+            settingsRepository.restoreShelfDefaults()
         }
     }
 

@@ -595,8 +595,9 @@ class HomeViewModel @Inject constructor(
     fun dismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys + key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations((current + key).distinct())
+            // One single-edit repository write (re-check MINOR-6): the old
+            // read-then-write could drop a concurrent dismissal.
+            settingsRepository.addDismissedRecommendation(key)
             recomputeShelves()
         }
     }
@@ -604,8 +605,7 @@ class HomeViewModel @Inject constructor(
     fun undoDismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys - key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations(current - key)
+            settingsRepository.removeDismissedRecommendation(key)
             recomputeShelves()
         }
     }

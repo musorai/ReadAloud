@@ -100,9 +100,6 @@ class SearchViewModelTest {
         override suspend fun setSkipIntervalSeconds(seconds: Int) = error("unused")
         override suspend fun setCacheLimitBytes(bytes: Long) = error("unused")
         override suspend fun setAutoCleanup(enabled: Boolean) = error("unused")
-        override suspend fun setAbsUrl(url: String) {
-            state.update { it.copy(absUrl = url) }
-        }
         override suspend fun setAbsLibraryId(id: String) = error("unused")
         override suspend fun setAbsFolderId(id: String) = error("unused")
         override suspend fun setAbsWifiOnly(enabled: Boolean) = error("unused")
@@ -114,7 +111,9 @@ class SearchViewModelTest {
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) =
             error("unused")
         override suspend fun setSkippedSeriesIds(ids: List<String>) = error("unused")
-        override suspend fun setDismissedRecommendations(keys: List<String>) = error("unused")
+        override suspend fun addDismissedRecommendation(key: String) = error("unused")
+        override suspend fun removeDismissedRecommendation(key: String) = error("unused")
+        override suspend fun restoreShelfDefaults() = error("unused")
         override suspend fun setEnrichmentEnabled(enabled: Boolean) = error("unused")
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
             state.update { it.copy(expansionDisclosureAccepted = accepted) }

@@ -25,13 +25,25 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
 
     override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
         state.update { settings ->
-            val current = settings.enabledSources.toMutableList()
+            // Mirror the REAL repository (M29, re-check MINOR-5): the toggle
+            // modifies the EFFECTIVE source list and carries the collapse rule.
+            val current = org.readaloud.app.domain.model.DiscoveryScope
+                .enabledSources(settings).map { it.name }.toMutableList()
             if (enabled) {
                 if (sourceName !in current) current.add(sourceName)
             } else {
                 current.remove(sourceName)
             }
-            settings.copy(enabledSources = current)
+            val next =
+                if (current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
+                        .defaultEnabledNames(settings) &&
+                    current.none { it in org.readaloud.app.domain.model.DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            settings.copy(enabledSources = next)
         }
     }
 
@@ -57,6 +69,11 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
 
     override suspend fun clearHiddenShelves() {
         state.update { it.copy(hiddenShelves = emptyList()) }
+    }
+
+    /** Shelf defaults in ONE edit (re-check MINOR-6): nothing hidden, no custom order. */
+    override suspend fun restoreShelfDefaults() {
+        state.update { it.copy(hiddenShelves = emptyList(), shelfOrder = emptyList()) }
     }
 
     override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
@@ -114,10 +131,6 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
         state.update { it.copy(autoCleanup = enabled) }
     }
 
-    override suspend fun setAbsUrl(url: String) {
-        state.update { it.copy(absUrl = url) }
-    }
-
     override suspend fun setAbsLibraryId(id: String) {
         state.update { it.copy(absLibraryId = id) }
     }
@@ -166,8 +179,12 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
         state.update { it.copy(skippedSeriesIds = ids) }
     }
 
-    override suspend fun setDismissedRecommendations(keys: List<String>) {
-        state.update { it.copy(dismissedRecommendations = keys) }
+    override suspend fun addDismissedRecommendation(key: String) {
+        state.update { if (key !in it.dismissedRecommendations) it.copy(dismissedRecommendations = it.dismissedRecommendations + key) else it }
+    }
+
+    override suspend fun removeDismissedRecommendation(key: String) {
+        state.update { it.copy(dismissedRecommendations = it.dismissedRecommendations - key) }
     }
 
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {

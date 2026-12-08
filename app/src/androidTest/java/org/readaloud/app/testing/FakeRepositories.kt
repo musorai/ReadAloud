@@ -412,6 +412,11 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(hiddenShelves = emptyList()) }
     }
 
+    /** Shelf defaults in ONE edit (re-check MINOR-6): nothing hidden, no custom order. */
+    override suspend fun restoreShelfDefaults() {
+        state.update { it.copy(hiddenShelves = emptyList(), shelfOrder = emptyList()) }
+    }
+
     override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
         state.update { settings ->
             val hidden = settings.hiddenShelves.toMutableList()
@@ -467,10 +472,6 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(autoCleanup = enabled) }
     }
 
-    override suspend fun setAbsUrl(url: String) {
-        state.update { it.copy(absUrl = url) }
-    }
-
     override suspend fun setAbsLibraryId(id: String) {
         state.update { it.copy(absLibraryId = id) }
     }
@@ -519,8 +520,12 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(skippedSeriesIds = ids) }
     }
 
-    override suspend fun setDismissedRecommendations(keys: List<String>) {
-        state.update { it.copy(dismissedRecommendations = keys) }
+    override suspend fun addDismissedRecommendation(key: String) {
+        state.update { if (key !in it.dismissedRecommendations) it.copy(dismissedRecommendations = it.dismissedRecommendations + key) else it }
+    }
+
+    override suspend fun removeDismissedRecommendation(key: String) {
+        state.update { it.copy(dismissedRecommendations = it.dismissedRecommendations - key) }
     }
 
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {

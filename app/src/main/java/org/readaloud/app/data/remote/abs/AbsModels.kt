@@ -319,7 +319,17 @@ enum class AbsConnectionStatus {
     NEEDS_INSECURE_CONFIRM,
 }
 
+/**
+ * One-shot failure of the LAST connect attempt (re-check MAJOR-1): the
+ * sign-in-again form must show WHY the attempt failed — before the fix a
+ * wrong password or an unreachable server left the previous status (and its
+ * "session expired" text) untouched, failing silently.
+ */
+enum class AbsConnectFailure { BAD_CREDENTIALS, UNREACHABLE }
+
 data class AbsConnectionState(
     val status: AbsConnectionStatus = AbsConnectionStatus.DISCONNECTED,
     val libraries: List<AbsLibrary> = emptyList(),
+    /** Set on a failed connect, cleared by the next attempt and on success. */
+    val lastConnectFailure: AbsConnectFailure? = null,
 )

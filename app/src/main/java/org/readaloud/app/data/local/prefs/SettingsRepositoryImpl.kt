@@ -166,6 +166,14 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { prefs -> prefs[KEY_HIDDEN_SHELVES] = "" }
     }
 
+    /** Shelf defaults in ONE edit (re-check MINOR-6): nothing hidden, no custom order. */
+    override suspend fun restoreShelfDefaults() {
+        dataStore.edit { prefs ->
+            prefs[KEY_HIDDEN_SHELVES] = ""
+            prefs[KEY_SHELF_ORDER] = ""
+        }
+    }
+
     override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
         dataStore.edit { prefs ->
             val hidden = decodeSettings(prefs).hiddenShelves.toMutableList()
@@ -220,10 +228,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setAutoCleanup(enabled: Boolean) {
         dataStore.edit { it[KEY_AUTO_CLEANUP] = enabled }
-    }
-
-    override suspend fun setAbsUrl(url: String) {
-        dataStore.edit { it[KEY_ABS_URL] = url }
     }
 
     override suspend fun setAbsLibraryId(id: String) {
@@ -281,8 +285,19 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_SKIPPED_SERIES] = ids.joinToString(",") }
     }
 
-    override suspend fun setDismissedRecommendations(keys: List<String>) {
-        dataStore.edit { it[KEY_DISMISSED_RECS] = keys.joinToString(",") }
+    /** One dismissed recommendation per edit (re-check MINOR-6, M29). */
+    override suspend fun addDismissedRecommendation(key: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).dismissedRecommendations
+            if (key !in current) prefs[KEY_DISMISSED_RECS] = (current + key).joinToString(",")
+        }
+    }
+
+    override suspend fun removeDismissedRecommendation(key: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).dismissedRecommendations
+            prefs[KEY_DISMISSED_RECS] = (current - key).joinToString(",")
+        }
     }
 
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {

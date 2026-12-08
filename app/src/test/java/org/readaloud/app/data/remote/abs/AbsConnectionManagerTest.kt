@@ -361,10 +361,12 @@ class AbsConnectionManagerTest {
         // /login is in flight: now disconnect.
         manager.disconnect()
         loginHeld.countDown() // release the login
-        // The aborted re-login surfaces as the UNAUTHORIZED status, and the
-        // zombie session was never committed.
+        // The aborted re-login leaves the DISCONNECTED state the disconnect
+        // set: re-check MINOR-1 drops the stale refresh result instead of
+        // overwriting the status with UNAUTHORIZED.
         result.await()
-        assertEquals(AbsConnectionStatus.UNAUTHORIZED, manager.state.value.status)
+        assertEquals(AbsConnectionStatus.DISCONNECTED, manager.state.value.status)
+        assertNull(manager.state.value.lastConnectFailure)
         // The zombie session was never committed: holders and secrets stay as
         // the disconnect left them; the settings store keeps only the old
         // URL (its clearing lives behind clearAbsConnection, whose DataStore
@@ -425,6 +427,104 @@ class AbsConnectionManagerTest {
         server.enqueue(librariesJson("lib1"))
         assertTrue(manager.connect(server.url("/").toString(), "user", "right").isSuccess)
         assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
+    }
+
+    /**
+     * Re-check MAJOR-1 (a): from UNAUTHORIZED the rejected token STAYS in the
+     * holder, so the old `token != null` live-session check swallowed every
+     * sign-in-again failure. A wrong password must be VISIBLE: the status
+     * stays UNAUTHORIZED and the one-shot failure says why.
+     */
+    @Test
+    fun signInAgainWithWrongPasswordSurfacesTheFailureInsteadOfStayingSilent() = runBlocking {
+        seedStoredSession(token = "stale")
+        // Restore: the library fetch is rejected AND the silent re-login too
+        // (wrong stored password) -> UNAUTHORIZED, holder keeps "stale".
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's refreshLibraries
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's re-login
+        buildManager()
+        awaitStatus(AbsConnectionStatus.UNAUTHORIZED)
+        assertEquals("stale", tokenHolder.token.value)
+
+        // "Sign in again" with a wrong password.
+        server.enqueue(MockResponse().setResponseCode(401))
+        val result = manager.connect(server.url("/").toString(), "user", "wrong")
+
+        assertTrue(result.isFailure)
+        assertEquals(AbsConnectionStatus.UNAUTHORIZED, manager.state.value.status)
+        assertEquals(
+            "the form must show why the attempt failed",
+            AbsConnectFailure.BAD_CREDENTIALS,
+            manager.state.value.lastConnectFailure,
+        )
+        // The rejected token still sits in the holder (the MAJOR-1 premise);
+        // nothing was committed behind the user's back.
+        assertEquals("stale", tokenHolder.token.value)
+        assertEquals(SecretRead.Value("pass"), secretStore.read(SecretKey.PASSWORD))
+    }
+
+    /**
+     * Re-check MAJOR-1 (b): a TLS failure on the sign-in-again path must
+     * ALWAYS reach the D6 insecure-confirmation fallback, never die behind the
+     * stale UNAUTHORIZED status.
+     */
+    @Test
+    fun signInAgainWithTlsFailureOffersTheInsecureFallback() = runBlocking {
+        seedStoredSession(token = "stale")
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's refreshLibraries (http base)
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's re-login
+        val json = Json { ignoreUnknownKeys = true }
+        val tlsRejectingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().isHttps) {
+                    throw javax.net.ssl.SSLHandshakeException("PKIX path building failed: untrusted certificate")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(tlsRejectingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val tlsClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        manager = AbsConnectionManager(
+            tlsClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+        awaitStatus(AbsConnectionStatus.UNAUTHORIZED)
+        assertEquals("stale", tokenHolder.token.value)
+
+        val httpsUrl = server.url("/").toString().replaceFirst("http://", "https://")
+        val failed = manager.connect(httpsUrl, "user", "pass")
+
+        assertTrue("expected a failure", failed.isFailure)
+        assertEquals(
+            "the TLS failure must reach the D6 fallback",
+            AbsConnectionStatus.NEEDS_INSECURE_CONFIRM,
+            manager.state.value.status,
+        )
+        assertNull("the dialog is the surface; no extra failure text", manager.state.value.lastConnectFailure)
+
+        // Confirmed dialog: the same attempt retries over http and connects.
+        server.enqueue(loginResponse("tokHttp"))
+        server.enqueue(librariesJson("lib1"))
+        assertTrue(manager.connectInsecure().isSuccess)
+        assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
+    }
+
+    /** A failed attempt clears its one-shot failure on the next attempt (MAJOR-1). */
+    @Test
+    fun newConnectAttemptClearsThePreviousFailure() = runBlocking {
+        buildManager()
+        server.enqueue(MockResponse().setResponseCode(401))
+        manager.connect(server.url("/").toString(), "user", "wrong")
+        assertEquals(AbsConnectFailure.BAD_CREDENTIALS, manager.state.value.lastConnectFailure)
+
+        server.enqueue(loginResponse("tok"))
+        server.enqueue(librariesJson("lib1"))
+        manager.connect(server.url("/").toString(), "user", "right")
+        assertNull(manager.state.value.lastConnectFailure)
     }
 
     @Test

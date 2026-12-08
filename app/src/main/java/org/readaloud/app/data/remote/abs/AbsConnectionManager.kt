@@ -80,13 +80,18 @@ class AbsConnectionManager @Inject constructor(
      * committed together only after login AND the library fetch succeeded
      * (M26); a failure leaves the previously stored configuration untouched.
      *
-     * A TLS failure against a https URL surfaces as
-     * [AbsConnectionStatus.NEEDS_INSECURE_CONFIRM]; after the user confirms,
-     * retry with allowInsecure = true, which reconnects over plain http (D6).
+     * A TLS failure against a https URL ALWAYS surfaces as
+     * [AbsConnectionStatus.NEEDS_INSECURE_CONFIRM] (re-check MAJOR-1: also on
+     * the sign-in-again path, which used to swallow it behind a stale
+     * UNAUTHORIZED); after the user confirms, retry with allowInsecure = true,
+     * which reconnects over plain http (D6).
      *
-     * When a session is already committed, its status is kept on failure
-     * (minor 1): the failure is reported through the returned [Result], the
-     * status text keeps describing the session the user still has.
+     * Only a CONNECTED status counts as a live session worth preserving on a
+     * failure (re-check MAJOR-1): a token in the holder alone is NOT one —
+     * after a 401 refresh the holder still carries the REJECTED token while
+     * the status is UNAUTHORIZED, and treating it as a session kept every
+     * sign-in-again failure invisible. A failed attempt also sets
+     * [AbsConnectionState.lastConnectFailure] so the form can show why.
      */
     suspend fun connect(
         url: String,
@@ -94,9 +99,15 @@ class AbsConnectionManager @Inject constructor(
         password: String,
         allowInsecure: Boolean = false,
     ): Result<Unit> {
-        val hadSession = tokenHolder.token.value != null
-        val previousStatus = _state.value.status
-        if (!hadSession) _state.update { it.copy(status = AbsConnectionStatus.CONNECTING) }
+        // MINOR-3: the one-time restore must have run before any connect, so a
+        // cold-process sign-in-again sees the migrated URL and stored state.
+        bootstrap.awaitReady()
+        val liveSession = _state.value.status == AbsConnectionStatus.CONNECTED
+        if (!liveSession) {
+            _state.update { it.copy(status = AbsConnectionStatus.CONNECTING, lastConnectFailure = null) }
+        } else {
+            _state.update { it.copy(lastConnectFailure = null) }
+        }
         return catching {
             val base = if (allowInsecure) AbsUrls.withHttpScheme(url) else AbsUrls.normalize(url)
             val token = client.authenticate(base, username, password)
@@ -109,7 +120,13 @@ class AbsConnectionManager @Inject constructor(
                 fetched
             }
             pendingInsecure = null
-            _state.update { it.copy(libraries = libraries, status = AbsConnectionStatus.CONNECTED) }
+            _state.update {
+                it.copy(
+                    libraries = libraries,
+                    status = AbsConnectionStatus.CONNECTED,
+                    lastConnectFailure = null,
+                )
+            }
             ensureLibrarySelection(libraries)
         }.fold(
             onSuccess = { Result.success(Unit) },
@@ -117,19 +134,29 @@ class AbsConnectionManager @Inject constructor(
                 // Minor 2: the plaintext credentials are kept ONLY while the
                 // app waits for the insecure-connection confirmation.
                 pendingInsecure = null
-                val nextStatus = if (hadSession) {
-                    previousStatus
-                } else {
-                    when {
-                        t is AbsAuthException -> AbsConnectionStatus.UNAUTHORIZED
-                        !allowInsecure && isTlsFailure(t) -> {
-                            pendingInsecure = PendingAttempt(url, username, password)
-                            AbsConnectionStatus.NEEDS_INSECURE_CONFIRM
-                        }
-                        else -> AbsConnectionStatus.UNREACHABLE
+                val nextStatus = when {
+                    // D6, re-check MAJOR-1: the insecure fallback is offered
+                    // for EVERY TLS failure, live session or not.
+                    !allowInsecure && isTlsFailure(t) -> {
+                        pendingInsecure = PendingAttempt(url, username, password)
+                        AbsConnectionStatus.NEEDS_INSECURE_CONFIRM
                     }
+                    liveSession -> _state.value.status
+                    t is AbsAuthException -> AbsConnectionStatus.UNAUTHORIZED
+                    else -> AbsConnectionStatus.UNREACHABLE
                 }
-                _state.update { it.copy(status = nextStatus) }
+                val failure = when {
+                    // The D6 dialog is the surface for a TLS failure; no extra text.
+                    !allowInsecure && isTlsFailure(t) -> null
+                    t is AbsAuthException -> AbsConnectFailure.BAD_CREDENTIALS
+                    else -> AbsConnectFailure.UNREACHABLE
+                }
+                _state.update {
+                    it.copy(
+                        status = nextStatus,
+                        lastConnectFailure = if (nextStatus == AbsConnectionStatus.NEEDS_INSECURE_CONFIRM) null else failure,
+                    )
+                }
                 Result.failure(t)
             },
         )
@@ -154,10 +181,18 @@ class AbsConnectionManager @Inject constructor(
      * M25: a rejected session is a real status, shown by Settings with the
      * "Sign in again" form — not a silent failure. A success (re)sets
      * CONNECTED so a transient UNREACHABLE never sticks (minor 8).
+     *
+     * Re-check MINOR-1: the session generation is snapshotted at the start and
+     * the result is DROPPED when it changed mid-flight, so a disconnect racing
+     * the refresh neither resurrects CONNECTED/UNAUTHORIZED after the
+     * DISCONNECTED state, nor writes library/folder ids back behind
+     * [disconnect]'s clearAbsConnection.
      */
     suspend fun refreshLibraries() {
+        val generation = client.sessionGenerationValue()
         catching { client.libraries() }
             .onSuccess { response ->
+                if (client.sessionGenerationValue() != generation) return
                 val libraries = response.libraries.filter { it.id.isNotBlank() }
                 _state.update {
                     it.copy(libraries = libraries, status = AbsConnectionStatus.CONNECTED)
@@ -165,6 +200,7 @@ class AbsConnectionManager @Inject constructor(
                 ensureLibrarySelection(libraries)
             }
             .onFailure { e ->
+                if (client.sessionGenerationValue() != generation) return
                 _state.update {
                     it.copy(
                         status = when {
@@ -230,8 +266,13 @@ class AbsConnectionManager @Inject constructor(
      * Publishes temporary credentials to the holders for a single validation
      * call, restoring the previous values on failure so a rejected attempt
      * leaves the current session intact (M26).
+     *
+     * Re-check MINOR-2: the restore is skipped when the session generation
+     * changed meanwhile (the user disconnected while the validation was in
+     * flight) — the old token must never be restored over a cleared session.
      */
     private suspend fun <T> withTemporaryCredentials(base: String, token: String, block: suspend () -> T): T {
+        val generation = client.sessionGenerationValue()
         val previousToken = tokenHolder.token.value
         val previousHost = hostHolder.host.value
         tokenHolder.set(token)
@@ -239,8 +280,10 @@ class AbsConnectionManager @Inject constructor(
         return try {
             block()
         } catch (t: Throwable) {
-            tokenHolder.set(previousToken)
-            hostHolder.setNormalized(previousHost)
+            if (client.sessionGenerationValue() == generation) {
+                tokenHolder.set(previousToken)
+                hostHolder.setNormalized(previousHost)
+            }
             throw t
         }
     }

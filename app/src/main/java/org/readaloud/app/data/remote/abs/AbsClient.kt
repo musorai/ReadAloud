@@ -95,15 +95,11 @@ class AbsClient @Inject constructor(
     }
 
     /**
-     * [authenticate] plus the session commit. This is the SILENT re-login path
-     * (called from [withAuthRetry]) for an already-configured server.
+     * Current session generation (M28): bumped by every [invalidateSession].
+     * The connection manager snapshots it around refresh/connect results and
+     * drops the result when it changed (a disconnect raced the request).
      */
-    suspend fun login(url: String, username: String, password: String): String {
-        val base = normalize(url)
-        val token = authenticate(base, username, password)
-        commitSession(base, username, token, password)
-        return token
-    }
+    internal fun sessionGenerationValue(): Long = sessionGeneration.get()
 
     /**
      * Commits the normalized base URL, user, token and password together, and
@@ -121,6 +117,11 @@ class AbsClient @Inject constructor(
         val previousUrl = previous[AbsPrefs.URL]
         val previousUser = previous[AbsPrefs.USER]
         val previousLegacy = previous[AbsPrefs.LEGACY_TOKEN]
+        // Re-check MINOR-4: snapshot the previous SECRET BLOBS before
+        // overwriting them. The rollback below used to just delete the token,
+        // which after a Keystore-less retry destroyed the STILL WORKING token.
+        val previousTokenBlob = rawSecretBlob(SecretKey.TOKEN)
+        val previousPasswordBlob = rawSecretBlob(SecretKey.PASSWORD)
         dataStore.edit { prefs ->
             prefs[AbsPrefs.URL] = base
             prefs[AbsPrefs.USER] = username
@@ -130,8 +131,10 @@ class AbsClient @Inject constructor(
             secretStore.save(SecretKey.TOKEN, token)
             secretStore.save(SecretKey.PASSWORD, password)
         } catch (e: Throwable) {
-            // Roll the stores back so no half session stays behind (minor 4).
-            catching { secretStore.delete(SecretKey.TOKEN) }
+            // Roll the stores back so no half session stays behind (minor 4):
+            // the previous blobs are RESTORED, not deleted.
+            catching { restoreSecretBlob(SecretKey.TOKEN, previousTokenBlob) }
+            catching { restoreSecretBlob(SecretKey.PASSWORD, previousPasswordBlob) }
             dataStore.edit { prefs ->
                 if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
                 if (previousUser != null) prefs[AbsPrefs.USER] = previousUser else prefs.remove(AbsPrefs.USER)
@@ -141,6 +144,17 @@ class AbsClient @Inject constructor(
         }
         tokenHolder.set(token)
         hostHolder.set(base)
+    }
+
+    /** The stored ciphertext of a secret (before the commit overwrote it). */
+    private suspend fun rawSecretBlob(key: SecretKey): String? =
+        dataStore.dataWithIoFallback().first()[key.storageKey]
+
+    /** Writes a snapshotted ciphertext back; null restores "absent". */
+    private suspend fun restoreSecretBlob(key: SecretKey, blob: String?) {
+        dataStore.edit { prefs ->
+            if (blob != null) prefs[key.storageKey] = blob else prefs.remove(key.storageKey)
+        }
     }
 
     /**
@@ -175,7 +189,9 @@ class AbsClient @Inject constructor(
         if (e.code() == 401 || e.code() == 403) throw AbsAuthException()
         throw AbsUnreachableException()
     } catch (e: IOException) {
-        throw AbsUnreachableException()
+        // Keep the cause: connect()'s TLS classifier walks it, so a TLS
+        // failure during the library fetch still reaches the D6 fallback.
+        throw (AbsUnreachableException().initCause(e))
     }
 
     suspend fun items(
@@ -382,6 +398,11 @@ class AbsClient @Inject constructor(
             val token = authenticate(base, username, password)
             sessionMutex.withLock {
                 if (sessionGeneration.get() != generation) throw AbsAuthException()
+                // MINOR-2: a just-finished sign-in-again may have committed NEW
+                // credentials while this re-login waited on the mutex. Its
+                // token differs from the one this re-login started with, so
+                // the stale re-login aborts instead of overwriting it.
+                if (tokenHolder.token.value != tokenAtStart) return
                 commitLocked(base, username, token, password)
             }
         }

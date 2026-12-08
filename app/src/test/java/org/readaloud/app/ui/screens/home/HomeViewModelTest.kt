@@ -131,7 +131,6 @@ class HomeViewModelTest {
         override suspend fun setSkipIntervalSeconds(seconds: Int) = Unit
         override suspend fun setCacheLimitBytes(bytes: Long) = Unit
         override suspend fun setAutoCleanup(enabled: Boolean) = Unit
-        override suspend fun setAbsUrl(url: String) = Unit
         override suspend fun setAbsLibraryId(id: String) = Unit
         override suspend fun setAbsFolderId(id: String) = Unit
         override suspend fun setAbsWifiOnly(enabled: Boolean) = Unit
@@ -142,7 +141,9 @@ class HomeViewModelTest {
         }
         override suspend fun setNarrationPreference(preference: NarrationPreference) = Unit
         override suspend fun setSkippedSeriesIds(ids: List<String>) = Unit
-        override suspend fun setDismissedRecommendations(keys: List<String>) = Unit
+        override suspend fun addDismissedRecommendation(key: String) = Unit
+        override suspend fun removeDismissedRecommendation(key: String) = Unit
+        override suspend fun restoreShelfDefaults() = Unit
         override suspend fun setEnrichmentEnabled(enabled: Boolean) = Unit
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) = Unit
         override suspend fun setShelfHidden(typeName: String, visible: Boolean) = Unit

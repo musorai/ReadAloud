@@ -84,7 +84,11 @@ class AbsSessionBootstrap @Inject constructor(
         migratePlainToken()
         migrateSchemeLessUrl()
 
-        val url = dataStore.dataWithIoFallback().first()[AbsPrefs.URL].orEmpty()
+        // Re-check MINOR-3: ONE snapshot for URL and legacy token, so the two
+        // reads cannot disagree (a concurrent disconnect/commit between them
+        // used to leave a URL restored with no token, or vice versa).
+        val prefs = dataStore.dataWithIoFallback().first()
+        val url = prefs[AbsPrefs.URL].orEmpty()
         if (url.isBlank()) {
             tokenHolder.set(null)
             hostHolder.set(null)
@@ -103,7 +107,7 @@ class AbsSessionBootstrap @Inject constructor(
                 // user is not forced out. A configured URL with NO token at
                 // all is a session the user must renew -> Unauthenticated,
                 // which Settings shows as UNAUTHORIZED (minor 8).
-                val legacy = dataStore.dataWithIoFallback().first()[AbsPrefs.LEGACY_TOKEN]
+                val legacy = prefs[AbsPrefs.LEGACY_TOKEN]
                 if (legacy.isNullOrBlank()) {
                     tokenHolder.set(null)
                     hostHolder.set(null)
@@ -145,16 +149,20 @@ class AbsSessionBootstrap @Inject constructor(
      * store an explicit scheme (commitSession takes the normalized base), so
      * after the marker is set the migration never runs again and can never
      * downgrade a fresh https session to http.
+     *
+     * Re-check MINOR-3: the stored URL is read INSIDE the `edit {}` — the
+     * earlier read-it-then-edit-it window let a commit racing the migration
+     * overwrite a freshly stored explicit-scheme URL with a rewrite of the
+     * STALE scheme-less value.
      */
     private suspend fun migrateSchemeLessUrl() {
-        val prefs = dataStore.dataWithIoFallback().first()
-        if (prefs[KEY_URL_MIGRATED] == true) return
-        val stored = prefs[AbsPrefs.URL]
-        dataStore.edit {
+        if (dataStore.dataWithIoFallback().first()[KEY_URL_MIGRATED] == true) return
+        dataStore.edit { prefs ->
+            val stored = prefs[AbsPrefs.URL]
             if (!stored.isNullOrBlank() && !AbsUrls.hasScheme(stored)) {
-                it[AbsPrefs.URL] = AbsUrls.withHttpScheme(stored)
+                prefs[AbsPrefs.URL] = AbsUrls.withHttpScheme(stored)
             }
-            it[KEY_URL_MIGRATED] = true
+            prefs[KEY_URL_MIGRATED] = true
         }
     }
 }

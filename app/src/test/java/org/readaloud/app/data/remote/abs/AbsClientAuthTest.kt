@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -80,11 +81,18 @@ class AbsClientAuthTest {
         secretStore.save(SecretKey.PASSWORD, "pass")
     }
 
+    /**
+     * NIT (re-check): `AbsClient.login` was removed — nothing in production
+     * called it (the connect flow is authenticate + commitSession, the silent
+     * path is reloginOnce). The commit contract it covered lives here: the
+     * commit stores URL, user, token (encrypted) and password together.
+     */
     @Test
-    fun loginStoresTokenUrlAndEncryptedPassword() = runTest {
+    fun commitSessionStoresTokenUrlAndEncryptedPassword() = runTest {
         server.enqueue(jsonResponse("""{"user":{"token":"tok123"}}"""))
-        val token = client.login(server.url("/").toString(), "user", "pass")
-        assertEquals("tok123", token)
+        val base = client.normalize(server.url("/").toString())
+        val token = client.authenticate(base, "user", "pass")
+        client.commitSession(base, "user", token, "pass")
         assertEquals("tok123", tokenHolder.token.value)
         // F3.9: the JWT lives in the Keystore-backed store, never in plain DataStore.
         assertEquals("tok123", (secretStore.read(SecretKey.TOKEN) as SecretRead.Value).text)
@@ -122,6 +130,58 @@ class AbsClientAuthTest {
         } catch (e: AbsAuthException) {
             // expected: the silent re-login itself was rejected
         }
+    }
+
+    /**
+     * Re-check MINOR-4: a commit that fails while saving the secrets must
+     * RESTORE the previous encrypted blobs — the old rollback deleted the
+     * token, destroying the still-working session it was meant to protect.
+     */
+    @Test
+    fun failedCommitRestoresPreviousSecretBlobs() = runTest {
+        // A working session is committed first (the cipher still works).
+        server.enqueue(jsonResponse("""{"user":{"token":"tok1"}}"""))
+        val base = client.normalize(server.url("/").toString())
+        val tok1 = client.authenticate(base, "user", "pass1")
+        client.commitSession(base, "user", tok1, "pass1")
+        assertEquals(SecretRead.Value("tok1"), secretStore.read(SecretKey.TOKEN))
+
+        // A Keystore failure strikes exactly when the SECOND commit saves its
+        // secrets; commitSession must roll back to tok1/pass1.
+        val failingCipher = object : org.readaloud.app.data.local.prefs.SecretCipher {
+            private val delegate = org.readaloud.app.data.local.prefs.JvmSecretCipher()
+            var failEncrypts = true
+            override fun encrypt(plain: ByteArray): ByteArray {
+                if (failEncrypts) throw java.security.GeneralSecurityException("keystore gone")
+                return delegate.encrypt(plain)
+            }
+
+            override fun decrypt(blob: ByteArray): ByteArray = delegate.decrypt(blob)
+        }
+        val brokenStore = org.readaloud.app.data.local.prefs.SecureSecretStore(secretsStore, failingCipher)
+        val brokenJson = Json { ignoreUnknownKeys = true }
+        val brokenApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder)).build())
+            .addConverterFactory(brokenJson.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val brokenClient = AbsClient(brokenApi, brokenJson, dataStore, tokenHolder, hostHolder, brokenStore)
+        failingCipher.failEncrypts = true
+        try {
+            brokenClient.commitSession(base, "user", "tok2", "pass2")
+            fail("expected the commit to fail")
+        } catch (e: java.security.GeneralSecurityException) {
+            // expected
+        }
+
+        // The previous blobs SURVIVED (before the fix the token was deleted).
+        assertEquals(SecretRead.Value("tok1"), secretStore.read(SecretKey.TOKEN))
+        assertEquals(SecretRead.Value("pass1"), secretStore.read(SecretKey.PASSWORD))
+        // The URL/user roll back too; the holders stay on the working session.
+        assertEquals(base, dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_url")))
+        assertEquals("user", dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_user")))
+        assertEquals("tok1", tokenHolder.token.value)
     }
 
     @Test

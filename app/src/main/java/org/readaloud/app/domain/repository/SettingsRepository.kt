@@ -34,6 +34,13 @@ interface SettingsRepository {
     /** Restores the shelf defaults: nothing hidden, inside a single edit. */
     suspend fun clearHiddenShelves()
 
+    /**
+     * Restores the DEFAULT Home arrangement in ONE edit (re-check MINOR-6):
+     * nothing hidden and no custom order — the previous two separate edits
+     * let readers see a half-restored shelf state.
+     */
+    suspend fun restoreShelfDefaults()
+
     /** Moves ONE shelf up/down inside a single edit (M29). */
     suspend fun moveShelf(typeName: String, up: Boolean)
 
@@ -44,7 +51,6 @@ interface SettingsRepository {
     suspend fun setSkipIntervalSeconds(seconds: Int)
     suspend fun setCacheLimitBytes(bytes: Long)
     suspend fun setAutoCleanup(enabled: Boolean)
-    suspend fun setAbsUrl(url: String)
     suspend fun setAbsLibraryId(id: String)
     suspend fun setAbsFolderId(id: String)
 
@@ -66,7 +72,10 @@ interface SettingsRepository {
     suspend fun setRememberDownloadDestination(remember: Boolean)
     suspend fun setPreferredLanguages(languages: List<String>)
     suspend fun setSkippedSeriesIds(ids: List<String>)
-    suspend fun setDismissedRecommendations(keys: List<String>)
+
+    /** Adds/removes ONE dismissed recommendation inside a single edit (M29). */
+    suspend fun addDismissedRecommendation(key: String)
+    suspend fun removeDismissedRecommendation(key: String)
     suspend fun setEnrichmentEnabled(enabled: Boolean)
     suspend fun setExpansionDisclosureAccepted(accepted: Boolean)
     suspend fun setShelfOrder(types: List<String>)
