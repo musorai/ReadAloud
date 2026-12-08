@@ -82,8 +82,9 @@ class EntitySearchRepositoryImpl @Inject constructor(
             return knigavuheHandler.booksFor(target)
         }
         val filter = when (target.kind) {
-            // The server filter uses the dot syntax; names are URL-encoded with
-            // the whole filter value (AbsClient.items).
+            // The server filter uses the dot syntax; F3.5 encodes the VALUE
+            // (base64 then URL) inside AbsClient.items — this call site keeps
+            // passing the raw `group.value` pair.
             EntityPageKind.AUTHOR -> "authors.${target.id}"
             EntityPageKind.SERIES -> "series.${target.id}"
             EntityPageKind.NARRATOR -> "narrators.${target.name}"

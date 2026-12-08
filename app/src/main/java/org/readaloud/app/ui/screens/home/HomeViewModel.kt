@@ -49,6 +49,7 @@ import org.readaloud.app.R
 import org.readaloud.app.data.repository.SeriesCrossResolver
 import org.readaloud.app.ui.screens.search.SavedSearchMapper
 import org.readaloud.app.util.catching
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -196,10 +197,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
             // UNFILTERED (listening history is never erased); the list
-            // surfaces filter. This collector is one of the two filtering
-            // list surfaces (the other is the Library rows merge).
-            playbackRepository.observeContinueListening().collect { items ->
-                _uiState.update { it.copy(continueItems = items.filter { it.position.removedAt == null }) }
+            // surfaces filter. ONE collection backs BOTH the continue lane
+            // and the finished-suppression set (F2.8, M18): the JOIN-backed
+            // flow is collected once and fans into both states.
+            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
+                finishedKeys = items.filter { it.isFinished }
+                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
+                    .toSet()
+                _uiState.update {
+                    it.copy(
+                        continueItems = items.filter {
+                            it.position.removedAt == null && !it.isFinished
+                        },
+                    )
+                }
                 recomputeShelves()
             }
         }
@@ -257,15 +268,8 @@ class HomeViewModel @Inject constructor(
         // the language/dismiss preferences feed the engine's signals.
         // Design 4.2 (UNCHANGED by contract): a removed FINISHED book stays
         // finished - the suppression set keeps seeing removed books, else a
-        // removed book would be re-recommended or re-planned.
-        viewModelScope.launch {
-            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
-                finishedKeys = items.filter { it.isFinished }
-                    .map { RecommendationEngine.key(it.book) }
-                    .toSet()
-                recomputeShelves()
-            }
-        }
+        // removed book would be re-recommended or re-planned. (Since F2.8 the
+        // finished keys ride in the ONE continue collection above.)
         viewModelScope.launch {
             // Design 4.2 (UNCHANGED by contract): the current-book key sees
             // removed books - a removed book still playing must keep
@@ -514,9 +518,14 @@ class HomeViewModel @Inject constructor(
      * ambiguous-order rule live in [ContinueSeriesPlanner] (B6/K3.5).
      */
     private suspend fun buildCandidate(follow: Follow): ContinueSeriesPlanner.Candidate? {
-        val ownBooks = entitySearchRepository.booksFor(
+        val ownPage = entitySearchRepository.booksFor(
             EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
-        ).books
+        )
+        // Review round 4, item 8 (F6): an INCOMPLETE page is unknown ground
+        // truth - a next volume planned from it could name a book the
+        // validation never verified. No suggestion from it.
+        if (ownPage.incomplete) return null
+        val ownBooks = ownPage.books
         val partner = seriesCrossResolver.resolvePartner(follow)
             ?.takeIf { partner ->
                 org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
@@ -524,16 +533,18 @@ class HomeViewModel @Inject constructor(
                     settingsRepository.settings.first(),
                 )
             }
-        val partnerBooks = partner
+        val partnerPage = partner
             ?.let { p ->
                 catching {
                     entitySearchRepository.booksFor(
                         EntityRefTarget(EntityPageKind.SERIES, p.source, p.externalId, p.name),
-                    ).books
-                }.getOrNull().orEmpty()
+                    )
+                }.getOrNull()
             }
-            .orEmpty()
-        val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerBooks)
+        // Review round 5, minor 2 (F6): an incomplete page either side is
+        // unknown ground truth - no next-volume suggestion from it.
+        if (partnerPage?.incomplete == true) return null
+        val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerPage?.books.orEmpty())
         if (merged.isEmpty()) return null
         return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged)
     }
@@ -628,13 +639,10 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
     }
 
-    /** Explicit, reversible skip: hides the series row until un-skipped. */
+    /** Explicit, reversible skip: hides the series row until un-skipped (M29: one edit). */
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            if (seriesId !in current) {
-                settingsRepository.setSkippedSeriesIds(current + seriesId)
-            }
+            settingsRepository.addSkippedSeriesId(seriesId)
             // F8.5: a skip re-plans from the cached candidates - no refetch.
             refreshSeriesLane(forceFetch = false)
         }
@@ -642,11 +650,11 @@ class HomeViewModel @Inject constructor(
 
     fun undoSkipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            settingsRepository.setSkippedSeriesIds(current - seriesId)
+            settingsRepository.removeSkippedSeriesId(seriesId)
             refreshSeriesLane(forceFetch = false)
         }
     }
+
 
     /**
      * (Re)loads the federated feed. A newer request supersedes an in-flight
@@ -839,8 +847,9 @@ class HomeViewModel @Inject constructor(
     fun dismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys + key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations((current + key).distinct())
+            // One single-edit repository write (re-check MINOR-6): the old
+            // read-then-write could drop a concurrent dismissal.
+            settingsRepository.addDismissedRecommendation(key)
             recomputeShelves()
         }
     }
@@ -848,8 +857,7 @@ class HomeViewModel @Inject constructor(
     fun undoDismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys - key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations(current - key)
+            settingsRepository.removeDismissedRecommendation(key)
             recomputeShelves()
         }
     }

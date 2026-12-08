@@ -26,16 +26,12 @@ internal class SearchSession(
      * Executes one federated page (unified catalogue design 7): one query
      * composes the enabled sources; the merge, outcomes and coverage notes
      * come back as one DiscoveryResults. A failed fetch is a failed Result,
-     * never a crash; cancellation propagates ([catching]). [cursors] carries
-     * the per-source continuations of the previous page (F7.2) - the
-     * repository keeps no session state, the caller owns the cursors.
+     * never a crash; cancellation propagates ([catching]). The query carries
+     * the caller's per-source cursors (F7.2) - the repository keeps no
+     * session state, the caller owns the cursors.
      */
-    suspend fun execute(
-        query: DiscoveryQuery,
-        page: Int,
-        cursors: Map<BookSource, String> = emptyMap(),
-    ): Result<DiscoveryResults> =
-        catching { discoveryRepository.search(query.copy(page = page, cursors = cursors)) }
+    suspend fun execute(query: DiscoveryQuery, page: Int): Result<DiscoveryResults> =
+        catching { discoveryRepository.search(query.copy(page = page)) }
 
     /** Builds the common query intent from the current session state. */
     suspend fun baseQuery(

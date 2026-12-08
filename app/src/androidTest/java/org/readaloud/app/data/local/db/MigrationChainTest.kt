@@ -374,6 +374,27 @@ class MigrationChainTest {
     }
 
     @Test
+    fun fromVersion11GainsTheStaleMarker() = runBlocking {
+        // The 11 -> 12 step: chapters gain is_stale (default 0 - unmarked);
+        // every seeded row reads back visible.
+        val name = "migration-chain-from-11-stale"
+        val db = helper.createDatabase(name, 11)
+        seedCoreTables(db)
+        seedVersionedTables(db, 11)
+        db.close()
+        helper.runMigrationsAndValidate(name, 12, true, DatabaseModule.MIGRATION_11_12)
+
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
+        try {
+            val chapters = room.chapterDao().getVisibleChapters("b1", "LIBRIVOX")
+            assertEquals("the seeded chapter is visible after the migration", 1, chapters.size)
+            assertTrue("unmarked rows are never stale", !chapters.first().isStale)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
     fun migratedSchemaServesThePreservationSave() = runBlocking {
         // End-to-end on a migrated v1 database: the F1 write paths (cache
         // re-write + chapter re-cache) work on the migrated schema and keep

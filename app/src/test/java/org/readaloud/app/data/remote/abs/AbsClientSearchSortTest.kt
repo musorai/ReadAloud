@@ -56,7 +56,7 @@ class AbsClientSearchSortTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
         // Seed a session so withAuthRetry resolves the base URL and the interceptor
         // can attach a bearer; the enqueued responses succeed, so no re-login occurs.
         tokenHolder.set("tok")
@@ -89,6 +89,16 @@ class AbsClientSearchSortTest {
         val path = server.takeRequest().path ?: ""
         assertTrue("expected desc=0 in: $path", path.contains("desc=0"))
         assertFalse("must not send the ignored sortDesc param: $path", path.contains("sortDesc"))
+    }
+
+    @Test
+    fun itemDetailRequestsExpandedSoTracksArePresent() = runTest {
+        // C6: without `?expanded=1` ABS 2.38 omits media.tracks entirely and
+        // every ABS book collapsed to one chapter at file/0 (playback broke).
+        server.enqueue(jsonResponse("""{"id":"li1","media":{"metadata":{"title":"T"}}}"""))
+        client.item("li1")
+        val path = server.takeRequest().path ?: ""
+        assertTrue("item detail must request ?expanded=1, was: $path", path.contains("/api/items/li1?expanded=1"))
     }
 
     @Test

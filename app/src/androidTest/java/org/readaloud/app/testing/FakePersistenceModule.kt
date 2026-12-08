@@ -67,7 +67,8 @@ object FakePersistenceModule {
 
     @Provides
     fun provideSearchCacheDao(database: ReadAloudDatabase): SearchCacheDao =
-        database.searchCacheDao()
+        org.readaloud.app.testing.FakeHolder.searchCacheDaoOverride
+            ?: database.searchCacheDao()
 
     @Provides
     fun provideServerCopyDao(database: ReadAloudDatabase): ServerCopyDao =
@@ -106,4 +107,16 @@ object FakePersistenceModule {
     @Singleton
     @UpdatesDataStore
     fun provideUpdatesDataStore(): DataStore<Preferences> = FakeHolder.updatesDataStore
+
+    /**
+     * Fakes the replaced [UpdatesModule]'s notification-permission binding:
+     * the digest tests flip [FakeHolder.notificationPermission] instead of
+     * the device's runtime permission (revoking a granted permission kills
+     * the app process - F8.1 review).
+     */
+    @Provides
+    @Singleton
+    fun provideNotificationPermission():
+        org.readaloud.app.data.notifications.NotificationPermission =
+        FakeHolder.notificationPermission
 }

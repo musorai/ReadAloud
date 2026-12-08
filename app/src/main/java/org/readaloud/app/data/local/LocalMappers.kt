@@ -17,8 +17,15 @@ private fun encodeGenres(genres: List<String>): String? =
     if (genres.isEmpty()) null else genreJson.encodeToString(genres)
 
 private fun decodeGenres(value: String?): List<String> =
-    value?.let { runCatching { genreJson.decodeFromString<List<String>>(it) }.getOrDefault(emptyList()) }
-        .orEmpty()
+    value?.let {
+        // A malformed stored genre list reads as empty; kotlinx.serialization
+        // throws SerializationException, an IllegalArgumentException.
+        try {
+            genreJson.decodeFromString<List<String>>(it)
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+    }.orEmpty()
 
 fun Book.toEntity(): BookEntity = BookEntity(
     id = id,
@@ -75,6 +82,12 @@ fun BookEntity.toDomain(): Book {
     )
 }
 
+// The download-state columns (is_downloaded, local_path, downloaded_at) are
+// NOT carried into the entity here: the download worker owns them, and the
+// cache write must never reset them (F1). The domain -> entity direction
+// therefore writes nothing for them; the entity -> domain direction reads
+// localPath back so the player can reach the downloaded file (F2.1).
+
 fun Chapter.toEntity(): ChapterEntity = ChapterEntity(
     id = id,
     bookId = bookId,
@@ -95,4 +108,5 @@ fun ChapterEntity.toDomain(): Chapter = Chapter(
     audioUrl = audioUrl,
     durationMs = durationMs,
     startOffsetMs = startOffsetMs,
+    localPath = localPath,
 )

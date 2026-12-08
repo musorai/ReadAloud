@@ -3,14 +3,17 @@
 Captured live on 2026-12-05 against akniga.org (bid 103663 "Ежик Пушок", bid 2653 "Ежик в тумане").
 Fixtures recorded from these sessions live in `app/src/test/fixtures/akniga/`.
 
-This document is the reference for `AknigaTokenManager` and `AknigaCrypto`. The site runs
-a custom PHP app behind DDoS-Guard; there is no public API.
+This document is the reference for `AknigaHttpClient` (the session: cookies,
+security key, player token, book data) and `AknigaCrypto` (the `res` blob
+decryption). The site runs a custom PHP app behind DDoS-Guard; there is no
+public API.
 
 ## Policy note
 
 akniga.org's robots.txt disallows `/ajax/` for all user-agents. This flow is for personal
 use only, with minimal request volume (2s throttle, single-threaded), and no content is
-redistributed. Phase 5 is droppable without affecting the rest of the app.
+redistributed. The source can be disabled in Settings without affecting the rest of
+the app.
 
 ## Flow overview
 
@@ -57,7 +60,9 @@ bid={bid}&ts={epochMillis}&security_ls_key={key}
 
 Response: `{"token":"<base64>","sMsgTitle":"","sMsg":"","bStateError":false}`
 
-The token base64-decodes to `{bid}|{random}|{timestamp}|{hash}`.
+The token base64-decodes to `{bid}|{random}|{timestamp}|{hash}`. Both this
+and the next step are POSTs with the headers above (`Origin` and
+`X-Requested-With` included); a GET does not work.
 
 ## Step 3: book data
 
@@ -136,12 +141,34 @@ implementation is `AknigaCrypto`.
 - `expires` was ~30 days out at capture time; refresh book data if a URL 403s.
 - No special headers needed on the CDN beyond a browser UA + Referer (tested).
 
-## Failure ladder (plan Task 5.4)
+## Failure ladder
 
 1. Token flow fails (403/"Hacking attemp!"/DDoS-Guard challenge) -> error on the book
    page with "Open on akniga.org" (browser fallback; the site's own player works there).
 2. Decryption fails (passphrase rotated by a site update) -> same browser fallback.
 3. Chronic DDoS-Guard fingerprint blocking (JA3) -> out of MVP scope; revisit WebView.
+
+## Session handling in the app (`AknigaHttpClient`)
+
+- Cookies and the security key live in one `ScraperCookieJar` per site, in
+  memory only. Nothing about the akniga session is persisted.
+- Two mutexes with a fixed order: the session mutex serializes the
+  token/book-data flows; the throttle mutex serializes the 2s minimum gap
+  and is never acquired while holding the session mutex (the v0.0.1/0.0.2
+  deadlock was the same non-reentrancy with one mutex self-nested).
+- Requests go through `Call.await()` with a per-call timeout; cancelling the
+  calling coroutine cancels the OkHttp call.
+- Session recovery (H26): a non-JSON body, a "Hacking" answer or a
+  key-rotated answer resets the security key and retries once, still inside
+  the session lock. Two session failures raise the last error.
+- `bStateError` is a real refusal, not a session problem: `AknigaRefusalException`
+  carries the site's `sMsg` text and nothing is retried.
+- Any non-cancellation failure invalidates the session (cookies and key), so
+  the next request starts from a fresh book page. A failure is never cached
+  as an empty result.
+- Listing pages (search, section, updated) run unlocked but pass through the
+  throttle. Subscription-only cards ("Подписка") are excluded from search,
+  series and updated listings.
 
 ## Fragility notes
 

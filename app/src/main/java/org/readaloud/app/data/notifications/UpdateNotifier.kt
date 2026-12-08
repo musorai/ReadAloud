@@ -1,15 +1,12 @@
 package org.readaloud.app.data.notifications
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,20 +24,24 @@ import org.readaloud.app.util.catching
  *
  * [postSummary] returns true ONLY after the notification was actually
  * posted - a denied permission or a failed notify returns false, so the
- * caller (the digest worker) does not advance its delivery marker.
+ * caller (the digest worker) does not advance its delivery marker. The
+ * permission decision is the injected [NotificationPermission] seam (F8.1
+ * review: tests drive it with a pinned fake instead of revoking the device
+ * permission, which would kill the app process).
  */
 @Singleton
 class UpdateNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
+    private val notificationPermission: NotificationPermission,
 ) {
 
     suspend fun postSummary(eligible: List<UpdateEvent>): Boolean {
         if (eligible.isEmpty()) return false
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            // Denied: the feed stays useful; nothing is posted.
+        if (!notificationPermission.canPost()) {
+            // Denied or blocked in system settings: the feed stays useful,
+            // nothing is posted - and the delivery marker must not advance
+            // for a summary the listener never saw.
             return false
         }
         ensureChannel()
@@ -59,10 +60,15 @@ class UpdateNotifier @Inject constructor(
             .setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(context, 0, intent, flags))
             .build()
-        return catching {
+        // The permission decision is the seam above: canPost() checked the
+        // POST_NOTIFICATIONS grant and the system-settings switch, so the
+        // lint-visible check happens there, not inline here.
+        @android.annotation.SuppressLint("MissingPermission")
+        val posted = catching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
             true
         }.getOrDefault(false)
+        return posted
     }
 
     private fun ensureChannel() {

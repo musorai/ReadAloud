@@ -60,6 +60,12 @@ data class SearchUiState(
      * the spinner; tapping it resets the cap and loads the next page.
      */
     val loadMoreBlocked: Boolean = false,
+    /**
+     * Review round 5, MAJOR 2: an APPEND whose sources ALL failed. The list
+     * stays on screen (it is real), a footer names the failure and offers a
+     * "Load more" retry that continues with the cursors already kept.
+     */
+    val appendError: SearchErrorKind? = null,
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,
@@ -204,18 +210,28 @@ internal fun reSortMerged(books: List<Book>, sort: DiscoverySort): List<Book> = 
 
 /**
  * F7.2: merges an APPENDED federated page into what is on screen -
- * de-duplicated by workKey across pages (a work seen on page 0 never
- * re-appears from page 1's mirror recording), then the union is re-sorted
- * under the active sort facet (each page sorts only itself).
+ * de-duplicated on BOTH identities (review round 4, item 4): a work's
+ * [Book.workKey] when known, AND the recording identity "source:id". An
+ * appended copy that matches either an already-present entry is dropped -
+ * the same recording with a workKey on one page and without on the other
+ * must never survive twice (duplicate LazyColumn keys crash Compose). The
+ * union is then re-sorted under the active sort facet (each page sorts only
+ * itself).
  */
 internal fun mergeAppendedPage(
     previous: List<Book>,
     next: List<Book>,
     sort: DiscoverySort,
-): List<Book> =
-    (previous + next)
-        .distinctBy { book ->
-            book.workKey?.takeIf { it.isNotBlank() }
-                ?: "${book.source.name}:${book.id}"
-        }
-        .let { reSortMerged(it, sort) }
+): List<Book> {
+    val seenWorkKeys = mutableSetOf<String>()
+    val seenRecordings = mutableSetOf<String>()
+    val merged = mutableListOf<Book>()
+    for (book in previous + next) {
+        val workKey = book.workKey?.takeIf { it.isNotBlank() }
+        val recording = "${book.source.name}:${book.id}"
+        if (workKey != null && !seenWorkKeys.add(workKey)) continue
+        if (!seenRecordings.add(recording)) continue
+        merged.add(book)
+    }
+    return reSortMerged(merged, sort)
+}

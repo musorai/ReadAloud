@@ -54,6 +54,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
+    private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -73,9 +74,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val chapterId = inputData.getString(KEY_CHAPTER_ID) ?: return@withContext Result.failure()
         val audioUrl = inputData.getString(KEY_AUDIO_URL) ?: return@withContext Result.failure()
 
+        // F3.1 (H10): a worker can run in a process where no UI ever restored
+        // the session; restore token/host/storage migrations before the first
+        // request. No-op after the first call in the process.
+        absSessionBootstrap.awaitReady()
+
         val dir = File(applicationContext.filesDir, "downloads/$source/$bookId")
         dir.mkdirs()
-        val target = File(dir, "$chapterId.mp3")
+        // M3: the chapter id carries a server-side ino — sanitize the FILE
+        // NAME part (path separators gone); normal numeric/UUID ids stay
+        // byte-identical so existing downloads keep resolving.
+        val target = File(dir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapterId)}.mp3")
 
         // Already downloaded and file intact: just continue the chain
         val existing = chapterDao.getChapter(chapterId)
@@ -198,12 +207,13 @@ class ChapterDownloadWorker @AssistedInject constructor(
             .url(audioUrl)
             .apply { if (rangeStart != null && rangeStart > 0) header("Range", "bytes=$rangeStart-") }
             .apply {
-                // Audiobookshelf chapters need the Bearer header; host-scoped so
-                // public sources never receive the token.
-                val absHost = absHostHolder.host.value
+                // Audiobookshelf chapters need the Bearer header; F3.2 (H9):
+                // full base-URL match (scheme, host, port, path prefix), so
+                // public sources and neighbour ports never receive the token.
+                val audioHttpUrl = audioUrl.toHttpUrlOrNull()
                 val token = absTokenHolder.token.value
-                if (absHost != null && !token.isNullOrBlank() &&
-                    audioUrl.toHttpUrlOrNull()?.host == absHost
+                if (audioHttpUrl != null && !token.isNullOrBlank() &&
+                    absHostHolder.matches(audioHttpUrl)
                 ) {
                     header("Authorization", "Bearer $token")
                 }

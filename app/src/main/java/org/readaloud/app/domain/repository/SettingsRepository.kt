@@ -11,23 +11,73 @@ interface SettingsRepository {
     val settings: Flow<AppSettings>
 
     suspend fun setEnabledSources(sources: List<String>)
+
+    /**
+     * Toggles ONE source's discovery enablement with a read-modify-write
+     * inside ONE edit (plan F3.10, M29): quick toggles can no longer lose
+     * each other's updates. Carries the collapse-to-default rule (design 4.1).
+     */
+    suspend fun setSourceEnabled(sourceName: String, enabled: Boolean)
+
+    /** Adds/removes ONE skipped series inside a single edit (M29). */
+    suspend fun addSkippedSeriesId(id: String)
+    suspend fun removeSkippedSeriesId(id: String)
+
+    /** Adds/removes ONE preferred language inside a single edit (M29). */
+    suspend fun addPreferredLanguage(tag: String)
+    suspend fun removePreferredLanguage(tag: String)
+    suspend fun clearPreferredLanguages()
+
+    /** Shows/hides ONE Home shelf inside a single edit (M29). */
+    suspend fun setShelfHidden(typeName: String, visible: Boolean)
+
+    /** Restores the shelf defaults: nothing hidden, inside a single edit. */
+    suspend fun clearHiddenShelves()
+
+    /**
+     * Restores the DEFAULT Home arrangement in ONE edit (re-check MINOR-6):
+     * nothing hidden and no custom order — the previous two separate edits
+     * let readers see a half-restored shelf state.
+     */
+    suspend fun restoreShelfDefaults()
+
+    /** Moves ONE shelf up/down inside a single edit (M29). */
+    suspend fun moveShelf(typeName: String, up: Boolean)
+
+    /** Mutes/unmutes ONE update type inside a single edit (M29). */
+    suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean)
     suspend fun setBrowseSort(sort: BrowseSort)
     suspend fun setPlaybackSpeed(speed: Float)
     suspend fun setSkipIntervalSeconds(seconds: Int)
     suspend fun setCacheLimitBytes(bytes: Long)
     suspend fun setAutoCleanup(enabled: Boolean)
-    suspend fun setAbsUrl(url: String)
     suspend fun setAbsLibraryId(id: String)
     suspend fun setAbsFolderId(id: String)
+
+    /**
+     * Persists the Audiobookshelf library choice AND its upload folder in ONE
+     * edit (plan F3.4/F3.10, findings H8, M29): readers never see a library
+     * with a folder from the previous selection.
+     */
+    suspend fun setAbsLibrarySelection(libraryId: String, folderId: String)
+
+    /**
+     * Clears everything the Audiobookshelf connection owns in the settings
+     * store, in ONE edit (plan F3.9/F3.10): URL, library, folder, and the
+     * remembered download destination (back to "ask every time").
+     */
+    suspend fun clearAbsConnection()
     suspend fun setAbsWifiOnly(enabled: Boolean)
     suspend fun setDownloadDestination(destination: DownloadDestination)
     suspend fun setRememberDownloadDestination(remember: Boolean)
     suspend fun setPreferredLanguages(languages: List<String>)
     suspend fun setSkippedSeriesIds(ids: List<String>)
-    suspend fun setDismissedRecommendations(keys: List<String>)
+
+    /** Adds/removes ONE dismissed recommendation inside a single edit (M29). */
+    suspend fun addDismissedRecommendation(key: String)
+    suspend fun removeDismissedRecommendation(key: String)
     suspend fun setEnrichmentEnabled(enabled: Boolean)
     suspend fun setExpansionDisclosureAccepted(accepted: Boolean)
-    suspend fun setShelfHidden(types: List<String>)
     suspend fun setShelfOrder(types: List<String>)
     suspend fun setUpdateNotificationsEnabled(enabled: Boolean)
     suspend fun setMutedUpdateTypes(types: List<String>)

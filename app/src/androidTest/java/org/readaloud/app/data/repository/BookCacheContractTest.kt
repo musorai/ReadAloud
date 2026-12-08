@@ -33,6 +33,7 @@ import org.readaloud.app.data.remote.abs.AbsBookRepository
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsConnectionManager
 import org.readaloud.app.data.remote.abs.AbsHostHolder
+import org.readaloud.app.data.remote.abs.AbsSessionBootstrap
 import org.readaloud.app.data.remote.abs.AbsTokenHolder
 import org.readaloud.app.data.remote.akniga.AknigaCrypto
 import org.readaloud.app.data.remote.akniga.AknigaHttpClient
@@ -301,9 +302,10 @@ class BookCacheContractTest {
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
         val api = retrofit<AbsApi>()
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = AbsSessionBootstrap(tokenHolder, hostHolder, secretStore, dataStore)
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         val repo = AbsBookRepository(
             client, manager, FakeHolder.settingsRepository, database.bookDao(),

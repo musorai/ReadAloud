@@ -1,19 +1,8 @@
 package org.readaloud.app.data.local.prefs
 
-import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import org.readaloud.app.domain.model.BookSource
-
-/**
- * Dedicated store for the updates scan baselines (plan Task 15.3, F8.2). Kept
- * out of the settings store: baselines are scan machinery, not user
- * preferences.
- */
-val Context.updatePrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "update_prefs")
 
 /**
  * Epoch millis of the last completed pre-F8 scan; the upgrade seed. F8.2 made

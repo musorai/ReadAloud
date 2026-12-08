@@ -49,8 +49,9 @@ was run with the raw value and with the base64-then-URL-encoded value
 - `filter_narrators_marcus_reed_*.json`, `filter_narrators_cyrillic_*.json`
   - narrator NAME.
 - `filter_genres_steampunk_*.json`, `filter_genres_cyrillic_b64.json`,
-  `filter_genres_cyrillic_raw_crash.json` - genre NAME.
-- `filter_counts.json` - the raw-vs-b64 summary table.
+  `filter_genres_cyrillic_raw_crash.json` - genre NAME. (Each `*_b64.json`
+  file carries its own raw-vs-b64 probe pair; there is no separate summary
+  file.)
 
 **Result:** raw values return HTTP 200 with `total: 0` (empty results) in
 EVERY group; base64 values return the correct counts and titles in every
@@ -66,6 +67,10 @@ for all four groups.
 - `item_multitrack_default.json` / `item_multitrack_expanded.json`
   - 3-track mp3 book, `GET /api/items/:id` without and with `?expanded=1`.
 - `item_m4b_default.json` / `item_m4b_expanded.json` - same for the m4b.
+- `item_multitrack_default_excluded.json` - SYNTHETIC variant of the
+  multitrack default response (not recorded live): one `audioFiles` entry
+  carries `exclude: true` and one `invalid: true`, for the A5 chapter-filter
+  test; the app must skip both when falling back to audio files.
 
 **Result:** without `expanded=1` there is NO `media.tracks`, but
 `media.chapters` IS present (`id`, `title`, `start`, `end` in seconds).

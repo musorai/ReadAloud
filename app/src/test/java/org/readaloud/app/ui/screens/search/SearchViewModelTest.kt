@@ -4,12 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -105,9 +107,6 @@ class SearchViewModelTest {
         override suspend fun setSkipIntervalSeconds(seconds: Int) = error("unused")
         override suspend fun setCacheLimitBytes(bytes: Long) = error("unused")
         override suspend fun setAutoCleanup(enabled: Boolean) = error("unused")
-        override suspend fun setAbsUrl(url: String) {
-            state.update { it.copy(absUrl = url) }
-        }
         override suspend fun setAbsLibraryId(id: String) = error("unused")
         override suspend fun setAbsFolderId(id: String) = error("unused")
         override suspend fun setAbsWifiOnly(enabled: Boolean) = error("unused")
@@ -119,12 +118,25 @@ class SearchViewModelTest {
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) =
             error("unused")
         override suspend fun setSkippedSeriesIds(ids: List<String>) = error("unused")
-        override suspend fun setDismissedRecommendations(keys: List<String>) = error("unused")
+        override suspend fun addDismissedRecommendation(key: String) = error("unused")
+        override suspend fun removeDismissedRecommendation(key: String) = error("unused")
+        override suspend fun restoreShelfDefaults() = error("unused")
         override suspend fun setEnrichmentEnabled(enabled: Boolean) = error("unused")
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
             state.update { it.copy(expansionDisclosureAccepted = accepted) }
         }
-        override suspend fun setShelfHidden(types: List<String>) = error("unused")
+        override suspend fun setShelfHidden(typeName: String, visible: Boolean) = error("unused")
+        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) = error("unused")
+        override suspend fun addSkippedSeriesId(id: String) = error("unused")
+        override suspend fun removeSkippedSeriesId(id: String) = error("unused")
+        override suspend fun addPreferredLanguage(tag: String) = error("unused")
+        override suspend fun removePreferredLanguage(tag: String) = error("unused")
+        override suspend fun clearPreferredLanguages() = error("unused")
+        override suspend fun clearHiddenShelves() = error("unused")
+        override suspend fun moveShelf(typeName: String, up: Boolean) = error("unused")
+        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = error("unused")
+        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) = error("unused")
+        override suspend fun clearAbsConnection() = error("unused")
         override suspend fun setShelfOrder(types: List<String>) = error("unused")
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = error("unused")
         override suspend fun setMutedUpdateTypes(types: List<String>) = error("unused")
@@ -248,6 +260,37 @@ class SearchViewModelTest {
         }
     }
 
+    /**
+     * Review round 5, MAJOR 1: a settings flow that SUSPENDS until the gate
+     * releases - baseQuery's settings.first() then hangs inside the launched
+     * page-0 job, exactly like a slow DataStore read in production.
+     */
+    /**
+     * Review round 5, MAJOR 1 / review round 6, item 6: a settings flow
+     * whose NEW collections suspend while the gate is closed - so a page-0
+     * job launched by a facet change really hangs inside its settings read
+     * (like a slow DataStore read in production) until the test re-opens
+     * the gate. Already-subscribed collects are unaffected.
+     */
+    private class GatedSettingsRepository(
+        private val delegate: FakeSettingsRepository,
+    ) : SettingsRepository by delegate {
+        private val gate = MutableStateFlow(false)
+        fun open() {
+            gate.value = true
+        }
+
+        fun close() {
+            gate.value = false
+        }
+
+        override val settings: Flow<org.readaloud.app.domain.model.AppSettings> =
+            kotlinx.coroutines.flow.flow {
+                gate.first { it }
+                emitAll(delegate.settings)
+            }
+    }
+
     private val bookRepository = FakeBookRepository()
     private val settingsRepository = FakeSettingsRepository()
     private val savedSearchRepository = FakeSavedSearchRepository()
@@ -294,6 +337,313 @@ class SearchViewModelTest {
         discoveryRepository = discoveryRepository,
         expandedDiscoveryRepository = expandedDiscoveryRepository,
     )
+
+    // --- Review round 4: items 1, 3, 5 (F7.2 paging) ---
+
+    @Test
+    fun loadMoreCarriesPageZeroContinuationsToTheRepository() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // Page 0 lands results whose sources name their next pages.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "5"),
+            ),
+        )
+        viewModel.onQueryChanged("kafka")
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertEquals(
+            "page 0 runs without cursors",
+            emptyMap<BookSource, String>(),
+            discoveryRepository.searchCalls.last().cursors,
+        )
+
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        // Review round 4, item 1: the query that reached the repository
+        // carries page 0's continuations (SearchSession used to wipe them
+        // with an emptyMap default - every load-more read page 0).
+        val second = discoveryRepository.searchCalls.last()
+        assertEquals(1, second.page)
+        assertEquals(mapOf(BookSource.LIBRIVOX to "5"), second.cursors)
+    }
+
+    @Test
+    fun midSessionFailureKeepsTheFailedSourcePreviousCursor() = runTest {
+        viewModel = createViewModel()
+        // Two sources so the merge rule is observable per source.
+        settingsRepository.state.update {
+            it.copy(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE"))
+        }
+        testScheduler.advanceUntilIdle()
+        // Page 0: both sources continue at their page 2.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(
+                    BookSource.LIBRIVOX to "2",
+                    BookSource.INTERNET_ARCHIVE to "2",
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("both")
+        testScheduler.advanceUntilIdle()
+        // Page 1: INTERNET_ARCHIVE fails (no continuation), LIBRIVOX continues.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b2")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Review round 4, item 3: the failed source keeps its PREVIOUS
+        // cursor (retry its own next page), it never restarts at page 0.
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        val third = discoveryRepository.searchCalls.last()
+        assertEquals(2, third.page)
+        assertEquals(
+            mapOf(BookSource.LIBRIVOX to "3", BookSource.INTERNET_ARCHIVE to "2"),
+            third.cursors,
+        )
+    }
+
+    @Test
+    fun loadMoreInsideTheDebounceDoesNotAppendTheNewQuery() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // The LANDED query with a pagination offer.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("l1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("landed")
+        testScheduler.advanceUntilIdle()
+        assertEquals("landed", discoveryRepository.searchCalls.last().text)
+
+        // The user types NEW text: the debounce is pending, so there is no
+        // landed pagination to continue (review round 4, item 5).
+        viewModel.onQueryChanged("typing more")
+        assertFalse("the pagination offer is retired during the debounce", viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Only the debounce's fresh page-0 run fired - no append anywhere.
+        assertEquals("typing more", discoveryRepository.searchCalls.last().text)
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertTrue(
+            "no page-1 append for the new text",
+            discoveryRepository.searchCalls.none { it.page == 1 },
+        )
+    }
+
+    @Test
+    fun aFacetChangeRetiresThePaginationBeforeThePageZeroJobRuns() = runTest {
+        val gated = GatedSettingsRepository(settingsRepository)
+        viewModel = SearchViewModel(
+            bookRepository = bookRepository,
+            settingsRepository = gated,
+            savedSearchRepository = savedSearchRepository,
+            entitySearchRepository = entitySearchRepository,
+            discoveryRepository = discoveryRepository,
+            expandedDiscoveryRepository = expandedDiscoveryRepository,
+        )
+        // The gate opens for the init browse and the "landed" search.
+        gated.open()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("l1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("landed")
+        testScheduler.advanceUntilIdle()
+        assertEquals("landed", discoveryRepository.searchCalls.last().text)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // Review round 6, item 6: re-gate, then the facet change - its
+        // page-0 job now SUSPENDS inside its settings read.
+        gated.close()
+        viewModel.onGenreToggled("Drama")
+        assertFalse("retired synchronously", viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertTrue(
+            "the genre page-0 job is still suspended on settings",
+            discoveryRepository.searchCalls.none { it.genres == listOf("Drama") },
+        )
+
+        // Re-open: only the new genre page 0 runs - no append of the old
+        // query anywhere.
+        gated.open()
+        testScheduler.advanceUntilIdle()
+        val genreCall = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("Drama"), genreCall.genres)
+        assertEquals(0, genreCall.page)
+        assertTrue(
+            "no page-1 append of the old query",
+            discoveryRepository.searchCalls.none { it.page == 1 },
+        )
+    }
+
+    @Test
+    fun genreLoadMoreContinuesTheLandedLanguagesAndFocus() = runTest {
+        // Review round 6, item 1: the genre append continues the LANDED query
+        // exactly - a settings language change after page 0 must not leak
+        // into page N+1.
+        viewModel = createViewModel()
+        settingsRepository.state.update {
+            it.copy(preferredLanguages = listOf("en"))
+        }
+        // One browse page for the init feed, one for the genre page 0.
+        discoveryRepository.browsePages.addLast(DiscoveryResults())
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(
+                books = listOf(book("g1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "2"),
+            ),
+        )
+        viewModel.onGenreToggled("Drama")
+        testScheduler.advanceUntilIdle()
+        val pageZero = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("Drama"), pageZero.genres)
+        assertEquals(listOf("en"), pageZero.languages)
+        assertEquals(DiscoveryFocus.ALL, pageZero.focus)
+
+        // The settings change AFTER page 0 lands.
+        settingsRepository.state.update {
+            it.copy(preferredLanguages = listOf("de"))
+        }
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        val appendCall = discoveryRepository.searchCalls.last()
+        assertEquals("the append continues the landed page", 1, appendCall.page)
+        assertEquals(
+            "the landed languages survive",
+            listOf("en"),
+            appendCall.languages,
+        )
+        assertEquals(DiscoveryFocus.ALL, appendCall.focus)
+        assertEquals(
+            "the landed cursors ride along",
+            mapOf(BookSource.LIBRIVOX to "2"),
+            appendCall.cursors,
+        )
+    }
+
+    @Test
+    fun anAppendWhereEverySourceFailsKeepsTheListAndOffersARetry() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "2"),
+            ),
+        )
+        viewModel.onQueryChanged("kept")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("b1"), viewModel.uiState.value.books.map { it.id })
+
+        // The append: EVERY source fails (LIBRIVOX only here) -> allFailed.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.FAILED,
+                        "boom",
+                    ),
+                ),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        // Review round 5, MAJOR 2: the list stays, the footer names the
+        // failure, pagination stays usable through the retry.
+        assertEquals("the list is kept", listOf("b1"), viewModel.uiState.value.books.map { it.id })
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.appendError)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // The retry continues with the KEPT cursors (the failed page
+        // contributed none, so the map is still {LIBRIVOX: "2"}).
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b2")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        viewModel.onAppendRetry()
+        testScheduler.advanceUntilIdle()
+        val retryCall = discoveryRepository.searchCalls.last()
+        assertEquals(2, retryCall.page)
+        assertEquals(mapOf(BookSource.LIBRIVOX to "2"), retryCall.cursors)
+        assertEquals(listOf("b1", "b2"), viewModel.uiState.value.books.map { it.id })
+        assertNull(viewModel.uiState.value.appendError)
+    }
+
+    @Test
+    fun anAllRateLimitedAppendNamesRateLimiting() = runTest {
+        // Review round 5, minor 5: the RATE_LIMITED text mapping - the
+        // append error carries the dedicated kind (the screen renders
+        // search_error_rate_limited for it).
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("b1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("throttled")
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.RATE_LIMITED,
+                        "rate limited",
+                    ),
+                ),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchErrorKind.RATE_LIMITED, viewModel.uiState.value.appendError)
+    }
+
+    @Test
+    fun anAllUnsupportedPageZeroStaysGenericNotNetwork() = runTest {
+        // Review round 5, minor 1: the failure-kind mapping guards on
+        // failureStatuses being non-empty - an all-UNSUPPORTED page 0 is a
+        // GENERIC error, never the network message.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.UNSUPPORTED,
+                        "genre-unsupported",
+                    ),
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("unsupported")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
+        assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
+    }
 
     // --- H16/F7.11: a cancelled search never writes Error ---
 
@@ -782,6 +1132,45 @@ class SearchViewModelTest {
         assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
         assertFalse(viewModel.uiState.value.expandedLoading)
         assertFalse(viewModel.uiState.value.showPrivateScopeConfirm)
+    }
+
+    /**
+     * Switching back to AVAILABLE while the expansion is still in flight
+     * cancels expansionJob (the one-action return, design 5.4): the parked
+     * run ends cancelled, nothing lands, and the loading flag clears. Pre-fix
+     * the branch left the expansion running under a mode the user had
+     * already left.
+     */
+    @Test
+    fun availableModeSelectionCancelsTheInFlightExpansion() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // The page-0 run for the query lands; its expansion parks on a
+        // closed gate, in flight.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        expandedDiscoveryRepository.gate = MutableStateFlow(false)
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.EXPANDED, viewModel.uiState.value.discoveryMode)
+        assertEquals(1, expandedDiscoveryRepository.calls.size)
+        assertTrue(viewModel.uiState.value.expandedLoading)
+
+        // Back to AVAILABLE: the in-flight expansion is cancelled at once.
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertFalse("expandedLoading reset after cancellation", viewModel.uiState.value.expandedLoading)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        assertFalse(viewModel.uiState.value.expandedFailed)
+        assertEquals(
+            "the parked run ended cancelled, not completed",
+            1,
+            expandedDiscoveryRepository.cancelledCalls.size,
+        )
     }
 
     // --- F7.11: stale results dropped; the browse sort across pages ---

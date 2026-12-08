@@ -126,6 +126,17 @@ object KnigavuheTestStack {
             val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
             deleteStaleNotDownloaded(bookId, source, stale)
         }
+        override suspend fun markStale(bookId: String, source: String, ids: List<String>) {
+            chapters.replaceAll { current ->
+                if (current.bookId == bookId && current.bookSource == source && current.id in ids) {
+                    current.copy(isStale = true)
+                } else {
+                    current
+                }
+            }
+        }
+        override suspend fun getVisibleChapters(bookId: String, source: String) =
+            chapters.filter { it.bookId == bookId && it.bookSource == source && !it.isStale }
         override fun observeChapters(bookId: String, source: String) =
             kotlinx.coroutines.flow.flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
         override suspend fun getChapters(bookId: String, source: String) =

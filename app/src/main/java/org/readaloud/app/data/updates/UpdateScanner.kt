@@ -14,6 +14,7 @@ import org.readaloud.app.data.local.db.entity.ScanSeenEntity
 import org.readaloud.app.data.local.prefs.KEY_BASELINES_SEEDED
 import org.readaloud.app.data.local.prefs.KEY_UPDATE_BASELINE
 import org.readaloud.app.data.local.prefs.baselineKey
+import org.readaloud.app.data.local.prefs.dataWithIoFallback
 import org.readaloud.app.di.UpdatesDataStore
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -336,7 +337,7 @@ class UpdateScanner @Inject constructor(
         enabled: List<BookSource>,
         now: Long,
     ): Pair<Preferences, Boolean> {
-        val current = updatePrefs.data.first()
+        val current = updatePrefs.dataWithIoFallback().first()
         if (current[KEY_BASELINES_SEEDED] == true) return Pair(current, false)
         val globalSeed = current[KEY_UPDATE_BASELINE]
         updatePrefs.edit { prefs ->
@@ -348,7 +349,7 @@ class UpdateScanner @Inject constructor(
             }
             prefs[KEY_BASELINES_SEEDED] = true
         }
-        return Pair(updatePrefs.data.first(), true)
+        return Pair(updatePrefs.dataWithIoFallback().first(), true)
     }
 
     /**

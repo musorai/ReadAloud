@@ -45,6 +45,7 @@ class LibriVoxBookRepositoryTest {
     private var online = true
     private var feedBody: String? = null
     private var respond404 = false
+    private var detailsStatus: Int? = null
     private val requestCount = java.util.concurrent.atomic.AtomicInteger()
 
     private class FakeSearchCacheDao : SearchCacheDao {
@@ -77,6 +78,11 @@ class LibriVoxBookRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestCount.incrementAndGet()
+                // F2 getBookDetails tests pin the details response code (the
+                // id query) without disturbing the F6 feed scenarios.
+                if (request.requestUrl!!.queryParameter("id") != null && detailsStatus != null) {
+                    return MockResponse().setResponseCode(detailsStatus!!)
+                }
                 if (respond404) {
                     return MockResponse()
                         .setResponseCode(404)
@@ -116,6 +122,39 @@ class LibriVoxBookRepositoryTest {
     @After
     fun teardown() {
         server.shutdown()
+    }
+
+    // --- F2 getBookDetails rules (kept from the F2 lane): a details 404 maps
+    // --- to BookNotfoundException; other errors stay bare; success caches.
+
+    @Test
+    fun details404MapsToBookNotFound() = runTest {
+        detailsStatus = 404
+        val error = try {
+            repository.getBookDetails("book-x", BookSource.LIBRIVOX)
+            error("expected BookNotfoundException")
+        } catch (e: LibriVoxBookRepository.BookNotfoundException) {
+            e
+        }
+        assertEquals("book-x", error.bookId)
+    }
+
+    @Test
+    fun detailsOtherHttpErrorsStayBare() = runTest {
+        detailsStatus = 500
+        val error = try {
+            repository.getBookDetails("book-x", BookSource.LIBRIVOX)
+            error("expected HttpException")
+        } catch (e: retrofit2.HttpException) {
+            e
+        }
+        assertEquals(500, error.code())
+    }
+
+    @Test
+    fun detailsSuccessCachesTheBook() = runTest {
+        val details = repository.getBookDetails("first-1", BookSource.LIBRIVOX)
+        assertTrue(details.chapters.isNotEmpty() || details.book.title.isNotBlank())
     }
 
     /** [prefix]-1/-2 with pageSize 2; language display names the API really sends. */

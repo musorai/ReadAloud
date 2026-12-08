@@ -298,8 +298,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
         // F7.2 (review round 3, major 5): the source's own cursor from the
         // caller-carried map. "" = exhausted (skipped without a request);
-        // an ABSENT source failed, timed out or is new on this query - it
-        // starts at its page 0 again.
+        // an ABSENT source starts at its page 0 - on a load-more that means
+        // it failed earlier and the ViewModel had no cursor to keep (a kept
+        // cursor is never absent: the ViewModel merges continuations over its
+        // map, so a failed source RETRIES its own next page).
         val cursor = query.cursors[source]
         if (cursor == "") {
             // Exhausted on a previous page: skipped, and it STAYS exhausted
@@ -503,7 +505,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
         /** Review remediation M13: Knigavuhe's page includes candidate
          *  validation with ONE budget shared across the query's genres. */
-        const val KNIGAVUHE_TIMEOUT_MS = 20_000L
+        const val KNIGAVUHE_TIMEOUT_MS = 15_000L
 
         /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L

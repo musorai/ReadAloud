@@ -526,6 +526,12 @@ decision, 7 December 2026).
    - Write to `<name>.part`, rename atomically on completion; `Range`
      resume only from a `.part` file; validate `Content-Range` start on 206
      and the content type (reject `text/html`).
+     F4 review note: the `text/html` rejection applies to 200/206 bodies
+     only. A 416 or 4xx with an HTML error page goes through normal status
+     handling (416 completes a full `.part`; a Knigavuhe 403/404/410 takes
+     the rotation refresh). A captive portal that answers 403/511 with HTML
+     therefore fails the unit instead of retrying; portals usually answer
+     302 or 200, which are still caught.
    - H13: a `KEY_CHAIN` input flag, true only from `downloadBook`.
    - M19: `NetworkType.CONNECTED` constraint.
    - M23: progress throttled to about one update per second.

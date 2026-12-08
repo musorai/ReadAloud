@@ -2,7 +2,6 @@ package org.readaloud.app.data.repository
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -288,35 +287,25 @@ class InternetArchiveBookRepository internal constructor(
         // M8: a blank identifier can never resolve to an item - a not-found
         // error, not a network round-trip with an empty path segment.
         if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
-        val attemptedNetwork = networkMonitor.isCurrentlyOnline()
-        var networkFailure: IOException? = null
-        if (attemptedNetwork) {
-            try {
-                val details = api.metadata(bookId).toBookDetails(bookId)
-                // Cache and return the persisted rows (F1.3): user-owned
-                // fields and download state survive the re-cache.
-                return bookCache.cache(details.book, details.chapters)
-            } catch (e: IOException) {
-                // fall through to cache; the failure itself is rethrown when
-                // there is nothing cached (review round 3, m2).
-                networkFailure = e
-            } catch (e: retrofit2.HttpException) {
-                // A metadata 404 is a definite miss: the item does not exist
-                // (or was removed). Anything else is a real failure.
-                if (e.code() == 404) throw InternetArchiveBookNotfoundException(bookId)
-                throw e
-            }
+
+        // No offline CACHE fallback here (review remediation plan F2.2, A28):
+        // the router owns the cached fallback (an IOException with nothing
+        // cached propagates as THAT IOException - review round 3, m2). F6's
+        // rules stay in the repository: offline (no request attempted) is an
+        // OfflineException, a metadata 404 is a definite miss and maps to
+        // InternetArchiveBookNotfoundException; every other error propagates.
+        // Cache the successful fetch and return the persisted rows (F1.3):
+        // user-owned fields, download state and local paths survive.
+        if (!networkMonitor.isCurrentlyOnline()) {
+            throw org.readaloud.app.domain.model.OfflineException()
         }
-        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            // Review round 3, m2: a network failure (a timeout, a
-            // RateLimitException, a dropped socket) with nothing cached is
-            // THAT failure - never a not-found. Only the offline short-
-            // circuit (never attempted) reports the offline error.
-            ?: networkFailure?.let { throw it }
-            ?: if (!attemptedNetwork) throw org.readaloud.app.domain.model.OfflineException()
-            else throw InternetArchiveBookNotfoundException(bookId)
-        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
-        return BookDetails(book = cachedBook, chapters = cachedChapters)
+        val details = try {
+            api.metadata(bookId).toBookDetails(bookId)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 404) throw InternetArchiveBookNotfoundException(bookId)
+            throw e
+        }
+        return bookCache.cache(details.book, details.chapters)
     }
 
     override suspend fun getNewReleases(
@@ -376,7 +365,7 @@ class InternetArchiveBookRepository internal constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
         val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
-        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        val chapters = chapterDao.getVisibleChapters(bookId, source.name).map { it.toDomain() } // visible only: stale kept rows excluded (findings 5/6)
         return BookDetails(book = book, chapters = chapters)
     }
 

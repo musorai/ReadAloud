@@ -126,6 +126,7 @@ class FakeChapterDao : ChapterDao {
                     durationMs = durationMs,
                     startOffsetMs = startOffsetMs,
                     urlResolvedAt = urlResolvedAt ?: current.urlResolvedAt,
+                    isStale = false,
                 )
             } else {
                 current
@@ -157,13 +158,29 @@ class FakeChapterDao : ChapterDao {
             )
         }
         val incoming = chapters.map { it.id }.toSet()
-        val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
-        deleteStaleNotDownloaded(bookId, source, stale)
+        val stale = getChapters(bookId, source).filter { it.id !in incoming }
+        stale.forEach { entity ->
+            deleteStaleNotDownloaded(bookId, source, listOf(entity.id))
+            if (entity.isDownloaded) markStale(bookId, source, listOf(entity.id))
+        }
     }
+    override suspend fun markStale(bookId: String, source: String, ids: List<String>) {
+        chapters.replaceAll { current ->
+            if (current.bookId == bookId && current.bookSource == source && current.id in ids) {
+                current.copy(isStale = true)
+            } else {
+                current
+            }
+        }
+    }
+    override suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity> =
+        chapters.filter { it.bookId == bookId && it.bookSource == source && !it.isStale }
+            .sortedBy { it.position }
     override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> =
         flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
     override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> =
         chapters.filter { it.bookId == bookId && it.bookSource == source }
+            .sortedBy { it.position }
     override suspend fun getChapter(chapterId: String): ChapterEntity? =
         chapters.firstOrNull { it.id == chapterId }
     override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}

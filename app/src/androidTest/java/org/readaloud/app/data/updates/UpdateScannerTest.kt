@@ -1,5 +1,6 @@
 package org.readaloud.app.data.updates
 
+import kotlinx.coroutines.flow.update
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.Instant
 import kotlinx.coroutines.flow.first
@@ -106,7 +107,8 @@ class UpdateScannerTest {
         kotlinx.coroutines.runBlocking {
             FakeHolder.settingsRepository.setEnabledSources(sources.map { it.name })
             if (BookSource.ABS_SERVER in sources) {
-                FakeHolder.settingsRepository.setAbsUrl("http://server.test")
+                // F3: the ABS URL is owned by the connection, not a plain setter.
+                FakeHolder.settingsRepository.state.update { it.copy(absUrl = "http://server.test") }
             }
         }
     }

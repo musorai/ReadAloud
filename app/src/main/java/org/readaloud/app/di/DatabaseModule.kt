@@ -201,9 +201,18 @@ object DatabaseModule {
     }
 
     /**
+     * The unreleased 11 -> 12 migration combines two packages; each block is
+     * self-contained.
+     *
+     * F2 (review findings 5/6): the stale-row marker. The re-cache keeps stale
+     * rows only when they are downloaded; from v12 they are MARKED (is_stale
+     * = 1 by cacheChapters, 0 for every listing row), so the visible-chapters
+     * read path and the continue-listing aggregates can exclude them exactly.
+     * Existing rows start unmarked (0): the next re-cache of their book sets
+     * the flags.
+     *
      * F8: the update scanner's own additions (M45, F8.7/F8.4 review round).
-     * Additive only; nothing existing is touched. This block is merged with
-     * the playback block below into ONE unreleased migration 11 -> 12.
+     * Additive only; nothing existing is touched.
      */
     // --- scan_seen / tracked_works (F8): begin ---
     private const val MIGRATION_11_12_CREATE_SCAN_SEEN =
@@ -217,6 +226,9 @@ object DatabaseModule {
 
     val MIGRATION_11_12 = object : Migration(11, 12) {
         override fun migrate(db: SupportSQLiteDatabase) {
+            // --- chapters.is_stale (F2): begin ---
+            db.execSQL("ALTER TABLE `chapters` ADD COLUMN `is_stale` INTEGER NOT NULL DEFAULT 0")
+            // --- chapters.is_stale (F2): end ---
             // --- scan_seen / tracked_works (F8): begin ---
             // F8.4 (M45): the scan window for sources without `addedAt`. The
             // per-source scan baselines live in the updates DataStore, seeded
@@ -229,9 +241,6 @@ object DatabaseModule {
             // rotation cannot freeze on a permanently failing source.
             db.execSQL(MIGRATION_11_12_TRACKED_LAST_ATTEMPTED)
             // --- scan_seen / tracked_works (F8): end ---
-            // Other lanes' statements for the combined 11 -> 12 are appended
-            // here at merge time; keep every block self-contained and
-            // commented like this one.
         }
     }
 

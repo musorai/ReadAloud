@@ -71,21 +71,15 @@ class AbsBookRepository @Inject constructor(
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
-        try {
-            val item = client.item(bookId)
-            val details = BookDetails(book = toBook(item), chapters = toChapters(item))
-            // Cache and return the persisted rows (F1.3): user-owned fields and
-            // download state survive the re-cache.
-            val persisted = bookCache.cache(details.book, details.chapters)
-            recordSeriesMembership(item)
-            return persisted
-        } catch (e: IOException) {
-            // Offline fallback: cached book + chapters (downloaded files)
-        }
-        val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            ?: throw BookNotfoundException(bookId)
-        val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
-        return BookDetails(book = cachedBook, chapters = cachedChapters)
+        // No offline fallback here (review remediation plan F2.2, A28): the
+        // old catch never saw `AbsUnreachableException` anyway; the router's
+        // single fallback now covers it. Cache and return the persisted rows
+        // (F1.3): user-owned fields, download state and local paths survive.
+        val item = client.item(bookId)
+        val details = BookDetails(book = toBook(item), chapters = toChapters(item))
+        val persisted = bookCache.cache(details.book, details.chapters)
+        recordSeriesMembership(item)
+        return persisted
     }
 
     override suspend fun getNewReleases(
@@ -120,16 +114,21 @@ class AbsBookRepository @Inject constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
         val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
-        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        val chapters = chapterDao.getVisibleChapters(bookId, source.name).map { it.toDomain() } // visible only: stale kept rows excluded (findings 5/6)
         return BookDetails(book = book, chapters = chapters)
     }
 
+    /**
+     * F3.4 (H8): the STORED library selection wins. The first library is only
+     * a fallback for a fresh connect, and it is persisted (inside
+     * [AbsConnectionManager.refreshLibraries]), so browse, search and detail
+     * always read the user's library, never whichever the server listed first.
+     */
     private suspend fun effectiveLibraryId(): String {
-        val state = connectionManager.state.value
-        val fromState = state.libraries.firstOrNull { it.id.isNotBlank() }?.id
-        if (fromState != null) return fromState
         val stored = settingsRepository.settings.first().absLibraryId
         if (stored.isNotBlank()) return stored
+        val fromState = connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }
+        if (fromState != null) return fromState.id
         // First call after a cold start can race the connection manager's
         // library refresh; load once more before giving up on an empty id.
         connectionManager.refreshLibraries()
@@ -176,6 +175,8 @@ class AbsBookRepository @Inject constructor(
         val meta = item.media?.metadata ?: item.mediaMetadata ?: return
         val links = meta.series.orEmpty()
         if (links.isEmpty()) return
+        // Best-effort derived data (plan Task 13.1): a failure here never fails
+        // the detail load, but it still respects coroutine cancellation.
         catching {
             links.forEach { link ->
                 if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
@@ -196,31 +197,16 @@ class AbsBookRepository @Inject constructor(
         }
     }
 
+    /**
+     * C6: the chapter list is built by [AbsChapterMapper] from `media.tracks`
+     * (expanded response) with the `media.audioFiles` fallback; see there.
+     * M3: the id and the ino are percent-encoded as single URL path segments
+     * (plain numeric inodes stay byte-identical).
+     */
     private suspend fun toChapters(item: AbsItem): List<Chapter> {
-        val tracks = item.media?.tracks.orEmpty()
-        if (tracks.isEmpty()) {
-            return listOf(
-                Chapter(
-                    id = "${item.id}-0",
-                    bookId = item.id,
-                    bookSource = BookSource.ABS_SERVER,
-                    position = 1,
-                    title = item.media?.metadata?.title ?: item.id,
-                    audioUrl = client.fileUrl(item.id, 0),
-                ),
-            )
-        }
-        return tracks.mapIndexed { index, track ->
-            Chapter(
-                id = "${item.id}-${track.ino}",
-                bookId = item.id,
-                bookSource = BookSource.ABS_SERVER,
-                position = index + 1,
-                title = track.metadata?.title
-                    ?: track.audioFile?.metadata?.filename?.substringBeforeLast('.')
-                    ?: "Chapter ${index + 1}",
-                audioUrl = client.fileUrl(item.id, track.ino),
-            )
+        val base = client.baseUrl()
+        return AbsChapterMapper.chapters(item) { ino ->
+            base + "api/items/${AbsUrls.encodePathSegment(item.id)}/file/${AbsUrls.encodePathSegment(ino)}"
         }
     }
 

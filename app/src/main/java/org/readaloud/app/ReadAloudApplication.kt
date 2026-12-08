@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class ReadAloudApplication : Application(), Configuration.Provider {
@@ -16,6 +17,14 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler
 
+    @Inject
+    lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
+
+    /** Process-lifetime scope for the eager session restore (no cancellation needed). */
+    private val appScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+    )
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -24,6 +33,15 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         installCrashHandler()
+        // F3.1 (H10): restore the Audiobookshelf session (token, host and the
+        // storage migrations) eagerly, so every consumer — UI, playback queue,
+        // workers — finds the credentials in place instead of reading storage
+        // per process. The call is idempotent; later awaitReady() calls are
+        // immediate. A storage failure degrades to no session; it must never
+        // crash the app at startup (minor 7).
+        appScope.launch {
+            org.readaloud.app.util.catching { absSessionBootstrap.awaitReady() }
+        }
         // Phase 15: the updates scan is periodic, network-constrained work;
         // KEEP keeps a single scheduled scan across launches. The digest
         // schedule re-syncs with the setting on every start.

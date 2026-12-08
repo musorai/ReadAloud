@@ -15,6 +15,8 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
@@ -246,5 +248,80 @@ class UpdatesScanWorkerTest {
             result is ListenableWorker.Result.Retry,
         )
         assertEquals(0, postedSummaries)
+    }
+
+    // --- F9.3 (M50, D8): search cache pruning rides the periodic scan ---
+
+    private fun searchCacheDao() = FakeHolder.database.searchCacheDao()
+
+    @Test
+    fun expiredSearchCacheRowsArePrunedAndFreshOnesStay() {
+        val now = System.currentTimeMillis()
+        val expiredKey = "LIBRIVOX:expired:0"
+        val freshKey = "LIBRIVOX:fresh:0"
+        runBlocking {
+            searchCacheDao().upsert(
+                org.readaloud.app.data.local.db.entity.SearchCacheEntity(
+                    key = expiredKey,
+                    source = "LIBRIVOX",
+                    query = "expired",
+                    resultsJson = "[]",
+                    cachedAt = now - 25L * 60 * 60 * 1000, // past the one-day retention
+                ),
+            )
+            searchCacheDao().upsert(
+                org.readaloud.app.data.local.db.entity.SearchCacheEntity(
+                    key = freshKey,
+                    source = "LIBRIVOX",
+                    query = "fresh",
+                    resultsJson = "[]",
+                    cachedAt = now,
+                ),
+            )
+        }
+
+        val result = runWorker()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        runBlocking {
+            assertNull("the expired row is gone", searchCacheDao().getAny(expiredKey))
+            assertNotNull("the fresh row stays", searchCacheDao().getAny(freshKey))
+        }
+    }
+
+    @Test
+    fun aPruningFailureDoesNotFailTheScan() {
+        // The pruning runs behind catching {} and logs: a failure (here a
+        // throwing DAO swapped into the test graph) leaves the SUCCESSFUL
+        // scan's result untouched - never RETRY, never Error.
+        runBlocking {
+            val real = searchCacheDao()
+            FakeHolder.searchCacheDaoOverride =
+                object : org.readaloud.app.data.local.db.dao.SearchCacheDao by real {
+                    override suspend fun deleteExpired(maxAge: Long) {
+                        throw IOException("pruner broken")
+                    }
+                }
+            searchCacheDao().upsert(
+                org.readaloud.app.data.local.db.entity.SearchCacheEntity(
+                    key = "LIBRIVOX:keep:0",
+                    source = "LIBRIVOX",
+                    query = "kept",
+                    resultsJson = "[]",
+                    cachedAt = System.currentTimeMillis() - 48L * 60 * 60 * 1000,
+                ),
+            )
+        }
+
+        val result = runWorker()
+
+        assertTrue(
+            "expected Success despite the pruning failure, got: $result",
+            result is ListenableWorker.Result.Success,
+        )
+        // The row the broken pruner could not delete stays (no partial state).
+        runBlocking {
+            assertNotNull(searchCacheDao().getAny("LIBRIVOX:keep:0"))
+        }
     }
 }

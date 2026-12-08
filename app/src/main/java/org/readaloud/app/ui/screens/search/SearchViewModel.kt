@@ -73,6 +73,14 @@ class SearchViewModel @Inject constructor(
     private var sourceCursors: Map<BookSource, String> = emptyMap()
 
     /**
+     * Review round 4, item 5: the query whose results are ON SCREEN. Every
+     * append continues THIS query - never the text a debounce is still
+     * holding - so a load-more fired during the 300ms window cannot fetch
+     * the new text at page N+1 with the old cursors onto the old list.
+     */
+    private var landedQuery: DiscoveryQuery? = null
+
+    /**
      * The expanded-discovery run lives in its own job (F7.10 review): it is
      * cancelled wherever a new search replaces [searchJob], so a stale
      * expansion never lands under a newer query.
@@ -173,6 +181,9 @@ class SearchViewModel @Inject constructor(
 
     /** Closes the field and returns to the unfiltered browse list. */
     fun closeSearch() {
+        // Review round 6, item 4: the close relaunches the browse feed - the
+        // same page-0 retire rule applies.
+        retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
         // Closing keeps the active query as a recent (autocomplete v1).
@@ -202,6 +213,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChanged(text: String) {
+        retirePagination()
         // Text search wins over genre selection. A user text change also
         // resets the expanded mode (H18): metadata-only results belong to
         // the text they were found with - and a blank query resets the
@@ -215,6 +227,10 @@ class SearchViewModel @Inject constructor(
                 expandedWorks = emptyList(),
                 expandedFailed = false,
                 focus = if (text.isBlank()) DiscoveryFocus.ALL else it.focus,
+                // Review round 4, item 5: during the debounce there is no
+                // landed pagination to continue - a load-more fired in this
+                // window must not fetch the NEW text at page N+1.
+                canLoadMore = false,
             )
         }
         searchJob?.cancel()
@@ -230,6 +246,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onSearchSubmitted() {
+        retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
         val query = _uiState.value.query.trim()
@@ -252,6 +269,7 @@ class SearchViewModel @Inject constructor(
      * must not switch itself off.
      */
     fun openWith(query: String? = null, genre: String? = null) {
+        retirePagination()
         sourceInitialized = true
         searchJob?.cancel()
         expansionJob?.cancel()
@@ -283,6 +301,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onGenreToggled(genre: String) {
+        retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
         val current = _uiState.value.activeGenres
@@ -337,6 +356,7 @@ class SearchViewModel @Inject constructor(
      * whose user path resets the mode).
      */
     fun onRerunSavedQuery(query: SavedSearchQuery) {
+        retirePagination()
         sourceInitialized = true
         _uiState.update(SavedSearchMapper.stateUpdate(query))
         searchJob?.cancel()
@@ -479,6 +499,9 @@ class SearchViewModel @Inject constructor(
         // A page-0 run owns the session until it lands: appending over an
         // in-flight load would cancel it (F7.10 review).
         if (state.status == SearchStatus.Loading) return
+        // Review round 5, MAJOR 2: a failed append retries through the
+        // footer's button only - the viewport must not loop on a failure.
+        if (state.appendError != null) return
         if (!state.canLoadMore || state.isLoadingMore) return
         if (lastVisibleIndex < 0 || totalItemsCount <= 0) return
         if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
@@ -488,22 +511,45 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Review round 5, MAJOR 1: retires the previous query's pagination offer
+     * SYNCHRONOUSLY, before the new page-0 job is even launched. Every
+     * page-0 entry point calls this first: baseQuery suspends on DataStore,
+     * so the reset inside [runDiscovery] lands too late - a viewport
+     * [loadMore] in that window would cancel the fresh page-0 job and
+     * append the OLD landed query under the NEW facet.
+     */
+    private fun retirePagination() {
+        landedQuery = null
+        sourceCursors = emptyMap()
+        _uiState.update {
+            // Review round 6, item 5: a page-0 path starting makes any append
+            // footer disappear with the pagination offer it belonged to.
+            it.copy(
+                canLoadMore = false,
+                isLoadingMore = false,
+                loadMoreBlocked = false,
+                appendError = null,
+            )
+        }
+    }
+
     fun loadMore() {
         val state = _uiState.value
         if (state.status == SearchStatus.Loading) return
         if (state.isLoadingMore || !state.canLoadMore) return
         if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
+        // Review round 4, item 5: append the query whose results are on
+        // screen - never the text a debounce is still holding.
+        val landed = landedQuery ?: return
         searchJob?.cancel()
-        val genres = state.activeGenres
         searchJob = viewModelScope.launch {
             val page = currentPage + 1
-            if (genres.isNotEmpty()) {
-                searchGenres(genres.toList(), page = page, append = true)
-            } else {
-                // Query mode paginates the search; idle browse paginates the
-                // merged feed. Both go through the same federated path.
-                search(state.query, page = page)
-            }
+            // Review round 6, item 1: BOTH routes continue the landed query
+            // EXACTLY - searchGenres rebuilds from live UI state, so a
+            // settings language change would append page N+1 with different
+            // languages and the old cursors.
+            runDiscovery(landed, page = page, append = true)
         }
     }
 
@@ -589,6 +635,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun retry() {
+        retirePagination()
         val state = _uiState.value
         searchJob?.cancel()
         expansionJob?.cancel()
@@ -673,6 +720,7 @@ class SearchViewModel @Inject constructor(
                     resultsCached = false,
                     resultsFromCache = false,
                     partialSources = false,
+                    appendError = null,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
                     // F7.10 review: a fresh page-0 run owns the session - the
@@ -706,9 +754,22 @@ class SearchViewModel @Inject constructor(
                             results.books
                         }
                         val allFailed = results.allFailed && !append
+                        // Review round 5, MAJOR 2: an APPEND whose sources
+                        // ALL failed keeps the list (it is real), names the
+                        // failure in the footer, and offers a retry that
+                        // continues with the cursors already kept.
+                        val appendAllFailed = append && results.allFailed
+                        val failureStatuses = results.outcomes
+                            .filter {
+                                it.status != org.readaloud.app.domain.model.SourceStatus.OK &&
+                                    it.status != org.readaloud.app.domain.model.SourceStatus.UNSUPPORTED
+                            }
+                            .map { it.status }
+                            .toSet()
                         s.copy(
                             status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
-                            errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
+                            errorKind = if (allFailed) mapFailureKind(failureStatuses) else null,
+                            appendError = if (appendAllFailed) mapFailureKind(failureStatuses) else null,
                             books = merged,
                             // Append pages merge outcomes: a source whose books are
                             // already on screen is never reported unavailable by a
@@ -732,16 +793,31 @@ class SearchViewModel @Inject constructor(
                             resultsCached = results.cached,
                             resultsFromCache = results.fromCache,
                             partialSources = results.partialPages,
-                            canLoadMore = results.hasMore,
+                            // Review round 5, MAJOR 2: the failed append keeps
+                            // pagination usable through the footer retry.
+                            canLoadMore = if (appendAllFailed) true else results.hasMore,
                             isLoadingMore = false,
                         )
                     }
-                    // F7.2: the per-source continuations of THIS page become
-                    // the next append's cursors (a fresh page-0 run resets the
-                    // map above).
-                    sourceCursors = results.continuations
+                    // F7.2 + review round 4, item 3: page 0 RESETS the
+                    // cursors; an append MERGES - a source missing from the
+                    // new continuations (it failed, timed out or was rate
+                    // limited on THIS page) keeps its PREVIOUS cursor and is
+                    // retried at its own next page, never at page 0.
+                    sourceCursors = if (append) {
+                        sourceCursors + results.continuations
+                    } else {
+                        results.continuations
+                    }
+                    // Review round 4, item 5: these results belong to this
+                    // query - appends continue exactly it.
+                    landedQuery = queryWithCursors
                     currentPage = page
-                    if (append) {
+                    if (append && results.allFailed) {
+                        // Review round 5, MAJOR 2: the failed append's retry
+                        // lives in the footer - no empty-append accounting and
+                        // no auto-continue over a failure.
+                    } else if (append) {
                         val added = _uiState.value.books.size - booksBefore
                         emptyAppendRuns = if (added == 0) emptyAppendRuns + 1 else 0
                         when {
@@ -804,12 +880,12 @@ class SearchViewModel @Inject constructor(
      */
     private fun continueQuery(query: DiscoveryQuery) {
         val page = currentPage + 1
+        // Review round 5, MAJOR 1 + review round 6, item 1: the auto-continue
+        // runs the LANDED query EXACTLY (its languages, focus, facets) - a
+        // live-state rebuild would append with changed settings.
+        val landed = landedQuery ?: query
         searchJob = viewModelScope.launch {
-            if (query.genres.isNotEmpty()) {
-                searchGenres(query.genres, page = page, append = true)
-            } else {
-                search(query.text, page = page)
-            }
+            runDiscovery(landed, page = page, append = true)
         }
     }
 
@@ -820,9 +896,36 @@ class SearchViewModel @Inject constructor(
         loadMore()
     }
 
+    /**
+     * Review round 5, MAJOR 2: the failed append's footer retry - clears the
+     * error and continues with the cursors already kept (the failed page
+     * contributed no continuations, so the map IS the kept state).
+     */
+    fun onAppendRetry() {
+        _uiState.update { it.copy(appendError = null) }
+        loadMore()
+    }
+
     private fun errorKindOf(e: Throwable): SearchErrorKind = when {
         e is org.readaloud.app.data.remote.RateLimitException -> SearchErrorKind.RATE_LIMITED
         e is IOException -> SearchErrorKind.NETWORK
+        else -> SearchErrorKind.GENERIC
+    }
+
+    /**
+     * Review round 4, item 6 + review round 5, minor 1: a page whose sources
+     * all failed maps by the failure KIND - offline reads as the network
+     * error, rate limiting names itself. An all-UNSUPPORTED page (or any
+     * page without real failures) stays GENERIC.
+     */
+    private fun mapFailureKind(
+        failureStatuses: Set<org.readaloud.app.domain.model.SourceStatus>,
+    ): SearchErrorKind = when {
+        failureStatuses.isEmpty() -> SearchErrorKind.GENERIC
+        failureStatuses == setOf(org.readaloud.app.domain.model.SourceStatus.RATE_LIMITED) ->
+            SearchErrorKind.RATE_LIMITED
+        failureStatuses.all { it == org.readaloud.app.domain.model.SourceStatus.OFFLINE } ->
+            SearchErrorKind.NETWORK
         else -> SearchErrorKind.GENERIC
     }
 

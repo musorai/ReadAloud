@@ -41,6 +41,8 @@ data class SeriesDetailUiState(
     val unsupported: Boolean = false,
     /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
     val loadFailed: Boolean = false,
+    /** Review round 4, item 8: the listing omitted unvalidated candidates. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -153,12 +155,15 @@ class SeriesDetailViewModel @Inject constructor(
     private suspend fun load() {
         val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
         val primary = catching { entitySearchRepository.booksFor(target) }
-        val own = primary.getOrNull()?.books ?: run {
+        val ownPage = primary.getOrNull() ?: run {
             _uiState.update { it.copy(loading = false, loadFailed = true) }
             return
         }
-        // The followed source's listing shows NOW, before the partner resolves.
-        booksFlow.value = own
+        // The followed source's listing shows NOW, before the partner resolves;
+        // the OWN page's incompleteness is the listing's until the partner says
+        // otherwise (F6 review round 6, item 2).
+        var incomplete = ownPage.incomplete
+        booksFlow.value = ownPage.books
 
         val follow = followRepository.observeFollows().first().firstOrNull {
             it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
@@ -180,14 +185,18 @@ class SeriesDetailViewModel @Inject constructor(
                 )
             }
         if (partner == null) return
-        val partnerBooks = catching {
+        val partnerPage = catching {
             entitySearchRepository.booksFor(
                 EntityRefTarget(
                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
                 ),
             )
-        }.getOrNull()?.books ?: return
-        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(own, partnerBooks)
+        }.getOrNull() ?: return
+        // The partner page's incompleteness is the merged listing's too
+        // (F6 review round 5, minor 2 + review round 6, item 2).
+        if (partnerPage.incomplete) incomplete = true
+        _uiState.update { it.copy(incomplete = incomplete) }
+        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)
     }
 
     fun toggleFollow() {

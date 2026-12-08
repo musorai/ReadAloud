@@ -62,6 +62,25 @@ class MergedPageTest {
     }
 
     @Test
+    fun `the same recording with and without a workKey collapses to one entry`() {
+        // Review round 4, item 4: the de-dup key is workKey-ELSE-recording,
+        // but the list key is the recording - a copy pair like this survived
+        // the old de-dup and crashed Compose with duplicate LazyColumn keys.
+        // Dedupe on BOTH identities: the recording match drops it.
+        val page1 = listOf(book("a", "Same Recording"))
+        val page2 = listOf(book("a", "Same Recording", workKey = "WK1"))
+        val merged = mergeAppendedPage(page1, page2, DiscoverySort.TITLE)
+        assertEquals(1, merged.size)
+        // Either order.
+        val reversed = mergeAppendedPage(
+            listOf(book("a", "Same Recording", workKey = "WK1")),
+            listOf(book("a", "Same Recording")),
+            DiscoverySort.TITLE,
+        )
+        assertEquals(1, reversed.size)
+    }
+
+    @Test
     fun `recent sort re-sorts the union by addedAt`() {
         val page1 = listOf(book("a", "Old", addedAt = 100))
         val page2 = listOf(book("b", "Newest", addedAt = 300), book("c", "Middle", addedAt = 200))

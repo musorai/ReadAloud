@@ -93,6 +93,17 @@ object FakeRepositoryModule {
     fun providePlaybackSessionHolder(): org.readaloud.app.service.PlaybackSessionHolder =
         FakeHolder.playbackSessionHolder
 
+    /**
+     * Same pinning pattern as the session holder (F2.3): PlaybackService
+     * publishes errors into the holder it was injected with, and the service
+     * outlives a test - one process-wide instance keeps the service and the
+     * tests on the same error state. Cleared on [FakeHolder.reset].
+     */
+    @Provides
+    @Singleton
+    fun providePlaybackErrorHolder(): org.readaloud.app.service.PlaybackErrorHolder =
+        FakeHolder.playbackErrorHolder
+
     @Provides
     @Singleton
     fun provideDownloadRepository(): DownloadRepository = FakeHolder.downloadRepository
@@ -103,15 +114,19 @@ object FakeRepositoryModule {
 
     /**
      * The digest scheduler's scope is the test graph's own (see
-     * [FakeHolder.digestSchedulerScope]): [FakeHolder.reset] cancelled and
-     * joined the previous one before this component was created, so every
-     * test starts with an empty scheduler scope.
+     * [FakeHolder.digestSchedulerScopeView]): the binding is ONE pinned view
+     * whose context resolves [FakeHolder.digestSchedulerScope]'s CURRENT
+     * value at every launch, so a scheduler created under this component
+     * (Hilt builds one per test method, and `hiltRule.inject()` in a
+     * `@Before` can precede that test's [FakeHolder.reset]) keeps working
+     * after [FakeHolder.reset] swaps in the fresh scope - and every test
+     * still starts with an empty scheduler scope.
      */
     @Provides
     @Singleton
     @org.readaloud.app.di.DigestSchedulerScope
     fun provideDigestSchedulerScope(): kotlinx.coroutines.CoroutineScope =
-        FakeHolder.digestSchedulerScope
+        FakeHolder.digestSchedulerScopeView
 
     @Provides
     @Singleton
@@ -165,8 +180,11 @@ object FakeRepositoryModule {
 
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
-    // replaced by this module in tests). Both stores are pinned on FakeHolder:
-    // PlaybackService outlives the tests and its injected AbsClient reads the
+    // replaced by this module in tests). Both stores are pinned on FakeHolder
+    // like the database: the ABS classes in the graph under test (AbsClient,
+    // AbsConnectionManager, the bootstrap) must see the same storage across
+    // the per-method Hilt components and the long-lived PlaybackService, and
+    // PlaybackService outlives the tests - its injected AbsClient reads the
     // secrets store, so a per-component in-memory store would leave the
     // service reading the instance of the test that first started it.
     @Provides
@@ -177,6 +195,26 @@ object FakeRepositoryModule {
     @Singleton
     @org.readaloud.app.di.SecretsDataStore
     fun provideSecretsDataStore(): DataStore<Preferences> = FakeHolder.secretsDataStore
+
+    // The ABS session plumbing is shared with PlaybackService (F3.1: it calls
+    // awaitReady() before the queue build), so token holder, host holder and
+    // the bootstrap are pinned on FakeHolder for the same reason as the
+    // session holder: every per-method component and the service must resolve
+    // the SAME instances, and reset() clears them between tests.
+    @Provides
+    @Singleton
+    fun provideAbsTokenHolder(): org.readaloud.app.data.remote.abs.AbsTokenHolder =
+        FakeHolder.absTokenHolder
+
+    @Provides
+    @Singleton
+    fun provideAbsHostHolder(): org.readaloud.app.data.remote.abs.AbsHostHolder =
+        FakeHolder.absHostHolder
+
+    @Provides
+    @Singleton
+    fun provideAbsSessionBootstrap(): org.readaloud.app.data.remote.abs.AbsSessionBootstrap =
+        FakeHolder.absSessionBootstrap
 
     @Provides
     @Singleton
@@ -211,6 +249,23 @@ object FakeHolder {
     val trackedWorkRepository = FakeTrackedWorkRepository()
 
     /**
+     * F9.3: the test graph's search cache DAO override. A test that needs
+     * the pruning to FAIL (UpdatesScanWorker's contained-failure path) swaps
+     * in a throwing DAO; [reset] clears it so the next test resolves the
+     * real Room DAO again.
+     */
+    var searchCacheDaoOverride: org.readaloud.app.data.local.db.dao.SearchCacheDao? = null
+
+    /**
+     * The notification-permission seam (F8.1 review), pinned like the other
+     * fakes: tests drive the digest delivery's permission decision with this
+     * instead of the device's runtime permission - revoking a granted
+     * permission kills the app process, which takes the in-process
+     * instrumentation down with it. [reset] restores the postable default.
+     */
+    val notificationPermission = FakeNotificationPermission()
+
+    /**
      * The session holder is pinned to ONE process-wide instance for the test
      * graph: Hilt creates a test component per test method, while
      * PlaybackService outlives a single test and was injected under the
@@ -219,6 +274,13 @@ object FakeHolder {
      * state this way). Cleared on [reset] for isolation between classes.
      */
     val playbackSessionHolder = org.readaloud.app.service.PlaybackSessionHolder()
+
+    /**
+     * The ONE error holder of the test graph, pinned like
+     * [playbackSessionHolder]: the long-lived service publishes into it, so
+     * every test component must resolve to this instance. Cleared on [reset].
+     */
+    val playbackErrorHolder = org.readaloud.app.service.PlaybackErrorHolder()
 
     /**
      * The ONE database of the test graph (review remediation plan F0.3, T5):
@@ -255,6 +317,7 @@ object FakeHolder {
      * land inside the next test's fresh WorkManager database; every later
      * test component receives the fresh scope.
      */
+    @kotlin.jvm.Volatile
     var digestSchedulerScope: kotlinx.coroutines.CoroutineScope =
         kotlinx.coroutines.CoroutineScope(
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
@@ -262,20 +325,53 @@ object FakeHolder {
         private set
 
     /**
-     * The ONE settings DataStore of the test graph, in memory; [reset] restores
-     * it to empty. Pinned for the same reason as [playbackSessionHolder] and
-     * the database: Hilt builds a component per test method, while code that
-     * outlives a test (PlaybackService) keeps the instance it was given, so
-     * every component must resolve to this one.
+     * What the test graph INJECTS under the digest-scheduler-scope qualifier
+     * ([org.readaloud.app.di.DigestSchedulerScope]): one stable scope view
+     * whose context resolves [digestSchedulerScope]'s CURRENT value at every
+     * launch. A scheduler (or any other consumer) created under an earlier
+     * test's component - `hiltRule.inject()` can precede that test's
+     * [reset] - therefore keeps launching onto the live scope after [reset]
+     * swaps it, instead of holding the cancelled one. (The swap itself stays
+     * visible to code that reads [digestSchedulerScope] directly, like
+     * [reset] and the scheduler tests.)
+     */
+    val digestSchedulerScopeView: kotlinx.coroutines.CoroutineScope =
+        object : kotlinx.coroutines.CoroutineScope {
+            override val coroutineContext: kotlin.coroutines.CoroutineContext
+                get() = digestSchedulerScope.coroutineContext
+        }
+
+    /**
+     * The ONE settings store of the test graph: the real ABS classes in the
+     * graph (client, connection manager, session bootstrap) read and write it.
+     * Pinned for the same reason as the database: Hilt builds a component per
+     * test method, while code that outlives a test (PlaybackService) keeps the
+     * instance it was given. Emptied in [reset].
      */
     val settingsDataStore = InMemoryPreferencesDataStore()
 
-    /**
-     * The ONE secrets DataStore of the test graph (SecureSecretStore, read by
-     * the injected AbsClient of the long-lived PlaybackService), in memory;
-     * [reset] restores it to empty like [settingsDataStore].
-     */
+    /** The ONE secrets store (ABS password + token), pinned and emptied likewise. */
     val secretsDataStore = InMemoryPreferencesDataStore()
+
+    val absTokenHolder = org.readaloud.app.data.remote.abs.AbsTokenHolder()
+
+    val absHostHolder = org.readaloud.app.data.remote.abs.AbsHostHolder()
+
+    /**
+     * The ONE session bootstrap (F3.1): the long-lived PlaybackService calls
+     * awaitReady() on it. Built over the pinned stores so a restore in one
+     * test's component is visible everywhere; [reset] forgets the recorded
+     * outcome so the next test restores against its own fresh storage.
+     */
+    val absSessionBootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+        absTokenHolder,
+        absHostHolder,
+        org.readaloud.app.data.local.prefs.SecureSecretStore(
+            secretsDataStore,
+            org.readaloud.app.data.local.prefs.AndroidSecretCipher(),
+        ),
+        settingsDataStore,
+    )
 
     fun reset() {
         // The digest scheduler's scope goes first: cancel and JOIN it, so no
@@ -298,10 +394,16 @@ object FakeHolder {
         // the database never created it; reset() must not be the first to.
         val database = synchronized(this) { databaseOrNull }
         database?.let { kotlinx.coroutines.runBlocking { it.clearAllTables() } }
+        searchCacheDaoOverride = null
         kotlinx.coroutines.runBlocking {
             updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
             settingsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
             secretsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            // ABS session: forget the restore outcome of the previous test so
+            // the next test's fresh stores are migrated/restored again.
+            absSessionBootstrap.resetForTest()
+            absTokenHolder.set(null)
+            absHostHolder.set(null)
         }
         followRepository.resetAll()
         savedSearchRepository.resetAll()
@@ -310,6 +412,7 @@ object FakeHolder {
         enrichmentRepository.resetAll()
         expandedDiscoveryRepository.resetAll()
         trackedWorkRepository.resetAll()
+        notificationPermission.reset()
         bookRepository.run {
             resetFederation()
             books.clear()
@@ -322,10 +425,15 @@ object FakeHolder {
             throwOnDetails = null
             lastSearchQuery = null
             searchQueries.clear()
+            detailsCalls.clear()
+            detailsDelegate = null
             absDelegate = null
             iaDelegate = null
         }
         playbackSessionHolder.clear()
+        playbackErrorHolder.clear()
+        // The exit-save probe observes the holder AT save time (finding 17).
+        playbackRepository.holderStillSet = { playbackSessionHolder.current.value != null }
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         settingsRepository.lastDigestAt = null
         serverCopyRepository.resetAll()

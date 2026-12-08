@@ -40,6 +40,7 @@
     <string name="search_error_network">Network error. Check your connection and try again.</string>
     <string name="search_error_rate_limited">The catalogue is limiting requests right now. Try again in a minute.</string>
     <string name="search_error_generic">Something went wrong. Try again.</string>
+    <string name="search_append_failed">Couldn\'t load the next page.</string>
     <string name="search_loading">Searching…</string>
     <string name="search_add_bookmark">Add bookmark</string>
     <string name="search_remove_bookmark">Remove bookmark</string>
@@ -68,6 +69,9 @@
 
     <!-- Player -->
     <string name="player_not_playing">Not playing</string>
+    <string name="player_error_connection_lost">Connection lost</string>
+    <string name="player_error_playback">Playback failed</string>
+    <string name="player_retry">Retry</string>
     <string name="player_chapter_label">Chapter %1$d of %2$d: %3$s</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>
@@ -136,6 +140,14 @@
     <string name="settings_abs_bad_credentials">The server rejected the credentials.</string>
     <string name="settings_abs_unreachable">Server unreachable.</string>
     <string name="settings_abs_connected">Connected to %1$s</string>
+    <string name="settings_abs_connecting">Connecting…</string>
+    <string name="settings_abs_disconnected">Disconnected.</string>
+    <string name="settings_abs_insecure_pending">Waiting for confirmation to connect without encryption.</string>
+    <string name="settings_abs_session_expired">Your server session has expired. Sign in again.</string>
+    <string name="settings_abs_sign_in_again">Sign in again</string>
+    <string name="settings_abs_insecure_title">Connect without encryption?</string>
+    <string name="settings_abs_insecure_text">A secure (HTTPS) connection to this server failed. You can connect without encryption (HTTP), but the password is then sent in the clear. Only do this on a trusted network.</string>
+    <string name="settings_abs_insecure_confirm">Connect without encryption</string>
     <string name="settings_abs_library">Library</string>
     <string name="settings_abs_pick">Pick</string>
     <string name="settings_abs_folder">Upload folder</string>

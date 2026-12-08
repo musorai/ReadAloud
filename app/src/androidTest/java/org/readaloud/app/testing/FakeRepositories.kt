@@ -68,6 +68,17 @@ class FakeBookRepository : BookRepository {
     val bookmarkedBooks = MutableStateFlow<List<Book>>(emptyList())
     var searchResults: List<Book> = books
     var detailsToReturn: BookDetails? = null
+
+    /** Every getBookDetails call, in order - the F2.3 rebuild assertions count them. */
+    val detailsCalls = mutableListOf<String>()
+
+    /**
+     * Optional FULL delegation slot for getBookDetails (review remediation
+     * plan F2.9): the offline-download E2E runs the REAL router + LibriVox
+     * repository over MockWebServer through this slot; the fake stays only
+     * the injection point the service is wired to.
+     */
+    var detailsDelegate: BookRepository? = null
     var throwOnSearch: Exception? = null
     var throwOnDetails: Exception? = null
     var lastSearchQuery: SearchQuery? = null
@@ -93,6 +104,14 @@ class FakeBookRepository : BookRepository {
      * returns these lists per source (missing source = empty list).
      */
     var perSourceSearch: Map<BookSource, List<Book>>? = null
+
+    /**
+     * Per-source PAGE maps (F7.11 load-more): each source maps to its list of
+     * pages, indexed by query.page. Unlike [perSourceSearch] (which returns
+     * the same list on every call), this serves REAL pages, so a load-more
+     * append actually adds rows.
+     */
+    var perSourcePages: Map<BookSource, List<List<Book>>>? = null
 
     /** Same for the idle browse feed. */
     var perSourceBrowse: Map<BookSource, List<Book>>? = null
@@ -123,6 +142,7 @@ class FakeBookRepository : BookRepository {
 
     fun resetFederation() {
         perSourceSearch = null
+        perSourcePages = null
         perSourceBrowse = null
         perSourceBrowsePages = null
         throwOnSources = emptySet()
@@ -150,6 +170,14 @@ class FakeBookRepository : BookRepository {
             // Feed exhaustion is a REAL empty page: full, not partial.
             return SourcePage(books = emptyList())
         }
+        perSourcePages?.let { pages ->
+            val sourcePages = pages[query.source] ?: emptyList()
+            val pageBooks = sourcePages.getOrNull(query.page) ?: emptyList()
+            return SourcePage(
+                books = pageBooks,
+                fullPage = query.page + 1 < sourcePages.size,
+            )
+        }
         perSourceSearch?.let {
             val books = it[query.source] ?: emptyList()
             return SourcePage(books = books, fullPage = books.size >= query.pageSize)
@@ -162,6 +190,8 @@ class FakeBookRepository : BookRepository {
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
+        detailsCalls.add("$source:$bookId")
+        detailsDelegate?.let { return it.getBookDetails(bookId, source) }
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getBookDetails(bookId, source) }
         }
@@ -233,7 +263,22 @@ class FakePlaybackRepository : PlaybackRepository {
      */
     private val positionsState = MutableStateFlow<Map<String, PlaybackPosition>>(emptyMap())
 
-    val saveCalls = mutableListOf<PlaybackPosition>()
+    /** Recorded for the restore-on-play assertions (R1). Thread-safe: the service appends from the main thread. */
+    val restoreCalls: MutableList<String> =
+        java.util.concurrent.CopyOnWriteArrayList()
+
+    /** Position saves the service made. Thread-safe: appended from the main thread, read by index from tests. */
+    val saveCalls: MutableList<PlaybackPosition> =
+        java.util.concurrent.CopyOnWriteArrayList()
+
+    /**
+     * Whether the SESSION HOLDER was still set at each savePosition call, in
+     * order (F2 review finding 17): the exit test asserts the exit save ran
+     * BEFORE the holder cleared, observed at save time - not afterwards.
+     * Wired to the pinned holder in [FakeHolder].
+     */
+    val holderSetAtSave = mutableListOf<Boolean>()
+    var holderStillSet: (() -> Boolean)? = null
 
     /** Seeded by tests that exercise the Home continue-listening list. */
     val continueItems = MutableStateFlow<List<ContinueItem>>(emptyList())
@@ -245,6 +290,7 @@ class FakePlaybackRepository : PlaybackRepository {
     fun resetAll() {
         positionsState.value = emptyMap()
         saveCalls.clear()
+        holderSetAtSave.clear()
         continueItems.value = emptyList()
         restoreCalls.clear()
     }
@@ -260,6 +306,7 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun savePosition(position: PlaybackPosition) {
         saveCalls.add(position)
+        holderSetAtSave.add(holderStillSet?.invoke() ?: true)
         // Behavioral modeling of the R0 preservation upsert: merge the position
         // fields into the existing entry and PRESERVE removedAt when the incoming
         // value is null (position saves never write the mark). Without this an
@@ -296,9 +343,6 @@ class FakePlaybackRepository : PlaybackRepository {
 
     // --- Continue-listing removal & trash (R0 compile split; behavior lives
     // in the state below - seeds carry removedAt through positionsState). ---
-
-    /** Recorded for the restore-on-play assertions (R1). */
-    val restoreCalls = mutableListOf<String>()
 
     override suspend fun removeFromContinue(bookId: String, source: BookSource) {
         val removedAt = System.currentTimeMillis()
@@ -361,6 +405,13 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun getMostRecentActivePosition(): PlaybackPosition? =
         positionsState.value.values.filter { it.removedAt == null }.maxByOrNull { it.updatedAt }
+
+    /** No-op in the fake: the stamp never feeds a UI assertion. */
+    override suspend fun touchLastPlayed(bookId: String, source: BookSource) {
+        touchCalls.add("$source:$bookId")
+    }
+
+    val touchCalls = mutableListOf<String>()
 }
 
 class FakeDownloadRepository : DownloadRepository {
@@ -403,6 +454,94 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(enabledSources = sources) }
     }
 
+    override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+        state.update { settings ->
+            // Mirror the real repository (M29): the toggle modifies the
+            // EFFECTIVE source list and carries the collapse rule.
+            val current = org.readaloud.app.domain.model.DiscoveryScope
+                .enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (sourceName !in current) current.add(sourceName)
+            } else {
+                current.remove(sourceName)
+            }
+            val next =
+                if (current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
+                        .defaultEnabledNames(settings) &&
+                    current.none { it in org.readaloud.app.domain.model.DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            settings.copy(enabledSources = next)
+        }
+    }
+
+    override suspend fun addSkippedSeriesId(id: String) {
+        state.update { if (id !in it.skippedSeriesIds) it.copy(skippedSeriesIds = it.skippedSeriesIds + id) else it }
+    }
+
+    override suspend fun removeSkippedSeriesId(id: String) {
+        state.update { it.copy(skippedSeriesIds = it.skippedSeriesIds - id) }
+    }
+
+    override suspend fun addPreferredLanguage(tag: String) {
+        state.update { if (tag !in it.preferredLanguages) it.copy(preferredLanguages = it.preferredLanguages + tag) else it }
+    }
+
+    override suspend fun removePreferredLanguage(tag: String) {
+        state.update { it.copy(preferredLanguages = it.preferredLanguages - tag) }
+    }
+
+    override suspend fun clearPreferredLanguages() {
+        state.update { it.copy(preferredLanguages = emptyList()) }
+    }
+
+    override suspend fun clearHiddenShelves() {
+        state.update { it.copy(hiddenShelves = emptyList()) }
+    }
+
+    /** Shelf defaults in ONE edit (re-check MINOR-6): nothing hidden, no custom order. */
+    override suspend fun restoreShelfDefaults() {
+        state.update { it.copy(hiddenShelves = emptyList(), shelfOrder = emptyList()) }
+    }
+
+    override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
+        state.update { settings ->
+            val hidden = settings.hiddenShelves.toMutableList()
+            if (visible) hidden.remove(typeName) else if (typeName !in hidden) hidden.add(typeName)
+            settings.copy(hiddenShelves = hidden)
+        }
+    }
+
+    override suspend fun moveShelf(typeName: String, up: Boolean) {
+        state.update { settings ->
+            val current = settings.shelfOrder
+                .ifEmpty { org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name } }
+                .toMutableList()
+            val index = current.indexOf(typeName)
+            if (index < 0) return@update settings
+            val target = if (up) index - 1 else index + 1
+            if (target !in current.indices) return@update settings
+            current.removeAt(index)
+            current.add(target, typeName)
+            settings.copy(shelfOrder = current)
+        }
+    }
+
+    override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {
+        state.update { settings ->
+            val mutedList = settings.mutedUpdateTypes.toMutableList()
+            if (muted) {
+                if (typeName !in mutedList) mutedList.add(typeName)
+            } else {
+                mutedList.remove(typeName)
+            }
+            settings.copy(mutedUpdateTypes = mutedList)
+        }
+    }
+
     override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {
         state.update { it.copy(browseSort = sort) }
     }
@@ -423,16 +562,28 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(autoCleanup = enabled) }
     }
 
-    override suspend fun setAbsUrl(url: String) {
-        state.update { it.copy(absUrl = url) }
-    }
-
     override suspend fun setAbsLibraryId(id: String) {
         state.update { it.copy(absLibraryId = id) }
     }
 
     override suspend fun setAbsFolderId(id: String) {
         state.update { it.copy(absFolderId = id) }
+    }
+
+    override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {
+        state.update { it.copy(absLibraryId = libraryId, absFolderId = folderId) }
+    }
+
+    override suspend fun clearAbsConnection() {
+        state.update {
+            it.copy(
+                absUrl = "",
+                absLibraryId = "",
+                absFolderId = "",
+                downloadDestination = org.readaloud.app.domain.model.DownloadDestination.ASK,
+                rememberDownloadDestination = false,
+            )
+        }
     }
 
     override suspend fun setAbsWifiOnly(enabled: Boolean) {
@@ -459,8 +610,12 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(skippedSeriesIds = ids) }
     }
 
-    override suspend fun setDismissedRecommendations(keys: List<String>) {
-        state.update { it.copy(dismissedRecommendations = keys) }
+    override suspend fun addDismissedRecommendation(key: String) {
+        state.update { if (key !in it.dismissedRecommendations) it.copy(dismissedRecommendations = it.dismissedRecommendations + key) else it }
+    }
+
+    override suspend fun removeDismissedRecommendation(key: String) {
+        state.update { it.copy(dismissedRecommendations = it.dismissedRecommendations - key) }
     }
 
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {
@@ -469,10 +624,6 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
         state.update { it.copy(expansionDisclosureAccepted = accepted) }
-    }
-
-    override suspend fun setShelfHidden(types: List<String>) {
-        state.update { it.copy(hiddenShelves = types) }
     }
 
     override suspend fun setShelfOrder(types: List<String>) {
@@ -878,5 +1029,26 @@ class FakeTrackedWorkRepository :
 
     fun resetAll() {
         works.value = emptyList()
+    }
+}
+
+/**
+ * The notification-permission seam (F8.1 review): the test graph binds
+ * [org.readaloud.app.data.notifications.NotificationPermission] to ONE
+ * pinned instance of this class, so a test flips the digest delivery's
+ * permission decision directly instead of revoking the device's runtime
+ * permission (which kills the app process - and the instrumentation inside
+ * it). Default true, like a freshly granted install.
+ */
+class FakeNotificationPermission :
+    org.readaloud.app.data.notifications.NotificationPermission {
+
+    /** What [canPost] answers; tests set it for the deny path. */
+    var allowed: Boolean = true
+
+    override fun canPost(): Boolean = allowed
+
+    fun reset() {
+        allowed = true
     }
 }

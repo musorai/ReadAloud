@@ -40,6 +40,7 @@
     <string name="search_error_network">Ошибка сети. Проверьте подключение и повторите попытку.</string>
     <string name="search_error_rate_limited">Каталог сейчас ограничивает частоту запросов. Попробуйте через минуту.</string>
     <string name="search_error_generic">Что-то пошло не так. Попробуйте ещё раз.</string>
+    <string name="search_append_failed">Не удалось загрузить следующую страницу.</string>
     <string name="search_loading">Поиск…</string>
     <string name="search_add_bookmark">Добавить в закладки</string>
     <string name="search_remove_bookmark">Убрать из закладок</string>
@@ -68,6 +69,9 @@
 
     <!-- Player -->
     <string name="player_not_playing">Ничего не воспроизводится</string>
+    <string name="player_error_connection_lost">Соединение потеряно</string>
+    <string name="player_error_playback">Не удалось воспроизвести</string>
+    <string name="player_retry">Повторить</string>
     <string name="player_chapter_label">Глава %1$d из %2$d: %3$s</string>
     <string name="player_play">Воспроизвести</string>
     <string name="player_pause">Пауза</string>
@@ -136,6 +140,14 @@
     <string name="settings_abs_bad_credentials">Сервер отклонил учётные данные.</string>
     <string name="settings_abs_unreachable">Сервер недоступен.</string>
     <string name="settings_abs_connected">Подключено к %1$s</string>
+    <string name="settings_abs_connecting">Подключение…</string>
+    <string name="settings_abs_disconnected">Отключено.</string>
+    <string name="settings_abs_insecure_pending">Ожидание подтверждения подключения без шифрования.</string>
+    <string name="settings_abs_session_expired">Сессия на сервере истекла. Войдите снова.</string>
+    <string name="settings_abs_sign_in_again">Войти снова</string>
+    <string name="settings_abs_insecure_title">Подключиться без шифрования?</string>
+    <string name="settings_abs_insecure_text">Не удалось подключиться к серверу по защищённому соединению (HTTPS). Можно подключиться без шифрования (HTTP), но тогда пароль будет передан в открытом виде. Делайте это только в доверенной сети.</string>
+    <string name="settings_abs_insecure_confirm">Подключиться без шифрования</string>
     <string name="settings_abs_library">Библиотека</string>
     <string name="settings_abs_pick">Выбрать</string>
     <string name="settings_abs_folder">Папка загрузки</string>

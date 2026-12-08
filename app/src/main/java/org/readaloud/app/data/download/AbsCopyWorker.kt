@@ -50,6 +50,7 @@ class AbsCopyWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val absClient: AbsClient,
     @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
+    private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,
     private val chapterDao: org.readaloud.app.data.local.db.dao.ChapterDao,
     private val serverCopyRepository: ServerCopyRepository,
     private val settingsRepository: SettingsRepository,
@@ -64,6 +65,10 @@ class AbsCopyWorker @AssistedInject constructor(
         val title = inputData.getString(KEY_TITLE) ?: bookId
         val author = inputData.getString(KEY_AUTHOR) ?: ""
         val keepLocal = inputData.getBoolean(KEY_KEEP_LOCAL, false)
+
+        // F3.1 (H10): restore the stored session in this process before the
+        // first ABS request; no-op when the app process already did it.
+        absSessionBootstrap.awaitReady()
 
         serverCopyRepository.upsert(
             ServerCopy(bookKey, status = CopyStatus.COPYING, bookId = bookId, source = source, title = title, author = author),
@@ -84,7 +89,7 @@ class AbsCopyWorker @AssistedInject constructor(
             // fall through to the existing policy (a stale fetch fails the
             // copy visibly, never silently).
             if (source == BookSource.KNIGAVUHE.name) {
-                runCatching { knigavuheBookRepository.refreshChapterUrls(bookId) }
+                org.readaloud.app.util.catching { knigavuheBookRepository.refreshChapterUrls(bookId) }
             }
             val chapters = chapterDao.getChapters(bookId, source)
             if (chapters.isEmpty()) {
@@ -100,13 +105,13 @@ class AbsCopyWorker @AssistedInject constructor(
                         deviceFile
                     } else {
                         stagingDir.mkdirs()
-                        val copy = File(stagingDir, "${chapter.id}.audio")
+                        val copy = File(stagingDir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         deviceFile.copyTo(copy, overwrite = true)
                         copy
                     }
                 } else {
                     stagingDir.mkdirs()
-                    val target = File(stagingDir, "${chapter.id}.audio")
+                    val target = File(stagingDir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                     if (fetchToFile(chapter.audioUrl, target) == null) {
                         serverCopyRepository.upsert(
                             ServerCopy(bookKey, status = CopyStatus.FAILED, bookId = bookId, source = source, title = title, author = author),
@@ -155,7 +160,7 @@ class AbsCopyWorker @AssistedInject constructor(
                     500 -> {
                         // Directory exists: treat as already-on-server after a
                         // normalized title+author re-lookup.
-                        val matched = runCatching {
+                        val matched = org.readaloud.app.util.catching {
                             absClient.items(settings.absLibraryId, 0, 100, "addedAt", true)
                                 .results.any { item ->
                                     val meta = item.media?.metadata ?: item.mediaMetadata
