@@ -260,6 +260,13 @@ class HomeShelvesE2ETest {
             FakeHolder.playbackRepository.savePosition(continueItem().position)
         }
 
+        // The save window opens just before the tap and after the seed save
+        // above: the stale service was stopped at the start of the test, so
+        // no OUTGOING save can land in it, and the resume's own seek save
+        // (which a fast device makes while the load is still settling) is
+        // inside it.
+        val savesBeforeResume = FakeHolder.playbackRepository.saveCalls.size
+
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1.resume")
             .performClick()
@@ -279,13 +286,6 @@ class HomeShelvesE2ETest {
         composeRule.waitUntil(timeoutMillis = 5000) {
             holder.current.value == PlaybackSessionHolder.SessionBook(book1.id, book1.source)
         }
-
-        // F8.5 review round: the save window starts AFTER the load settled.
-        // loadAndPlay's FIRST statement saves the OUTGOING queue's position -
-        // in a multi-class batch that outgoing queue is a previous class's
-        // playback of the same book, and its stale save (which can sit at 0ms
-        // on the queue's last chapter) must not fail this resume's assertion.
-        val savesBeforeResume = repo.saveCalls.size
 
         // ... and the queue's position saves prove the resume went to the
         // SAVED chapter past its start: the resume seek (45s, past both
