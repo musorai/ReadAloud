@@ -992,8 +992,6 @@ class PlaybackServiceIntegrationTest {
         return out.toByteArray()
     }
 
-
-
     /**
      * Second re-check finding 2 (MAJOR): STOP during a rebuild fetch. The
      * gated re-fetch parks on the test's latch; STOP lands; the gate opens;
@@ -1002,11 +1000,11 @@ class PlaybackServiceIntegrationTest {
      * The user-visible outcome is asserted: the holder stays cleared, the
      * exit save is the LAST save, and no third fetch runs. A removal check
      * (temporarily deleting rebuildJob?.cancel(); loadGeneration++) showed
-     * this outcome holds EVEN WITHOUT the guards: Media3 1.11 destroys the
-     * service right after stopSelf() - a connected MediaController does not
-     * keep it alive - and serviceScope.cancel() then kills the parked rebuild
-     * on its return to Main. The guards stay as defense-in-depth for the
-     * narrow resume window between the error and the STOP.
+     * this outcome holds even without the guards: the parked rebuild never
+     * resumed - the cause is NOT identified (the Media3 1.11.1 service/
+     * controller binding model does not obviously explain it and was not
+     * investigated further). The guards stay as defense-in-depth behind
+     * whatever stops the parked rebuild after the STOP.
      */
     @Test
     fun stopDuringARebuildKeepsEverythingStopped() {
@@ -1034,8 +1032,9 @@ class PlaybackServiceIntegrationTest {
             FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
                 override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
                     kotlinx.coroutines.withContext(
-                        // NonCancellable: only the generation bump can stop
-                        // this fetch after STOP (cancellation is not enough).
+                        // NonCancellable: the fetch outlives the rebuild
+                        // job's cancellation; the service's generation check
+                        // is the backstop behind it.
                         kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO,
                     ) {
                         when (calls.incrementAndGet()) {
@@ -1069,7 +1068,7 @@ class PlaybackServiceIntegrationTest {
                 val savesAtStop = FakeHolder.playbackRepository.saveCalls.size
 
                 // NOW the gate opens: the NonCancellable fetch returns to a
-                // CANCELLED rebuild - and the generation check drops it.
+                // cancelled rebuild; the generation backstop drops it.
                 gate.countDown()
                 // A resumed rebuild would play the 3s chapter to its end and
                 // its transition/ended save would land inside this window.

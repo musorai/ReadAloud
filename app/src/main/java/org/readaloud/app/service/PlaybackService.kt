@@ -406,6 +406,10 @@ class PlaybackService : MediaSessionService() {
                 // in the same Main step (final check, finding 1).
                 playbackErrorHolder.clear()
                 recoveryPositionMs = C.TIME_UNSET
+                // Book A's decoder errors during B's fetch must not carry a
+                // count of 2 into B: B's first decoder error would then stop
+                // playback instead of skipping (last-check nit a).
+                consecutiveErrors = 0
                 player.setPlaybackSpeed(speed)
                 player.prepare()
                 player.playWhenReady = playWhenReady
