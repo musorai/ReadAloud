@@ -17,8 +17,10 @@ import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.EntitySearchFailure
 import org.readaloud.app.domain.model.ListeningFacet
 import org.readaloud.app.domain.model.NarrationType
+import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourceOutcome
@@ -28,6 +30,7 @@ import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 /**
  * The unified catalogue boundary (unified catalogue design section 7): one
@@ -81,19 +84,38 @@ class UnifiedDiscoveryRepository @Inject constructor(
             return DiscoveryResults()
         }
 
-        val fetches = coroutineScope {
-            scoped.map { source ->
+        val (bookFetches, entity) = coroutineScope {
+            val bookDeferrals = scoped.map { source ->
                 async { fetchSource(source, query, settings) }
-            }.awaitAll()
+            }
+            // F7.4 (H19): entity groups ride page-0 text queries in their OWN
+            // async with their OWN timeout. A slow or hanging entity source
+            // can neither delay the books nor extend their page deadline; a
+            // failed entity source is reported while the books survive.
+            val entityDeferred = if (query.text.isNotBlank() && query.page == 0) {
+                async {
+                    withTimeoutOrNull(ENTITY_TIMEOUT_MS) {
+                        fetchEntityGroups(query.text.trim(), scoped, query.focus)
+                    } ?: EntityFetch(
+                        refs = emptyList(),
+                        failures = scoped.filter { entitySearchRepository.supports(it) }.map {
+                            EntitySearchFailure(it, "Entity search timed out")
+                        },
+                    )
+                }
+            } else {
+                null
+            }
+            bookDeferrals.awaitAll() to entityDeferred?.await()
         }
 
         // Round-robin interleave keeps every source's page visible early and
         // starves none; dedupe preserves the first (highest-ranked) copy.
         val merged = mutableListOf<Book>()
         val seen = mutableSetOf<String>()
-        val maxLength = fetches.maxOfOrNull { it.books.size } ?: 0
+        val maxLength = bookFetches.maxOfOrNull { it.books.size } ?: 0
         for (i in 0 until maxLength) {
-            for (fetch in fetches) {
+            for (fetch in bookFetches) {
                 val book = fetch.books.getOrNull(i) ?: continue
                 val dedupeKey = book.workKey?.takeIf { it.isNotBlank() }
                     ?: "${book.source.name}:${book.id}"
@@ -121,27 +143,27 @@ class UnifiedDiscoveryRepository @Inject constructor(
             else -> filtered // RELEVANCE keeps the merge order
         }
 
-        val entityRefs = fetches.flatMap { it.entityRefs }
+        val entityRefs = entity?.refs.orEmpty()
         val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
         return DiscoveryResults(
             books = sorted,
-            authors = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.AUTHOR }
+            authors = entityRefs.filter { it.kind == EntityPageKind.AUTHOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            series = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.SERIES }
+            series = entityRefs.filter { it.kind == EntityPageKind.SERIES }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            narrators = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.NARRATOR }
+            narrators = entityRefs.filter { it.kind == EntityPageKind.NARRATOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            genres = entityRefs.filter { it.kind == org.readaloud.app.domain.model.EntityPageKind.GENRE }
+            genres = entityRefs.filter { it.kind == EntityPageKind.GENRE }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
-            outcomes = fetches.map { it.outcome },
-            entityFailures = fetches.flatMap { it.entityFailures },
+            outcomes = bookFetches.map { it.outcome },
+            entityFailures = entity?.failures.orEmpty(),
             hasMore = if (textMode) {
-                fetches.any { it.fullPage }
+                bookFetches.any { it.fullPage }
             } else {
-                fetches.any { it.books.isNotEmpty() }
+                bookFetches.any { it.books.isNotEmpty() }
             },
             cached = !networkMonitor.isCurrentlyOnline(),
-            coverageNote = coverageNote(fetches, query),
+            coverageNote = coverageNote(bookFetches, query),
             localFacetCoverage = localActive,
         )
     }
@@ -191,14 +213,48 @@ class UnifiedDiscoveryRepository @Inject constructor(
         return result
     }
 
-    /** One source's slice of the fan-out: books, entity refs, outcome. */
+    /** One source's slice of the fan-out: books and outcome. */
     private class SourceFetch(
         val books: List<Book>,
-        val entityRefs: List<EntityRef>,
-        val entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure>,
         val outcome: SourceOutcome,
         val fullPage: Boolean,
     )
+
+    /** The entity fan-out's own slice (F7.4): refs and failures, separate timeout. */
+    private class EntityFetch(
+        val refs: List<EntityRef>,
+        val failures: List<EntitySearchFailure>,
+    )
+
+    /**
+     * The entity fan-out (F7.4): one entity search per source that supports
+     * it, sequential and polite. Failures are isolated per source; a source
+     * without entity search contributes nothing rather than inventing groups.
+     */
+    private suspend fun fetchEntityGroups(
+        text: String,
+        scoped: List<BookSource>,
+        focus: DiscoveryFocus,
+    ): EntityFetch {
+        // The BOOKS focus deliberately shows no entity groups, so none are
+        // fetched (the view-only tabs never re-query either way).
+        if (focus == DiscoveryFocus.BOOKS) return EntityFetch(emptyList(), emptyList())
+        val refs = mutableListOf<EntityRef>()
+        val failures = mutableListOf<EntitySearchFailure>()
+        for (source in scoped) {
+            if (!entitySearchRepository.supports(source)) continue
+            val entities = catching { entitySearchRepository.search(text, source) }.getOrNull()
+            if (entities == null) {
+                failures += EntitySearchFailure(source, "Entity search failed")
+            } else if (!entities.isEmpty) {
+                refs += entities.authors + entities.series + entities.narrators + entities.genres
+                failures += entities.failures
+            } else {
+                failures += entities.failures
+            }
+        }
+        return EntityFetch(refs, failures)
+    }
 
     private suspend fun fetchSource(
         source: BookSource,
@@ -206,10 +262,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
         settings: AppSettings,
     ): SourceFetch {
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
-            SourceFetch(emptyList(), emptyList(), emptyList(), SourceOutcome(source, status, detail), false)
+            SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
         val fetched = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-            runCatching { doFetch(source, query, settings) }
+            catching { doFetch(source, query, settings) }
         }
         return fetched?.fold(
             onSuccess = { it },
@@ -225,15 +281,16 @@ class UnifiedDiscoveryRepository @Inject constructor(
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
         if (query.genres.isNotEmpty() && query.text.isBlank()) {
-            val vocabulary = runCatching { entitySearchRepository.genreSuggestions(source) }
+            val vocabulary = catching { entitySearchRepository.genreSuggestions(source) }
                 .getOrDefault(emptyList())
             val enforced = query.genres.filter { g ->
                 vocabulary.any { it.equals(g, ignoreCase = true) }
             }
             if (enforced.isEmpty()) {
                 return SourceFetch(
-                    emptyList(), emptyList(), emptyList(),
-                    SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"), false,
+                    emptyList(),
+                    SourceOutcome(source, SourceStatus.UNSUPPORTED, "genre-unsupported"),
+                    false,
                 )
             }
             val books = mutableListOf<Book>()
@@ -257,8 +314,6 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
             return SourceFetch(
                 books = postFilterLanguage(books, query),
-                entityRefs = emptyList(),
-                entityFailures = emptyList(),
                 outcome = SourceOutcome(source, SourceStatus.OK),
                 fullPage = fullPage,
             )
@@ -288,31 +343,8 @@ class UnifiedDiscoveryRepository @Inject constructor(
             postFilterLanguage(books, query)
         }
 
-        // Entity fan-out rides the text query for sources that support it.
-        var entityRefs: List<EntityRef> = emptyList()
-        var entityFailures: List<org.readaloud.app.domain.model.EntitySearchFailure> = emptyList()
-        if (text.isNotEmpty() && query.focus != DiscoveryFocus.BOOKS &&
-            entitySearchRepository.supports(source)
-        ) {
-            val entities = runCatching { entitySearchRepository.search(text, source) }.getOrNull()
-            if (entities != null && !entities.isEmpty) {
-                entityRefs = entities.authors + entities.series + entities.narrators + entities.genres
-            } else if (entities == null) {
-                entityFailures = listOf(
-                    org.readaloud.app.domain.model.EntitySearchFailure(
-                        source,
-                        "Entity search failed",
-                    ),
-                )
-            } else {
-                entityFailures = entities.failures
-            }
-        }
-
         return SourceFetch(
             books = filtered,
-            entityRefs = entityRefs,
-            entityFailures = entityFailures,
             outcome = SourceOutcome(source, SourceStatus.OK),
             fullPage = books.size >= query.pageSize,
         )
@@ -351,6 +383,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
+
+        /** The entity fan-out's own deadline (F7.4); books never wait on it. */
+        const val ENTITY_TIMEOUT_MS = 5_000L
         const val ENTITY_GROUP_CAP = 20
         const val SHORT_MS = 2L * 60 * 60 * 1000
         const val LONG_MS = 10L * 60 * 60 * 1000

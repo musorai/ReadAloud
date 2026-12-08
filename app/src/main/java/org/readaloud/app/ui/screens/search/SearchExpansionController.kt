@@ -14,9 +14,14 @@ import org.readaloud.app.util.catching
 /**
  * The expanded-discovery flow (design 5.4): consent gates (one-time
  * disclosure, personal-only scope confirmation) and the external metadata
- * query that complements the current recording results. Owns only the
- * expansion-specific slices of [SearchUiState]; the owning ViewModel keeps
- * the dialogs' entry points.
+ * query that complements the current recording results.
+ *
+ * State ownership (F7.0 review): the controller writes the ViewModel's
+ * [SearchUiState] flow directly, confined to the main thread (both the
+ * ViewModel's jobs and Compose state reads run there). It writes exactly
+ * these fields: `discoveryMode`, `expandedLoading`, `expandedFailed`,
+ * `expandedWorks`, `showPrivateScopeConfirm`. Everything else stays with the
+ * ViewModel.
  */
 internal class SearchExpansionController(
     private val state: MutableStateFlow<SearchUiState>,
@@ -47,30 +52,37 @@ internal class SearchExpansionController(
             outcomes = s.outcomes,
         )
         val query = session.baseQuery(state = s, text = s.query)
-        val result = catching {
-            expandedDiscoveryRepository.expand(query, available, confirmedPrivateScope)
-        }.getOrNull()
-        if (result == null) {
-            // External failure: recording results stay; partial-coverage note.
-            state.update {
-                it.copy(expandedLoading = false, expandedFailed = true)
+        try {
+            val result = catching {
+                expandedDiscoveryRepository.expand(query, available, confirmedPrivateScope)
+            }.getOrNull()
+            if (result == null) {
+                // External failure: recording results stay; partial-coverage note.
+                state.update {
+                    it.copy(expandedLoading = false, expandedFailed = true)
+                }
+                return
             }
-            return
-        }
-        if (result.scopeBlocked) {
-            // The repository refuses a personal-only scope without explicit
-            // expansion: confirm first (never silently external).
-            state.update {
-                it.copy(expandedLoading = false, showPrivateScopeConfirm = true)
+            if (result.scopeBlocked) {
+                // The repository refuses a personal-only scope without explicit
+                // expansion: confirm first (never silently external).
+                state.update {
+                    it.copy(expandedLoading = false, showPrivateScopeConfirm = true)
+                }
+                return
             }
-            return
-        }
-        state.update {
-            it.copy(
-                expandedLoading = false,
-                expandedFailed = result.failed,
-                expandedWorks = result.works,
-            )
+            state.update {
+                it.copy(
+                    expandedLoading = false,
+                    expandedFailed = result.failed,
+                    expandedWorks = result.works,
+                )
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            // F7.0 review: a cancelled expansion never leaves the lane
+            // spinner stuck (a cancelled search never writes Error).
+            state.update { it.copy(expandedLoading = false) }
+            throw e
         }
     }
 }

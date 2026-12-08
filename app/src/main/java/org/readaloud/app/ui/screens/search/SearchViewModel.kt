@@ -110,9 +110,7 @@ class SearchViewModel @Inject constructor(
                     lastDiscoverySig = sig
                     retry()
                 }
-                viewModelScope.launch {
-                    _uiState.update { it.copy(genreOptions = session.genreOptions(enabled)) }
-                }
+                refreshGenreOptions(enabled)
             }
         }
         viewModelScope.launch {
@@ -120,6 +118,17 @@ class SearchViewModel @Inject constructor(
                 _uiState.update { it.copy(browseSort = settings.browseSort) }
             }
         }
+    }
+
+    /**
+     * Refreshes the genre chip vocabulary. The fetch runs OUTSIDE the state
+     * update (F7.0 review): `update` is a compare-and-set retry loop, so a
+     * suspend call inside the lambda would re-run the ABS request on every
+     * concurrent state change.
+     */
+    private suspend fun refreshGenreOptions(enabled: List<BookSource>) {
+        val options = session.genreOptions(enabled)
+        _uiState.update { it.copy(genreOptions = options) }
     }
 
     fun onSearchOpened() {
@@ -147,7 +156,19 @@ class SearchViewModel @Inject constructor(
         // Closing keeps the active query as a recent (autocomplete v1).
         recordRecentQuery(_uiState.value.query)
         _uiState.update {
-            it.copy(searchVisible = false, query = "", activeGenres = emptySet(), entityResults = null)
+            it.copy(
+                searchVisible = false,
+                query = "",
+                activeGenres = emptySet(),
+                entityResults = null,
+                // H18: closing the search resets the expanded mode - metadata
+                // from an earlier query never outlives its query.
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+                // H19: blank query resets the focus to ALL.
+                focus = DiscoveryFocus.ALL,
+            )
         }
         searchJob = viewModelScope.launch { loadNewReleases() }
     }
@@ -158,8 +179,21 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onQueryChanged(text: String) {
-        // Text search wins over genre selection
-        _uiState.update { it.copy(query = text, activeGenres = emptySet(), errorKind = null) }
+        // Text search wins over genre selection. A user text change also
+        // resets the expanded mode (H18): metadata-only results belong to
+        // the text they were found with - and a blank query resets the
+        // focus to ALL (H19).
+        _uiState.update {
+            it.copy(
+                query = text,
+                activeGenres = emptySet(),
+                errorKind = null,
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+                focus = if (text.isBlank()) DiscoveryFocus.ALL else it.focus,
+            )
+        }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
@@ -184,23 +218,56 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    /** Toggles a genre in the multi-select set; empty set returns to browse mode. */
     /**
-     * Applies a source and selects one of its genres (Explore Genres lane on
-     * Home hands off here). The selection re-runs the genre search on that
-     * source; nothing is silently broadened if the source cannot filter.
+     * F7.10 entry point for cross-screen hand-offs (Home genre taps, series
+     * Find Book, work Find audiobook): resets the transient session - scope,
+     * language, sort, focus - and opens the field with a query or a selected
+     * genre. A genre SELECTS (never toggles): a Home chip handed off twice
+     * must not switch itself off.
      */
-    fun prefillGenre(genre: String) {
-        // Federated genre search spans the enabled sources; the repository
-        // routes the genre only to sources whose vocabulary carries it.
-        onGenreToggled(genre)
+    fun openWith(query: String? = null, genre: String? = null) {
+        sourceInitialized = true
+        searchJob?.cancel()
+        val genres = if (genre != null && genre.isNotBlank()) setOf(genre) else emptySet()
+        val text = query.orEmpty()
+        _uiState.update {
+            it.copy(
+                searchVisible = true,
+                sourceScope = emptyList(),
+                languageMode = LanguageFacetMode.PREFERRED,
+                languageSelected = emptyList(),
+                sortFacet = DiscoverySort.RELEVANCE,
+                focus = DiscoveryFocus.ALL,
+                query = if (genres.isEmpty()) text else "",
+                activeGenres = genres,
+                errorKind = null,
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+            )
+        }
+        searchJob = viewModelScope.launch {
+            when {
+                genres.isNotEmpty() -> searchGenres(genres.toList(), page = 0, append = false)
+                text.isNotBlank() -> search(text.trim())
+                else -> loadNewReleases()
+            }
+        }
     }
 
     fun onGenreToggled(genre: String) {
         searchJob?.cancel()
         val current = _uiState.value.activeGenres
         val updated = if (genre in current) current - genre else current + genre
-        _uiState.update { it.copy(activeGenres = updated, query = "", errorKind = null) }
+        _uiState.update {
+            it.copy(
+                activeGenres = updated,
+                query = "",
+                errorKind = null,
+                // H19: genre mode starts in the ALL focus.
+                focus = if (updated.isNotEmpty()) DiscoveryFocus.ALL else it.focus,
+            )
+        }
         searchJob = viewModelScope.launch {
             if (updated.isEmpty()) {
                 loadNewReleases()
@@ -211,12 +278,14 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
-     * Phase 12: save the active query (text, source, genres, sort) as a saved
-     * search. The saved search stores the query, never a frozen result list.
+     * Saves the active query (text, source, genres, sort, facets, narration,
+     * focus, IA audio type, mode) as a saved search (M35: a genre-only search
+     * saves too). The saved search stores the query, never a frozen result
+     * list.
      */
     fun saveCurrentSearch(name: String) {
         val state = _uiState.value
-        if (state.query.isBlank()) return
+        if (state.query.isBlank() && state.activeGenres.isEmpty()) return
         viewModelScope.launch {
             savedSearchRepository.save(
                 name = name,
@@ -227,24 +296,23 @@ class SearchViewModel @Inject constructor(
 
     /**
      * Rerun a saved query (design 8): the saved search restores its effective
-     * semantics - text, scope, genres, language, facets and sort. An explicit
-     * saved scope stays scoped; the repository intersects it with enablement
-     * and explains a disabled scope instead of broadening.
+     * semantics through the ONE mapper - text or genres, scope, language,
+     * narration, focus, IA audio type, facets, sort and mode. Text and mode
+     * land together (B10), so an expanded saved search comes back expanded;
+     * the search is dispatched directly (never through [onQueryChanged],
+     * whose user path resets the mode).
      */
     fun onRerunSavedQuery(query: SavedSearchQuery) {
         sourceInitialized = true
         _uiState.update(SavedSearchMapper.stateUpdate(query))
         searchJob?.cancel()
-        if (query.genres.isNotEmpty()) {
-            // Genre mode: restore the saved selection and search it.
-            _uiState.update { it.copy(query = "", activeGenres = query.genres.toSet()) }
-            searchJob = viewModelScope.launch {
-                searchGenres(query.genres.toList(), page = 0, append = false)
+        searchJob = viewModelScope.launch {
+            when {
+                query.genres.isNotEmpty() ->
+                    searchGenres(query.genres.toList(), page = 0, append = false)
+                query.text.isNotBlank() -> search(query.text.trim())
+                else -> loadNewReleases()
             }
-        } else if (query.text.isNotBlank()) {
-            onQueryChanged(query.text)
-        } else {
-            onSearchSubmitted()
         }
     }
 
@@ -354,17 +422,36 @@ class SearchViewModel @Inject constructor(
     /** IA type chips: re-run the active text query with the new preference. */
     fun onIaAudioTypeSelected(type: IaAudioType) {
         if (_uiState.value.iaAudioType == type) return
-        searchJob?.cancel()
         _uiState.update { it.copy(iaAudioType = type) }
+        // Chips re-query like any facet change; retry() covers every mode
+        // (browse included), so a cancelled in-flight job is never left
+        // spinning.
+        retry()
+    }
+
+    /**
+     * F7.8 (M36): the screen reports (last visible index, total item count)
+     * together and the ViewModel decides. Load-more runs in the BOOKS focus
+     * only - the ALL preview is bounded by its See all action and entity
+     * focus shows the groups, so neither shows a load-more item nor
+     * continues pages on its own.
+     */
+    fun onListViewportChanged(lastVisibleIndex: Int, totalItemsCount: Int) {
         val state = _uiState.value
-        if (state.query.isNotBlank() && state.activeGenres.isEmpty()) {
-            searchJob = viewModelScope.launch { search(state.query) }
+        if (state.focus != DiscoveryFocus.BOOKS) return
+        if (!state.canLoadMore || state.isLoadingMore) return
+        if (lastVisibleIndex < 0 || totalItemsCount <= 0) return
+        if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
+        // Trigger shortly before the end so the next page is ready on arrival.
+        if (lastVisibleIndex >= totalItemsCount - LOAD_MORE_TRIGGER_DISTANCE) {
+            loadMore()
         }
     }
 
     fun loadMore() {
         val state = _uiState.value
         if (state.isLoadingMore || !state.canLoadMore) return
+        if (emptyAppendRuns >= MAX_EMPTY_APPEND_RUNS) return
         searchJob?.cancel()
         val genres = state.activeGenres
         searchJob = viewModelScope.launch {
@@ -500,6 +587,9 @@ class SearchViewModel @Inject constructor(
         runDiscovery(session.baseQuery(_uiState.value), page = 0, append = false)
     }
 
+    /** Consecutive appends that added no visible rows (B11 auto-continue cap). */
+    private var emptyAppendRuns = 0
+
     /**
      * The single federated path (unified catalogue design 7): one query
      * composes the enabled sources; the merge, outcomes and coverage notes
@@ -514,6 +604,7 @@ class SearchViewModel @Inject constructor(
         if (append) {
             _uiState.update { it.copy(isLoadingMore = true) }
         } else {
+            emptyAppendRuns = 0
             _uiState.update {
                 it.copy(
                     status = SearchStatus.Loading,
@@ -530,51 +621,73 @@ class SearchViewModel @Inject constructor(
                 )
             }
         }
-        session.execute(query, page)
-            .onSuccess { results ->
-                _uiState.update { s ->
-                    val merged = if (append) {
-                        (s.books + results.books).distinctBy { b -> SearchUiState.bookmarkKey(b) }
-                    } else {
-                        results.books
-                    }
-                    val allFailed = results.allFailed && !append
-                    s.copy(
-                        status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
-                        errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
-                        books = merged,
-                        // Append pages merge outcomes: a source whose books are
-                        // already on screen is never reported unavailable by a
-                        // later page's failure (mergePageOutcomes).
-                        outcomes = if (append) {
-                            mergePageOutcomes(s.outcomes, results.outcomes)
+        try {
+            val booksBefore = if (append) _uiState.value.books.size else 0
+            session.execute(query, page)
+                .onSuccess { results ->
+                    _uiState.update { s ->
+                        val merged = if (append) {
+                            (s.books + results.books).distinctBy { b -> SearchUiState.bookmarkKey(b) }
                         } else {
-                            results.outcomes
-                        },
-                        scopeNote = results.scopeNote,
-                        coverageNote = results.coverageNote,
-                        entityResults = if (query.text.isNotBlank()) results.entityResults() else null,
-                        localFacetCoverage = results.localFacetCoverage,
-                        resultsCached = results.cached,
-                        canLoadMore = results.hasMore,
-                        isLoadingMore = false,
-                    )
+                            results.books
+                        }
+                        val allFailed = results.allFailed && !append
+                        s.copy(
+                            status = if (allFailed) SearchStatus.Error else SearchStatus.Success,
+                            errorKind = if (allFailed) SearchErrorKind.GENERIC else null,
+                            books = merged,
+                            // Append pages merge outcomes: a source whose books are
+                            // already on screen is never reported unavailable by a
+                            // later page's failure (mergePageOutcomes).
+                            outcomes = if (append) {
+                                mergePageOutcomes(s.outcomes, results.outcomes)
+                            } else {
+                                results.outcomes
+                            },
+                            scopeNote = results.scopeNote,
+                            coverageNote = results.coverageNote,
+                            // F7.4: entity groups ride page 0 only; an append
+                            // keeps the groups already on screen.
+                            entityResults = when {
+                                query.text.isNotBlank() && page == 0 -> results.entityResults()
+                                append -> s.entityResults
+                                else -> null
+                            },
+                            localFacetCoverage = results.localFacetCoverage,
+                            resultsCached = results.cached,
+                            canLoadMore = results.hasMore,
+                            isLoadingMore = false,
+                        )
+                    }
+                    currentPage = page
+                    // B11: an append that added no visible rows (all deduped
+                    // or empty) lets the observer keep triggering; the run
+                    // cap bounds it. Rows on screen reset the cap.
+                    if (append) {
+                        emptyAppendRuns =
+                            if (_uiState.value.books.size == booksBefore) emptyAppendRuns + 1 else 0
+                    }
+                    // An already-expanded query refreshes its metadata-only
+                    // section with the fresh results; expansion itself is never
+                    // automatic.
+                    if (!append && _uiState.value.discoveryMode == DiscoveryMode.EXPANDED) {
+                        expansion.runExpansion(confirmedPrivateScope = false)
+                    }
+                }.onFailure { e ->
+                    _uiState.update {
+                        it.copy(
+                            status = SearchStatus.Error,
+                            errorKind = errorKindOf(e),
+                            isLoadingMore = false,
+                        )
+                    }
                 }
-                currentPage = page
-                // An already-expanded query refreshes its metadata-only section
-                // with the fresh results; expansion itself is never automatic.
-                if (!append && _uiState.value.discoveryMode == DiscoveryMode.EXPANDED) {
-                    expansion.runExpansion(confirmedPrivateScope = false)
-                }
-            }.onFailure { e ->
-                _uiState.update {
-                    it.copy(
-                        status = SearchStatus.Error,
-                        errorKind = errorKindOf(e),
-                        isLoadingMore = false,
-                    )
-                }
-            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // F7.0 review: cancellation must not leave lane flags stuck - a
+            // cancelled search never writes Error (F7.11 row).
+            _uiState.update { it.copy(isLoadingMore = false, expandedLoading = false) }
+            throw e
+        }
     }
 
     private fun errorKindOf(e: Throwable): SearchErrorKind = when {
@@ -585,5 +698,11 @@ class SearchViewModel @Inject constructor(
     private companion object {
         const val DEBOUNCE_MS = 300L
         const val RECENT_LIMIT = 8
+
+        /** The observer triggers this many rows before the end of the list. */
+        const val LOAD_MORE_TRIGGER_DISTANCE = 4
+
+        /** B11: automatic continuation stops after this many row-less appends. */
+        const val MAX_EMPTY_APPEND_RUNS = 3
     }
 }

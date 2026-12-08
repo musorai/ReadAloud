@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +37,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -54,6 +54,12 @@ import org.readaloud.app.R
  * Search tab. The ViewModel is injected activity-scoped by the app shell so
  * the query, active genres, and results survive tab switches (its nav entry
  * gets popped when visiting other tabs).
+ *
+ * Layout (F7.9, M37): genre chips, IA audio chips, recents, the facet row,
+ * the focus tabs, the mode bar, the coverage banner and the entity groups all
+ * live INSIDE the LazyColumn (items with stable keys), so the whole screen
+ * scrolls as one list instead of squeezing the results into a leftover
+ * viewport. All test tags are unchanged.
  */
 @Composable
 fun SearchScreen(
@@ -66,334 +72,367 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Source switcher and query field live in the top bar (SearchTopBar);
-        // the genre chip bar is the only row above the list.
-
-        // Genre/section chips: the federated vocabulary union - every chip is
-        // a real filter for at least one enabled source, so nothing is offered
-        // that no catalogue can honour (unified catalogue design 5.1).
-        val genreOptions: List<Pair<String, String>> = state.genreOptions
-        if (genreOptions.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(SearchTags.GENRE_CHIP_BAR),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(genreOptions) { (value, label) ->
-                    FilterChip(
-                        selected = value in state.activeGenres,
-                        onClick = { viewModel.onGenreToggled(value) },
-                        label = { Text(label, maxLines = 1) },
-                        modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
-                    )
-                }
-            }
+    // F7.8 (M36): load-more observes (last visible index, total item count)
+    // together; the ViewModel continues pages in the BOOKS focus - there is
+    // no sentinel item scrolling in the ALL preview or entity focus.
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            viewModel.onListViewportChanged(lastVisible, total)
         }
+    }
 
-        // IA audio-type chips (owner decision 2026-12-06): query mode only,
-        // because the preference shapes the search, not the browse feed.
-        // "Audiobooks" ranks tagged audiobooks first and appends untagged
-        // audio; IA's metadata classifies most items only approximately.
-        val iaInScope = BookSource.INTERNET_ARCHIVE in state.enabledSources &&
-            (state.sourceScope.isEmpty() || BookSource.INTERNET_ARCHIVE in state.sourceScope)
-        if (iaInScope && state.query.isNotBlank()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(SearchTags.AUDIO_TYPE_CHIP_BAR),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(IaAudioType.entries.toList()) { type ->
-                    FilterChip(
-                        selected = state.iaAudioType == type,
-                        onClick = { viewModel.onIaAudioTypeSelected(type) },
-                        label = { Text(stringResource(type.labelRes()), maxLines = 1) },
-                        modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
-                    )
-                }
-            }
-        }
-
-        // Recent queries (autocomplete v1: local, bounded, clearable).
-        if (state.searchVisible && state.query.isBlank() && state.recentQueries.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .testTag(SearchTags.RECENT_BAR),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.recentQueries) { recent ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { viewModel.onRecentQueryPicked(recent) },
-                        label = { Text(recent, maxLines = 1) },
-                        modifier = Modifier.testTag("${SearchTags.RECENT_ITEM}.$recent"),
-                    )
-                }
-                item {
-                    TextButton(
-                        onClick = viewModel::onClearRecentQueries,
-                        modifier = Modifier.testTag(SearchTags.RECENT_CLEAR),
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Status overlays (loading / error / no-sources / no-match) draw after
+        // the list, so they sit above it and receive taps.
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag(SEARCH_LIST_TAG),
+        ) {
+            // Genre/section chips: the federated vocabulary union - every chip
+            // is a real filter for at least one enabled source, so nothing is
+            // offered that no catalogue can honour (unified catalogue design
+            // 5.1).
+            val genreOptions: List<Pair<String, String>> = state.genreOptions
+            if (genreOptions.isNotEmpty()) {
+                item(key = "genre_chips") {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(SearchTags.GENRE_CHIP_BAR),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(R.string.common_cancel))
+                        items(genreOptions) { (value, label) ->
+                            FilterChip(
+                                selected = value in state.activeGenres,
+                                onClick = { viewModel.onGenreToggled(value) },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // IA audio-type chips (owner decision 2026-12-06): query mode
+            // only, because the preference shapes the search, not the browse
+            // feed. "Audiobooks" ranks tagged audiobooks first and appends
+            // untagged audio; IA's metadata classifies most items only
+            // approximately.
+            val iaInScope = BookSource.INTERNET_ARCHIVE in state.enabledSources &&
+                (state.sourceScope.isEmpty() || BookSource.INTERNET_ARCHIVE in state.sourceScope)
+            if (iaInScope && state.query.isNotBlank()) {
+                item(key = "ia_chips") {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(SearchTags.AUDIO_TYPE_CHIP_BAR),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(IaAudioType.entries.toList()) { type ->
+                            FilterChip(
+                                selected = state.iaAudioType == type,
+                                onClick = { viewModel.onIaAudioTypeSelected(type) },
+                                label = { Text(stringResource(type.labelRes()), maxLines = 1) },
+                                modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Recent queries (autocomplete v1: local, bounded, clearable).
+            if (state.searchVisible && state.query.isBlank() && state.recentQueries.isNotEmpty()) {
+                item(key = "recents") {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag(SearchTags.RECENT_BAR),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.recentQueries) { recent ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.onRecentQueryPicked(recent) },
+                                label = { Text(recent, maxLines = 1) },
+                                modifier = Modifier.testTag("${SearchTags.RECENT_ITEM}.$recent"),
+                            )
+                        }
+                        item {
+                            TextButton(
+                                onClick = viewModel::onClearRecentQueries,
+                                modifier = Modifier.testTag(SearchTags.RECENT_CLEAR),
+                            ) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Facet chips (design 5.3): source scope and language are
+            // transient query filters - always visible, resettable, never
+            // blocking.
+            item(key = "facets") {
+                FacetChipRow(state = state, viewModel = viewModel)
+            }
+
+            // Type tabs narrow results, never providers (design 5.2).
+            if (state.query.isNotBlank()) {
+                item(key = "focus_tabs") {
+                    FocusTabRow(
+                        focus = state.focus,
+                        onFocusChanged = viewModel::onFocusChanged,
+                    )
+                }
+
+                // Discovery mode header (design 5.4): availability-first by
+                // default; expanded discovery is an explicit choice, never
+                // automatic.
+                item(key = "mode_bar") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag(SearchTags.EXPAND_MODE_BAR),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = state.discoveryMode == DiscoveryMode.AVAILABLE,
+                            onClick = {
+                                viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE)
+                            },
+                            label = {
+                                Text(stringResource(R.string.discover_mode_available), maxLines = 1)
+                            },
+                            modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE"),
+                        )
+                        FilterChip(
+                            selected = state.discoveryMode == DiscoveryMode.EXPANDED,
+                            onClick = {
+                                viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+                            },
+                            label = {
+                                Text(stringResource(R.string.discover_mode_expanded), maxLines = 1)
+                            },
+                            modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
+                        )
+                    }
+                }
+            }
+
+            // Federated coverage: partial results, scope explanations and
+            // facet coverage notes (design 5.3/7.3). Empty never masquerades
+            // as complete.
+            item(key = "banner") {
+                FederatedBanner(
+                    state = state,
+                    onRetry = viewModel::retry,
+                    onManageSources = onManageSources,
+                )
+            }
+
+            // Phase 12: entity groups from the active text query (only
+            // sources with entity search populate this); a failing source
+            // shows a notice and the rest of the results survive. Focus tabs
+            // pick the groups shown.
+            val entityKinds = when (state.focus) {
+                DiscoveryFocus.ALL -> null
+                DiscoveryFocus.BOOKS -> emptySet()
+                DiscoveryFocus.AUTHORS -> setOf(EntityPageKind.AUTHOR)
+                DiscoveryFocus.SERIES -> setOf(EntityPageKind.SERIES)
+                DiscoveryFocus.NARRATORS -> setOf(EntityPageKind.NARRATOR)
+                DiscoveryFocus.GENRES -> setOf(EntityPageKind.GENRE)
+            }
+            val entityResults = state.entityResults
+            if (entityResults != null && (entityKinds == null || entityKinds.isNotEmpty()) &&
+                (!entityResults.isEmpty || entityResults.failures.isNotEmpty())
+            ) {
+                item(key = "entities") {
+                    EntitySections(
+                        results = entityResults,
+                        kinds = entityKinds ?: EntityPageKind.entries.toSet(),
+                        onEntityClick = onEntityClick,
+                    )
+                }
+            }
+
+            // ALL shows a bounded preview with See all; entity focus shows
+            // the groups above instead of books (design 5.2).
+            val visibleBooks = when (state.focus) {
+                DiscoveryFocus.ALL ->
+                    state.displayBooks().take(BOOK_PREVIEW_LIMIT)
+                DiscoveryFocus.BOOKS ->
+                    state.displayBooks()
+                else -> emptyList()
+            }
+            items(
+                items = visibleBooks,
+                key = { SearchUiState.bookmarkKey(it) },
+            ) { book ->
+                BookRow(
+                    book = book,
+                    isBookmarked = state.isBookmarked(book),
+                    onClick = { onBookClick(book) },
+                    onBookmarkClick = { viewModel.toggleBookmark(book) },
+                )
+            }
+            if (state.focus == DiscoveryFocus.ALL &&
+                state.displayBooks().size > BOOK_PREVIEW_LIMIT
+            ) {
+                item(key = "see_all_books") {
+                    TextButton(
+                        onClick = {
+                            viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
+                        },
+                        modifier = Modifier.testTag(SearchTags.SEE_ALL_BOOKS),
+                    ) {
+                        Text(stringResource(R.string.home_see_all))
+                    }
+                }
+            }
+
+            // Expanded discovery (design 5.4): available matches stay first;
+            // metadata-only works live in a distinct labelled section and are
+            // never presented as playable.
+            if (state.discoveryMode == DiscoveryMode.EXPANDED) {
+                if (state.expandedFailed) {
+                    item(key = "expanded_failure") {
+                        Text(
+                            text = stringResource(R.string.discover_expanded_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag(SearchTags.EXPANDED_FAILURE),
+                        )
+                    }
+                }
+                if (state.zeroSourcesEnabled) {
+                    item(key = "expanded_zero_sources") {
+                        Text(
+                            text = stringResource(R.string.discover_expanded_zero_sources),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                if (state.expandedWorks.isNotEmpty()) {
+                    item(key = "expanded_section_header") {
+                        Text(
+                            text = stringResource(R.string.discover_expanded_section),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .testTag(SearchTags.EXPANDED_SECTION),
+                        )
+                    }
+                    items(
+                        items = state.expandedWorks,
+                        key = { "meta:${it.workKey}" },
+                    ) { work ->
+                        MetadataWorkRow(
+                            work = work,
+                            onClick = { onWorkClick(work) },
+                        )
+                    }
+                }
+            }
+            // The load-more indicator exists in the BOOKS focus only (F7.8):
+            // the viewport observer drives the loading, this is its affordance.
+            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore) {
+                item(key = "load_more") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
                     }
                 }
             }
         }
 
-        // Facet chips (design 5.3): source scope and language are transient
-        // query filters - always visible, resettable, never blocking.
-        FacetChipRow(state = state, viewModel = viewModel)
-
-        // Type tabs narrow results, never providers (design 5.2).
-        if (state.query.isNotBlank()) {
-            FocusTabRow(
-                focus = state.focus,
-                onFocusChanged = viewModel::onFocusChanged,
-            )
-        }
-
-        // Discovery mode header (design 5.4): availability-first by default;
-        // expanded discovery is an explicit choice, never automatic.
-        if (state.query.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .testTag(SearchTags.EXPAND_MODE_BAR),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = state.discoveryMode == DiscoveryMode.AVAILABLE,
-                    onClick = {
-                        viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE)
-                    },
-                    label = { Text(stringResource(R.string.discover_mode_available), maxLines = 1) },
-                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE"),
-                )
-                FilterChip(
-                    selected = state.discoveryMode == DiscoveryMode.EXPANDED,
-                    onClick = {
-                        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
-                    },
-                    label = { Text(stringResource(R.string.discover_mode_expanded), maxLines = 1) },
-                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
+        when (state.status) {
+            SearchStatus.Loading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .testTag("search.loading"),
                 )
             }
-        }
 
-        // Federated coverage: partial results, scope explanations and facet
-        // coverage notes (design 5.3/7.3). Empty never masquerades as complete.
-        FederatedBanner(
-            state = state,
-            onRetry = viewModel::retry,
-            onManageSources = onManageSources,
-        )
+            SearchStatus.Error -> {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(
+                            when (state.errorKind) {
+                                SearchErrorKind.NETWORK -> R.string.search_error_network
+                                else -> R.string.search_error_generic
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag(SearchTags.ERROR_TEXT),
+                    )
+                    Button(
+                        onClick = viewModel::retry,
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .testTag(SearchTags.RETRY),
+                    ) {
+                        Text(stringResource(R.string.search_retry))
+                    }
+                }
+            }
 
-        // Phase 12: entity groups from the active text query (only sources with
-        // entity search populate this); a failing source shows a notice and the
-        // rest of the results survive. Focus tabs pick the groups shown.
-        val entityKinds = when (state.focus) {
-            DiscoveryFocus.ALL -> null
-            DiscoveryFocus.BOOKS -> emptySet()
-            DiscoveryFocus.AUTHORS -> setOf(EntityPageKind.AUTHOR)
-            DiscoveryFocus.SERIES -> setOf(EntityPageKind.SERIES)
-            DiscoveryFocus.NARRATORS -> setOf(EntityPageKind.NARRATOR)
-            DiscoveryFocus.GENRES -> setOf(EntityPageKind.GENRE)
-        }
-        val entityResults = state.entityResults
-        if (entityResults != null && (entityKinds == null || entityKinds.isNotEmpty()) &&
-            (!entityResults.isEmpty || entityResults.failures.isNotEmpty())
-        ) {
-            EntitySections(
-                results = entityResults,
-                kinds = entityKinds ?: EntityPageKind.entries.toSet(),
-                onEntityClick = onEntityClick,
-            )
-        }
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            when (state.status) {
-                SearchStatus.Loading -> {
-                    CircularProgressIndicator(
+            else -> {
+                if (state.zeroSourcesEnabled) {
+                    // Design 4.3: a clear manage-sources state, not a spinner.
+                    Text(
+                        text = stringResource(R.string.search_no_sources),
+                        style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .testTag("search.loading"),
+                            .testTag(SearchTags.NO_SOURCES),
                     )
-                }
-
-                SearchStatus.Error -> {
+                } else if (state.books.isEmpty() && state.status == SearchStatus.Success) {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = stringResource(
-                                when (state.errorKind) {
-                                    SearchErrorKind.NETWORK -> R.string.search_error_network
-                                    else -> R.string.search_error_generic
-                                }
-                            ),
+                            text = stringResource(R.string.search_no_results),
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag(SearchTags.ERROR_TEXT),
+                            modifier = Modifier.testTag(SearchTags.EMPTY_TEXT),
                         )
-                        Button(
-                            onClick = viewModel::retry,
-                            modifier = Modifier
-                                .padding(top = 12.dp)
-                                .testTag(SearchTags.RETRY),
-                        ) {
-                            Text(stringResource(R.string.search_retry))
-                        }
-                    }
-                }
-
-                else -> {
-                    if (state.zeroSourcesEnabled) {
-                        // Design 4.3: a clear manage-sources state, not a spinner.
-                        Text(
-                            text = stringResource(R.string.search_no_sources),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .zIndex(1f)
-                                .testTag(SearchTags.NO_SOURCES),
-                        )
-                    } else if (state.books.isEmpty() && state.status == SearchStatus.Success) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                // Above the (empty) results list so the expand
-                                // action receives the tap.
-                                .zIndex(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.search_no_results),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.testTag(SearchTags.EMPTY_TEXT),
-                            )
-                            if (state.discoveryMode == DiscoveryMode.AVAILABLE) {
-                                // No-match guidance (design 5.4): the expand
-                                // action is readily discoverable here; it is
-                                // never taken automatically.
-                                TextButton(
-                                    onClick = {
-                                        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
-                                    },
-                                    modifier = Modifier
-                                        .padding(top = 8.dp)
-                                        .testTag(SearchTags.EXPAND_ACTION),
-                                ) {
-                                    Text(stringResource(R.string.discover_expand_action))
-                                }
-                            }
-                        }
-                    }
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        // ALL shows a bounded preview with See all; entity focus
-                        // shows the groups above instead of books (design 5.2).
-                        val visibleBooks = when (state.focus) {
-                            DiscoveryFocus.ALL ->
-                                state.displayBooks().take(BOOK_PREVIEW_LIMIT)
-                            DiscoveryFocus.BOOKS ->
-                                state.displayBooks()
-                            else -> emptyList()
-                        }
-                        items(
-                            items = visibleBooks,
-                            key = { SearchUiState.bookmarkKey(it) },
-                        ) { book ->
-                            BookRow(
-                                book = book,
-                                isBookmarked = state.isBookmarked(book),
-                                onClick = { onBookClick(book) },
-                                onBookmarkClick = { viewModel.toggleBookmark(book) },
-                            )
-                        }
-                        if (state.focus == DiscoveryFocus.ALL &&
-                            state.displayBooks().size > BOOK_PREVIEW_LIMIT
-                        ) {
-                            item(key = "see_all_books") {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
-                                    },
-                                    modifier = Modifier.testTag(SearchTags.SEE_ALL_BOOKS),
-                                ) {
-                                    Text(stringResource(R.string.home_see_all))
-                                }
-                            }
-                        }
-
-                        // Expanded discovery (design 5.4): available matches
-                        // stay first; metadata-only works live in a distinct
-                        // labelled section and are never presented as playable.
-                        if (state.discoveryMode == DiscoveryMode.EXPANDED) {
-                            if (state.expandedFailed) {
-                                item(key = "expanded_failure") {
-                                    Text(
-                                        text = stringResource(R.string.discover_expanded_failed),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                            .testTag(SearchTags.EXPANDED_FAILURE),
-                                    )
-                                }
-                            }
-                            if (state.zeroSourcesEnabled) {
-                                item(key = "expanded_zero_sources") {
-                                    Text(
-                                        text = stringResource(R.string.discover_expanded_zero_sources),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-                            if (state.expandedWorks.isNotEmpty()) {
-                                item(key = "expanded_section_header") {
-                                    Text(
-                                        text = stringResource(R.string.discover_expanded_section),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier
-                                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                                            .testTag(SearchTags.EXPANDED_SECTION),
-                                    )
-                                }
-                                items(
-                                    items = state.expandedWorks,
-                                    key = { "meta:${it.workKey}" },
-                                ) { work ->
-                                    MetadataWorkRow(
-                                        work = work,
-                                        onClick = { onWorkClick(work) },
-                                    )
-                                }
-                            }
-                        }
-                        if (state.canLoadMore) {
-                            item(key = "load_more") {
-                                LaunchedEffect(Unit) { viewModel.loadMore() }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                                }
+                        if (state.discoveryMode == DiscoveryMode.AVAILABLE) {
+                            // No-match guidance (design 5.4): the expand
+                            // action is readily discoverable here; it is
+                            // never taken automatically.
+                            TextButton(
+                                onClick = {
+                                    viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+                                },
+                                modifier = Modifier
+                                    .padding(top = 8.dp)
+                                    .testTag(SearchTags.EXPAND_ACTION),
+                            ) {
+                                Text(stringResource(R.string.discover_expand_action))
                             }
                         }
                     }
@@ -477,6 +516,9 @@ private fun IaAudioType.labelRes(): Int = when (this) {
 
 /** Bounded preview of merged results in the ALL focus (design 5.2). */
 private const val BOOK_PREVIEW_LIMIT = 10
+
+/** The results LazyColumn's own tag: tests scroll to nodes inside it. */
+const val SEARCH_LIST_TAG = "search.list"
 
 /** Type tabs: they narrow the displayed groups, never the enabled providers. */
 @Composable

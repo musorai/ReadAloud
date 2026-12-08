@@ -3,10 +3,12 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +24,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.search.SEARCH_LIST_TAG
 import org.readaloud.app.ui.screens.search.SearchTags
 
 /** Upper bound of drags the load-more test issues before it fails on its own wait. */
@@ -149,10 +152,15 @@ class UnifiedSearchE2ETest {
         // composed (scrolling back after a long list is flaky in tests).
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia1").assertExists()
 
-        // Scroll the list until the append fires (the 10-row preview pushes
-        // the load-more trigger below the fold). After every drag the test
-        // waits on the concrete outcome - the page-1 query reaching the fake
-        // - and drags again only if that did not happen.
+        // F7.8: the ALL preview never continues pages on its own - open the
+        // full BOOKS list first, then scroll until the append fires. After
+        // every drag the test waits on the concrete outcome - the page-1
+        // query reaching the fake - and drags again only if that did not
+        // happen.
+        composeRule.onNodeWithTag("search.list").performScrollToNode(
+            hasTestTag(SearchTags.SEE_ALL_BOOKS),
+        )
+        composeRule.onNodeWithTag(SearchTags.SEE_ALL_BOOKS).performClick()
         fun pageOneRequested() = FakeHolder.bookRepository.searchQueries.any {
             it.source == BookSource.INTERNET_ARCHIVE && it.page >= 1
         }

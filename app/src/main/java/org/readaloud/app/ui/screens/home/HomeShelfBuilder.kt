@@ -8,10 +8,23 @@ import org.readaloud.app.domain.model.Recommendation
 import org.readaloud.app.domain.model.RecommendationEngine
 import org.readaloud.app.domain.model.RecommendationReason
 import org.readaloud.app.domain.model.RecommendationSignals
+import org.readaloud.app.domain.model.SavedSearch
 import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfItem
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
+
+/**
+ * One pinned saved search and its rerun preview (text + source scope).
+ * Top level (F7.0 review): JVM tests of the pure builder must not depend on
+ * the ViewModel file.
+ */
+data class PinnedShelfState(
+    val search: SavedSearch,
+    val books: List<Book> = emptyList(),
+    val loading: Boolean = true,
+    val error: Boolean = false,
+)
 
 /**
  * Everything the pure shelf builder reads, gathered from [HomeViewModel]
@@ -23,7 +36,7 @@ internal data class HomeShelfInputs(
     val newReleases: List<Book>,
     val newReleasesLoading: Boolean,
     val newReleasesError: Boolean,
-    val pinnedShelves: List<HomeViewModel.PinnedShelfState>,
+    val pinnedShelves: List<PinnedShelfState>,
     val continueSeries: List<ContinueSeriesPlanner.Planned>,
     val continueSeriesLoading: Boolean,
     val continueSeriesError: Boolean,

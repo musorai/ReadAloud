@@ -14,13 +14,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.DiscoveryQuery
-import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.model.Follow
@@ -40,6 +38,8 @@ import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.R
 import org.readaloud.app.data.repository.SeriesCrossResolver
+import org.readaloud.app.ui.screens.search.SavedSearchMapper
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /**
@@ -92,13 +92,11 @@ class HomeViewModel @Inject constructor(
         val recommendations: List<Recommendation> = emptyList(),
     )
 
-    /** One pinned saved search and its rerun preview (text + source scope). */
-    data class PinnedShelfState(
-        val search: SavedSearch,
-        val books: List<Book> = emptyList(),
-        val loading: Boolean = true,
-        val error: Boolean = false,
-    )
+    /**
+     * One pinned saved search and its rerun preview. The state lives next to
+     * the pure shelf builder (F7.0 review) - [PinnedShelfState] in
+     * HomeShelfBuilder.kt.
+     */
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -125,9 +123,7 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settingsRepository.settings.collect { settings ->
-                requestNewReleases()
-            }
+            settingsRepository.settings.collect { requestNewReleases() }
         }
         // Phase 13: the Continue Your Series lane follows the followed-series set;
         // each rebuild fetches the provider's own ordered instalments and plans
@@ -214,69 +210,66 @@ class HomeViewModel @Inject constructor(
                 )
             }
             recomputeShelves()
-            val enabledSources =
-                DiscoveryScope.enabledSources(settingsRepository.settings.first())
             for (p in pinned) {
-                val scope = listOfNotNull(p.query.source)
-                if (scope.isEmpty() && enabledSources.isEmpty()) {
-                    // Zero enabled sources: the pinned row stays empty, not loading.
-                    _uiState.update { s ->
-                        s.copy(pinnedShelves = s.pinnedShelves.map {
-                            if (it.search.id == p.id) it.copy(loading = false) else it
-                        })
-                    }
-                    continue
-                }
-                val result = runCatching {
-                    // The saved search reruns through the federated discovery
-                    // path with its stored semantics (design 8): facets,
-                    // language and sort survive the rerun.
-                    discoveryRepository.search(
-                        DiscoveryQuery(
-                            text = p.query.text,
-                            sources = scope,
-                            genres = p.query.genres,
-                            languages = p.query.languages,
-                            languagesAll = p.query.languagesAll,
-                            narration = p.query.narrationType,
-                            duration = p.query.durationFacet,
-                            listening = p.query.listeningFacet,
-                            sort = when (p.query.sort) {
-                                BrowseSort.NEWEST ->
-                                    DiscoverySort.RECENT
-                                BrowseSort.TITLE ->
-                                    DiscoverySort.TITLE
-                                BrowseSort.AUTHOR ->
-                                    DiscoverySort.AUTHOR
-                                null -> DiscoverySort.RELEVANCE
-                            },
-                            page = 0,
-                            pageSize = 10,
-                        ),
-                    ).books
-                }
-                _uiState.update { s ->
-                    s.copy(
-                        pinnedShelves = s.pinnedShelves.map { row ->
-                            if (row.search.id == p.id) {
-                                row.copy(
-                                    books = result.getOrDefault(emptyList()),
-                                    loading = false,
-                                    error = result.isFailure,
-                                )
-                            } else {
-                                row
-                            }
-                        },
-                    )
-                }
-                recomputeShelves()
+                runPinnedSearch(p)
             }
         }
     }
 
+    /**
+     * One pinned lane's rerun (M35): the saved query goes through the shared
+     * mapper and only this lane's row is written - a Retry never flips the
+     * other lanes back to loading.
+     */
+    private suspend fun runPinnedSearch(p: SavedSearch) {
+        _uiState.update { s ->
+            s.copy(pinnedShelves = s.pinnedShelves.map {
+                if (it.search.id == p.id) it.copy(loading = true, error = false) else it
+            })
+        }
+        recomputeShelves()
+        val enabledSources = DiscoveryScope.enabledSources(settingsRepository.settings.first())
+        val scope = listOfNotNull(p.query.source)
+        if (scope.isEmpty() && enabledSources.isEmpty()) {
+            // Zero enabled sources: the pinned row stays empty, not loading.
+            _uiState.update { s ->
+                s.copy(pinnedShelves = s.pinnedShelves.map {
+                    if (it.search.id == p.id) it.copy(loading = false) else it
+                })
+            }
+            return
+        }
+        val result = catching {
+            // The saved search reruns through the federated discovery path
+            // with its stored semantics (design 8): facets, language,
+            // narration, focus, IA audio type and sort survive the rerun -
+            // all through the one mapper (M34).
+            discoveryRepository.search(
+                SavedSearchMapper.toDiscoveryQuery(p.query, pageSize = PINNED_PAGE_SIZE),
+            ).books
+        }
+        _uiState.update { s ->
+            s.copy(
+                pinnedShelves = s.pinnedShelves.map { row ->
+                    if (row.search.id == p.id) {
+                        row.copy(
+                            books = result.getOrDefault(emptyList()),
+                            loading = false,
+                            error = result.isFailure,
+                        )
+                    } else {
+                        row
+                    }
+                },
+            )
+        }
+        recomputeShelves()
+    }
+
+    /** Retry reloads its own lane only (M35); the other lanes keep their state. */
     fun retrySavedSearch(id: String) {
-        rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
+        val pinned = lastPinned.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch { runPinnedSearch(pinned) }
     }
 
     private var lastSeriesFollows: List<Follow> = emptyList()
@@ -294,7 +287,7 @@ class HomeViewModel @Inject constructor(
         _uiState.update { it.copy(continueSeriesLoading = true) }
         recomputeShelves()
         val candidates = follows.mapNotNull { follow ->
-            runCatching {
+            catching {
                 val ownBooks = entitySearchRepository.booksFor(
                     EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
                 )
@@ -302,11 +295,11 @@ class HomeViewModel @Inject constructor(
                 // merges into the candidate listing; the planner then finds
                 // the next eligible instalment across sources. Uncertain
                 // matches never merge (SeriesMerge/Matcher rules).
-                val partner = runCatching {
+                val partner = catching {
                     seriesCrossResolver.resolvePartner(follow)
                 }.getOrNull()
                 val partnerBooks = partner?.let { p ->
-                    runCatching {
+                    catching {
                         entitySearchRepository.booksFor(
                             EntityRefTarget(
                                 EntityPageKind.SERIES, p.source, p.externalId, p.name,
@@ -392,8 +385,10 @@ class HomeViewModel @Inject constructor(
 
     private var lastFeedSources: List<BookSource>? = null
     private var lastFeedUrl: String? = null
+    private var lastFeedLanguages: List<String>? = null
     private var lastExploreSources: List<BookSource>? = null
     private var feedJob: Job? = null
+    private var exploreJob: Job? = null
     private var feedGeneration = 0L
 
     /**
@@ -404,25 +399,39 @@ class HomeViewModel @Inject constructor(
     private fun requestNewReleases() {
         feedJob?.cancel()
         val generation = ++feedGeneration
-        feedJob = viewModelScope.launch { loadNewReleases(generation) }
+        feedJob = viewModelScope.launch {
+            try {
+                loadNewReleases(generation)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // H21: a cancelled job never leaves the lane's loading flag
+                // stuck. Only the lane's own generation clears it - a
+                // superseded job leaves the flag to the newest one, which
+                // re-sets it before its own fetch.
+                if (generation == feedGeneration) {
+                    _uiState.update { it.copy(newReleasesLoading = false) }
+                }
+                throw e
+            }
+        }
     }
 
     /**
      * Federated Recently Available feed (unified catalogue design 4): one
      * browse query composes the enabled sources and merges their feeds.
-     * Enablement changes re-run it through the settings collector guard.
+     * Enablement, server URL or preferred-language changes re-run it through
+     * the settings collector guard. The change markers land on SUCCESS only
+     * (H21), so a failed feed is re-run by the next request.
      */
     private suspend fun loadNewReleases(generation: Long) {
         val settings = settingsRepository.settings.first()
         if (generation != feedGeneration) return
         val sources = DiscoveryScope.enabledSources(settings)
         if (sources == lastFeedSources && settings.absUrl == lastFeedUrl &&
+            settings.preferredLanguages == lastFeedLanguages &&
             !_uiState.value.newReleasesError
         ) {
             return
         }
-        lastFeedSources = sources
-        lastFeedUrl = settings.absUrl
         _uiState.update { it.copy(newReleasesLoading = true) }
         recomputeShelves()
         if (sources.isEmpty()) {
@@ -433,10 +442,16 @@ class HomeViewModel @Inject constructor(
             }
             return
         }
-        loadExploreGenres(sources)
-        val result = runCatching {
+        // The Explore Genres vocabulary loads in its own job (H21): a slow
+        // genre-suggestion fetch never delays the feed.
+        requestExploreGenres(sources)
+        val result = catching {
             discoveryRepository.search(
                 DiscoveryQuery(
+                    // The feed honours the listening-language preference the
+                    // same way search's PREFERRED mode does; the signature
+                    // above re-runs it when the preference changes.
+                    languages = settings.preferredLanguages,
                     page = 0,
                     pageSize = NEW_RELEASES_PAGE_SIZE,
                 ),
@@ -445,6 +460,9 @@ class HomeViewModel @Inject constructor(
         if (generation != feedGeneration) return
         result
             .onSuccess { books ->
+                lastFeedSources = sources
+                lastFeedUrl = settings.absUrl
+                lastFeedLanguages = settings.preferredLanguages
                 _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
             }
             .onFailure {
@@ -456,16 +474,29 @@ class HomeViewModel @Inject constructor(
     /**
      * Explore Genres lane: the federated vocabulary union (design 5.1) - every
      * chip is a real filter for at least one enabled source, and a chip click
-     * runs the federated genre search. A source without a vocabulary
-     * contributes nothing rather than inventing genres.
+     * runs the federated genre search. Runs as its own job, separate from the
+     * feed (H21).
      */
+    private fun requestExploreGenres(sources: List<BookSource>) {
+        exploreJob?.cancel()
+        exploreJob = viewModelScope.launch {
+            try {
+                loadExploreGenres(sources)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (sources == lastExploreSources) {
+                    _uiState.update { it.copy(exploreLoading = false) }
+                }
+                throw e
+            }
+        }
+    }
+
     private suspend fun loadExploreGenres(sources: List<BookSource>) {
         if (sources == lastExploreSources &&
             (_uiState.value.exploreGenres.isNotEmpty() || !_uiState.value.exploreLoading)
         ) {
             return
         }
-        lastExploreSources = sources
         _uiState.update { it.copy(exploreLoading = true) }
         val options = mutableListOf<Pair<String, String>>()
         if (BookSource.LIBRIVOX in sources) {
@@ -482,10 +513,13 @@ class HomeViewModel @Inject constructor(
             options += CatalogGenres.KNIGAVUHE_GENRES
         }
         if (BookSource.ABS_SERVER in sources) {
-            options += runCatching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
+            options += catching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
                 .getOrDefault(emptyList())
                 .map { it to it }
         }
+        // The marker lands with the state so a superseded run never clobbers
+        // the newer vocabulary (H21).
+        lastExploreSources = sources
         _uiState.update {
             it.copy(
                 exploreGenres = options.distinctBy { (token, _) -> token.lowercase() },
@@ -570,5 +604,8 @@ class HomeViewModel @Inject constructor(
     private companion object {
         /** Browse preview depth for the federated Recently Available lane. */
         const val NEW_RELEASES_PAGE_SIZE = 20
+
+        /** Pinned saved-search lane preview depth. */
+        const val PINNED_PAGE_SIZE = 10
     }
 }
