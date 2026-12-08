@@ -651,9 +651,10 @@ class PlaybackServiceIntegrationTest {
      * Re-check finding 1: a rebuild in flight must not override a newer user
      * request. Book A's first load 403s; the rebuild's re-fetch is GATED by
      * the test and IGNORES CANCELLATION (NonCancellable), so the
-     * rebuildJob?.cancel() the new PLAY_BOOK fires cannot stop it - ONLY the
-     * load-generation check can. The rebuild must not re-set A's queue: B
-     * keeps playing and the session holder still names B.
+     * rebuildJob?.cancel() the new PLAY_BOOK fires cannot stop it - the
+     * load-generation check is the backstop behind that cancellation. The
+     * rebuild must not re-set A's queue: B keeps playing and the session
+     * holder still names B.
      */
     @Test
     fun rebuildCannotOverrideANewUserRequest() {
@@ -691,8 +692,8 @@ class PlaybackServiceIntegrationTest {
                     kotlinx.coroutines.withContext(
                         // NonCancellable on purpose (second re-check finding
                         // 4): the fetch IGNORES the rebuildJob cancellation
-                        // that the new PLAY_BOOK fires, so ONLY the load
-                        // generation check can prevent the override.
+                        // that the new PLAY_BOOK fires; the load-generation
+                        // check in the service is the backstop behind it.
                         kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO,
                     ) {
                         when (bookId) {
@@ -750,13 +751,157 @@ class PlaybackServiceIntegrationTest {
     }
 
     /**
+     * Final check finding 1 (MAJOR): a stand-down must not smear onto the
+     * NEXT book. Book A plays; its second chapter carries a permanently 403
+     * URL; while A advances into it, the user's PLAY_BOOK for book B is still
+     * FETCHING (gated). The 403 then hits the userLoadInFlight stand-down,
+     * which publishes A's error and A's recovery point AFTER loadAndPlay(B)
+     * already cleared both. When B's fetch returns, B's queue goes on the
+     * player: the stale A banner and recovery point must be cleared in the
+     * same Main step, so B plays with no error in the holder.
+     */
+    @Test
+    fun standDownDuringAUserLoadDoesNotCarryToTheNewBook() {
+        MockWebServer().let { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(403)
+            }
+            val base = server.url("/").toString()
+            val bookA = BookDetails(
+                book = Book(id = "carryA", source = BookSource.LIBRIVOX, title = "Carry A", author = "Tester"),
+                chapters = listOf(
+                    // ch1 plays (file), ch2 403s: the error lands late, while
+                    // B's fetch is parked.
+                    Chapter("carryA-ch1", "carryA", BookSource.LIBRIVOX, 1, "A One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                    Chapter("carryA-ch2", "carryA", BookSource.LIBRIVOX, 2, "A Two", "${base}bad.mp3", 3000),
+                ),
+            )
+            val bookB = BookDetails(
+                book = Book(id = "carryB", source = BookSource.LIBRIVOX, title = "Carry B", author = "Tester"),
+                chapters = listOf(
+                    Chapter("carryB-ch1", "carryB", BookSource.LIBRIVOX, 1, "B One", "file://${audioDirFile("test-b.mp3")}", 3000),
+                ),
+            )
+            val gate = CountDownLatch(1)
+            val bFetchStarted = CountDownLatch(1)
+            FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
+                override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        when (bookId) {
+                            "carryA" -> bookA
+                            "carryB" -> {
+                                // Signals the user load is IN FLIGHT.
+                                bFetchStarted.countDown()
+                                gate.await(30, TimeUnit.SECONDS)
+                                bookB
+                            }
+
+                            else -> error("unexpected book $bookId")
+                        }
+                    }
+            }
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue(bookId = "carryA", firstChapterId = "carryA-ch1")
+                playFromTheStart()
+                // The user starts B while A is still playing chapter one.
+                sendPlayBook(bookId = "carryB", chapterId = "carryB-ch1", positionMs = 0)
+                assertTrue(
+                    "B's fetch must be parked before A's 403 lands",
+                    bFetchStarted.await(15, TimeUnit.SECONDS),
+                )
+
+                // A advances into its 403 chapter: the stand-down publishes
+                // A's error (userLoadInFlight is true - B's fetch is parked).
+                awaitPublishedError()
+                assertEquals(
+                    "the stand-down names book A",
+                    "carryA",
+                    FakeHolder.playbackErrorHolder.error.value!!.bookId,
+                )
+
+                // B's fetch returns: B's queue goes on the player and the
+                // stale A state must be cleared in the same step. (waitUntil
+                // evaluates on main; no inner onMain - deadlock.)
+                gate.countDown()
+                waitUntil(timeoutMs = 20_000) {
+                    controller.currentMediaItem?.mediaId == "carryB-ch1" &&
+                        controller.isPlaying
+                }
+                assertTrue(
+                    "B must play without A's banner",
+                    FakeHolder.playbackErrorHolder.error.value == null,
+                )
+                assertEquals(
+                    "the session holder must name B",
+                    PlaybackSessionHolder.SessionBook("carryB", BookSource.LIBRIVOX),
+                    sessionHolder.current.value,
+                )
+            } finally {
+                FakeHolder.bookRepository.detailsDelegate = null
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /**
+     * Final check finding 6: a request whose chapter id is NOT in the list
+     * (the downloaded-only fallback) restarts the first listed chapter at
+     * position 0 - the old code started an unrelated chapter at the missing
+     * chapter's saved position.
+     */
+    @Test
+    fun unknownChapterStartsAtZero() {
+        val longFile = File(context.filesDir, "test-audio/long.wav")
+        if (!longFile.exists()) {
+            longFile.writeBytes(wavBytes(seconds = 14))
+        }
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = Book(id = "k-book", source = BookSource.LIBRIVOX, title = "K Book", author = "Tester"),
+            // The downloaded-only list: only chapter ONE survived.
+            chapters = listOf(
+                Chapter("k-book-ch1", "k-book", BookSource.LIBRIVOX, 1, "Chapter One", "file://$longFile", 14_000),
+            ),
+        )
+        runBlocking {
+            FakeHolder.playbackRepository.seedPosition(
+                PlaybackPosition("k-book", BookSource.LIBRIVOX, "k-book-ch2", 1_500, System.currentTimeMillis()),
+            )
+        }
+        FakeHolder.playbackErrorHolder.clear()
+        try {
+            startQueue(
+                bookId = "k-book",
+                firstChapterId = "k-book-ch1",
+                chapterId = "k-book-ch2", // NOT in the list
+                positionMs = 1_500,
+            )
+            playFromTheStart()
+            waitUntil(timeoutMs = 10_000) { controller.currentPosition >= 100 }
+            val position = onMain { controller.currentPosition }
+            assertTrue(
+                "an unknown chapter must restart at 0 (was $position)",
+                position < 1_000,
+            )
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
      * Re-check finding 2 (gap 3b): a plain resume (NOT Retry) after a network
      * pause clears the published banner through the 5S RECOVERY GATE - not
      * through an AUTO transition. The resumed chapter is a 14-second WAV
      * (longer than RECOVERY_PROGRESS_MS = 10s), so when the banner clears the
      * player is STILL on chapter two: only the gate can have done it. The
-     * dead port comes back to life (a second server on the SAME port) before
-     * the plain play(), so the resumed chapter can actually play.
+     * chapter is a 30-second WAV - longer than the recovery threshold plus
+     * the tick period, so even a first tick landing in [10s, 15s) stays
+     * inside the chapter (a 14s chapter could already have ended). The dead
+     * port comes back to life (a second server on the SAME port) before the
+     * plain play(), so the resumed chapter can actually play.
      */
     @Test
     fun plainPlayAfterANetworkPauseClearsTheBanner() {
@@ -768,7 +913,7 @@ class PlaybackServiceIntegrationTest {
 
         val longCh2 = Chapter(
             "playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two",
-            "${deadBase}b.mp3", 14_000,
+            "${deadBase}b.mp3", 30_000,
         )
         FakeHolder.bookRepository.detailsToReturn = BookDetails(
             book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
@@ -801,7 +946,7 @@ class PlaybackServiceIntegrationTest {
             server2.start(deadPort)
             server2.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
-                    audioResponse(wavBytes(seconds = 14))
+                    audioResponse(wavBytes(seconds = 30))
             }
             onMain {
                 controller.prepare()
@@ -852,9 +997,16 @@ class PlaybackServiceIntegrationTest {
     /**
      * Second re-check finding 2 (MAJOR): STOP during a rebuild fetch. The
      * gated re-fetch parks on the test's latch; STOP lands; the gate opens;
-     * the rebuild must NOT resume, setMediaItems or force playWhenReady -
-     * nothing plays, the holder stays clear and the service stays stopped
-     * (both the rebuildJob cancellation and the generation bump guard this).
+     * the rebuild must NOT resume, setMediaItems or force playWhenReady.
+     *
+     * The user-visible outcome is asserted: the holder stays cleared, the
+     * exit save is the LAST save, and no third fetch runs. A removal check
+     * (temporarily deleting rebuildJob?.cancel(); loadGeneration++) showed
+     * this outcome holds EVEN WITHOUT the guards: Media3 1.11 destroys the
+     * service right after stopSelf() - a connected MediaController does not
+     * keep it alive - and serviceScope.cancel() then kills the parked rebuild
+     * on its return to Main. The guards stay as defense-in-depth for the
+     * narrow resume window between the error and the STOP.
      */
     @Test
     fun stopDuringARebuildKeepsEverythingStopped() {
@@ -900,33 +1052,126 @@ class PlaybackServiceIntegrationTest {
                 startQueue(bookId = "stopbook", firstChapterId = "stopbook-ch1")
                 waitUntil(timeoutMs = 20_000) { calls.get() >= 2 }
 
-                // STOP while the rebuild's fetch parks on the gate. STOP
-                // releases the SESSION (the test controller disconnects -
-                // nothing can play), clears the holder and stops the service.
+                // A second controller stays connected through the STOP, so
+                // the bound service is not destroyed and the parked rebuild
+                // survives - otherwise the test passes vacuously.
+                val keeper = connectController(context)
+                assertNotNull(keeper)
+
                 sendStop()
                 waitUntil(timeoutMs = 15_000) {
                     FakeHolder.playbackSessionHolder.current.value == null
                 }
+                assertTrue(
+                    "premise check: the service record still lists the instance",
+                    serviceIsRunningCompanion(context),
+                )
+                val savesAtStop = FakeHolder.playbackRepository.saveCalls.size
 
                 // NOW the gate opens: the NonCancellable fetch returns to a
                 // CANCELLED rebuild - and the generation check drops it.
                 gate.countDown()
-                Thread.sleep(1_500)
+                // A resumed rebuild would play the 3s chapter to its end and
+                // its transition/ended save would land inside this window.
+                Thread.sleep(4_500)
 
                 assertTrue(
                     "the holder must stay cleared",
                     FakeHolder.playbackSessionHolder.current.value == null,
                 )
                 assertEquals(
+                    "no playback may resume after STOP (no new position save)",
+                    savesAtStop,
+                    FakeHolder.playbackRepository.saveCalls.size,
+                )
+                assertEquals(
                     "no third getBookDetails may run for the dropped rebuild",
                     2,
                     FakeHolder.bookRepository.detailsCalls.size,
                 )
+                runCatching { onMain { keeper.release() } }
+                runCatching {
+                    val deadline = System.currentTimeMillis() + 5_000
+                    while (System.currentTimeMillis() < deadline && serviceIsRunningCompanion(context)) {
+                        Thread.sleep(100)
+                    }
+                }
             } finally {
                 FakeHolder.bookRepository.detailsDelegate = null
                 releaseController()
                 server.shutdown()
             }
+        }
+    }
+
+    /**
+     * Final check finding 2: STOP during a gated USER load. The load is
+     * cancelled, the in-flight flag reset, and the parked fetch's late
+     * return must not bring book B's queue up: no position save may follow
+     * the stop (a resumed load would play B and save).
+     */
+    @Test
+    fun stopDuringAUserLoadKeepsEverythingStopped() {
+        val gate = CountDownLatch(1)
+        val bFetchStarted = CountDownLatch(1)
+        val bookB = BookDetails(
+            book = Book(id = "loadB", source = BookSource.LIBRIVOX, title = "Load B", author = "Tester"),
+            chapters = listOf(
+                Chapter("loadB-ch1", "loadB", BookSource.LIBRIVOX, 1, "B One", "file://${audioDirFile("test-a.mp3")}", 3000),
+            ),
+        )
+        FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
+            override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+                kotlinx.coroutines.withContext(
+                    kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO,
+                ) {
+                    when (bookId) {
+                        "loadB" -> {
+                            bFetchStarted.countDown()
+                            gate.await(30, TimeUnit.SECONDS)
+                            bookB
+                        }
+
+                        // The setup book: serve what the fixture configured.
+                        else -> FakeHolder.bookRepository.detailsToReturn
+                            ?: error("no details configured for $bookId")
+                    }
+                }
+        }
+        FakeHolder.playbackErrorHolder.clear()
+        try {
+            // A is playing (plain file:// queue from setup).
+            startQueue()
+            playFromTheStart()
+            sendPlayBook(bookId = "loadB", chapterId = "loadB-ch1", positionMs = 0)
+            assertTrue(
+                "B's fetch must be parked",
+                bFetchStarted.await(15, TimeUnit.SECONDS),
+            )
+
+            sendStop()
+            waitUntil(timeoutMs = 15_000) {
+                FakeHolder.playbackSessionHolder.current.value == null
+            }
+            // The teardown's OWN saves (the pause save and the exit save) land
+            // before the holder clears - baseline AFTER them: what the assert
+            // forbids is a save from a RESUMED load playing book B.
+            val savesAfterTeardown = FakeHolder.playbackRepository.saveCalls.size
+            gate.countDown()
+            Thread.sleep(4_500)
+
+            assertTrue(
+                "the holder must stay cleared",
+                FakeHolder.playbackSessionHolder.current.value == null,
+            )
+            assertEquals(
+                "the cancelled user load must not bring B up (no new save)",
+                savesAfterTeardown,
+                FakeHolder.playbackRepository.saveCalls.size,
+            )
+        } finally {
+            FakeHolder.bookRepository.detailsDelegate = null
+            releaseController()
         }
     }
 
@@ -1484,6 +1729,8 @@ class PlaybackServiceIntegrationTest {
                 play in titles && pause !in titles
             }
         }
+
+        fun serviceIsRunningCompanion(context: Context): Boolean = serviceIsRunning(context)
 
         /** Only the app's own services are listed; deprecated for everything else. */
         @Suppress("DEPRECATION")
