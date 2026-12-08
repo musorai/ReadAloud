@@ -1,0 +1,15 @@
+{
+  "request": {
+    "endpoint": "POST /api/upload (multipart)",
+    "fields": [
+      "same title/author as an existing item"
+    ],
+    "files": [
+      "Dup.mp3",
+      "Dup.mp3 (second part sent under the same filename)"
+    ]
+  },
+  "status": 200,
+  "response_body": "OK",
+  "result": "no error and no second file: only one Dup.mp3 exists on disk afterwards; the last write wins silently"
+}

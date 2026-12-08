@@ -21,9 +21,12 @@ interface ChapterDao {
     suspend fun insertOrIgnore(chapter: ChapterEntity)
 
     /**
-     * Refreshes the provider-owned fields of an existing row by id. Download
+     * Refreshes the provider-owned fields of an existing row, scoped to the
+     * book (id alone is not enough: ids can repeat across books). Download
      * state (is_downloaded, local_path, downloaded_at) is NOT written here:
-     * only its targeted setter [updateDownloadStatus] may touch it.
+     * only its targeted setter [updateDownloadStatus] may touch it. An absent
+     * url_resolved_at is kept: a re-cache carrying no resolution stamp must
+     * not erase the stored one.
      */
     @Query(
         """
@@ -33,11 +36,13 @@ interface ChapterDao {
             audio_url = :audioUrl,
             duration_ms = :durationMs,
             start_offset_ms = :startOffsetMs,
-            url_resolved_at = :urlResolvedAt
-        WHERE id = :chapterId
+            url_resolved_at = COALESCE(:urlResolvedAt, url_resolved_at)
+        WHERE id = :chapterId AND book_id = :bookId AND book_source = :source
         """,
     )
     suspend fun updateChapterFields(
+        bookId: String,
+        source: String,
         chapterId: String,
         position: Int,
         title: String,
@@ -48,15 +53,18 @@ interface ChapterDao {
     )
 
     /**
-     * Deletes the book's stale rows, but only rows the user owns nothing on
-     * (is_downloaded = 0): a downloaded chapter whose id left the source's
-     * listing stays, for the F4.6 reconciler or an explicit user delete.
+     * Deletes the named stale rows of the book, but only rows the user owns
+     * nothing on (is_downloaded = 0): a downloaded chapter whose id left the
+     * source's listing stays, for the F4.6 reconciler or an explicit user
+     * delete. The CALLER computes the stale set in Kotlin; the positive
+     * `IN` here is chunked by the caller to stay under the platform's host
+     * variable limit - a NOT IN over chunks would wipe the other chunks' rows.
      */
     @Query(
         """
         DELETE FROM chapters
         WHERE book_id = :bookId AND book_source = :source
-            AND is_downloaded = 0 AND id NOT IN (:ids)
+            AND is_downloaded = 0 AND id IN (:ids)
         """,
     )
     suspend fun deleteStaleNotDownloaded(bookId: String, source: String, ids: List<String>)
@@ -67,6 +75,10 @@ interface ChapterDao {
      * no download state. An EMPTY list is a no-op: it never means "delete
      * everything" (a failed parse or a temporarily non-playable page must not
      * wipe a book's chapters). Never touches files.
+     *
+     * The stale set is computed in Kotlin from the persisted rows (persisted
+     * ids minus incoming ids): chunked NOT IN deletes would destroy the rows
+     * of the other chunks on any book with more chapters than the chunk size.
      */
     @Transaction
     suspend fun cacheChapters(bookId: String, source: String, chapters: List<ChapterEntity>) {
@@ -74,6 +86,8 @@ interface ChapterDao {
         for (chapter in chapters) {
             insertOrIgnore(chapter)
             updateChapterFields(
+                bookId = bookId,
+                source = source,
                 chapterId = chapter.id,
                 position = chapter.position,
                 title = chapter.title,
@@ -83,10 +97,10 @@ interface ChapterDao {
                 urlResolvedAt = chapter.urlResolvedAt,
             )
         }
-        // Chunked: each id binds one host variable and platform SQLite caps
-        // those at 999 per statement (SQLITE_MAX_VARIABLE_NUMBER).
-        chapters.map { it.id }.chunked(SQL_VARIABLE_CHUNK).forEach { ids ->
-            deleteStaleNotDownloaded(bookId, source, ids)
+        val incoming = chapters.mapTo(mutableSetOf()) { it.id }
+        val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
+        stale.chunked(SQL_VARIABLE_CHUNK).forEach { chunk ->
+            deleteStaleNotDownloaded(bookId, source, chunk)
         }
     }
 
@@ -124,6 +138,20 @@ interface ChapterDao {
 
     @Query("DELETE FROM chapters WHERE book_id = :bookId AND book_source = :source")
     suspend fun deleteForBook(bookId: String, source: String)
+
+    /**
+     * Clears the download state of every chapter row of the book while KEEPING
+     * the rows: the cached titles/positions/URLs back Continue Listening
+     * progress and offline detail views after a download deletion.
+     */
+    @Query(
+        """
+        UPDATE chapters
+        SET is_downloaded = 0, local_path = NULL, downloaded_at = NULL
+        WHERE book_id = :bookId AND book_source = :source
+        """,
+    )
+    suspend fun clearDownloadState(bookId: String, source: String)
 
     @Query("SELECT * FROM chapters WHERE is_downloaded = 1 ORDER BY downloaded_at ASC")
     fun observeAllDownloaded(): Flow<List<ChapterEntity>>

@@ -1,0 +1,416 @@
+{
+  "_status": 200,
+  "id": "b0cd7203-1f06-406b-8bf8-aabbf15e97cc",
+  "ino": "27",
+  "oldLibraryItemId": null,
+  "libraryId": "a62d9cb6-621d-4446-b203-086e10da6078",
+  "folderId": "7271ea9a-e197-4426-a228-6cade0844cb7",
+  "path": "/audiobooks/Nora Marshal/Clockwork Hour",
+  "relPath": "Nora Marshal/Clockwork Hour",
+  "isFile": false,
+  "mtimeMs": 1796714946918,
+  "ctimeMs": 1796714946918,
+  "birthtimeMs": 1796714937109,
+  "addedAt": 1796714957443,
+  "updatedAt": 1796714992392,
+  "isMissing": false,
+  "isInvalid": false,
+  "mediaType": "book",
+  "media": {
+    "id": "b68a6a67-0a21-4087-bf35-bbff298efd1d",
+    "metadata": {
+      "title": "Clockwork Hour",
+      "subtitle": null,
+      "authors": [
+        {
+          "id": "18a5a2fc-0feb-40ed-bd51-edd74d66d00b",
+          "name": "Nora Marshal"
+        }
+      ],
+      "narrators": [
+        "Marcus Reed"
+      ],
+      "series": [
+        {
+          "id": "325ed8f9-7313-4a13-9632-a13662ed1bd1",
+          "name": "Saga A",
+          "sequence": "2"
+        },
+        {
+          "id": "8442d9db-2247-4379-a79b-318f26a3d929",
+          "name": "Saga B",
+          "sequence": "5"
+        }
+      ],
+      "genres": [
+        "Steampunk",
+        "Mystery"
+      ],
+      "publishedYear": "2019",
+      "publishedDate": null,
+      "publisher": null,
+      "description": null,
+      "isbn": null,
+      "asin": null,
+      "language": "english",
+      "explicit": false,
+      "abridged": false,
+      "titleIgnorePrefix": "Clockwork Hour",
+      "authorName": "Nora Marshal",
+      "authorNameLF": "Marshal, Nora",
+      "narratorName": "Marcus Reed",
+      "seriesName": "Saga A #2, Saga B #5",
+      "descriptionPlain": null
+    },
+    "coverPath": null,
+    "tags": [],
+    "numTracks": 3,
+    "numAudioFiles": 3,
+    "numChapters": 3,
+    "duration": 24,
+    "size": 98335,
+    "libraryItemId": "b0cd7203-1f06-406b-8bf8-aabbf15e97cc",
+    "audioFiles": [
+      {
+        "index": 1,
+        "ino": "34",
+        "metadata": {
+          "filename": "Track 1.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 1.mp3",
+          "relPath": "Track 1.mp3",
+          "size": 32761,
+          "mtimeMs": 1796714940893,
+          "ctimeMs": 1796714940893,
+          "birthtimeMs": 1796714940880
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 1,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32472,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 1",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg"
+      },
+      {
+        "index": 2,
+        "ino": "35",
+        "metadata": {
+          "filename": "Track 2.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 2.mp3",
+          "relPath": "Track 2.mp3",
+          "size": 32787,
+          "mtimeMs": 1796714940925,
+          "ctimeMs": 1796714940925,
+          "birthtimeMs": 1796714940913
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 2,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32498,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 2",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg"
+      },
+      {
+        "index": 3,
+        "ino": "36",
+        "metadata": {
+          "filename": "Track 3.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 3.mp3",
+          "relPath": "Track 3.mp3",
+          "size": 32787,
+          "mtimeMs": 1796714940953,
+          "ctimeMs": 1796714940953,
+          "birthtimeMs": 1796714940943
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 3,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32498,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 3",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg"
+      }
+    ],
+    "chapters": [
+      {
+        "id": 0,
+        "start": 0,
+        "end": 8,
+        "title": "Clockwork Hour Track 1"
+      },
+      {
+        "id": 1,
+        "start": 8,
+        "end": 16,
+        "title": "Clockwork Hour Track 2"
+      },
+      {
+        "id": 2,
+        "start": 16,
+        "end": 24,
+        "title": "Clockwork Hour Track 3"
+      }
+    ],
+    "ebookFile": null,
+    "tracks": [
+      {
+        "index": 1,
+        "ino": "34",
+        "metadata": {
+          "filename": "Track 1.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 1.mp3",
+          "relPath": "Track 1.mp3",
+          "size": 32761,
+          "mtimeMs": 1796714940893,
+          "ctimeMs": 1796714940893,
+          "birthtimeMs": 1796714940880
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 1,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32472,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 1",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg",
+        "title": "Track 1.mp3",
+        "startOffset": 0,
+        "contentUrl": "/api/items/b0cd7203-1f06-406b-8bf8-aabbf15e97cc/file/34"
+      },
+      {
+        "index": 2,
+        "ino": "35",
+        "metadata": {
+          "filename": "Track 2.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 2.mp3",
+          "relPath": "Track 2.mp3",
+          "size": 32787,
+          "mtimeMs": 1796714940925,
+          "ctimeMs": 1796714940925,
+          "birthtimeMs": 1796714940913
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 2,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32498,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 2",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg",
+        "title": "Track 2.mp3",
+        "startOffset": 8,
+        "contentUrl": "/api/items/b0cd7203-1f06-406b-8bf8-aabbf15e97cc/file/35"
+      },
+      {
+        "index": 3,
+        "ino": "36",
+        "metadata": {
+          "filename": "Track 3.mp3",
+          "ext": ".mp3",
+          "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 3.mp3",
+          "relPath": "Track 3.mp3",
+          "size": 32787,
+          "mtimeMs": 1796714940953,
+          "ctimeMs": 1796714940953,
+          "birthtimeMs": 1796714940943
+        },
+        "addedAt": 1796714957442,
+        "updatedAt": 1796714957442,
+        "trackNumFromMeta": null,
+        "discNumFromMeta": null,
+        "trackNumFromFilename": 3,
+        "discNumFromFilename": null,
+        "manuallyVerified": false,
+        "exclude": false,
+        "error": null,
+        "format": "MP2/3 (MPEG audio layer 2/3)",
+        "duration": 8,
+        "bitRate": 32498,
+        "language": null,
+        "codec": "mp3",
+        "timeBase": "1/14112000",
+        "channels": 1,
+        "channelLayout": "mono",
+        "chapters": [],
+        "embeddedCoverArt": null,
+        "metaTags": {
+          "tagArtist": "Nora Marshal",
+          "tagTitle": "Clockwork Hour Track 3",
+          "tagEncoder": "Lavf63.16.100"
+        },
+        "mimeType": "audio/mpeg",
+        "title": "Track 3.mp3",
+        "startOffset": 16,
+        "contentUrl": "/api/items/b0cd7203-1f06-406b-8bf8-aabbf15e97cc/file/36"
+      }
+    ]
+  },
+  "numFiles": 4,
+  "size": 98619,
+  "lastScan": 1796714992392,
+  "scanVersion": "2.38.0",
+  "libraryFiles": [
+    {
+      "ino": "34",
+      "metadata": {
+        "filename": "Track 1.mp3",
+        "ext": ".mp3",
+        "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 1.mp3",
+        "relPath": "Track 1.mp3",
+        "size": 32761,
+        "mtimeMs": 1796714940893,
+        "ctimeMs": 1796714940893,
+        "birthtimeMs": 1796714940880
+      },
+      "isSupplementary": null,
+      "addedAt": 1796714957279,
+      "updatedAt": 1796714957279,
+      "fileType": "audio"
+    },
+    {
+      "ino": "35",
+      "metadata": {
+        "filename": "Track 2.mp3",
+        "ext": ".mp3",
+        "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 2.mp3",
+        "relPath": "Track 2.mp3",
+        "size": 32787,
+        "mtimeMs": 1796714940925,
+        "ctimeMs": 1796714940925,
+        "birthtimeMs": 1796714940913
+      },
+      "isSupplementary": null,
+      "addedAt": 1796714957279,
+      "updatedAt": 1796714957279,
+      "fileType": "audio"
+    },
+    {
+      "ino": "36",
+      "metadata": {
+        "filename": "Track 3.mp3",
+        "ext": ".mp3",
+        "path": "/audiobooks/Nora Marshal/Clockwork Hour/Track 3.mp3",
+        "relPath": "Track 3.mp3",
+        "size": 32787,
+        "mtimeMs": 1796714940953,
+        "ctimeMs": 1796714940953,
+        "birthtimeMs": 1796714940943
+      },
+      "isSupplementary": null,
+      "addedAt": 1796714957279,
+      "updatedAt": 1796714957279,
+      "fileType": "audio"
+    },
+    {
+      "ino": "39",
+      "metadata": {
+        "filename": "metadata.json",
+        "ext": ".json",
+        "path": "/audiobooks/Nora Marshal/Clockwork Hour/metadata.json",
+        "relPath": "metadata.json",
+        "size": 284,
+        "mtimeMs": 1796714992365,
+        "ctimeMs": 1796714992365,
+        "birthtimeMs": 1796714946918
+      },
+      "isSupplementary": null,
+      "addedAt": 1796714957279,
+      "updatedAt": 1796714992392,
+      "fileType": "metadata"
+    }
+  ]
+}

@@ -347,6 +347,12 @@ decision, 7 December 2026).
    ABS catch is bypassed by `AbsUnreachableException`; LibriVox/IA skip
    `HttpException`). A LibriVox 404 maps to `BookNotfoundException`. The
    router takes its repositories by interface so JVM tests can build it.
+   Follow-ups from the F1 re-check: the cached (offline) details still
+   include stale downloaded rows next to their replacements, which
+   Continue Listening counts; filter them the way the online read-back
+   does, or mark them. A Knigavuhe page that is no longer playable returns
+   no chapters, so a book the user already downloaded must fall back to its
+   downloaded chapters instead of stopping playback.
 3. **Error policy (C3, D7, A5, A17).** Rewrite `onPlayerError`:
    - classify by `PlaybackException.errorCode`; for
      `ERROR_CODE_IO_BAD_HTTP_STATUS` read `InvalidResponseCodeException.responseCode`;
@@ -446,8 +452,17 @@ decision, 7 December 2026).
    one-time migration rewrites a stored scheme-less URL to `http://`.
 4. **Library selection (H8).** Stored `absLibraryId` first; the first
    library only when none is stored (and then persisted).
-5. **Filter encoding (H7).** Per F0.6: base64 then URL-encode in one helper
-   inside `AbsClient.items`; update the MockWebServer matchers.
+5. **Filter encoding (H7) and item tracks (C6).** F0.6 (ABS 2.38.0, local
+   Docker server, fixtures in `app/src/test/fixtures/abs/live/`) confirmed:
+   raw filter values return 0 items (a raw Cyrillic value crashed the
+   server); base64 then URL-encode in one helper inside `AbsClient.items`
+   and update the MockWebServer matchers. New finding C6 (critical):
+   `GET /api/items/{id}` without `?expanded=1` has no `media.tracks`, only
+   `media.audioFiles`; the app reads only `tracks`, so every ABS book falls
+   back to one chapter at `file/0` and playback fails in every shipped
+   version. Request `?expanded=1` (tracks carry `startOffset`, `duration`,
+   `ino`) and fall back to `audioFiles` when `tracks` is absent; contract
+   tests on the live fixtures.
 6. **Auth retry (H11, M27, M28).** `withAuthRetry` also checks
    `Response<T>.code() == 401`; a `Mutex` single-flights re-login and skips
    it when the token changed while waiting; a session generation counter
@@ -514,7 +529,12 @@ decision, 7 December 2026).
    Retry, Cancel. Cancellation targets both the new tag and the legacy
    `book:<id>` tag.
 4. **Delete and cancel (H15).** Builds on F1.6 with the new tags and unit
-   paths.
+   paths. F1's bounded wait cannot see a cancelled worker that is still
+   running (WorkManager marks it CANCELLED before stopping it), so a
+   worker mid-write can recreate the book directory; wait on the work ids
+   until they finish, or make the worker check `isStopped` before creating
+   files. Fix the `DownloadRepositoryImpl` KDoc that still says
+   deleteDownload removes chapter rows.
 5. **Cache limit (H15, A13).** `enforceCacheLimit()` runs after each
    completed unit and once at app start. It skips pinned books, the book
    `PlaybackSessionHolder` holds, books with queued or running work, and the
@@ -559,7 +579,12 @@ decision, 7 December 2026).
    - M22: "Both" passes a copy-after flag through the download chain; the
      worker that finds no next chapter enqueues the copy, which uploads the
      device files (A12).
-   - A pre-upload lookup reports "already on your server".
+   - A pre-upload lookup reports "already on your server". It is
+     mandatory: on ABS 2.38 a duplicate upload returns 200 and appends the
+     files to the existing item (no 409), and two files with the same name
+     in one request collapse to one (F0.6). Chapters are posted as
+     `{"chapters": [{index, start, end, title}]}` to
+     `POST /api/items/{id}/chapters` (D3).
 9. **Library state (M20).** `LibraryViewModel` combines and collects
    settings and the network flow, so "Waiting for Wi-Fi" shows; the copy
    queue names the failure reason.
@@ -710,7 +735,11 @@ decision, 7 December 2026).
    load-more uses the query and page of the results on screen. Per-source
    cursors come from `SourcePage.nextCursor` (F5.0); the merged list is
    re-sorted in the ViewModel on append and de-duplicated by `workKey`
-   across pages.
+   across pages. Since F7.0 a cancelled search no longer writes Error or
+   resets `isLoadingMore`/`expandedLoading` (`catching` rethrows
+   cancellation), so `launchSearch {}` resets both in a `finally` block.
+   F7.0 and F7.3-F7.10 merge together (lane 4 folds the F7.0 review fixes
+   into its second package).
 3. **Expanded consent (H18, B10).** Store the expanded text; any user text
    change or closing search resets the mode to AVAILABLE. Rerunning an
    expanded saved search sets the text and the expanded mode together, so it

@@ -45,11 +45,26 @@ class RoomBookCache @Inject constructor(
     override suspend fun cache(book: Book, chapters: List<Chapter>): BookDetails =
         withContext(kotlinx.coroutines.Dispatchers.IO) {
             database.withTransaction {
-                bookDao.cacheMetadata(book.toEntity())
+                val cachedAt = System.currentTimeMillis()
+                bookDao.cacheMetadata(book.toEntity().copy(cachedAt = cachedAt))
                 chapterDao.cacheChapters(book.id, book.source.name, chapters.map { it.toEntity() })
+                val persistedBook = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book
+                val persistedChapters = chapterDao.getChapters(book.id, book.source.name)
+                // Only the rows of the INCOMING listing are visible: stale
+                // downloaded rows (Internet Archive file names, ABS inos and
+                // shrunk akniga lists all change ids on a re-scan) stay in the
+                // database for the F4.6 reconciler, but must not appear in the
+                // details as duplicate, dead-URL chapters. An empty incoming
+                // list is a no-op: the persisted rows are what is shown.
+                val visible = if (chapters.isEmpty()) {
+                    persistedChapters
+                } else {
+                    val incoming = chapters.mapTo(mutableSetOf()) { it.id }
+                    persistedChapters.filter { it.id in incoming }
+                }
                 BookDetails(
-                    book = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book,
-                    chapters = chapterDao.getChapters(book.id, book.source.name).map { it.toDomain() },
+                    book = persistedBook,
+                    chapters = visible.map { it.toDomain() },
                 )
             }
         }

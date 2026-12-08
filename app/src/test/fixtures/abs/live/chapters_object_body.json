@@ -1,0 +1,24 @@
+{
+  "request_label": "object_body",
+  "request_body": {
+    "chapters": [
+      {
+        "index": 0,
+        "start": 0.0,
+        "end": 4.0,
+        "title": "Ch 1"
+      },
+      {
+        "index": 1,
+        "start": 4.0,
+        "end": 15.0,
+        "title": "Ch 2"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "success": true,
+    "updated": true
+  }
+}

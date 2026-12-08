@@ -1,0 +1,14 @@
+{
+  "request": {
+    "endpoint": "POST /api/upload (multipart)",
+    "fields": [
+      "same title/author as an existing item"
+    ],
+    "files": [
+      "Extra.mp3"
+    ]
+  },
+  "status": 200,
+  "response_body": "OK",
+  "result": "no error: the file is written into the EXISTING item folder /audiobooks/Probe Writer/Upload Probe/ and joins that item on the next scan"
+}

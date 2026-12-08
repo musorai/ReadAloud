@@ -1,0 +1,23 @@
+{
+  "_status": 200,
+  "filter": "narrators.Пётр Ильич Смирнов",
+  "query": "filter=narrators.%D0%9F%D1%91%D1%82%D1%80%20%D0%98%D0%BB%D1%8C%D0%B8%D1%87%20%D0%A1%D0%BC%D0%B8%D1%80%D0%BD%D0%BE%D0%B2",
+  "raw": {
+    "status": 200,
+    "total": 0,
+    "titles": [],
+    "response": {
+      "results": [],
+      "total": 0,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "narrators.Пётр Ильич Смирнов",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}

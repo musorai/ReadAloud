@@ -119,6 +119,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
         var reRequestedWithoutRange = false
         while (true) {
             val request = buildRequest(audioUrl, rangeStart)
+            // The catch covers the WHOLE exchange: an IOException while reading
+            // the body (mid-download drop) must reach the retry path like a
+            // failed execute. The partial file is KEPT, so the next attempt
+            // resumes from it with a Range header.
             val response = try {
                 okHttpClient.newCall(request).execute()
             } catch (e: IOException) {
@@ -126,57 +130,63 @@ class ChapterDownloadWorker @AssistedInject constructor(
             }
             var loopWithoutRange = false
             var result: FetchResult? = null
-            response.use { resp ->
-                when {
-                    resp.code == 206 && (rangeStart ?: 0L) > 0 -> {
-                        appendWithProgress(target, resp, rangeStart!!)
-                        result = FetchResult.DOWNLOADED
-                    }
-                    resp.code == 200 -> {
-                        downloadWithProgress(target, resp)
-                        result = FetchResult.DOWNLOADED
-                    }
-                    resp.code == 416 -> {
-                        // A `Content-Range: bytes * slash total` header names the full size.
-                        val total = contentRangeTotal(resp.header("Content-Range"))
-                        if (total != null && total > 0 && target.length() == total) {
-                            // Local file already complete (the H14 recovery path).
+            try {
+                response.use { resp ->
+                    when {
+                        resp.code == 206 && (rangeStart ?: 0L) > 0 -> {
+                            appendWithProgress(target, resp, rangeStart!!)
                             result = FetchResult.DOWNLOADED
-                        } else if (!reRequestedWithoutRange) {
-                            // Wrong total or no header: start over, plain GET,
-                            // inside this same doWork.
-                            target.delete()
-                            rangeStart = null
-                            reRequestedWithoutRange = true
-                            loopWithoutRange = true
-                        } else {
-                            result = FetchResult.FAIL
                         }
-                    }
-                    resp.code in 400..499 -> {
-                        // Rotated CDN URL (Knigavuhe provider design 5,
-                        // review finding 17): refresh the chapter URL once
-                        // and re-enqueue with the fresh one. Every other
-                        // source keeps the existing policy: client errors
-                        // do not fix themselves on retry.
-                        if (source == BookSource.KNIGAVUHE.name &&
-                            !inputData.getBoolean(KEY_ROTATION_REFRESHED, false)
-                        ) {
-                            val refreshed = knigavuheBookRepository.refreshChapterUrls(bookId)
-                            val fresh = chapterDao.getChapter(chapterId)
-                            if (refreshed && fresh != null && fresh.audioUrl != audioUrl) {
-                                enqueueChapter(
-                                    bookId, source, chapterId, fresh.audioUrl,
-                                    replace = true,
-                                    rotationRefreshed = true,
-                                )
+                        resp.code == 200 -> {
+                            downloadWithProgress(target, resp)
+                            result = FetchResult.DOWNLOADED
+                        }
+                        resp.code == 416 -> {
+                            // A `Content-Range: bytes * slash total` header names the full size.
+                            val total = contentRangeTotal(resp.header("Content-Range"))
+                            if (total != null && total > 0 && target.length() == total) {
+                                // Local file already complete (the H14 recovery path).
+                                result = FetchResult.DOWNLOADED
+                            } else if (!reRequestedWithoutRange) {
+                                // Wrong total or no header: start over, plain GET,
+                                // inside this same doWork.
+                                target.delete()
+                                rangeStart = null
+                                reRequestedWithoutRange = true
+                                loopWithoutRange = true
+                            } else {
+                                result = FetchResult.FAIL
                             }
                         }
-                        // Client errors will not fix themselves on retry
-                        result = FetchResult.FAIL
+                        resp.code in 400..499 -> {
+                            // Rotated CDN URL (Knigavuhe provider design 5,
+                            // review finding 17): refresh the chapter URL once
+                            // and re-enqueue with the fresh one. Every other
+                            // source keeps the existing policy: client errors
+                            // do not fix themselves on retry.
+                            if (source == BookSource.KNIGAVUHE.name &&
+                                !inputData.getBoolean(KEY_ROTATION_REFRESHED, false)
+                            ) {
+                                val refreshed = knigavuheBookRepository.refreshChapterUrls(bookId)
+                                val fresh = chapterDao.getChapter(chapterId)
+                                if (refreshed && fresh != null && fresh.audioUrl != audioUrl) {
+                                    enqueueChapter(
+                                        bookId, source, chapterId, fresh.audioUrl,
+                                        replace = true,
+                                        rotationRefreshed = true,
+                                    )
+                                }
+                            }
+                            // Client errors will not fix themselves on retry
+                            result = FetchResult.FAIL
+                        }
+                        else -> result = FetchResult.RETRY
                     }
-                    else -> result = FetchResult.RETRY
                 }
+            } catch (e: IOException) {
+                // `use` already closed the response; the partial file on disk
+                // stays for the Range resume on the next attempt.
+                return FetchResult.RETRY
             }
             if (loopWithoutRange) continue
             return result ?: FetchResult.RETRY

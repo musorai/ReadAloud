@@ -96,6 +96,7 @@ class ChapterDaoTest {
     fun refreshUpdatesFieldsButKeepsDownloadState() = runTest {
         seedBook()
         seedDownloadedChapter(chapter("c1", title = "Old Title"))
+        chapterDao.updateAudioUrl("c1", "https://example.test/resolved.mp3", 4242L)
         chapterDao.cacheChapters(
             "b1", "LIBRIVOX",
             listOf(chapter("c1", title = "New Title", audioUrl = "https://example.test/fresh.mp3")),
@@ -106,6 +107,7 @@ class ChapterDaoTest {
         assertTrue("download flag survives a chapter refresh", row.isDownloaded)
         assertEquals("local path survives a chapter refresh", "/data/c1.mp3", row.localPath)
         assertEquals(777L, row.downloadedAt)
+        assertEquals("a re-cache without a stamp keeps the stored url_resolved_at", 4242L, row.urlResolvedAt)
     }
 
     @Test
@@ -195,6 +197,29 @@ class ChapterDaoTest {
         val rows = chapterDao.getChapters("b1", "AKNINGA")
         assertEquals(listOf("/data/one.mp3", "/data/one.mp3"), rows.map { it.localPath })
         assertTrue(rows.all { it.isDownloaded })
+    }
+
+    @Test
+    fun largeCatalogShrunkAndSameListsDeleteExactlyTheStaleRows() = runTest {
+        // Review-fix regression: a chunked NOT IN delete wiped every
+        // non-downloaded row of the OTHER chunks once the book had more
+        // chapters than the chunk size. The stale set is computed in Kotlin;
+        // the chunked delete is a positive IN over exactly the stale ids.
+        seedBook()
+        val all = (1..1200).map { index -> chapter("c$index", position = index) }
+        chapterDao.cacheChapters("b1", "LIBRIVOX", all)
+        assertEquals(1200, chapterDao.getChapters("b1", "LIBRIVOX").size)
+
+        // The SAME list again: nothing is deleted.
+        chapterDao.cacheChapters("b1", "LIBRIVOX", all)
+        assertEquals(1200, chapterDao.getChapters("b1", "LIBRIVOX").size)
+
+        // One stale row carries download state: it must survive the shrink.
+        chapterDao.updateDownloadStatus("c1200", true, "/data/c1200.mp3", 1L)
+        chapterDao.cacheChapters("b1", "LIBRIVOX", all.take(600))
+        val rows = chapterDao.getChapters("b1", "LIBRIVOX").map { it.id }
+        assertEquals(601, rows.size) // 600 fresh + the downloaded stale c1200
+        assertEquals((1..600).map { "c$it" } + "c1200", rows.sortedBy { it.removePrefix("c").toInt() })
     }
 
     @Test

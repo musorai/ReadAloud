@@ -1,0 +1,23 @@
+{
+  "_status": 200,
+  "filter": "narrators.Marcus Reed",
+  "query": "filter=narrators.Marcus%20Reed",
+  "raw": {
+    "status": 200,
+    "total": 0,
+    "titles": [],
+    "response": {
+      "results": [],
+      "total": 0,
+      "limit": 100,
+      "page": 0,
+      "sortDesc": false,
+      "filterBy": "narrators.Marcus Reed",
+      "mediaType": "book",
+      "minified": false,
+      "collapseseries": false,
+      "include": "",
+      "offset": 0
+    }
+  }
+}

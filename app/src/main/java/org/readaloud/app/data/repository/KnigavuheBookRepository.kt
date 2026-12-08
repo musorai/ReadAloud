@@ -77,7 +77,15 @@ class KnigavuheBookRepository @Inject constructor(
     suspend fun refreshChapterUrls(bookId: String): Boolean = catching {
         val url = bookDao.getById(bookId, BookSource.KNIGAVUHE.name)?.sourceUrl
             ?: "${scraper.baseUrl}/book/$bookId/"
-        val page = scraper.bookPage(url)
+        val page = try {
+            scraper.bookPage(url)
+        } catch (e: KnigavuheHttpClient.KnigavuheException) {
+            // The fetch may have failed because the session is stale; reset
+            // it so the next attempt starts fresh, and report the refresh as
+            // failed (callers fall back to the existing policy).
+            httpClient.invalidateSession()
+            return@catching false
+        }
         val resolvedAt = System.currentTimeMillis()
         page.tracks.forEach { track ->
             chapterDao.updateAudioUrl("$bookId-tr${track.id}", track.url, resolvedAt)
@@ -203,8 +211,15 @@ class KnigavuheBookRepository @Inject constructor(
         }
         // Cache and return the persisted rows (F1.3): user-owned fields and
         // download state survive the re-cache. An empty (non-playable) chapter
-        // list is a no-op in the cache: existing rows stay.
-        return bookCache.cache(book, chapters)
+        // list is a no-op in the cache: existing rows stay. A page that is no
+        // longer playable shows NO chapters (the stored rows keep dead URLs);
+        // the persisted rows remain untouched in the database.
+        val persisted = bookCache.cache(book, chapters)
+        return if (page.playable) {
+            persisted
+        } else {
+            BookDetails(book = persisted.book, chapters = emptyList())
+        }
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
