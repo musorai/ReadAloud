@@ -354,6 +354,25 @@ Verified against ABS 2.38.0 (local test server, 2026-12-08; fixtures in
   string form `"series": ["Name #seq", ...]` are picked up by the scanner (the
   object forms of series are ignored silently).
 
+### Progress coordinates and the resume merge (F3.7)
+
+Audiobookshelf stores ONE book-absolute time; the player addresses chapters.
+The mapping lives behind the `ProgressReporter` seam:
+
+- **Reporting.** The reported time is `chapter.startOffsetMs + positionMs`;
+  the reported duration is the BOOK duration (last offset + duration), not
+  the track's. A push only happens while in the FIRST chapter - later
+  offsets are untrusted - and an unknown duration anywhere is omitted from
+  the payload, so the server's stored duration is never overwritten. The
+  server position stays "unknown", never finished, in that case. Stale
+  downloaded rows are excluded from the coordinate math.
+- **Resume merge.** When the user did not pick a chapter explicitly, the
+  server position is fetched and compared by timestamp: the server's
+  `lastUpdate` wins over the local `updatedAt`, ties prefer the server. A
+  finished server book, a zero server time and a missing server record never
+  win. A winning server position is BOOK-ABSOLUTE and maps back to a
+  (chapter, offset) pair for the player queue.
+
 ### Architecture changes
 
 - `BookSource` gains `AUDIOBOOKSHELF`; the source dropdown lists it only when a
@@ -722,6 +741,71 @@ lives inside Library's "Downloaded" tab (no separate tab).
 - **Search state**: SearchViewModel is activity-scoped (not nav-entry-scoped)
   so the query, active genres, and results survive tab switches.
 
+## Playback, downloads and updates
+
+### Playback service (F2)
+
+The `PlaybackService` is a Media3 `MediaSessionService`. ExoPlayer decodes;
+the manifest declares `foregroundServiceType="mediaPlayback"`.
+
+- **Start path.** The app's own controllers send the custom PLAY_BOOK and
+  STOP session commands, granted per controller in `onConnect` and only to
+  this app's package; system UI and Bluetooth keep the default session
+  commands. One load job serializes loads: a new request cancels the
+  previous one.
+- **Load generation and the recovery gate.** Every user PLAY_BOOK bumps a
+  load generation, so the result of a superseded rebuild fetch is dropped.
+  After the error-driven fresh-URL rebuild, playback must progress past the
+  recovery point before the error state clears; while a user PLAY_BOOK is
+  loading, the rebuild stands down.
+- **Error policy.** Network-class errors pause and keep the position. HTTP
+  401/403/404/410 rebuild the queue once at the same point with fresh URLs
+  (no restore, no session-holder re-set). Decoder and format errors skip the
+  chapter, capped, and the counters reset only when playback progresses
+  again.
+- **Position persistence.** The queue is set with
+  `setMediaItems(items, index, position)` in one call. The outgoing book is
+  saved before a queue switch. Exit and STOP save the position and clear the
+  session holder inside one `NonCancellable` job on the application scope.
+- **Progress reporting.** The service reports positions through the
+  `ProgressReporter` interface, never through a source client directly (see
+  the ABS progress section for the coordinate mapping).
+
+### Downloads (F4, part 1)
+
+- **Units.** A download is a list of units (one per chapter or file part),
+  each with its own key. The body is written to `{unitKey}.part` and renamed
+  atomically when complete, so a file without the `.part` suffix never looks
+  half-written. Range resume reads only from the `.part` file.
+- **Per-book lock.** Finalize, the one-transaction row marking, and cancel
+  run under one per-book lock in a fixed order: a cancel is submitted inside
+  its own lock section after the finalize section, so an in-flight finalize
+  can never race a delete.
+- **Reconciler (D2).** A start-up worker repairs restored or interrupted
+  state: a file that matches the server's total size is re-linked, a
+  definite mismatch deletes it, a flagged row whose file is missing has its
+  flags cleared, and when verification cannot run (offline, stale URL,
+  server down) the file is kept and retried later.
+
+### The updates scan (F8)
+
+- **Per-source baselines.** Each source carries its own baseline: the epoch
+  millis of its last completed scan. The first post-upgrade scan seeds
+  baselines into the sources enabled at that moment; every other null
+  baseline means "never scanned". A scan fetches the source's window,
+  compares it against the baseline, and emits only post-baseline matches; a
+  scan whose window did not advance keeps the unchanged baseline and window,
+  and event ids dedupe.
+- **`scan_seen` for cursor-less sources.** Sources without a server-side
+  cursor cannot use a baseline. Their unfiltered first page is recorded in
+  the `scan_seen` table on a complete success, and only books absent from it
+  are emitted.
+- **Tracked works.** The bounded scanner recheck emits one deduplicated
+  availability event per (work, recording); rescans never repeat it, and a
+  failed availability check is never reported as unavailability.
+- `update_events` and positions are not pruned; only the search cache has a
+  TTL sweep (D8).
+
 ## Data Persistence
 
 ### Room Database
@@ -888,6 +972,23 @@ reset the flag columns. The rule now is:
   test substrate.
 - No sensitive data in logs: release builds log no request lines at all;
   debug builds keep BASIC request logging.
+
+### Backup scope (F9.1)
+
+Cloud backup and device transfer must not carry user audio or secrets:
+
+- `dataExtractionRules` (API 31+) configures both the cloud-backup and the
+  device-transfer sections; `fullBackupContent` (API 29-30) configures the
+  legacy path. Both exclude the same entries.
+- Excluded: `files/downloads/`, `files/copy-staging/` and the secrets
+  DataStore file `files/datastore/secrets.preferences_pb` (with its `.tmp`
+  sidecar). The Audiobookshelf token and password live in that file.
+- Included: the settings store and the updates baseline. `allowBackup` stays
+  `true`; the rules narrow the scope.
+- A restored device's download rows say "downloaded" while the files are
+  gone; the F4.6 reconciler clears those flags at app start.
+- `BackupRulesTest` parses both resources and the manifest and asserts the
+  exclusions.
 
 ## Testing Strategy
 

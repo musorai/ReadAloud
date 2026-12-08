@@ -59,9 +59,31 @@ full background playback. Light and dark themes follow the system setting.
   books to the server, cache server books for offline, and resume across devices
 - **English & Russian UI**
 
-Planned sections, not yet written here:
+## Offline playback
 
-- **Offline playback** - (added with the playback and downloads packages)
+What works without a network connection:
+
+- **Downloaded books play.** Downloaded chapters live under the app's private
+  storage (`files/downloads/{source}/{bookId}/`) and the player streams them
+  from those files. Downloads, playback positions, bookmarks and the library
+  are all local, so a downloaded book plays, seeks, resumes and advances
+  chapters with every network connection off.
+- **Book details come from the local cache.** When the device is offline the
+  per-source repositories serve the cached details page at once instead of
+  waiting on a network timeout; a book that was never cached raises a typed
+  offline error instead of an empty result.
+- **Browsing degrades to cached pages.** Search and the federated feed serve
+  their cached pages and mark them as cached; with no cache at all they show
+  a typed offline error rather than an empty list. The Downloaded tab in the
+  library lists your downloaded books regardless of connectivity.
+- **The ABS source falls back to its cache too**, with one difference: when
+  the server answered but returned an empty listing, only chapters whose
+  files are already downloaded stand in for the detail page.
+
+What still needs a network connection: browsing uncached catalogues, server
+streaming and progress sync, copy jobs, the updates scan, and expanded
+discovery. Playback of a partially downloaded book stops at the last
+downloaded chapter.
 
 ## Release signing
 

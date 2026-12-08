@@ -32,7 +32,7 @@ use `org.readaloud.app.debug` for debug builds.
   in-memory Room database and an in-memory updates DataStore, both pinned on
   `FakeHolder` (Hilt builds a component per test method; `PlaybackService`
   outlives tests) and emptied in `FakeHolder.reset()`. The Hilt graph never
-  opens the app's database file; `Migration2To3Test` builds its own file on
+  opens the app's database file; `MigrationChainTest` builds its own file on
   purpose, to run the real migrations.
 - **Workers:** tests that run a `@HiltWorker` or reach `WorkManager` use
   `WorkManagerTestRule` (`testing/WorkManagerTestRule.kt`), which initializes
@@ -79,21 +79,21 @@ use `org.readaloud.app.debug` for debug builds.
 | Global | Search query survives tab switch | NavigationE2ETest.searchQuerySurvivesTabSwitch | L1 |
 | Global | Settings icon + back returns | NavigationE2ETest.settingsOpensAndBackReturns | L1 |
 | Global | Downloads management lives in Library | NavigationE2ETest.downloadsManagementLivesInLibraryTab | L1 |
-| Home | Empty hero + browse button | HomeE2ETest.emptyHeroShownWithoutPosition | L1 |
-| Home | Browse button switches to Search | HomeE2ETest.browseButtonSwitchesToSearch | L1 |
-| Home | New releases section + card tap | HomeE2ETest.newReleasesShownFromPreferredSource / newReleaseTapOpensDetail | L1 |
-| Home | Hero card with controls (seek/skip/play) | HomeE2ETest.heroShownWithSeededPosition | L1 |
-| Home | Hero chapter label | HomeE2ETest.heroChapterLabelShown | L1 |
-| Home | Continue row tap resumes + opens player | HomeE2ETest.continueListShownAndTapOpensPlayer | L1 |
-| Mini-player | Hidden without book / hidden on Home | MiniPlayerE2ETest.hiddenWithoutLoadedBook, HomeE2ETest.miniPlayerHiddenOnHome | L1 |
+| Home | Empty-hero state with browse button | retired - M17 removed the hero; Home is a lane stack. The cold-start browse button is uncovered (no E2E taps it) | - |
+| Home | Browse button switches to Search | uncovered - the cold-start browse button has no E2E | - |
+| Home | Recently Available section + card tap | HomeE2ETest.coldStartShowsRecentlyAvailableLane + recentlyAvailableTapOpensDetail | L1 |
+| Home | Hero card with controls (seek/skip/play) | retired - M17 removed the hero; playback controls live in the player and the mini-player | - |
+| Home | Hero chapter label | retired - M17 removed the hero | - |
+| Home | Continue row tap resumes + opens player | HomeE2ETest.continueListeningLaneResumeOpensPlayer | L1 |
+| Mini-player | Hidden without book / shown on Home | MiniPlayerE2ETest.hiddenWithoutLoadedBook, HomeE2ETest.miniPlayerShownOnHome (Phase 11 inverts the shipped hidden-on-Home rule) | L1 |
 | Mini-player | Visible on Search with book + title | MiniPlayerE2ETest.visibleOnSearchWithLoadedBook | L1 |
 | Mini-player | Tap opens player | MiniPlayerE2ETest.tapOpensPlayer | L1 |
 | Mini-player | Hidden on player screen | MiniPlayerE2ETest.hiddenOnPlayerScreen | L1 |
 | Mini-player | Play/pause button | MiniPlayerE2ETest.playPauseButtonOnMiniPlayer | L1 |
-| Search | Source chips | SearchE2ETest.sourceChipsSwitchSource | L1 |
+| Search | Source facet scopes and resets | SearchE2ETest.sourceFacetDialogTogglesAndResets | L1 |
 | Search | Genre chip bar (scrollable LazyRow) | SearchE2ETest.genreBarScrollsToRevealAllGenres | L1 |
 | Search | Genre multi-select toggle | SearchE2ETest.genreMultiSelectQueriesEachGenreAndToggles | L1 |
-| Search | akniga section chips (original Russian labels) | SearchE2ETest.genreBarShowsAknigaSectionsWithOriginalLabels | L1 |
+| Search | akniga section chips (original Russian labels) | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels | L1 |
 | Search | Search field + typing | SearchE2ETest.typingFiltersResults | L1 |
 | Search | Result row tap | BookDetailE2ETest.tappingResultOpensDetail | L1 |
 | Search | Bookmark toggle | SearchE2ETest.bookmarkTogglePersists | L1 |
@@ -112,7 +112,7 @@ use `org.readaloud.app.debug` for debug builds.
 | Library | Empty state | LibraryE2ETest.emptyStateWithoutBooks | L1 |
 | Library | Merged rows with badges (All tab) | LibraryE2ETest.mergedRowsWithBadges | L1 |
 | Library | Row tap / remove bookmark | LibraryE2ETest | L1 |
-| Library | Downloaded tab: management, delete, pin, empty | LibraryE2ETest.downloadedTab* | L1 |
+| Library | Downloaded tab: management, delete, pin, empty | LibraryE2ETest.downloadedTabShowsManagement / downloadedTabDeleteCallsRepository / downloadedTabPinToggle / downloadedTabEmptyState / downloadedTabShowsRunningProgressWithCancel | L1 |
 | Settings | All controls persist | SettingsE2ETest | L1 |
 | DAO layer | Books/positions/search cache | BookDaoTest, PlaybackPositionDaoTest, SearchCacheDaoTest | instrumented |
 
@@ -152,8 +152,15 @@ The instrumented suite runs against the DEBUG build. Debug builds automatically 
 the INTERNET permission from AGP; release builds do not. A manifest that omits a
 permission therefore passes all tests and crashes only in the release artifact.
 
-Release builds are auto-signed with the debug keystore via a guarded signing
-config, so `assembleRelease` produces an installable APK directly.
+Release builds are signed with a pinned key - never the debug keystore. The
+key is configured through `local.properties` (`release.storeFile`,
+`release.storePassword`, `release.keyAlias`, `release.keyPassword`) or the
+`RELEASE_STORE_FILE` / `RELEASE_STORE_PASSWORD` / `RELEASE_KEY_ALIAS` /
+`RELEASE_KEY_PASSWORD` environment variables. `assembleRelease` fails with a
+message naming the missing properties when the key is not configured. The
+debug keystore under `~/.android` is never read for release signing: Android
+Studio silently regenerates a missing debug keystore, which would ship a
+different certificate.
 
 **Rule: never publish a release APK without a runtime smoke test of that exact
 artifact** (install the release APK on an emulator, then walk the flows):
@@ -166,7 +173,7 @@ adb logcat -b crash -d          # must be empty
 ```
 
 Smoke flows (via adb input taps + `uiautomator dump` assertions):
-1. App launches on Home; hero/empty state renders; new releases load
+1. App launches on Home; the shelf lanes render; the federated feed loads
 2. Tab switch Search -> type query -> results render
 3. Book detail opens; chapters listed
 4. Play -> player renders; media session PLAYING (real audio)
@@ -189,19 +196,19 @@ a user reported it; reproduced by installing the release APK on the emulator.
 | Settings | Bad credentials surface on status | SettingsAbsE2ETest.badCredentialsSurfaceOnStatus | L1 |
 | Settings | Configured section shows connected state | SettingsAbsE2ETest.configuredSectionRendersConnectedState | L1 |
 | Settings | Destination chip persists; Wi-Fi control renders | SettingsAbsE2ETest.wifiAndDestinationPersistToSettings | L1 |
-| Search | Dropdown hides server when unconfigured | SearchAbsE2ETest.dropdownHidesServerWhenUnconfigured | L1 |
+| Search | Dropdown hides server when unconfigured | SearchAbsE2ETest.sourceDialogHidesUnconfiguredServer | L1 |
 | Search | Configured source browses server, chips hidden | SearchAbsE2ETest.configuredSourceBrowsesServerAndHidesChips | L1 |
 | Search | Dead server surfaces error + retry | SearchAbsE2ETest.deadServerSurfacesErrorState | L1 |
 | Detail | Sheet opens for public book when unremembered | DestinationSheetE2ETest.sheetOpensForPublicBookWhenUnremembered | L1 |
-| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy | L1 |
+| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy (pending F4.8: the copy flow is being reworked) | L1 |
 | Detail | Remembered destination skips the sheet | DestinationSheetE2ETest.rememberedDestinationSkipsSheet | L1 |
-| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge | L1 |
-| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow | L1 |
+| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge (pending F4.8: library state rework) | L1 |
+| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow (pending F4.8: the copy flow is being reworked) | L1 |
 | Unit | Auth: login stores token/secret; one silent re-login on 401; repeated 401 surfaces; bearer only for ABS host | AbsClientAuthTest | unit |
 | Unit | Upload multipart carries identity + files; 403/500 surface raw | AbsUploadTest | unit |
 | Unit | Progress merge: larger timestamp wins, ties to server | AbsProgressMergeTest | unit |
 | Unit | Destination resolution: sheet vs direct vs device | DestinationDefaultTest | unit |
-| Manual | Live server round trip: browse, play, copy, cache | manual register (docs/akniga-token-flow.md style steps) | manual |
+| Manual | Live server round trip: browse, play, copy, cache | manual register (docs/akniga-token-flow.md style steps); copy rows pending F4.8 | manual |
 | Manual | Wi-Fi gating on real mobile data | manual register | manual |
 | Manual | Notification Cancel action on a real device | manual register | manual |
 | Manual | Offline playback of cached server book with server stopped | manual register | manual |
@@ -217,16 +224,16 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 
 | Area | Control / behaviour | Test | Level | Release |
 |---|---|---|---|---|
-| ABS | Search envelope parses `{book:[{libraryItem}],...}`; server-source query returns books | AbsSearchResponseTest + SearchAbsE2ETest.serverQueryReturnsBooks (real shape) | unit + L1 | v0.0.13 |
-| ABS | Items request sends `desc=1/0`, not `sortDesc` | AbsClientSortParamTest | unit | v0.0.13 |
+| ABS | Search envelope parses `{book:[{libraryItem}],...}`; server-source query returns books | AbsSearchResponseTest + SearchAbsE2ETest.serverSourceQueryReturnsBooks (real shape) | unit + L1 | v0.0.13 |
+| ABS | Items request sends `desc=1/0`, not `sortDesc` | AbsClientSearchSortTest | unit | v0.0.13 |
 | Domain | `Book` round-trips pre-extension cached JSON via defaults; full field set round-trips | BookPersistenceCompatTest | unit | foundation |
 | Domain | Language normalisation incl. display names (German/deu/de), subtag preservation, unknown/multilingual null; native value retained | LanguageTagsTest | unit | foundation |
 | Domain | All genres + native language + dates survive Book -> BookEntity -> Book | BookPersistenceCompatTest | unit | foundation |
-| DB | Migration 1->2->3 preserves bookmarks, positions, server_copies; new book columns read and write | Migration2To3Test | instrumented | foundation |
+| DB | Migration walk from v1 keeps bookmarks, positions, server_copies; new book columns read and write | MigrationChainTest (walks MIGRATION_1_2..11_12 from any start version) | instrumented | foundation |
 | Capabilities | Destination sheet options conditional on supportsCopyToServer; Phase 9 rows unchanged | DestinationSheetE2ETest + SourceCapabilityRegistryTest | L1 + unit | foundation |
-| Settings | preferredLanguages + narrationPreference persist; HUMAN_ONLY keeps UNKNOWN labelled | SettingsLanguageE2ETest | L1 | foundation |
+| Settings | preferredLanguages + narrationPreference persist; HUMAN_ONLY keeps UNKNOWN labelled | SettingsLanguageE2ETest.preferredLanguagesAndNarrationPreferencePersist + humanOnlyKeepsUnknownLabelled | L1 | foundation |
 | Settings | Each source builds its filter from the source-native value, not the normalised tag | LanguageFilterParamTest | unit | foundation |
-| LibriVox | Language surfaced on results; client-side language filter operates in the UI | LibriVoxMapperTest (fixture) + SearchE2ETest language filter row | unit + L1 | foundation |
+| LibriVox | Language surfaced on results; the language facet rides the federated appends | LibriVoxMapperTest (fixture) + SearchViewModelTest.genreLoadMoreContinuesTheLandedLanguagesAndFocus | unit + JVM | foundation |
 | ABS | Shared MockWebServer harness parses recorded personalized/series/filterdata/search fixtures (no FakeAbsServer class exists) | AbsHarnessTest | unit | foundation |
 
 **Unified catalogue & Discover (UNIFIED_DISCOVER_DESIGN.md rev 2):**
@@ -240,10 +247,10 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Scope | A query scoped to disabled sources is explained with a manage-sources action, never broadened | DiscoveryFederationTest.scopeToDisabledSourceIsExplainedNotBroadened | unit |
 | Search | No mandatory source choice; optional source facet scopes transiently and resets | SearchE2ETest.sourceFacetDialogTogglesAndResets | L1 |
 | Search | Type tabs narrow results without re-querying | UnifiedSearchE2ETest.typeTabsNarrowResultsWithoutReQuerying | L1 |
-| Genres | Federated vocabulary union; a genre routes only to sources whose vocabulary carries it, others report unsupported with a coverage note | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels, ExploreGenresE2ETest, DiscoveryFederationTest.genreRoutes* | L1 + unit |
+| Genres | Federated vocabulary union; a genre routes only to sources whose vocabulary carries it, others report unsupported with a coverage note | SearchE2ETest.genreBarShowsFederatedUnionWithOriginalLabels, ExploreGenresE2ETest, DiscoveryFederationTest.genreRoutesOnlyToSourcesWhoseVocabularyCarriesIt | L1 + unit |
 | Facets | Filter sheet: sort/narration/duration/listening; unknowns never folded in; local coverage stated; Clear restores | SearchE2ETest.filterSheetAppliesFacetsAndClears, DiscoveryFederationTest | L1 + unit |
 | Autocomplete | Recent queries record on submit/close, bounded and clearable | SearchE2ETest.recentQueriesRecordOnSubmitAndClear | L1 |
-| IA audio types | Podcast marker query; audiobooks-first merge duplication-free (kept from 0.0.17) | InternetArchiveE2ETest | L1 |
+| IA audio types | Podcast marker query; audiobooks-first merge duplication-free (kept from 0.0.17) | uncovered as an E2E - the audio-type chips have no instrumented test on this branch; the query clause shapes are unit-covered by InternetArchiveQueryTest | - |
 | Saved searches | A saved query round-trips the effective discovery semantics (mode, facets, language, sort); legacy JSON decodes to available-only defaults | SavedSearchRepositoryTest.discoveryFacetsSurviveTheRoundTrip, legacyQueryJsonDecodesToAvailableDefaults | L2 |
 | Saved searches | Pinned Home shelves rerun the saved query through the federated path | SavedSearchShelfE2ETest | L1 |
 | Home | The Recently Available feed is federated (one browse query merges the enabled sources); enablement/server changes re-run it | HomeE2ETest.recentlyAvailableFeedIsFederated | L1 |
@@ -256,7 +263,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Expanded discovery | Verified title matches stay with their recordings; availability is three-state (found / none in sources / check incomplete); failures are never cached; results are bounded | ExpandedDiscoveryTest | unit |
 | Work page | The metadata-only work page carries no playback affordances; Check availability and Find audiobook are explicit | ExpandedDiscoveryE2ETest.workPageCarriesNoPlaybackAffordances | L1 |
 | Tracked availability | Track/untrack is explicit; the bounded scanner recheck emits one deduplicated availability event per (work, recording); rescans never repeat; a failed check is never unavailability; disabled sources are never rechecked | UpdateScannerTest (4 tracked-work tests), TrackedWorkRepositoryTest, ExpandedDiscoveryE2ETest.workPageTracksAvailabilityExplicitly | L1 + L2 |
-| Tracked availability | The migration walk 1->9 keeps user data and creates tracked_works | Migration2To3Test | L2 |
+| Tracked availability | The migration walk 1->9 keeps user data and creates tracked_works | MigrationChainTest | L2 |
 | Work grouping | Verified same-work recordings (enrichment workKey) list as availability options; tapping selects that recording explicitly; unverified same-title never groups | AvailableRecordingsE2ETest (2 tests) | L1 |
 | Entity pages | The author page exposes the series the provider attributes to its books | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Find Book | Find Book runs the unified search; the no-match state offers expanded discovery (never automatic) | Existing series Find Book tests + ExpandedDiscoveryE2ETest.noMatchOffersTheExpandAction | L1 |
@@ -273,12 +280,12 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Privacy | Requests carry only the query text and polite headers - no server identifiers or library data | KnigavuheBookRepositoryTest.requestsCarryOnlyTheQueryTextAndPoliteHeaders | unit |
 | Pagination | Exclusion-shrunk pages over-fetch (bounded) so pagination does not stop early | KnigavuheBookRepositoryTest.searchOverfetchesWhenExclusionsShrinkThePage | unit |
 | Discovery | Enabled source feeds Discover; disabling excludes new results; card-derived entity chips; genre-lane slug routing | KnigavuheDiscoveryE2ETest (4 tests) | L1 |
-| Series | Continue Your Series plans the next instalment across sources; the merged series page lists both providers with per-row labels | KnigavuheSeriesE2ETest (2 tests) | L1 |
+| Series | Continue Your Series plans the next instalment across sources; the merged series page lists both providers with per-row labels | KnigavuheSeriesE2ETest (2 tests) (pending F8.5 re-derivation) | L1 |
 | Series matching | Conservative name+author rules: anthology separation, name-order/ё-е normalization, verbatim fractional positions, workKey dedupe | SeriesCrossMatcherTest (7), SeriesMergeTest (6) | unit |
 | Series resolution | Химеролог fixture resolves in both directions; persisted partner short-circuits; disabled sources never probed | SeriesCrossResolverTest (5, recorded fixtures) | unit |
 | akniga series | Series page parsing (visible listing over undercounting JSON-LD); book "Серия" identity with verbatim position | AknigaScraperTest (3 series tests) | unit |
-| Migration | The 1->10 walk keeps user data; follows gain additive partner columns | Migration2To3Test | L2 |
-| Rotated URLs | Downloads refresh once on a 4xx and re-enqueue; copies refresh before staging | implemented in ChapterDownloadWorker/AbsCopyWorker; covered by the live register | L3 |
+| Migration | The 1->10 walk keeps user data; follows gain additive partner columns | MigrationChainTest | L2 |
+| Rotated URLs | Downloads refresh once on a 4xx and re-enqueue; copies refresh before staging | implemented in ChapterDownloadWorker/AbsCopyWorker; covered by the live register (copy half pending F4.8) | L3 |
 | Live register | Opt-in toggle, isolation, genre-lane vocabulary on the release APK | scripts/smoke-test-release.sh Flow 11 (gated on site reachability) | L3 |
 
 **Phase 11 - Home shelves:**
@@ -289,20 +296,20 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Home | Per-lane error isolation (a failed remote lane keeps personal lanes) | HomeShelvesE2ETest.laneErrorIsolation | L1 |
 | Home | Resume from card starts at saved position | HomeShelvesE2ETest.resumeFromCard | L1 |
 | Home | See-all opens the lane's full list (paginated feeds) and rows open the book; non-paginated lanes offer no See all | ShelfListE2ETest (2 tests) | L1 |
-| Home | Cold start omits personal shelves, shows discovery | HomeShelvesE2ETest.coldStart | L1 |
-| Home | Offline usable; cached content retained during refresh | HomeShelvesE2ETest.offlineUsable | L1 |
-| Home | Completion updates shelf membership without manual refresh | HomeShelvesE2ETest.completionUpdatesShelf | L1 |
-| Home | Multiple unfinished titles render in last-played order with correct progress | HomeShelvesE2ETest.lastPlayedOrder | L1 |
-| Home | Discovery language/source filter change does not hide personal lanes | HomeShelvesE2ETest.filterDoesNotHideHistory | L1 |
-| Home | Preferred-source switch reloads only affected lanes (risk 7) | HomeShelvesE2ETest.sourceSwitchReloadsLanes | L1 |
+| Home | Cold start omits personal shelves, shows discovery | uncovered - the cited method was never written; the intent is partially covered by HomeE2ETest.coldStartShowsRecentlyAvailableLane + continueLaneHiddenWithoutProgress | - |
+| Home | Offline usable; cached content retained during refresh | uncovered - no Home offline E2E exists | - |
+| Home | Completion updates shelf membership without manual refresh | uncovered - no E2E finishes a book and checks the lanes | - |
+| Home | Multiple unfinished titles render in last-played order with correct progress | uncovered - no E2E seeds several positions and checks the lane order | - |
+| Home | Discovery language/source filter change does not hide personal lanes | uncovered - no E2E changes discovery filters with a seeded history | - |
+| Home | Preferred-source switch reloads only affected lanes (risk 7) | uncovered - the preferred-source setting is retired; the enablement re-run is covered at unit level (HomeViewModelTest.feedGuard) and via SearchE2ETest.zeroSourcesShowsManageSourcesNotice | - |
 | Recommendations | Pure engine: grounded reasons, provider-scoped follows, suppression, workKey-vs-recording dedupe, diversity caps, no invented popularity | RecommendationEngineTest (9 unit) | unit |
 | Recommendations | Lane renders from real signals with a grounded reason; cold start without signals shows no lane | RecommendationShelfE2ETest (2 tests) | L1 |
 | Recommendations | "Not interested" dismisses and persists; snackbar undo restores; playback history untouched | RecommendationShelfE2ETest.notInterestedDismissesAndUndoRestores | L1 |
 | Home | Hero removed; **mini-player IS shown and functional on Home** (inverts the shipped `miniPlayerHiddenOnHome`) | HomeE2ETest.miniPlayerShownOnHome + play/pause/tap-to-open rows | L1 |
-| Render | CJK + diacritic + long-title intact at large-text, RTL, landscape; no truncated actions, no trapped focus | HomeShelvesE2ETest.unicodeRtlLongTitle | L1 |
+| Render | CJK + diacritic + long-title intact at large-text, RTL, landscape; no truncated actions, no trapped focus | uncovered - no E2E drives font-scale/RTL/landscape on Home | - |
 | Home | Explore Genres lane offers only the source's filterable vocabulary; LibriVox hands off to the search chip bar, the server source opens its genre entity page | ExploreGenresE2ETest (2 tests) | L1 |
 | Prefs | Shelf hide removes the lane but not the data; restore defaults brings it back; reorder changes the lane sequence | ShelfPrefsE2ETest (2 tests) | L1 |
-| A11y | Card/progress contentDescriptions; not colour-alone | HomeShelvesE2ETest.accessibleLabels | L1 |
+| A11y | Card/progress contentDescriptions; not colour-alone | uncovered - BookCard exposes a contentDescription only on the remove action; the card and progress bar have none | - |
 
 **Phase 12 - Following, entity search, saved searches:**
 
@@ -318,8 +325,8 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Privacy | Public adapters (LibriVox/IA/Wikimedia) carry no ABS auth interceptor or token | PublicAdapterNoAbsAuthTest | unit |
 | Entity search | Grouped view + entity chip navigation | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Entity search | Envelope groups map to provider-scoped refs (recorded fixtures + source-verified shapes) | AbsEntityMapperTest + AbsReuseSurfaceTest | unit |
-| Entity search | Failing source surfaces a notice; other results survive | EntitySearchE2ETest.failingSourceSurfacesANoticeWithoutHidingResults | L1 |
-| Entity search | Stale query cancelled; newer query wins (entity search rides the same cancellable debounce job) | SearchViewModel design + SearchE2ETest debounce coverage | L1 |
+| Entity search | Failing source surfaces a notice; other results survive | EntitySearchE2ETest.failingSourceSurfacesTheErrorStateNotZeroMatches | L1 |
+| Entity search | Stale query cancelled; newer query wins (entity search rides the same cancellable debounce job) | SearchViewModelTest (cancelled search never writes Error, stale results dropped) - JVM | unit |
 | Entity pages | Author page lists the source's books via the server filter; Follow present and provider-scoped | EntitySearchE2ETest.entityChipsRenderAndOpenTheEntityPage | L1 |
 | Saved searches | Save, rerun, edit, delete (query, not frozen results) | SavedSearchesE2ETest (saveQueryFromSearchThenRunItFromLibrary, renameUpdatesTheSavedSearchName) | L1 |
 | Saved searches | Pin control persists; unsupported filter reported, not broadened | SavedSearchesE2ETest.pinAndDeleteASavedSearch + SavedSearchRepositoryTest.setPinnedControlsThePinnedShelfSource | L1 + instrumented |
@@ -338,14 +345,14 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Series detail | Book detail records series membership locally from provider metadata | SeriesAbsE2ETest.bookDetailRecordsSeriesMembershipLocally | instrumented |
 | Series detail | Mark-read-elsewhere issues no ABS write (local-only state) | planned (work state is local-only by construction) | pending |
 | Series detail | Progress denominator shown only when scope/completeness clear | planned | pending |
-| Series | Cross-source series merging is out of scope until a trusted identifier exists (provider-scoped follows stay separate) | SeriesRepositoryTest.scopeNote | unit |
-| Continue Your Series | One eligible next instalment per followed series; finished/read-elsewhere instalments skipped; completeness never invented | ContinueSeriesE2ETest.followedSeriesShowsNextUnfinishedInstalment + ContinueSeriesPlannerTest | L1 + unit |
-| Continue Your Series | Series the listener is inside is suppressed (current book among known instalments) | ContinueSeriesE2ETest.currentBookSuppressesItsSeriesLane | L1 |
-| Continue Your Series | Skip is explicit and reversible (snackbar undo restores the row); partial knowledge and same-name series rules | ContinueSeriesE2ETest.skipHidesTheRowAndUndoRestoresIt + ContinueSeriesPlannerTest | L1 + unit |
+| Series | Cross-source series merging is out of scope until a trusted identifier exists (provider-scoped follows stay separate) | - (design decision, not a test) | unit |
+| Continue Your Series | One eligible next instalment per followed series; finished/read-elsewhere instalments skipped; completeness never invented | ContinueSeriesE2ETest.followedSeriesShowsNextUnfinishedInstalment + ContinueSeriesPlannerTest (pending F8.5 re-derivation) | L1 + unit |
+| Continue Your Series | Series the listener is inside is suppressed (current book among known instalments) | ContinueSeriesE2ETest.currentBookSuppressesItsSeriesLane (pending F8.5 re-derivation) | L1 |
+| Continue Your Series | Skip is explicit and reversible (snackbar undo restores the row); partial knowledge and same-name series rules | ContinueSeriesE2ETest.skipHidesTheRowAndUndoRestoresIt + ContinueSeriesPlannerTest (pending F8.5 re-derivation) | L1 + unit |
 | Continue Your Series | Preferred-language edition selection without transferring offsets | planned (planner takes the provider's order as delivered) | pending |
 | Series | Shelf renders from cache when offline | planned (lane fetches through the server filter; offline caching deferred) | pending |
-| Continue Your Series | One next instalment per active series; suppressed while playing | ContinueSeriesE2ETest | L1 |
-| Continue Your Series | Missing vs next-available distinct; explicit reversible skip | ContinueSeriesE2ETest (fixtures: missing 4th, partial knowledge, multi-narration, active listening, same-name series) | L1 |
+| Continue Your Series | One next instalment per active series; suppressed while playing | ContinueSeriesE2ETest (pending F8.5 re-derivation) | L1 |
+| Continue Your Series | Missing vs next-available distinct; explicit reversible skip | ContinueSeriesE2ETest (fixtures: missing 4th, partial knowledge, multi-narration, active listening, same-name series) (pending F8.5 re-derivation) | L1 |
 
 **Phase 14 - New providers:**
 
@@ -353,19 +360,19 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 |---|---|---|---|
 | Manifest | Valid entries load; unverified excluded; per-action eligibility | EligibilityManifestTest | unit |
 | Manifest | LibriVox mirror detection; derivative files excluded | EligibilityManifestTest | unit |
-| IA | Search, details, chapters, language filter uses native 639-2 (MockWebServer) | InternetArchiveE2ETest | L1 |
-| IA | Audio-type chips in query mode: podcast filter sends the subject marker; audiobooks merge tagged-first then untagged, duplication-free (MockWebServer) | InternetArchiveE2ETest.podcastChipFiltersWithThePodcastMarker + audiobooksChipMergesTaggedFirstThenUntaggedAudio | L1 |
+| IA | Search, details, chapters, language filter uses native 639-2 (MockWebServer) | InternetArchiveE2ETest.internetArchiveIsFederatedAndBrowses + languagePreferenceIsSentToIAAsIso6392 | L1 |
+| IA | Audio-type chips in query mode: podcast filter sends the subject marker; audiobooks merge tagged-first then untagged, duplication-free (MockWebServer) | uncovered as an E2E - the chips have no instrumented test on this branch; the tagged/rest clause shapes are unit-covered by InternetArchiveQueryTest | - |
 | IA | Tagged/rest clause shapes (collections + self-tags; De Morgan exclusions) | InternetArchiveQueryTest | unit |
-| Search | Query-mode load-more paginates the search itself (feed pages no longer append to results) | SearchE2ETest regression + SearchViewModel.search(page, append) | L1 |
-| IA | Audio format filter; mirror dedup; m4b/tier selection | InternetArchiveE2ETest + mapper unit tests | L1 + unit |
-| IA | Multi-file chapter resolution against a fixture | InternetArchiveE2ETest.multiFileChapters | L1 |
-| IA | Real playback (302 redirect, range, tier selection) via media session, or manual register row with reason | InternetArchivePlaybackL2Test or manual register | L2 / manual |
-| Wikimedia | Category paging (continuation); audio-only filter | WikimediaE2ETest | L1 |
-| Wikimedia | CC BY-SA attribution shown | WikimediaE2ETest | L1 |
-| Detail | Source and licence information accessible on book details for every new provider | ProviderAttributionE2ETest | L1 |
-| Sources | Dropdown lists new sources; capability-gated copy; router routes the new source | SourceRegistrationE2ETest | L1 |
+| Search | Query-mode load-more paginates the search itself (feed pages no longer append to results) | SearchE2ETest.loadMoreAppendsUnderADurationFacet + SearchViewModelTest (paging: continuations, cursors, facet retire) | L1 + unit |
+| IA | Audio format filter; mirror dedup; m4b/tier selection | InternetArchiveMapperTest (tier selection, derivative exclusion) | unit |
+| IA | Multi-file chapter resolution against a fixture | uncovered - the cited E2E method was never written; the mapper fixtures cover the resolution | - |
+| IA | Real playback (302 redirect, range, tier selection) via media session | manual register (the planned L2 playback class was never written) | manual |
+| Wikimedia | Category paging (continuation); audio-only filter | retired - no Wikimedia source exists in the app | - |
+| Wikimedia | CC BY-SA attribution shown | retired - no Wikimedia source exists in the app | - |
+| Detail | Source and licence information accessible on book details for every new provider | retired - no provenance field exists in any provider payload (recorded in the Knigavuhe provider plan); licence notes are static per source (SourceCapabilities) | - |
+| Sources | Dropdown lists new sources; capability-gated copy; router routes the new source | retired - no separate registration flow exists; source enablement is Settings-driven and covered by SettingsE2ETest, routing by the federation tests | - |
 | Sources | Enum serialization round-trips (toolchain compile check) | BookSourceSerializationTest | unit |
-| Live | Approved IA + Wikimedia item browse/play with chapters | manual register (pre-release) | manual |
+| Live | Approved IA + Wikimedia item browse/play with chapters | manual register (pre-release); the Wikimedia half is retired (no source) | manual |
 
 **Phase 15 - Recommendations and Your Updates:**
 
@@ -379,7 +386,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Updates | First catalogue scan records the baseline and emits nothing; later scans emit only post-baseline matches | UpdateScannerTest (5 tests) | instrumented |
 | Updates | Rescans are idempotent; seen/dismissed state never resets | UpdateScannerTest.rescanIsIdempotentAndKeepsSeenState | instrumented |
 | Updates | Feed rows carry grounded reasons; dismiss hides; mark-all clears unseen; tap opens the book | UpdatesE2ETest (3 tests) | L1 |
-| Updates | Migration 1->7 walk validates against the exported schema (update_events included) | Migration2To3Test | instrumented |
+| Updates | Migration 1->7 walk validates against the exported schema (update_events included) | MigrationChainTest | instrumented |
 | Updates | Notification delivery rules: master switch gates everything, per-type mutes affect notifications only, digest cadence decides immediate vs deferred | UpdateNotificationRulesTest (5 unit) | unit |
 | Updates | Notification settings persist (master, per-type mutes, digest cadence); chips compose only while enabled | SettingsE2ETest.updateNotificationSettingsPersist | L1 |
 | Updates | Permission-denied posts nothing and the feed stays the contract | UpdateNotifier permission gate (code contract); feed E2E runs without any notification grant | L1 |
@@ -393,10 +400,10 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Enrichment | Exact normalized-title match links the work identity with provenance (source, confidence, verifiedAt) | EnrichmentRepositoryTest.enabledExactMatchLinksTheWorkWithProvenance | instrumented |
 | Enrichment | Ambiguous matches stay unlinked and are cached; failures never cached | EnrichmentRepositoryTest (ambiguous + failure tests) | instrumented |
 | Enrichment | Query carries only bibliographic data (title, author); no private ids | EnrichmentRepositoryTest.queryCarriesOnlyBibliographicData | instrumented |
-| Enrichment | Migration walk validates the enrichment table | Migration2To3Test (1->8) | instrumented |
+| Enrichment | Migration walk validates the enrichment table | MigrationChainTest (1->8) | instrumented |
 | Enrichment | Detail line follows the opt-in gate: hidden while off, shows the linked work with provenance when on | BookDetailE2ETest.enrichmentLineFollowsTheOptInGate | L1 |
 | Enrichment | Settings toggle persists both directions | SettingsE2ETest.enrichmentTogglePersists | L1 |
-| Enrichment | Exact-match workKey writes back to the cached book so recommendation dedupe sees it (engine dedupe unit-tested) | BookDetailViewModel write-back + RecommendationEngineTest.workKeyDedupes | unit + code contract |
+| Enrichment | Exact-match workKey writes back to the cached book so recommendation dedupe sees it (engine dedupe unit-tested) | BookDetailViewModel write-back + RecommendationEngineTest.workKeyDedupesAcrossRecordingsWithoutMergingOnTitleAuthor | unit + code contract |
 
 **Phase 16 - Metadata enrichment (opt-in):**
 
@@ -417,9 +424,9 @@ Data layer and invariants (plan R0/R1):
 | DB | Save path preserves the removal mark (remove, save, still removed) | RoomPlaybackRepositoryTest.savePathPreservesTheRemovalMark | L1 (Room) |
 | DB | Removal parks the row with its position; trash queries; restore; permanent delete | RoomPlaybackRepositoryTest | L1 |
 | DB | Filtered/unfiltered most-recent pair; unfiltered observations | RoomPlaybackRepositoryTest | L1 |
-| Migration | Walk 1->11 against the exported schema + removed_at round trip | Migration2To3Test | L1 |
+| Migration | Walk 1->11 against the exported schema + removed_at round trip | MigrationChainTest | L1 |
 | Service | Play-start restore at the choke point; holder set on queue-ready | PlaybackServiceIntegrationTest.playStartRestoresARemovedBook | L2 |
-| Service | Remove while playing: session continues, saves preserve the mark, live progress | PlaybackServiceIntegrationTest.removeWhilePlayingKeepsSessionAndSavesPreserveTheMark | L2 |
+| Service | Remove while playing: session continues, saves preserve the mark, live progress | uncovered at service level - the F2 rewrite removed the old integration test; the DB invariant (saves preserve the mark) is covered by RoomPlaybackRepositoryTest.savePathPreservesTheRemovalMark | - |
 | Fake | Modeled preservation / restore / includeFinished semantics | FakePlaybackRepositoryBehaviorTest | L1 |
 
 Consumers (R2):
@@ -433,7 +440,7 @@ Consumers (R2):
 | Mini-player | Live session keeps the removed book visible | MiniPlayerE2ETest.liveSessionKeepsRemovedBookVisible | L1 |
 | Mini-player | Cold-start resume picks the session book over the most-recent row | MiniPlayerE2ETest.playPauseResumesTheSessionsBookNotTheMostRecent | L1 |
 | Player | Cold open with a removed most-recent restores nothing | MiniPlayerE2ETest.coldOpenWithRemovedMostRecentRestoresNothing | L1 |
-| Planner | Removed FINISHED instalment stays finished (never re-planned) | ContinueSeriesE2ETest.removedFinishedInstalmentStaysFinishedForThePlanner | L1 |
+| Planner | Removed FINISHED instalment stays finished (never re-planned) | ContinueSeriesE2ETest.removedFinishedInstalmentStaysFinishedForThePlanner (pending F8.5 re-derivation) | L1 |
 | Recommendations | Removed FINISHED book stays suppressed | RecommendationShelfE2ETest.removedFinishedBookStaysSuppressed | L1 |
 | Series | Removed FINISHED recording keeps its series-page state | SeriesAbsE2ETest.removedFinishedRecordingKeepsItsSeriesPageState | L1 |
 | Discovery | Listening-facet classification does not flip | DiscoveryFederationTest.removedFinishedBookKeepsItsFacetClassification | unit |

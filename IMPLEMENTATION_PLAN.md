@@ -11,6 +11,55 @@ Detailed execution plan derived from `DESIGN.md`. Tasks are grouped into phases.
 > records remain accurate history for everything else (providers, playback,
 > downloads, library, updates).
 
+## Review remediation progress (2026-12-08)
+
+The review remediation program (`REVIEW_REMEDIATION_PLAN.md`, packages
+F0-F10) ran in four parallel lanes and merged into `fix/review-remediation`.
+Status of the packages:
+
+- **F0 DONE** - lint green, instrumented test infrastructure (Hilt test
+  graph, WorkManager test rule), `catching` helper, live ABS verification
+  against a 2.38.0 server with recorded fixtures.
+- **F1 DONE** - persistence integrity: the cache merge rule (INSERT OR
+  IGNORE + targeted updates, user-owned flags preserved), position saves
+  that preserve the removal mark, migration chain test.
+- **F2 DONE** - playback: PLAY_BOOK/STOP session commands granted per
+  controller, single load job with generation guard, error policy with the
+  fresh-URL recovery gate, position persistence on exit/STOP, the
+  `ProgressReporter` seam.
+- **F3 DONE** (incl. F3.5, F3.7, F3.12) - credentials available in any
+  process, host matching, base64+URL filter encoding, `?expanded=1` tracks
+  with the `audioFiles` fallback, single-flight 401 re-login with session
+  generations, encrypted credential storage with a copy-then-delete
+  migration, book-absolute progress reporting and the resume merge rule,
+  ABS register tests on recorded fixtures.
+- **F4 part 1 DONE** - download units with `.part` files and atomic rename,
+  per-book lock, eviction, the F4.6 start-up reconciler (D2). **F4 part 2
+  (copy to server, library state) is in flight.**
+- **F5 DONE** - the `SourcePage` result contract across all repositories and
+  the federation, akniga series parsing and session recovery, Knigavuhe
+  validation honesty and pagination, per-site cookie jars.
+- **F6 DONE** - IA pagination and multi-valued fields, language override,
+  Solr escaping, release logging, the HTTP client topology (one bare base
+  client, four derived clients), typed rate-limit errors.
+- **F7 DONE** (F7.0-F7.11) - the search session (per-source cursors, landed
+  query, stale results dropped), expanded-discovery consent, focus and dedupe
+  rules, saved-search mapper, load-more with the viewport trigger, route
+  argument encoding, the cancellation sweep in the touched files, and the
+  register tests for the shelf list and the routes.
+- **F8 DONE except F8.5** - digest schedule with the delivery marker,
+  SeriesMerge/SeriesGaps, notification settings with the permission flow,
+  scanner rework (per-source baselines, `scan_seen`, tracked works), work
+  identity. **F8.5 (Continue Your Series re-derivation) is in flight.**
+- **F9 DONE** (F9.1-F9.3) - backup rules excluding downloads, staging and
+  secrets; release signing reading the pinned key (`local.properties` or
+  `RELEASE_*` environment variables, `assembleRelease` fails without it);
+  search-cache pruning from the periodic scan (D8).
+- **F10 IN PROGRESS** - the control matrix now points at existing tests or
+  says uncovered/retired with reasons (F10.1); README offline playback,
+  DESIGN updates and this status block (F10.2). Remaining: release work
+  (version bump, signed release, release notes) and the live register.
+
 ## Multilingual catalogue progress (2026-12-06)
 
 Branch `phase-10-multilingual`. The expansion is being built in the settled
