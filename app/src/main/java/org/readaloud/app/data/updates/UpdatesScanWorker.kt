@@ -28,13 +28,33 @@ class UpdatesScanWorker @AssistedInject constructor(
     private val scanner: UpdateScanner,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val notifier: org.readaloud.app.data.notifications.UpdateNotifier,
+    private val searchCacheDao: org.readaloud.app.data.local.db.dao.SearchCacheDao,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         val created = catching { scanner.scan() }
             .getOrElse { return Result.retry() }
         notifyIfSelected(created)
+        pruneSearchCache()
         return Result.success()
+    }
+
+    /**
+     * F9.3 (M50, D8): the periodic scan also prunes the search cache by age.
+     * Runs only after a SUCCESSFUL scan; a pruning failure must never fail
+     * or retry the scan - the cache is self-healing (fresh rows keep
+     * landing, stale rows are filtered on read) - so it is contained behind
+     * [catching] and logged. Only the search cache is pruned: update_events
+     * own their lifetime through the trash and playback positions prune
+     * through their own path (D8); scan_seen pruning by age already lives in
+     * the scanner (F8.4).
+     */
+    private suspend fun pruneSearchCache() {
+        catching {
+            searchCacheDao.deleteExpired(System.currentTimeMillis() - SEARCH_CACHE_RETENTION_MS)
+        }.onFailure {
+            android.util.Log.w(TAG, "search cache pruning failed; the scan result is unaffected", it)
+        }
     }
 
     /**
@@ -54,6 +74,15 @@ class UpdatesScanWorker @AssistedInject constructor(
     }
 
     companion object {
+        private const val TAG = "UpdatesScanWorker"
+
+        /**
+         * F9.3/D8: search cache rows live ONE DAY. The online TTL is an hour
+         * (the repositories' CACHE_TTL_MS); the longer retention keeps a day
+         * of offline fallback cache useful while still bounding growth.
+         */
+        internal const val SEARCH_CACHE_RETENTION_MS = 24L * 60 * 60 * 1000
+
         private const val UNIQUE_NAME = "updates-periodic-scan"
 
         fun schedulePeriodic(context: Context) {
