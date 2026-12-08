@@ -969,11 +969,15 @@ class DownloadRepositoryImplTest {
                     server.url("/").toString()
             }
         }
-        // The copy server: NotFound lookup, then the upload 200.
-        server.enqueue(MockResponse().setResponseCode(200).setBody(copySearchJson(null)))
-        server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
+        // The scripted server, in REQUEST order: the two download units fetch
+        // their audio first; the copy then runs its pre-upload lookup
+        // (NotFound), POSTs the upload (200) and polls the scan until the
+        // item surfaces (M1: a poll follows EVERY 200).
         server.enqueue(bytesResponse(ByteArray(10) { 1 }))
         server.enqueue(bytesResponse(ByteArray(10) { 2 }))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(copySearchJson(null)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(copySearchJson("copied-item")))
 
         repository.downloadBook(
             bookId, source,

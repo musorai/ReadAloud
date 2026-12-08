@@ -253,7 +253,9 @@ fun LibraryScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING) {
+                            if (job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+                                job.copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT
+                            ) {
                                 IconButton(
                                     onClick = { viewModel.cancelCopy(job.copy) },
                                     modifier = Modifier.testTag("library.copyJobCancel.${job.copy.bookKey}"),
@@ -264,7 +266,7 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            if (viewModel.isRetryable(job.copy.status)) {
+                            if (isRetryable(job.copy.status)) {
                                 IconButton(
                                     onClick = { viewModel.retryCopy(job.copy) },
                                     modifier = Modifier.testTag("library.copyJobRetry.${job.copy.bookKey}"),
@@ -308,15 +310,23 @@ private fun ServerBadge(
 ) {
     val status = row.serverStatus
     val res = when {
-        status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.library_server_badge_copying
-        status == org.readaloud.app.domain.model.CopyStatus.FAILED -> R.string.library_server_badge_failed
-        status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.library_server_badge_copied
-        row.isServerSource -> R.string.library_server_badge_copied
+        status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT -> R.string.library_server_badge_copying
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE ||
+            status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN -> R.string.library_server_badge_failed
+        status == org.readaloud.app.domain.model.CopyStatus.COPIED ||
+            status == org.readaloud.app.domain.model.CopyStatus.COPIED_CHAPTERS_MISSING ||
+            row.isServerSource -> R.string.library_server_badge_copied
         else -> null
     } ?: return
     val desc = stringResource(res)
+    val retryable = status != null && isRetryable(status)
     SuggestionChip(
-        onClick = { if (status == org.readaloud.app.domain.model.CopyStatus.FAILED) onRetry() },
+        onClick = { if (retryable) onRetry() },
         label = {
             Text(
                 text = stringResource(res),

@@ -9,7 +9,16 @@ package org.readaloud.app.domain.model
  */
 enum class CopyStatus {
     COPYING,
+    /**
+     * The upload request was SENT (the server may have created the item).
+     * Written BEFORE the multipart request; once set, no attempt and no user
+     * Retry uploads again - every later run polls the lookup (re-check round
+     * on 37ff7b1, M1).
+     */
+    UPLOAD_SENT,
     COPIED,
+    /** On the server; the akniga chapter marks did not post (D3 fallback). */
+    COPIED_CHAPTERS_MISSING,
     /** Generic failure (no more specific reason applies). */
     FAILED,
     /** The server refused the upload folder/file write (HTTP 403). */
@@ -25,6 +34,8 @@ enum class CopyStatus {
      * 200 - F0.6).
      */
     FAILED_INCONCLUSIVE,
+    /** On the server, waiting for its scan; Retry polls the lookup only. */
+    FAILED_PENDING_SCAN,
 }
 
 /**

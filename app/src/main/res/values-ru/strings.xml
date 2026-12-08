@@ -184,6 +184,8 @@
     <string name="abs_failed_not_found">На сервере нет такой библиотеки или папки</string>
     <string name="abs_failed_auth">Сессия истекла - подключитесь заново</string>
     <string name="abs_failed_inconclusive">Не удалось проверить, есть ли книга на сервере, - копирование не начато</string>
+    <string name="abs_failed_pending_scan">На вашем сервере, ожидание сканирования</string>
+    <string name="abs_copied_chapters_missing">На вашем сервере (без отметок глав)</string>
     <string name="abs_copy_channel">Копии на сервер</string>
     <string name="abs_waiting_wifi">Ожидание Wi-Fi</string>
     <string name="library_copy_jobs">Задачи копирования</string>

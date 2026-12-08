@@ -3,6 +3,7 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -131,5 +132,67 @@ class LibraryAbsE2ETest {
         ).assertExists()
         // Retry stays available for the renamed failure.
         composeRule.onNodeWithTag("library.copyJobRetry.LIBRIVOX:book2").assertExists()
+    }
+
+    /**
+     * F4.9 (M20): "Waiting for Wi-Fi" is LIVE - the queue combines the copy
+     * jobs with the settings and the network flow, so a gated COPYING job
+     * shows "Waiting for Wi-Fi" while the network is metered and flips to
+     * "Copying to server…" when Wi-Fi returns (and back when it drops).
+     */
+    @Test
+    fun waitingForWifiShowsAndClearsLive() {
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.serverCopyRepository.upsert(
+                ServerCopy(
+                    bookKey = "LIBRIVOX:book2",
+                    status = CopyStatus.COPYING,
+                    bookId = "book2",
+                    source = "LIBRIVOX",
+                    title = "Second Book",
+                ),
+            )
+            FakeHolder.settingsRepository.state.value =
+                FakeHolder.settingsRepository.state.value.copy(absWifiOnly = true)
+            // The copy's WORK ITEM must exist (ENQUEUED under the unmet
+            // constraint): the "Waiting for Wi-Fi" label derives from it (M8).
+            org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+                context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
+                bookKey = "LIBRIVOX:book2",
+                bookId = "book2",
+                source = "LIBRIVOX",
+                title = "Second Book",
+                author = "",
+                keepLocal = false,
+                wifiOnly = true,
+            )
+        }
+        FakeHolder.wifiOn.value = false
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("library.copyJob.LIBRIVOX:book2")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .targetContext.getString(org.readaloud.app.R.string.abs_waiting_wifi),
+        ).assertExists()
+        // Wi-Fi returns: the label clears to "Copying to server…".
+        FakeHolder.wifiOn.value = true
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText(
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .targetContext.getString(org.readaloud.app.R.string.abs_copying),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Wi-Fi drops again: back to "Waiting for Wi-Fi" (M8's live re-check).
+        FakeHolder.wifiOn.value = false
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText(
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .targetContext.getString(org.readaloud.app.R.string.abs_waiting_wifi),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

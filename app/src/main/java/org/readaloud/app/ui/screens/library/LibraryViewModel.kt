@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ import javax.inject.Inject
  * played, or downloaded - deduped into one list. Books with a position sort
  * first (most recent first), then the rest alphabetically.
  */
+
 data class LibraryRow(
     val book: Book,
     val isBookmarked: Boolean,
@@ -43,6 +45,19 @@ data class LibraryRow(
     val key: String get() = "${book.source.name}:${book.id}"
 }
 
+/**
+ * The Retry affordance: every terminal FAILED_* status (and the scan-pending
+ * state) offers Retry (F4.9); a user Retry of FAILED_PENDING_SCAN turns back
+ * into a lookup poll, never an upload.
+ */
+fun isRetryable(status: org.readaloud.app.domain.model.CopyStatus): Boolean =
+    status == org.readaloud.app.domain.model.CopyStatus.FAILED ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
+
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val bookRepository: BookRepository,
@@ -54,20 +69,17 @@ class LibraryViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
 
-    /** Copy jobs for the Downloaded-tab queue. */
-    val copyJobs: StateFlow<List<org.readaloud.app.domain.model.ServerCopy>> =
-        serverCopyRepository.observeCopies()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     val settings: StateFlow<org.readaloud.app.domain.model.AppSettings> =
         settingsRepository.settings
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), org.readaloud.app.domain.model.AppSettings())
 
     /**
      * F4.9 (M20): the copy queue's per-job status text combines the job, the
-     * Wi-Fi setting and the LIVE network flow, so a gated COPYING job shows
-     * "Waiting for Wi-Fi" the moment the constraint is unmet (and clears when
-     * Wi-Fi returns) - not on the next manual refresh.
+     * Wi-Fi setting, the LIVE network flow and the copy work states, so a
+     * gated COPYING job that is still ENQUEUED shows "Waiting for Wi-Fi" the
+     * moment the constraint is unmet (and clears when Wi-Fi returns) - a
+     * RUNNING job shows "Copying". The label NAMES the failure reason for
+     * every terminal state.
      */
     val copyQueue: StateFlow<List<CopyQueueRow>> =
         combine(
@@ -83,6 +95,7 @@ class LibraryViewModel @Inject constructor(
                         wifiOnly = settingsValue.absWifiOnly,
                         onWifi = onWifi,
                     ),
+                    isWaitingForWifi = isWaitingForWifi(copy, settingsValue.absWifiOnly, onWifi),
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -91,28 +104,46 @@ class LibraryViewModel @Inject constructor(
         val copy: org.readaloud.app.domain.model.ServerCopy,
         /** The queue NAMES the failure reason (F4.9), not a bare "failed". */
         val labelRes: Int,
+        /** The gated job's constraint is unmet: "Waiting for Wi-Fi" (M8). */
+        val isWaitingForWifi: Boolean = false,
     )
 
     /**
-     * F4.9: the queue's status label. A COPYING job gated on Wi-Fi with Wi-Fi
-     * absent shows "Waiting for Wi-Fi"; every terminal FAILED_* status names
-     * its reason.
+     * F4.9: the queue's status label. A COPYING job gated on Wi-Fi whose work
+     * is still ENQUEUED shows "Waiting for Wi-Fi"; a RUNNING one shows
+     * "Copying"; every terminal status names its reason.
      */
     private fun statusLabel(
         copy: org.readaloud.app.domain.model.ServerCopy,
         wifiOnly: Boolean,
         onWifi: Boolean,
     ): Int = when {
-        copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING &&
-            wifiOnly && !onWifi -> R.string.abs_waiting_wifi
-        copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.abs_copying
+        isWaitingForWifi(copy, wifiOnly, onWifi) -> R.string.abs_waiting_wifi
+        copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT -> R.string.abs_copying
         copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN -> R.string.abs_failed_pending_scan
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN -> R.string.abs_failed_forbidden
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND -> R.string.abs_failed_not_found
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH -> R.string.abs_failed_auth
         copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE -> R.string.abs_failed_inconclusive
         else -> R.string.abs_failed
     }
+
+    /**
+     * M8: "Waiting for Wi-Fi" derives from the same UNMETERED notion as the
+     * work's constraint: a COPYING/UPLOAD_SENT job under a Wi-Fi-only setting
+     * while the network is metered is waiting (the work itself is gated by
+     * the UNMETERED constraint, so it cannot be RUNNING in that state).
+     */
+    private fun isWaitingForWifi(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+        wifiOnly: Boolean,
+        onWifi: Boolean,
+    ): Boolean =
+        (copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT) &&
+            wifiOnly && !onWifi
 
     /** The trash badge counts position rows (design 2.2), matching the trash
      *  list; the entry is hidden at zero. */
@@ -121,27 +152,66 @@ class LibraryViewModel @Inject constructor(
             .map { it.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** Sync queue-label helper: gated jobs show "Waiting for Wi-Fi". */
-    fun isWaitingForWifi(copy: org.readaloud.app.domain.model.ServerCopy): Boolean {
-        if (copy.status != org.readaloud.app.domain.model.CopyStatus.COPYING) return false
-        return settings.value.absWifiOnly && !networkMonitor.isOnWifi()
+    init {
+        // M8: the copy's network constraint is fixed at enqueue, so a Wi-Fi
+        // setting change re-enqueues the copies whose work is still ENQUEUED
+        // (never a RUNNING upload) with the new constraint. Consecutive equal
+        // values are skipped; the initial emission only records the baseline.
+        viewModelScope.launch {
+            var previous: Boolean? = null
+            settingsRepository.settings
+                .map { it.absWifiOnly }
+                .distinctUntilChanged()
+                .collect { wifiOnly ->
+                    if (previous != null && previous != wifiOnly) {
+                        reEnqueueWaitingCopies(wifiOnly)
+                    }
+                    previous = wifiOnly
+                }
+        }
+    }
+
+    /**
+     * M8: re-enqueue every COPYING job whose copy work is ENQUEUED (not
+     * RUNNING) with the new network constraint.
+     */
+    private suspend fun reEnqueueWaitingCopies(wifiOnly: Boolean) {
+        val workManager = androidx.work.WorkManager.getInstance(context)
+        serverCopyRepository.observeCopies().first()
+            .filter { it.status == org.readaloud.app.domain.model.CopyStatus.COPYING }
+            .forEach { copy ->
+                val pending = workManager
+                    .getWorkInfosForUniqueWork(
+                        org.readaloud.app.data.download.AbsCopyWorker.workName(copy.bookKey),
+                    ).get()
+                    .filter { !it.state.isFinished }
+                if (pending.isNotEmpty() && pending.all { it.state == androidx.work.WorkInfo.State.ENQUEUED }) {
+                    org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+                        context = context,
+                        bookKey = copy.bookKey,
+                        bookId = copy.bookId,
+                        source = copy.source,
+                        title = copy.title,
+                        author = copy.author,
+                        keepLocal = false,
+                        wifiOnly = wifiOnly,
+                        replace = true,
+                    )
+                }
+            }
     }
 
     fun retryCopyFor(bookKey: String) {
-        copyJobs.value.firstOrNull { it.bookKey == bookKey }?.let(::retryCopy)
+        copyQueue.value.firstOrNull { it.copy.bookKey == bookKey }?.let { retryCopy(it.copy) }
     }
 
-    /** Retry affordance: every terminal FAILED_* status offers Retry (F4.9). */
-    fun isRetryable(status: org.readaloud.app.domain.model.CopyStatus): Boolean =
-        status == org.readaloud.app.domain.model.CopyStatus.FAILED ||
-            status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN ||
-            status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND ||
-            status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH ||
-            status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE
+
 
     fun retryCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         viewModelScope.launch {
             val wifiOnly = settingsRepository.settings.first().absWifiOnly
+            // Retry writes COPYING so the queue shows the job immediately.
+            serverCopyRepository.upsert(copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING))
             org.readaloud.app.data.download.AbsCopyWorker.enqueue(
                 context = context,
                 bookKey = copy.bookKey,

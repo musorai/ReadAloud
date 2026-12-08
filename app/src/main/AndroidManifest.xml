@@ -55,11 +55,6 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
-        <!-- Copy-to-server notification action (Phase 9) -->
-        <receiver
-            android:name=".data.download.AbsCopyCancelReceiver"
-            android:exported="false" />
-
         <!-- On-demand WorkManager initialization: ReadAloudApplication implements
              Configuration.Provider, so the auto-merged default initializer must be removed -->
         <provider

@@ -33,6 +33,8 @@ import org.readaloud.app.R
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CopyStatus
+import org.readaloud.app.domain.model.ServerCopy
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.util.catching
 import java.io.File
@@ -87,6 +89,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val chapterDao: ChapterDao,
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
+    private val serverCopyRepository: org.readaloud.app.domain.repository.ServerCopyRepository,
     @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
@@ -543,14 +546,28 @@ class ChapterDownloadWorker @AssistedInject constructor(
     /**
      * M22: the "Both" download's copy-after tail. The chain finished, so the
      * freshly downloaded device files exist; the copy uploads them directly
-     * (keepLocal). The book row supplies the title/author the copy job names,
-     * and the copy's network constraint follows the user's Wi-Fi setting.
-     * Uses REPLACE: a re-download of the same book must supersede a pending
-     * copy-after, never duplicate it.
+     * (keepLocal). The book row supplies the title/author the copy job names
+     * (a missing row is logged and surfaced as a failed copy), the copy's
+     * network constraint follows the user's Wi-Fi setting, and a COPYING row
+     * is written here so the queue shows the copy from the moment it is
+     * requested. The enqueue follows the M2 rule: REPLACE only when the
+     * existing copy work is ENQUEUED - a copy already UPLOADING is never
+     * cancelled.
      */
     private suspend fun enqueueCopyAfterDownload(context: Context, bookId: String, source: String) {
-        val book = bookDao.getById(bookId, source) ?: return
+        val book = bookDao.getById(bookId, source)
+        if (book == null) {
+            // Log/flag: the copy cannot name itself without the book row.
+            android.util.Log.w("ChapterDownloadWorker", "copy-after: book row $source/$bookId missing")
+            serverCopyRepository.upsert(
+                ServerCopy("$source:$bookId", status = CopyStatus.FAILED, bookId = bookId, source = source),
+            )
+            return
+        }
         val settings = settingsRepository.settings.first()
+        serverCopyRepository.upsert(
+            ServerCopy("$source:$bookId", status = CopyStatus.COPYING, bookId = bookId, source = source, title = book.title, author = book.author),
+        )
         AbsCopyWorker.enqueue(
             context = context,
             bookKey = "$source:$bookId",
@@ -560,7 +577,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             author = book.author,
             keepLocal = true,
             wifiOnly = settings.absWifiOnly,
-            replace = true,
+            replace = AbsCopyWorker.shouldReplace(context, "$source:$bookId"),
         )
     }
 

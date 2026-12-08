@@ -3,6 +3,7 @@ package org.readaloud.app.data.download
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
@@ -12,10 +13,10 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import android.content.pm.ServiceInfo
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.File
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.readaloud.app.R
+import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.remote.abs.AbsSessionBootstrap
 import org.readaloud.app.data.remote.abs.AbsTitleAuthorLookup
@@ -46,43 +48,52 @@ import org.readaloud.app.util.catching
  * Copies one book to the user's Audiobookshelf server (review remediation
  * plan F4.8, finding H12).
  *
- * Flow per run (all blocking IO on Dispatchers.IO):
- * - the MANDATORY pre-upload title/author lookup ([AbsClient.findItemByTitleAuthor]):
- *   Found -> COPIED with that item's id and NO upload ("already on your
- *   server"; ABS 2.38 answers a duplicate upload with 200 and APPENDS the
- *   files - F0.6); Inconclusive -> FAILED_INCONCLUSIVE, the copy refuses to
- *   upload instead of risking a duplicate; NotFound -> the upload proceeds.
- * - staging: downloaded chapters upload DIRECTLY from their device files;
- *   only non-downloaded chapters are fetched into `copy-staging/<bookKey>`
- *   (fetch failures retry, keeping the staged files). Staging SURVIVES
- *   retries and is deleted only when the run ends in a terminal state.
- * - one multipart upload; status mapping: 400 -> FAILED, 403 ->
- *   FAILED_FORBIDDEN, 404 -> FAILED_NOT_FOUND, 401 -> FAILED_AUTH (F3.6's
- *   withAuthRetry already performed the one silent re-login; a 401 that
-   * still surfaces means the session is broken), 409 or the older 500
- *   "exists" -> a title/author re-lookup, then COPIED with that itemId.
- * - akniga (D3): the book's ONE audio file uploads once, then the chapter
- *   offsets post to `POST /api/items/{id}/chapters` as `{"chapters":[...]}`;
- *   the endpoint answers 500 (and 404) until the server's scan has created
- *   the item and its media, so the post retries with a bounded in-worker
- *   backoff. When the bound is exceeded the run retries (staging kept) and
- *   the next attempt's pre-upload lookup FINDS the uploaded item, whose
- *   chapters are posted then (akniga's offsets are the D3-defined shape of
- *   an akniga server book).
+ * THE SAFETY RULE (re-check round on 37ff7b1): the app NEVER uploads unless a
+ * SUCCESSFUL lookup said NotFound and no earlier upload of this book may be
+ * in flight or pending a scan. ABS 2.38 answers a duplicate upload with 200
+ * and APPENDS the files to the existing item (F0.6), and answers ambiguously
+ * in several ways (a 500 body, an IOException after the server already read
+ * the request), so every ambiguity is handled by the SERVER-COPY ROW's
+ * [CopyStatus.UPLOAD_SENT] marker, not by sending again:
  *
- * Correctness details:
- * - long copies run with a `dataSync` foreground ([DownloadForegroundStarter]);
- *   a restricted background launch falls back to a plain worker (A11). The
- *   ForegroundInfo notification IS the copy notification - no separately
- *   posted one - and its Cancel action uses WorkManager's
- *   createCancelPendingIntent (M21).
- * - Wi-Fi-only copies wait on a `NetworkType.UNMETERED` constraint, others on
- *   `CONNECTED` (M19); the queue's "Waiting for Wi-Fi" comes from
- *   LibraryViewModel's collected settings + network flow (F4.9).
- * - retries are bounded ([MAX_RETRIES]); status-mapped failures are terminal.
- * - M22: a "Both" download chains a copy-after flag through the download
- *   worker, which enqueues THIS copy (keepLocal) once the last unit is done,
- *   so the freshly downloaded files upload.
+ * - per attempt the row's status is read first. UPLOAD_SENT or
+ *   FAILED_PENDING_SCAN means an upload of this book was already sent: the
+ *   attempt POLLS the title/author lookup for the item id (bounded,
+ *   [CopyBackoff]) and never uploads - no attempt and no user Retry can
+ *   produce a second upload.
+ * - a fresh run performs the MANDATORY pre-upload lookup: Found -> COPIED
+ *   with that item's id and NO write to the item (the app did not upload it,
+ *   so it never touches its chapters - B2); Inconclusive -> FAILED_INCONCLUSIVE
+ *   (refuse to upload); NotFound -> the row is marked UPLOAD_SENT BEFORE the
+ *   request is sent, and only then the multipart upload goes out.
+ * - an upload answer of 200, 409, 500 or an IOException mid-send is
+ *   AMBIGUOUS (the server may have created the item): poll the lookup
+ *   (bounded) -> COPIED with the item id, or FAILED_PENDING_SCAN ("on the
+ *   server, waiting for its scan") when the scan has not surfaced it yet.
+ *   A user Retry of FAILED_PENDING_SCAN turns back into a lookup poll, never
+ *   an upload. 400/403/404 are request-level rejections (nothing was
+ *   created): the mapped terminal failures. 401 surfaces only after F3.6's
+ *   one silent re-login -> FAILED_AUTH.
+ * - akniga (D3): the book's ONE audio file uploads once, and the chapter
+ *   offsets post to `POST /api/items/{id}/chapters` as `{"chapters":[...]}` -
+ *   but ONLY to an item reached through this app's UPLOAD_SENT marker (an
+ *   item the app did not upload never gets its chapters overwritten - B2).
+ *   The post retries the 500-until-scan with a bounded backoff; when the
+ *   bound is exceeded the copy ends COPIED_CHAPTERS_MISSING (the book is on
+ *   the server; the marks are missing), never a second upload.
+ * - retries are bounded ([MAX_RETRIES]); the mapped terminal failures end
+ *   the job. Staging SURVIVES retries (a staged file is reused, the fetch is
+ *   not repeated) and is deleted only in a terminal state or an app-requested
+ *   cancel; device files upload directly; all blocking IO runs on
+ *   Dispatchers.IO; only getVisibleChapters uploads (never stale rows).
+ *
+ * Long copies hold the `dataSync` foreground ([DownloadForegroundStarter])
+ * with the restricted-launch fallback (A11); the ForegroundInfo notification
+ * IS the copy notification and its Cancel action is WorkManager's
+ * createCancelPendingIntent (M21) - an app-requested cancel deletes the
+ * ServerCopy row in the worker's cleanup. The network constraint is
+ * UNMETERED when the user gated copies on Wi-Fi, else CONNECTED (M19); the
+ * queue's "Waiting for Wi-Fi" derives from the ENQUEUED work state (F4.9).
  */
 @HiltWorker
 class AbsCopyWorker @AssistedInject constructor(
@@ -91,15 +102,17 @@ class AbsCopyWorker @AssistedInject constructor(
     private val absClient: AbsClient,
     @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absSessionBootstrap: AbsSessionBootstrap,
-    private val chapterDao: org.readaloud.app.data.local.db.dao.ChapterDao,
+    private val chapterDao: ChapterDao,
+    private val bookDao: BookDao,
     private val serverCopyRepository: ServerCopyRepository,
     private val settingsRepository: SettingsRepository,
     private val foregroundStarter: DownloadForegroundStarter,
+    private val backoff: CopyBackoff,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val bookKey = inputData.getString(KEY_BOOK_KEY) ?: return@withContext failure(bookKey = null, status = CopyStatus.FAILED)
+        val bookKey = inputData.getString(KEY_BOOK_KEY) ?: return@withContext failure(null, CopyStatus.FAILED)
         val bookId = inputData.getString(KEY_BOOK_ID) ?: return@withContext failure(bookKey, CopyStatus.FAILED)
         val source = inputData.getString(KEY_SOURCE) ?: return@withContext failure(bookKey, CopyStatus.FAILED)
         val title = inputData.getString(KEY_TITLE) ?: bookId
@@ -110,129 +123,146 @@ class AbsCopyWorker @AssistedInject constructor(
         // first ABS request; no-op when the app process already did it.
         absSessionBootstrap.awaitReady()
 
-        serverCopyRepository.upsert(
-            ServerCopy(bookKey, status = CopyStatus.COPYING, bookId = bookId, source = source, title = title, author = author),
-        )
+        // The row's status decides the mode (read BEFORE any write): an
+        // earlier upload of this book may be in flight or pending a scan -
+        // the COPYING upsert below must never clobber that marker (M1).
+        val existing = serverCopyRepository.get(bookKey)
+        val uploadAlreadySent = existing?.status == CopyStatus.UPLOAD_SENT ||
+            existing?.status == CopyStatus.FAILED_PENDING_SCAN
+        if (!uploadAlreadySent) {
+            serverCopyRepository.upsert(
+                ServerCopy(bookKey, status = CopyStatus.COPYING, bookId = bookId, source = source, title = title, author = author),
+            )
+        }
 
-        // Long copies hold the dataSync foreground; a restricted background
-        // launch falls back to a plain worker (A11). The ForegroundInfo's
-        // notification IS the copy notification (M21): WorkManager posts and
-        // dismisses it with the worker, and its Cancel action cancels the
-        // work through WorkManager's own pending intent.
+        // Long copies hold the dataSync foreground (A11) with the
+        // restricted-launch fallback; the ForegroundInfo notification IS the
+        // copy notification, and its Cancel action is WorkManager's cancel
+        // pending intent for THIS work id (M21).
         foregroundStarter.start(this@AbsCopyWorker, foregroundInfo(bookKey, title))
 
         val settings = settingsRepository.settings.first()
-        // Wi-Fi gating is the work request's constraint (UNMETERED/CONNECTED,
-        // M19); the queue's "Waiting for Wi-Fi" is LibraryViewModel's
-        // collected settings + network flow (F4.9).
 
-        val stagingDir = File(applicationContext.filesDir, "copy-staging/$bookKey")
+        val stagingDir = verifiedStagingDir(bookKey)
         var terminal = false
         try {
             // Rotated CDN URLs (Knigavuhe provider design 5, review finding
             // 17): a copy may be enqueued long after the page was fetched,
-            // so the chapter URLs are refreshed before staging. Failures
-            // fall through to the existing policy (a stale fetch fails the
-            // copy visibly, never silently).
+            // so the chapter URLs are refreshed before staging. Failures fall
+            // through to the existing policy (a stale fetch fails the copy
+            // visibly, never silently).
             if (source == BookSource.KNIGAVUHE.name) {
                 catching { knigavuheBookRepository.refreshChapterUrls(bookId) }
             }
 
-            // F4.8: only the VISIBLE listing uploads - stale kept rows (the
-            // F2 re-cache marker) are never copied.
+            // F4.8: only the VISIBLE listing copies - stale kept rows (the F2
+            // re-cache marker) never stage, fetch or upload.
             val chapters = chapterDao.getVisibleChapters(bookId, source)
             if (chapters.isEmpty()) {
-                    terminal = true
-                return@withContext failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
+                terminal = true
+                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
             }
             val isAkniga = source == BookSource.AKNINGA.name
 
-            // The MANDATORY pre-upload lookup (F0.6: a duplicate upload
-            // answers 200 and appends). An akniga book's Found branch also
-            // posts the D3 chapter offsets: for akniga the offsets ARE the
-            // server book's chapters (D3), and this is what makes a retried
-            // run (whose upload already happened) finish the job.
-            val lookup = catching { absClient.findItemByTitleAuthor(settings.absLibraryId, title, author) }
+            if (uploadAlreadySent) {
+                // POLL-ONLY MODE (M1): an earlier upload of this book may be
+                // in flight or pending a scan - no attempt and no user Retry
+                // uploads again. Poll the lookup for the item id.
+                val result = awaitScannedOrPendingScan(
+                    bookKey, bookId, title, author, source, isAkniga, chapters,
+                )
+                // The poll ends in success or a terminal failure only - a
+                // reschedule never comes back from it.
+                terminal = true
+                return@withContext result
+            }
 
-            val foundId = when (val outcome = lookup.getOrNull()) {
-                is AbsTitleAuthorLookup.Found -> outcome.item.id
-                AbsTitleAuthorLookup.Inconclusive -> {
+            // The MANDATORY pre-upload lookup. A lookup that THROWS never
+            // reaches the upload (B1): retryOrFail, staging kept.
+            val lookup = catching {
+                absClient.findItemByTitleAuthor(settings.absLibraryId, title, author)
+            }
+            when (val outcome = lookup.getOrNull()) {
+                is AbsTitleAuthorLookup.Found -> {
+                    // The book is already on the server - COPIED with that
+                    // item's id and NO write to the item (B2): the app did
+                    // not upload it, so its chapters are never touched.
                     terminal = true
-                    return@withContext failure(bookKey, CopyStatus.FAILED_INCONCLUSIVE, title = title, author = author, bookId = bookId, source = source)
+                    return@withContext success(bookKey, outcome.item.id, title, author, bookId, source)
+                }
+                AbsTitleAuthorLookup.Inconclusive -> {
+                    // The lookup cannot decide (a full search window even
+                    // after one wider retry): refuse to upload.
+                    terminal = true
+                    return@withContext failure(bookKey, CopyStatus.FAILED_INCONCLUSIVE, title, author, bookId, source)
                 }
                 else -> {
-                    // NotFound proceeds; a lookup failure (offline, server
-                    // down) is transient: retry, keeping the staged files.
-                    if (lookup.isFailure && runAttemptCount >= MAX_RETRIES) {
-                        terminal = true
-                        return@withContext failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
+                    if (lookup.isFailure) {
+                        // Offline, server down, unparsable answer: the
+                        // lookup NEVER decides an upload (B1).
+                        return@withContext retryOrFail(bookKey, title, author, bookId, source)
                     }
-                    null
+                    // NotFound: the one upload path.
                 }
             }
-            if (foundId != null) {
-                if (isAkniga) {
-                    val posted = postChaptersWithBackoff(foundId, chapters)
-                    if (!posted) return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
-                }
-                terminal = true
-                return@withContext success(bookKey, foundId, title = title, author = author, bookId = bookId, source = source)
-            }
+
+            // M1: the row is marked UPLOAD_SENT BEFORE the request is sent,
+            // so every ambiguity after this point is handled by the lookup
+            // poll and no attempt or user Retry can upload twice.
+            serverCopyRepository.upsert(
+                ServerCopy(bookKey, status = CopyStatus.UPLOAD_SENT, bookId = bookId, source = source, title = title, author = author),
+            )
 
             // Stage and name the upload files. akniga (D3): the book's ONE
             // audio file uploads ONCE (every chapter shares it); other
-            // sources upload one file per visible chapter. Downloaded
-            // chapters upload DIRECTLY from their device files; a
-            // non-downloaded chapter is fetched into staging - and a staged
-            // file from a PREVIOUS attempt is reused as-is (F4.8: staging
-            // survives retries; the fetch failure does not repeat).
+            // sources upload ONE file per distinct audio URL (chapters
+            // sharing a file never upload it twice). Downloaded chapters
+            // upload DIRECTLY from their device files; a non-downloaded
+            // chapter is fetched into staging, and a staged file from a
+            // PREVIOUS attempt is reused as-is (staging survives retries).
             val files = mutableListOf<Pair<String, File>>()
+            val seenUrls = mutableSetOf<String>()
             if (isAkniga) {
                 val first = chapters.first()
                 val deviceFile = first.localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
                 val file: File
-                if (deviceFile != null && keepLocal) {
+                if (deviceFile != null) {
+                    // Device files upload directly (no staging copy).
                     file = deviceFile
                 } else {
                     stagingDir.mkdirs()
                     file = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(first.id)}.audio")
                     val stagedAlready = file.exists() && file.length() > 0
-                    if (!stagedAlready) {
-                        if (deviceFile != null) {
-                            deviceFile.copyTo(file, overwrite = true)
-                        } else if (fetchToFile(first.audioUrl, file) == null) {
-                            // Fetch failures retry; the staged files survive
-                            // for the next attempt.
-                            return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
-                        }
+                    if (!stagedAlready && fetchToFile(first.audioUrl, file) == null) {
+                        return@withContext retryOrFail(bookKey, title, author, bookId, source)
                     }
                 }
                 files.add(uploadFileName(0, title, first.audioUrl) to file)
             } else {
                 chapters.forEachIndexed { index, chapter ->
+                    if (chapter.audioUrl in seenUrls) {
+                        // Chapters sharing one audio URL upload it once.
+                        return@forEachIndexed
+                    }
+                    seenUrls.add(chapter.audioUrl)
                     val deviceFile = chapter.localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
                     val staged: File
                     if (deviceFile != null) {
-                        // Device files upload DIRECTLY (no staging copy).
                         staged = deviceFile
                     } else {
                         stagingDir.mkdirs()
                         staged = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         val stagedAlready = staged.exists() && staged.length() > 0
                         if (!stagedAlready && fetchToFile(chapter.audioUrl, staged) == null) {
-                            // Fetch failures retry; the staged files survive
-                            // for the next attempt.
-                            return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
+                            return@withContext retryOrFail(bookKey, title, author, bookId, source)
                         }
                     }
                     files.add(uploadFileName(index, chapter.title, chapter.audioUrl) to staged)
                 }
             }
-            if (files.isEmpty()) {
-                terminal = true
-                return@withContext failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
-            }
 
+            // M1: the send. EVERY answer below is handled through the
+            // UPLOAD_SENT marker (poll the lookup), never a second upload.
             val response = absClient.upload(
                 title = title,
                 author = author,
@@ -240,132 +270,152 @@ class AbsCopyWorker @AssistedInject constructor(
                 folderId = settings.absFolderId,
                 files = files,
             )
-            val itemId: String?
-            when (val code = response.code()) {
+            when (response.code()) {
                 200 -> {
-                    // A NEW item needs the server's scan before the lookup
-                    // sees it (F0.6); akniga must find it for the chapters
-                    // post. Poll the lookup with a bounded backoff.
-                    itemId = if (isAkniga) awaitScannedItem(settings.absLibraryId, title, author)
-                    else null
-                    if (isAkniga && itemId == null) {
-                        // The scan lagged past the bound: retry (staging
-                        // kept); the next attempt's lookup finds the item and
-                        // posts the chapters.
-                        response.body()?.close()
-                        return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
-                    }
-                    if (isAkniga) {
-                        val posted = postChaptersWithBackoff(itemId!!, chapters)
-                        if (!posted) {
-                            response.body()?.close()
-                            return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
-                        }
-                    } else {
-                        response.body()?.close()
-                    }
+                    val result = awaitScannedOrPendingScan(
+                        bookKey, bookId, title, author, source, isAkniga, chapters,
+                    )
+                    // The poll ends in success or a terminal failure only - a
+                    // reschedule never comes back from it.
                     terminal = true
-                    return@withContext success(bookKey, itemId, title = title, author = author, bookId = bookId, source = source)
+                    return@withContext result
                 }
                 400 -> {
+                    // A request-level rejection: nothing was created.
                     response.body()?.close()
                     terminal = true
-                    return@withContext failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
+                    failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
                 }
                 403 -> {
                     response.body()?.close()
                     terminal = true
-                    return@withContext failure(bookKey, CopyStatus.FAILED_FORBIDDEN, title = title, author = author, bookId = bookId, source = source)
+                    failure(bookKey, CopyStatus.FAILED_FORBIDDEN, title, author, bookId, source)
                 }
                 404 -> {
                     response.body()?.close()
                     terminal = true
-                    return@withContext failure(bookKey, CopyStatus.FAILED_NOT_FOUND, title = title, author = author, bookId = bookId, source = source)
+                    failure(bookKey, CopyStatus.FAILED_NOT_FOUND, title, author, bookId, source)
                 }
                 401 -> {
                     // F3.6's withAuthRetry already performed the one silent
                     // re-login; a surfaced 401 is a broken session.
                     response.body()?.close()
                     terminal = true
-                    return@withContext failure(bookKey, CopyStatus.FAILED_AUTH, title = title, author = author, bookId = bookId, source = source)
-                }
-                // 409 (newer servers) or the older 500 "directory exists":
-                // the item is on the server - look it up, then COPIED.
-                409, 500 -> {
-                    response.body()?.close()
-                    val lookedUp = catching {
-                        absClient.findItemByTitleAuthor(settings.absLibraryId, title, author)
-                    }.getOrNull()
-                    itemId = (lookedUp as? AbsTitleAuthorLookup.Found)?.item?.id
-                    if (itemId == null && runAttemptCount < MAX_RETRIES) {
-                        // The scan has not surfaced the item yet: retry.
-                        return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
-                    }
-                    terminal = true
-                    return@withContext if (itemId != null) {
-                        success(bookKey, itemId, title = title, author = author, bookId = bookId, source = source)
-                    } else {
-                        failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
-                    }
+                    failure(bookKey, CopyStatus.FAILED_AUTH, title, author, bookId, source)
                 }
                 else -> {
+                    // 409 or any 5xx: AMBIGUOUS - the server may have created
+                    // the item even though the answer is an error (M1: the
+                    // 2.38 "exists" 500 is not an "exists" verdict).
                     response.body()?.close()
-                    return@withContext retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
+                    val result = awaitScannedOrPendingScan(
+                        bookKey, bookId, title, author, source, isAkniga, chapters,
+                    )
+                    // The poll ends in success or a terminal failure only - a
+                    // reschedule never comes back from it.
+                    terminal = true
+                    return@withContext result
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: IOException) {
-            retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
+            retryOrFail(bookKey, title, author, bookId, source)
         } catch (e: Exception) {
-            retryOrFail(bookKey, title = title, author = author, bookId = bookId, source = source)
+            retryOrFail(bookKey, title, author, bookId, source)
         } finally {
-            // Staging SURVIVES a retry (the next attempt reuses the staged
-            // files) and is deleted only in a terminal state; a stopped
-            // worker's staging is garbage and goes too. Cleanup outside the
-            // cancellable path so a cancelled worker cannot delete files
-            // still in flight.
+            // Staging SURVIVES retries (a staged file is reused) and is
+            // deleted only in a terminal state or an APP-REQUESTED cancel
+            // (M3): a constraint loss, the Android 15 dataSync timeout,
+            // preemption or REPLACE all reschedule, so the staging stays for
+            // the rescheduled attempt. The row cleanup for an app-requested
+            // cancel happens here too (M6).
             withContext(NonCancellable) {
-                if (terminal || isStopped) {
-                    stagingDir.deleteRecursively()
+                // getStopReason() is API 31+: below that Android does not
+                // report stop reasons at all, so no app-cancel cleanup can be
+                // detected (the M3 reschedule cases must still keep the row).
+                val appCancelled = android.os.Build.VERSION.SDK_INT >= 31 &&
+                    stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+                if (terminal || appCancelled) {
+                    catching { verifiedStagingDir(bookKey).deleteRecursively() }
+                }
+                if (appCancelled) {
+                    catching { serverCopyRepository.delete(bookKey) }
                 }
             }
         }
     }
 
     /**
-     * Polls the title/author lookup until the server's scan surfaces the
-     * freshly uploaded item, with a bounded backoff. Null when the bound is
-     * exceeded (the caller retries - staging survives).
+     * The ambiguous-upload closer (M1): the row is UPLOAD_SENT, so the item
+     * may exist pending its scan. Poll the title/author lookup (bounded) -
+     * never upload again. Found: COPIED with the item id (akniga posts its
+     * D3 offsets first - the item was reached through this app's marker).
+     * The bound exceeded: FAILED_PENDING_SCAN, which a user Retry turns back
+     * into a lookup poll.
      */
-    private suspend fun awaitScannedItem(libraryId: String, title: String, author: String): String? {
-        repeat(SCAN_POLL_ATTEMPTS) { attempt ->
-            if (isStopped) return null
-            delay(SCAN_POLL_BASE_MS shl attempt)
-            val outcome = catching { absClient.findItemByTitleAuthor(libraryId, title, author) }
-                .getOrNull()
-            if (outcome is AbsTitleAuthorLookup.Found) return outcome.item.id
-            // Inconclusive/NotFound: the scan has not caught up; try again.
+    private suspend fun awaitScannedOrPendingScan(
+        bookKey: String,
+        bookId: String,
+        title: String,
+        author: String,
+        source: String,
+        isAkniga: Boolean,
+        chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>,
+    ): Result {
+        val settings = settingsRepository.settings.first()
+        repeat(backoff.scanAttempts) { attempt ->
+            if (isStopped) return pendingScan(bookKey, title, author, bookId, source)
+            delay(backoff.scanBaseMs shl attempt)
+            val outcome = catching {
+                absClient.findItemByTitleAuthor(settings.absLibraryId, title, author)
+            }.getOrNull()
+            if (outcome is AbsTitleAuthorLookup.Found) {
+                val itemId = outcome.item.id
+                if (isAkniga) {
+                    val posted = postChaptersWithBackoff(itemId, chapters, bookId)
+                    if (!posted) {
+                        // D3 fallback: the book IS on the server; the chapter
+                        // marks are missing. COPIED-family, never a second
+                        // upload.
+                        return chaptersMissing(bookKey, itemId, title, author, bookId, source)
+                    }
+                }
+                return success(bookKey, itemId, title, author, bookId, source)
+            }
+            // NotFound/Inconclusive/failure: the scan has not caught up (or
+            // the answer was unparsable); the bounded poll continues.
         }
-        return null
+        return pendingScan(bookKey, title, author, bookId, source)
     }
 
     /**
-     * Posts the akniga chapter offsets (D3). The endpoint answers 500 while
-     * the item's media scan is still running and 404 while the item itself
-     * has not surfaced, so both retry with a bounded backoff; a definitive
-     * answer (200 or any other code) ends the loop.
+     * Posts the akniga chapter offsets (D3) to an item THIS app uploaded.
+     * The endpoint answers 500 while the item's media scan is still running
+     * and 404 while the item has not surfaced: both retry with a bounded
+     * backoff. ANY other code stops the loop (the caller falls back to the
+     * chapters-missing state). The LAST chapter's end falls back to the
+     * book's duration when the chapter's own is unknown.
      */
-    private suspend fun postChaptersWithBackoff(itemId: String, chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>): Boolean {
+    private suspend fun postChaptersWithBackoff(
+        itemId: String,
+        chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>,
+        bookId: String,
+    ): Boolean {
+        val bookDuration = bookDao.getById(bookId, chapters.firstOrNull()?.bookSource ?: "")?.durationMs
         val body = chapters.map { chapter ->
+            val startSec = chapter.startOffsetMs / 1000.0
+            val duration = chapter.durationMs
+                ?: (if (chapter.position == chapters.last().position) bookDuration else null)
+            val endSec = (chapter.startOffsetMs + (duration ?: 0L)) / 1000.0
             AbsChapterUpload(
                 index = chapter.position - 1,
-                start = chapter.startOffsetMs / 1000.0,
-                end = (chapter.startOffsetMs + (chapter.durationMs ?: 0L)) / 1000.0,
+                start = startSec,
+                end = endSec,
                 title = chapter.title,
             )
         }
-        repeat(CHAPTERS_POST_ATTEMPTS) { attempt ->
+        repeat(backoff.chaptersAttempts) { attempt ->
             if (isStopped) return false
             val response = absClient.postChapters(itemId, body)
             when (response.code()) {
@@ -374,21 +424,19 @@ class AbsCopyWorker @AssistedInject constructor(
                     return true
                 }
                 500, 404 -> response.body()?.close()
-                else -> response.body()?.close()
+                else -> {
+                    // Any other code stops the loop (the D3 fallback applies).
+                    response.body()?.close()
+                    return false
+                }
             }
-            if (attempt < CHAPTERS_POST_ATTEMPTS - 1) {
-                delay(CHAPTERS_POST_BASE_MS shl attempt)
+            if (attempt < backoff.chaptersAttempts - 1) {
+                delay(backoff.chaptersBaseMs shl attempt)
             }
         }
         return false
     }
 
-    /**
-     * The upload part name: `NNN - <sanitized title>.<ext>` (F4.8). NNN is
-     * the chapter's 1-based position; the title keeps every character except
-     * the file-name-hostile ones ([AbsUrls.sanitizeFileNamePart]); the
-     * extension comes from the file's own name, defaulting to `mp3`.
-     */
     /**
      * The upload part name: `NNN - <sanitized title>.<ext>` (F4.8). NNN is the
      * chapter's 1-based position; the title keeps every character except the
@@ -403,14 +451,64 @@ class AbsCopyWorker @AssistedInject constructor(
         return "$number - $safeTitle.$extension"
     }
 
+    /**
+     * The staging directory for [bookKey]: the raw book key (scraped or
+     * server ids) is sanitized to ONE file-name part (M5) and the resulting
+     * directory's canonical path is checked to stay under `copy-staging`
+     * BEFORE any write or delete - a crafted key can never escape the root.
+     */
+    private fun verifiedStagingDir(bookKey: String): File {
+        val root = File(applicationContext.filesDir, "copy-staging")
+        val dir = File(root, AbsUrls.sanitizeFileNamePart(bookKey))
+        val rootPath = root.canonicalFile.toPath()
+        val dirPath = dir.canonicalFile.toPath()
+        if (!dirPath.startsWith(rootPath)) {
+            throw IllegalStateException("copy staging escaped its root: $dirPath")
+        }
+        return dir
+    }
+
+    /**
+     * Fetches [audioUrl] into [target] through a `.part` file (M4): the
+     * response must be successful, non-HTML, and its Content-Length (when
+     * present) must match the received bytes; the `.part` is renamed onto the
+     * target only then and deleted on any failure, so a truncated file or a
+     * captive-portal page is never staged.
+     */
     private suspend fun fetchToFile(audioUrl: String, target: File): File? =
         catching {
-            okHttpClient.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->
-                if (!response.isSuccessful) return null
-                target.outputStream().use { out ->
-                    response.body!!.byteStream().use { it.copyTo(out) }
+            val part = File(target.parentFile, target.name + ".part")
+            try {
+                okHttpClient.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->
+                    if (!response.isSuccessful) return null
+                    val contentType = response.header("Content-Type")
+                    if (contentType?.contains("text/html", ignoreCase = true) == true) {
+                        // A captive portal (or error) page is not audio.
+                        return null
+                    }
+                    val expected = response.body?.contentLength() ?: -1L
+                    var written = 0L
+                    response.body!!.byteStream().use { input ->
+                        part.outputStream().use { out ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                out.write(buffer, 0, read)
+                                written += read
+                            }
+                        }
+                    }
+                    if (expected >= 0 && written != expected) {
+                        // Truncated body: the .part is deleted below.
+                        return null
+                    }
+                    if (target.exists()) target.delete()
+                    if (!part.renameTo(target)) return null
+                    target
                 }
-                target
+            } finally {
+                part.delete()
             }
         }.getOrNull()
 
@@ -467,6 +565,55 @@ class AbsCopyWorker @AssistedInject constructor(
         return Result.success()
     }
 
+    /** D3 fallback: the book is on the server but the akniga marks are missing. */
+    private suspend fun chaptersMissing(
+        bookKey: String,
+        itemId: String,
+        title: String = "",
+        author: String = "",
+        bookId: String = "",
+        source: String = "",
+    ): Result {
+        bookKey.let {
+            serverCopyRepository.upsert(
+                ServerCopy(
+                    it,
+                    itemId = itemId,
+                    status = CopyStatus.COPIED_CHAPTERS_MISSING,
+                    copiedAt = System.currentTimeMillis(),
+                    bookId = bookId,
+                    source = source,
+                    title = title,
+                    author = author,
+                ),
+            )
+        }
+        return Result.success()
+    }
+
+    /** "On the server, waiting for its scan" (M1): retryable, never re-uploads. */
+    private suspend fun pendingScan(
+        bookKey: String?,
+        title: String = "",
+        author: String = "",
+        bookId: String = "",
+        source: String = "",
+    ): Result {
+        bookKey?.let {
+            serverCopyRepository.upsert(
+                ServerCopy(
+                    it,
+                    status = CopyStatus.FAILED_PENDING_SCAN,
+                    bookId = bookId,
+                    source = source,
+                    title = title,
+                    author = author,
+                ),
+            )
+        }
+        return Result.failure()
+    }
+
     private suspend fun failure(
         bookKey: String?,
         status: CopyStatus,
@@ -490,6 +637,7 @@ class AbsCopyWorker @AssistedInject constructor(
         return Result.failure()
     }
 
+    /** Bounded retries: the WorkManager backoff carries the next attempt. */
     private suspend fun retryOrFail(
         bookKey: String?,
         title: String = "",
@@ -500,8 +648,9 @@ class AbsCopyWorker @AssistedInject constructor(
         if (runAttemptCount < MAX_RETRIES) {
             Result.retry()
         } else {
-            failure(bookKey, CopyStatus.FAILED, title = title, author = author, bookId = bookId, source = source)
+            failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
         }
+
     companion object {
         const val CHANNEL_ID = "abs_copy"
         const val NOTIFICATION_ID_BASE = 4210
@@ -514,21 +663,24 @@ class AbsCopyWorker @AssistedInject constructor(
         const val KEY_KEEP_LOCAL = "keep_local"
         private const val MAX_RETRIES = 3
 
-        /** The bounded backoff for the D3 chapters post (500 until the scan). */
-        private const val CHAPTERS_POST_ATTEMPTS = 5
-        private const val CHAPTERS_POST_BASE_MS = 2_000L
+        /** Root tag of every copy work item: the queue's work-state view (F4.9). */
+        const val COPY_TAG_ROOT = "copy"
 
-        /** The bounded backoff for the post-upload scan poll. */
-        private const val SCAN_POLL_ATTEMPTS = 5
-        private const val SCAN_POLL_BASE_MS = 1_000L
+        /** Per-book tag prefix ("copy:<bookKey>") of every copy work item. */
+        const val COPY_BOOK_TAG_PREFIX = "copy:"
 
         fun workName(bookKey: String) = "abs-copy:$bookKey"
 
+        /** The copy's network constraint: Wi-Fi-only copies wait for UNMETERED (M19). */
+        fun requiredNetworkType(wifiOnly: Boolean): NetworkType =
+            if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+
         /**
          * Enqueues one copy job. M19: the constraint is UNMETERED when the
-         * user gated copies on Wi-Fi, else CONNECTED - WorkManager waits for
-         * the network, and the queue's "Waiting for Wi-Fi" (F4.9) reflects
-         * the unmet constraint.
+         * user gated copies on Wi-Fi, else CONNECTED. [replace] is for the
+         * M8 re-enqueue on a Wi-Fi setting change (only ENQUEUED copies are
+         * replaced, never a running upload) and the M22 re-download (the
+         * same rule, from the download chain).
          */
         fun enqueue(
             context: Context,
@@ -541,7 +693,6 @@ class AbsCopyWorker @AssistedInject constructor(
             wifiOnly: Boolean,
             replace: Boolean = false,
         ) {
-            val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
             val request = OneTimeWorkRequestBuilder<AbsCopyWorker>()
                 .setInputData(
                     workDataOf(
@@ -554,9 +705,11 @@ class AbsCopyWorker @AssistedInject constructor(
                     ),
                 )
                 .setConstraints(
-                    Constraints.Builder().setRequiredNetworkType(networkType).build(),
+                    Constraints.Builder().setRequiredNetworkType(requiredNetworkType(wifiOnly)).build(),
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(COPY_TAG_ROOT)
+                .addTag(COPY_BOOK_TAG_PREFIX + bookKey)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(
@@ -564,6 +717,14 @@ class AbsCopyWorker @AssistedInject constructor(
                     if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                     request,
                 )
+        }
+
+        /** REPLACE only when the existing copy work is ENQUEUED (M2: never a running upload). */
+        fun shouldReplace(context: Context, bookKey: String): Boolean {
+            val pending = WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork(workName(bookKey)).get()
+                .filter { !it.state.isFinished }
+            return pending.isNotEmpty() && pending.all { it.state == WorkInfo.State.ENQUEUED }
         }
 
         fun cancel(context: Context, bookKey: String) {

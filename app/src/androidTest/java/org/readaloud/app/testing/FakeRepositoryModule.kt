@@ -66,9 +66,9 @@ object FakeRepositoryModule {
             FakeHolder.settingsRepository,
             object : NetworkMonitor {
                 override val isOnline: Flow<Boolean> = flowOf(true)
-                override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
+                override val isOnWifiFlow: kotlinx.coroutines.flow.Flow<Boolean> = FakeHolder.wifiOn
                 override fun isCurrentlyOnline(): Boolean = true
-                override fun isOnWifi(): Boolean = true
+                override fun isOnWifi(): Boolean = FakeHolder.wifiOn.value
             },
             FakeHolder.playbackRepository,
         )
@@ -226,9 +226,9 @@ object FakeRepositoryModule {
     @Singleton
     fun provideNetworkMonitor(): NetworkMonitor = object : NetworkMonitor {
         override val isOnline: Flow<Boolean> = flowOf(true)
-        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
+        override val isOnWifiFlow: kotlinx.coroutines.flow.Flow<Boolean> = FakeHolder.wifiOn
         override fun isCurrentlyOnline(): Boolean = true
-        override fun isOnWifi(): Boolean = true
+        override fun isOnWifi(): Boolean = FakeHolder.wifiOn.value
     }
 }
 
@@ -352,6 +352,18 @@ object FakeHolder {
      */
     val settingsDataStore = InMemoryPreferencesDataStore()
 
+    /**
+     * The live Wi-Fi state of the fake NetworkMonitor (F4.9): the copy
+     * queue's "Waiting for Wi-Fi" tests flip this.
+     */
+    val wifiOn = kotlinx.coroutines.flow.MutableStateFlow(true)
+
+    /**
+     * Every ForegroundInfo the workers asked for (the fake foreground starter
+     * captures them - F4.11 "ForegroundInfo set"). Cleared in [reset].
+     */
+    val foregroundInfos = mutableListOf<androidx.work.ForegroundInfo>()
+
     /** The ONE secrets store (ABS password + token), pinned and emptied likewise. */
     val secretsDataStore = InMemoryPreferencesDataStore()
 
@@ -400,6 +412,8 @@ object FakeHolder {
         kotlinx.coroutines.runBlocking {
             updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
             settingsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+        wifiOn.value = true
+        foregroundInfos.clear()
             secretsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
             // ABS session: forget the restore outcome of the previous test so
             // the next test's fresh stores are migrated/restored again.

@@ -26,10 +26,18 @@ import org.readaloud.app.di.DownloadModule
 @Module
 object FakeDownloadModule {
 
+    /**
+     * The restricted-launch fallback AND the ForegroundInfo capture (F4.11:
+     * "ForegroundInfo set"): every info the workers ask for lands here, so a
+     * test can assert the copy worker's dataSync notification exists.
+     */
     @Provides
     @Singleton
     fun provideForegroundStarter(): DownloadForegroundStarter =
         object : DownloadForegroundStarter {
-            override suspend fun start(worker: CoroutineWorker, info: ForegroundInfo): Boolean = false
+            override suspend fun start(worker: CoroutineWorker, info: ForegroundInfo): Boolean {
+                FakeHolder.foregroundInfos.add(info)
+                return false
+            }
         }
 }

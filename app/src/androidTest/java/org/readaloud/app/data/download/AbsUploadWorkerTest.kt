@@ -1,21 +1,21 @@
 package org.readaloud.app.data.download
 
 import android.content.Context
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
-import androidx.datastore.preferences.core.stringPreferencesKey
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,16 +37,23 @@ import org.readaloud.app.testing.WorkManagerTestRule
 import java.io.File
 
 /**
- * The F4.8 copy-worker contract (review remediation plan, finding H12): the
- * MANDATORY pre-upload title/author lookup (Found copies without uploading,
- * Inconclusive refuses, NotFound uploads), the status mapping (400/403/404,
- * 401-after-one-re-login, 409 -> lookup -> COPIED with itemId), bounded
- * retries with staging kept ACROSS retries and deleted only in a terminal
- * state, the akniga single upload + the D3 chapters post with the
- * 500-until-scan backoff, and the visible-listing upload rule. MockWebServer
- * plays the ABS server; the F0.3 WorkManager test rule drives the real worker
- * through Hilt with the graph's AbsClient (whose base URL is the seeded
- * `abs_url` of the pinned settings DataStore).
+ * The F4.8 copy-worker contract (review remediation plan, finding H12, plus
+ * the re-check round's safety rule: the app NEVER uploads unless a SUCCESSFUL
+ * lookup said NotFound and no earlier upload of this book may be in flight or
+ * pending a scan). Covered here: the MANDATORY pre-upload lookup (Found
+ * copies with that itemId and NO upload, Inconclusive refuses, NotFound is
+ * the only upload path, and a lookup that THROWS never uploads - B1), the
+ * UPLOAD_SENT marker (written before the request; every ambiguity - a 200
+ * scan poll, a 409/500, an IOException - polls the lookup and NEVER uploads
+ * again; the bounded poll ends FAILED_PENDING_SCAN, whose user Retry polls
+ * only), the status mapping (400/403/404; 401 after the one re-login), the
+ * akniga single upload + the D3 chapters post (500-until-scan backoff; a
+ * plain lookup Found on an existing item posts NOTHING - B2), staging
+ * survival across retries and its terminal deletion, the visible-listing
+ * upload rule, the ForegroundInfo, and the UNMETERED/CONNECTED constraint.
+ * MockWebServer plays the ABS server; the F0.3 WorkManager test rule drives
+ * the real worker through Hilt with the graph's AbsClient (base URL = the
+ * seeded `abs_url` of the pinned settings DataStore).
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -64,6 +71,9 @@ class AbsUploadWorkerTest {
     @Inject
     lateinit var secretStore: SecureSecretStore
 
+    @Inject
+    lateinit var copyBackoff: CopyBackoff
+
     private lateinit var server: MockWebServer
     private lateinit var workManager: WorkManager
 
@@ -80,10 +90,21 @@ class AbsUploadWorkerTest {
     private val title = "Copy Book"
     private val author = "Copy Author"
 
+    /** Upload bodies captured by the scan-poll test's dispatcher. */
+    private val dispatcherUploadBodies = mutableListOf<String>()
+
+    private fun okioBuffer(bytes: ByteArray) = okio.Buffer().write(bytes)
+
     @Before
     fun setUp() {
         hiltRule.inject()
         FakeHolder.reset()
+        // Injectable backoff: the bounded scan/chapters loops run with
+        // test-sized delays (no real-time waits).
+        copyBackoff.scanAttempts = 3
+        copyBackoff.scanBaseMs = 1L
+        copyBackoff.chaptersAttempts = 3
+        copyBackoff.chaptersBaseMs = 1L
         server = MockWebServer()
         server.start()
         workManager = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
@@ -106,8 +127,7 @@ class AbsUploadWorkerTest {
             // DataStore (the key names are the stored format).
             FakeHolder.settingsDataStore.updateData {
                 it.toMutablePreferences().apply {
-                    this[stringPreferencesKey("abs_url")] =
-                        server.url("/").toString()
+                    this[stringPreferencesKey("abs_url")] = server.url("/").toString()
                 }
             }
         }
@@ -166,12 +186,6 @@ class AbsUploadWorkerTest {
             keepLocal = false,
             wifiOnly = false,
         )
-        // M19: the CONNECTED constraint is satisfied by the test driver.
-        WorkManagerTestInitHelper.getTestDriver(context)?.let { driver ->
-            workManager.getWorkInfosForUniqueWork(AbsCopyWorker.workName(copyKey)).get()
-                .filter { !it.state.isFinished }
-                .forEach { driver.setAllConstraintsMet(it.id) }
-        }
     }
 
     /** Satisfies the CONNECTED constraint (M19) for the copy's pending work. */
@@ -186,15 +200,13 @@ class AbsUploadWorkerTest {
     private fun awaitCopyFinished(uniqueName: String = AbsCopyWorker.workName(copyKey)): WorkInfo.State {
         val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
         while (true) {
-            val info = workManager
-                .getWorkInfosForUniqueWork(uniqueName).get()
-                .firstOrNull()
+            val info = workManager.getWorkInfosForUniqueWork(uniqueName).get().firstOrNull()
             if (info != null) meetCopyConstraints(uniqueName)
             if (info != null && info.state.isFinished) return info.state
             if (android.os.SystemClock.elapsedRealtime() > deadline) {
                 throw AssertionError("the copy never finished; last ${info?.state}")
             }
-            Thread.sleep(20)
+            android.os.SystemClock.sleep(20)
         }
     }
 
@@ -215,54 +227,49 @@ class AbsUploadWorkerTest {
 
     /**
      * A dispatcher carrying the standard ABS surfaces. The search answers
-     * `hits` non-matching items in the FIRST window (limit=100) and `wideHits`
-     * in the wider one (limit=1000), so Inconclusive can be driven exactly.
+     * `firstHits` non-matching items in the FIRST window (limit=100) and
+     * `wideHits` in the wider one (limit=1000), so Inconclusive can be driven
+     * exactly. The upload answers [uploadStatus].
      */
     private inner class CopyDispatcher(
         private val uploadStatus: Int = 200,
         private val searchItemId: String? = null,
         private val firstHits: Int = 0,
         private val wideHits: Int = 0,
-        private val chaptersStatuses: List<Int> = emptyList(),
     ) : Dispatcher() {
         var uploadRequests = 0
         var loginRequests = 0
-        var searchRequests = 0
+        var audioRequests = 0
         val uploadBodies = mutableListOf<String>()
         val chapterRequests = mutableListOf<String>()
-        var audioRequests = 0
 
-        override fun dispatch(request: RecordedRequest): MockResponse = when {
-            request.path!!.startsWith("/login") -> {
-                loginRequests++
-                MockResponse().setResponseCode(200).setBody(loginJson())
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            return when {
+                request.path!!.startsWith("/login") -> {
+                    loginRequests++
+                    MockResponse().setResponseCode(200).setBody(loginJson())
+                }
+                request.path!!.contains("/search?q=") -> {
+                    val wide = request.path!!.contains("limit=1000")
+                    val hits = if (wide) wideHits else firstHits
+                    MockResponse().setResponseCode(200).setBody(searchJson(searchItemId, hits))
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    uploadBodies.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(uploadStatus).setBody("OK")
+                }
+                request.path!!.contains("/chapters") -> {
+                    chapterRequests.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(200).setBody("""{"success":true,"updated":true}""")
+                }
+                request.path!!.startsWith("/audio/") -> {
+                    audioRequests++
+                    MockResponse().setResponseCode(200).setBody(Buffer().write(ByteArray(16) { 7 }))
+                }
+                else -> MockResponse().setResponseCode(404)
             }
-            request.path!!.contains("/search?q=") -> {
-                searchRequests++
-                val wide = request.path!!.contains("limit=1000")
-                val hits = if (wide) wideHits else firstHits
-                val body = searchJson(searchItemId, hits)
-                android.util.Log.w("AbsCopyDbg", "search path=" + request.path + " body=" + body.take(160))
-                MockResponse().setResponseCode(200).setBody(body)
-            }
-            request.path!!.startsWith("/api/upload") -> {
-                uploadRequests++
-                uploadBodies.add(request.body?.readUtf8().orEmpty())
-                MockResponse().setResponseCode(uploadStatus).setBody("OK")
-            }
-            request.path!!.contains("/chapters") -> {
-                chapterRequests.add(request.body?.readUtf8().orEmpty())
-                val status = chaptersStatuses.getOrElse(chapterRequests.size - 1) { 200 }
-                MockResponse().setResponseCode(status).setBody("""{"success":true,"updated":true}""")
-            }
-            request.path!!.startsWith("/audio/") -> {
-                audioRequests++
-                MockResponse().setResponseCode(200).setBody(ByteArray(16) { 7 }.let(::okioBuffer))
-            }
-            else -> MockResponse().setResponseCode(404)
         }
-
-        private fun okioBuffer(bytes: ByteArray) = okio.Buffer().write(bytes)
     }
 
     // --- The MANDATORY pre-upload lookup (F0.6 duplicate-append) ---
@@ -301,16 +308,208 @@ class AbsUploadWorkerTest {
         assertEquals("no upload either way", 0, dispatcher.uploadRequests)
     }
 
+    // --- B1: a lookup that THROWS never reaches the upload; the bounded cap ---
+
     @Test
-    fun preUploadLookupNotFoundUploads() {
-        val dispatcher = CopyDispatcher(searchItemId = null)
+    fun uploadAlways500EndsPendingScanAndNeverReuploads() {
+        // M1: a 500 upload answer is AMBIGUOUS (the server may have created
+        // the item): the row went UPLOAD_SENT before the send, so the bounded
+        // lookup poll runs and ends FAILED_PENDING_SCAN - and a user Retry
+        // polls ONLY (no second upload).
+        val dispatcher = CopyDispatcher(uploadStatus = 500)
         server.dispatcher = dispatcher
         seedDownloadedChapter("c1", 1)
 
         enqueueCopy()
+        assertEquals("the ambiguous 500 ends FAILED_PENDING_SCAN", WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("exactly one upload", 1, dispatcher.uploadRequests)
+        assertFalse("the terminal state deletes the staging", stagingDir().exists())
+
+        // The user Retry: a poll-only attempt - the upload count never moves.
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("the retry ONLY polls", 1, dispatcher.uploadRequests)
+    }
+
+    @Test
+    fun lookupFailureNeverUploadsAndTheRetryCapEndsTheJob() {
+        // B1: the SEARCH answers 500 on every attempt, so the pre-upload
+        // lookup THROWS - and a failed lookup NEVER reaches the upload
+        // (nothing is fetched either: the lookup precedes staging). The
+        // bounded retry cap ends the job.
+        var searchRequests = 0
+        var uploadRequests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") -> {
+                    searchRequests++
+                    MockResponse().setResponseCode(500)
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedRemoteChapter("c1", 1)
+
+        enqueueCopy()
+        assertEquals("the retry cap ends the job as FAILED", WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("a failed lookup NEVER uploads", 0, uploadRequests)
+        assertFalse("the terminal failure deletes the staging", stagingDir().exists())
+    }
+    @Test
+    fun stagingSurvivesRetriesAndIsDeletedInATerminalState() {
+        // The staging file is fetched ONCE (M4: written to .part, validated,
+        // renamed); the upload 500 is AMBIGUOUS (M1) -> the bounded scan poll
+        // ends FAILED_PENDING_SCAN (terminal, staging deleted) - and a user
+        // Retry runs a POLL-ONLY attempt: the audio is never re-fetched and
+        // the upload never re-sent.
+        var uploads = 0
+        var audioFetches = 0
+        val uploadBodies = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                request.path!!.startsWith("/audio/") -> {
+                    audioFetches++
+                    MockResponse().setResponseCode(200).setBody(okioBuffer(ByteArray(16) { 7 }))
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    uploadBodies.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(500)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedRemoteChapter("c1", 1)
+
+        enqueueCopy()
+        assertEquals("the ambiguous 500 ends FAILED_PENDING_SCAN", WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("the staging file was fetched once", 1, audioFetches)
+        assertEquals("one upload", 1, uploads)
+        assertTrue("the staged body carried audio", uploadBodies.single().contains(".mp3"))
+        assertFalse("the terminal state deletes the staging", stagingDir().exists())
+
+        // The user Retry: poll-only - no re-fetch, no re-upload.
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("the poll-only retry never re-fetches", 1, audioFetches)
+        assertEquals("the poll-only retry never re-uploads", 1, uploads)
+    }
+
+
+    // --- M1: the UPLOAD_SENT marker and the bounded scan poll ---
+
+    @Test
+    fun preUploadLookupNotFoundUploadsThenScanSurfacesItem() {
+        // M1: after EVERY 200 the worker polls the lookup for the item id
+        // (never COPIED with a null id). NotFound before the upload; the
+        // server's scan surfaces the item for the post-upload poll.
+        var uploads = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(if (uploads == 0) null else "scanned-item"))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedDownloadedChapter("c1", 1)
+
+        enqueueCopy()
         assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished())
-        assertEquals(1, dispatcher.uploadRequests)
-        assertEquals(CopyStatus.COPIED, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals(1, uploads)
+        val copy = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals(CopyStatus.COPIED, copy.status)
+        assertEquals("the scan-poll names the item", "scanned-item", copy.itemId)
+    }
+
+    @Test
+    fun scanPollBoundExceededEndsPendingScanAndRetryOnlyPolls() {
+        // M1: the upload goes out ONCE (UPLOAD_SENT written before the
+        // request); the scan never surfaces the item, so the bounded poll
+        // ends FAILED_PENDING_SCAN; a user Retry runs a poll-only attempt
+        // that uploads NOTHING and re-ends FAILED_PENDING_SCAN.
+        var uploads = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    dispatcherUploadBodies.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedDownloadedChapter("c1", 1)
+
+        enqueueCopy()
+        assertEquals("the scan-poll bound ends FAILED_PENDING_SCAN", WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("exactly one upload for the whole book", 1, uploads)
+        assertEquals("the scanned body went out once", 1, dispatcherUploadBodies.size)
+
+        // The user Retry: a poll-only attempt (the row is UPLOAD_SENT /
+        // FAILED_PENDING_SCAN) - never a second upload.
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals("the retry ONLY polls: still one upload", 1, uploads)
+        assertEquals("no second scanned body", 1, dispatcherUploadBodies.size)
+    }
+
+    @Test
+    fun uploadSentThenIOExceptionNeverUploadsTwice() {
+        // M1: an IOException after the server already read the body is
+        // AMBIGUOUS: UPLOAD_SENT is already written, so the worker polls the
+        // lookup (NotFound persistently) instead of sending again.
+        var uploadAttempts = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                request.path!!.startsWith("/audio/") ->
+                    MockResponse().setResponseCode(200).setBody(ByteArray(16) { 7 }.let(::okioBuffer))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadAttempts++
+                    // The server received the whole body and the connection
+                    // died before any answer: ambiguous (M1).
+                    MockResponse()
+                        .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        seedRemoteChapter("c1", 1)
+
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        val attemptsAfterFirstRun = uploadAttempts
+
+        // The user Retry: a poll-only attempt - the upload count never moves.
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
+        assertEquals(
+            "the ambiguous IOException never re-uploads",
+            attemptsAfterFirstRun,
+            uploadAttempts,
+        )
     }
 
     // --- Status mapping ---
@@ -383,61 +582,7 @@ class AbsUploadWorkerTest {
         assertEquals("the 409 lookup names the existing item", "item7", copy.itemId)
     }
 
-    // --- Retries, staging, and the bounded cap ---
-
-    @Test
-    fun stagingSurvivesRetriesAndIsDeletedInATerminalState() {
-        // Upload 500 (exists, but the scan never surfaces the item) on the
-        // first attempt, 200 on the second: the retry REUSES the staged file
-        // (the audio is fetched exactly once) and the terminal success
-        // deletes the staging.
-        var uploads = 0
-        val dispatcher = CopyDispatcher()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.contains("/search?q=") ->
-                    MockResponse().setResponseCode(200).setBody(searchJson(null))
-                request.path!!.startsWith("/api/upload") -> {
-                    uploads++
-                    MockResponse().setResponseCode(if (uploads == 1) 500 else 200).setBody("OK")
-                }
-                request.path!!.startsWith("/audio/") -> {
-                    // The staged file from attempt 1 is reused: exactly one
-                    // fetch across BOTH attempts proves the survival.
-                    dispatcher.audioRequests++
-                    MockResponse().setResponseCode(200).setBody(okio.Buffer().write(ByteArray(16) { 7 }))
-                }
-                else -> MockResponse().setResponseCode(404)
-            }
-        }
-        seedRemoteChapter("c1", 1)
-
-        enqueueCopy()
-        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished())
-        assertEquals("the retry reused the staged file: one fetch for two attempts", 1, dispatcher.audioRequests)
-        assertEquals(2, uploads)
-        assertFalse("the terminal state deletes the staging", stagingDir().exists())
-        assertEquals(CopyStatus.COPIED, FakeHolder.serverCopyRepository.copies.value.single().status)
-    }
-
-    @Test
-    fun theRetryCapEndsTheJob() {
-        val dispatcher = CopyDispatcher(uploadStatus = 500)
-        server.dispatcher = dispatcher
-        seedRemoteChapter("c1", 1)
-
-        enqueueCopy()
-        assertEquals("the retry cap ends the job as FAILED", WorkInfo.State.FAILED, awaitCopyFinished())
-        assertEquals(CopyStatus.FAILED, FakeHolder.serverCopyRepository.copies.value.single().status)
-        assertEquals(
-            "bounded: the initial attempt plus MAX_RETRIES retries",
-            4,
-            dispatcher.uploadRequests,
-        )
-        assertFalse("the terminal failure deletes the staging", stagingDir().exists())
-    }
-
-    // --- akniga: one upload + the D3 chapters post ---
+    // --- akniga (D3) ---
 
     @Test
     fun aknigaUploadsSingleFileThenPostsChaptersWithBackoff() {
@@ -471,8 +616,6 @@ class AbsUploadWorkerTest {
         }
         var uploads = 0
         val chaptersBodies = mutableListOf<String>()
-        val audioRequests = { count: Int -> count }
-        var audioCount = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path!!.contains("/search?q=") ->
@@ -508,21 +651,16 @@ class AbsUploadWorkerTest {
             keepLocal = false,
             wifiOnly = false,
         )
-        val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
-        while (true) {
-            val info = workManager
-                .getWorkInfosForUniqueWork(AbsCopyWorker.workName(copyKeyAkniga)).get()
-                .firstOrNull()
-            if (info != null && info.state.isFinished) {
-                assertEquals(WorkInfo.State.SUCCEEDED, info.state)
-                break
-            }
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+        var aknigaState: WorkInfo.State? = null
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val infos = workManager.getWorkInfosForUniqueWork(AbsCopyWorker.workName(copyKeyAkniga)).get()
             meetCopyConstraints(AbsCopyWorker.workName(copyKeyAkniga))
-            if (android.os.SystemClock.elapsedRealtime() > deadline) {
-                throw AssertionError("the akniga copy never finished; last ${info?.state}")
-            }
+            aknigaState = infos.firstOrNull()?.state
+            if (aknigaState?.isFinished == true) break
             Thread.sleep(20)
         }
+        assertEquals(WorkInfo.State.SUCCEEDED, aknigaState)
 
         assertEquals("akniga uploads its single file ONCE", 1, uploads)
         assertEquals("the chapters post retried the 500 and succeeded", 2, chaptersBodies.size)
@@ -540,9 +678,68 @@ class AbsUploadWorkerTest {
     }
 
     @Test
-    fun onlyVisibleChaptersUpload() {
-        val dispatcher = CopyDispatcher(searchItemId = null)
+    fun aknigaFoundOnAnExistingItemNeverWritesToIt() {
+        // B2: a plain lookup match on an EXISTING akniga book means COPIED
+        // with that itemId and NO write - no upload, no chapters post.
+        val akniga = BookSource.AKNINGA.name
+        runBlocking {
+            database.bookDao().cacheMetadata(
+                BookEntity(
+                    id = bookId, source = akniga, title = title, author = author,
+                    genre = null, description = null, coverUrl = null, durationMs = null,
+                ),
+            )
+            database.chapterDao().cacheChapters(
+                bookId, akniga,
+                listOf(
+                    ChapterEntity(
+                        id = "cb-ch0", bookId = bookId, bookSource = akniga, position = 1,
+                        title = "Part One", audioUrl = server.url("/audio/akniga.mp3").toString(),
+                        durationMs = 60_000L, startOffsetMs = 0L,
+                    ),
+                ),
+            )
+        }
+        val dispatcher = CopyDispatcher(searchItemId = "existing-item")
         server.dispatcher = dispatcher
+
+        AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = "$akniga:$bookId",
+            bookId = bookId,
+            source = akniga,
+            title = title,
+            author = author,
+            keepLocal = false,
+            wifiOnly = false,
+        )
+        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished(AbsCopyWorker.workName("$akniga:$bookId")))
+        val copy = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals(CopyStatus.COPIED, copy.status)
+        assertEquals("existing-item", copy.itemId)
+        assertEquals("no upload", 0, dispatcher.uploadRequests)
+        assertTrue("no chapters post: the app did not upload this item", dispatcher.chapterRequests.isEmpty())
+    }
+
+    // --- The visible listing, the ForegroundInfo, and the constraint ---
+
+    @Test
+    fun onlyVisibleChaptersUpload() {
+        // NotFound before the upload; the scan surfaces the item after it.
+        var uploads = 0
+        val uploadBodies = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") ->
+                    MockResponse().setResponseCode(200).setBody(searchJson(if (uploads == 0) null else "scanned-item"))
+                request.path!!.startsWith("/api/upload") -> {
+                    uploads++
+                    uploadBodies.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
         // BOTH rows cached in ONE re-cache, both downloaded, and only c9
         // marked stale (the F2 re-cache marker for a left-the-listing id):
         // the visible listing is [c1] and the stale row's file never uploads.
@@ -575,9 +772,38 @@ class AbsUploadWorkerTest {
         enqueueCopy()
         assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished())
 
-        assertEquals(1, dispatcher.uploadBodies.size)
-        val body = dispatcher.uploadBodies.single()
+        assertEquals(1, uploads)
+        val body = uploadBodies.single()
         assertTrue("the visible chapter uploads", body.contains("001 - Chapter 1.mp3"))
         assertFalse("the stale kept row never uploads", body.contains("c9"))
+    }
+
+    @Test
+    fun foregroundInfoIsRequestedForTheCopy() {
+        val dispatcher = CopyDispatcher(searchItemId = "item9")
+        server.dispatcher = dispatcher
+        seedDownloadedChapter("c1", 1)
+        enqueueCopy()
+        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished())
+        assertTrue(
+            "the copy asked for its dataSync foreground notification",
+            FakeHolder.foregroundInfos.any { info ->
+                info.foregroundServiceType == android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            },
+        )
+    }
+
+    @Test
+    fun theCopyConstraintFollowsTheWifiSetting() {
+        assertEquals(
+            "Wi-Fi-only copies wait for UNMETERED (M19)",
+            androidx.work.NetworkType.UNMETERED,
+            AbsCopyWorker.requiredNetworkType(wifiOnly = true),
+        )
+        assertEquals(
+            "other copies need plain CONNECTED",
+            androidx.work.NetworkType.CONNECTED,
+            AbsCopyWorker.requiredNetworkType(wifiOnly = false),
+        )
     }
 }

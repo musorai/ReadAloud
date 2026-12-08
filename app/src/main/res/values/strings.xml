@@ -184,6 +184,8 @@
     <string name="abs_failed_not_found">The server has no such library or folder</string>
     <string name="abs_failed_auth">Session expired - connect again</string>
     <string name="abs_failed_inconclusive">Cannot check whether the book is already on the server - copy not started</string>
+    <string name="abs_failed_pending_scan">On your server, waiting for its scan</string>
+    <string name="abs_copied_chapters_missing">On your server (chapter marks missing)</string>
     <string name="abs_copy_channel">Server copies</string>
     <string name="abs_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="library_copy_jobs">Copy jobs</string>
