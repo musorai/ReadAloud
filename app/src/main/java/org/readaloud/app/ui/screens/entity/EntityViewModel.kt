@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +15,7 @@ import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 data class EntityUiState(
@@ -51,12 +51,14 @@ class EntityViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+    // F7.10 (M38): Navigation decoded the route arguments once; no second
+    // decode (it corrupted "+" to space and threw on a trailing "%").
     val kind: EntityPageKind =
         EntityPageKind.fromStored(savedStateHandle["kind"]) ?: EntityPageKind.AUTHOR
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.ABS_SERVER)
-    val id: String = decode(savedStateHandle["entityId"])
-    val name: String = decode(savedStateHandle["entityName"])
+    val id: String = savedStateHandle.get<String>("entityId").orEmpty()
+    val name: String = savedStateHandle.get<String>("entityName").orEmpty()
 
     private val target = EntityRefTarget(kind, source, id, name)
 
@@ -122,7 +124,4 @@ class EntityViewModel @Inject constructor(
                 )
             }
             .sortedWith(compareByDescending<SeriesEntry> { it.count }.thenBy { it.name })
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

@@ -1,0 +1,121 @@
+package org.readaloud.app.ui.screens.search
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import org.readaloud.app.domain.model.SourceStatus
+import org.readaloud.app.R
+
+/**
+ * Federated coverage banner (design 5.3/7.3): a scoped-to-disabled query is
+ * explained with a manage-sources action; partial results say how many
+ * sources were searched and which were unavailable, with retry; a genre the
+ * sources cannot filter carries an honest coverage note. Empty never
+ * masquerades as complete.
+ */
+@Composable
+internal fun FederatedBanner(
+    state: SearchUiState,
+    onRetry: () -> Unit,
+    onManageSources: () -> Unit,
+) {
+    if (state.scopeNote != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.discover_scope_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(SearchTags.SCOPE_NOTE),
+            )
+            TextButton(
+                onClick = onManageSources,
+                modifier = Modifier.testTag(SearchTags.MANAGE_SOURCES),
+            ) {
+                Text(stringResource(R.string.discover_manage_sources))
+            }
+        }
+        return
+    }
+    val failures = state.outcomes.filter {
+        it.status == SourceStatus.FAILED ||
+            it.status == SourceStatus.TIMED_OUT ||
+            it.status == SourceStatus.OFFLINE
+    }
+    val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
+    if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
+        !state.resultsCached
+    ) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        if (genreCoverage) {
+            Text(
+                text = stringResource(R.string.discover_genre_coverage),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(SearchTags.COVERAGE_NOTE),
+            )
+        }
+        if (state.localFacetCoverage) {
+            Text(
+                text = stringResource(R.string.discover_local_coverage),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.local"),
+            )
+        }
+        if (state.resultsCached) {
+            // Offline honesty (design 7.4): cached results are marked, never
+            // labelled confirmed live.
+            Text(
+                text = stringResource(R.string.discover_cached_results),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(SearchTags.CACHE_NOTE),
+            )
+        }
+        if (failures.isNotEmpty()) {
+            val labels = failures.map { stringResource(sourceLabelRes(it.source)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(
+                        R.string.discover_partial,
+                        state.outcomes.count { it.status == SourceStatus.OK },
+                        state.outcomes.size,
+                        labels.joinToString(", "),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(SearchTags.PARTIAL_BANNER),
+                )
+                TextButton(
+                    onClick = onRetry,
+                    modifier = Modifier.testTag(SearchTags.PARTIAL_RETRY),
+                ) {
+                    Text(stringResource(R.string.search_retry))
+                }
+            }
+        }
+    }
+}
