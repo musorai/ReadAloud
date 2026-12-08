@@ -293,9 +293,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
             SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
         // Review remediation M13: the per-source timeout is raised for
-        // Knigavuhe, whose page includes candidate validation (its budget is
-        // shared across the query's genres, not multiplied per genre).
-        val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
+        // Knigavuhe (candidate validation with ONE shared budget) and for
+        // LibriVox, whose API has been observed at 13s+ per request - the
+        // default 8s turned the whole source into "unavailable" on every
+        // search (0.4.0 user report).
+        val timeout = when (source) {
+            BookSource.KNIGAVUHE -> KNIGAVUHE_TIMEOUT_MS
+            BookSource.LIBRIVOX -> LIBRIVOX_TIMEOUT_MS
+            else -> SOURCE_TIMEOUT_MS
+        }
         // F7.2 (review round 3, major 5): the source's own cursor from the
         // caller-carried map. "" = exhausted (skipped without a request);
         // an ABSENT source starts at its page 0 - on a load-more that means
@@ -326,10 +332,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     // F5 review fix 11: offline is its own outcome.
                     is org.readaloud.app.domain.model.OfflineException ->
                         failed(SourceStatus.OFFLINE, "offline")
-                    else -> failed(SourceStatus.FAILED, t.message ?: "Search failed")
+                    else -> failed(SourceStatus.FAILED, "unavailable")
                 }
             },
-        ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
+        ) ?: failed(SourceStatus.TIMED_OUT, "did not respond in time")
         // F7.2: compute the STATELESS continuation the caller carries forward.
         // A FAILED/TIMED_OUT/RATE_LIMITED source gets NO continuation: its
         // next load-more starts at its page 0 again (m4).
@@ -506,6 +512,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
         /** Review remediation M13: Knigavuhe's page includes candidate
          *  validation with ONE budget shared across the query's genres. */
         const val KNIGAVUHE_TIMEOUT_MS = 15_000L
+
+        /** Review: LibriVox answers in 13s+ regularly; 8s made the source
+         *  report "unavailable" on every search. */
+        const val LIBRIVOX_TIMEOUT_MS = 15_000L
 
         /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L

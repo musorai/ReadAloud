@@ -118,6 +118,23 @@ class LibriVoxBookRepositoryTest {
             networkMonitor = monitor,
             json = json,
             settingsRepository = settings,
+            authorEnrichmentBudgetMs = 12_000L,
+        )
+    }
+
+    /** Production wiring with an injectable author-enrichment budget. */
+    private fun makeRepository(api: LibriVoxApi, authorBudgetMs: Long): LibriVoxBookRepository {
+        val json = Json { ignoreUnknownKeys = true }
+        return LibriVoxBookRepository(
+            api = api,
+            bookDao = FakeBookDao(),
+            chapterDao = FakeChapterDao(),
+            bookCache = FakeBookCache(FakeBookDao(), FakeChapterDao()),
+            searchCacheDao = cacheDao,
+            networkMonitor = monitor,
+            json = json,
+            settingsRepository = settings,
+            authorEnrichmentBudgetMs = authorBudgetMs,
         )
     }
 
@@ -268,5 +285,60 @@ class LibriVoxBookRepositoryTest {
         assertTrue(cached.fromCache)
         assertEquals(listOf("first-1"), cached.books.map { it.id })
         assertEquals(listOf("first-1", "first-2"), cached.windowIds)
+
+    }
+
+    // --- Review: a slow author query degrades the page to PARTIAL ---
+
+    @Test
+    fun aSlowAuthorQueryDropsTheEnrichmentAndMarksThePagePartial() {
+        // The title query answers at once; the author query stalls FAR beyond
+        // the 1s test budget: the enrichment is dropped and the page is
+        // marked PARTIAL - the whole repository stays inside the federation's
+        // per-source timeout instead of being reported "unavailable".
+        val slowServer = MockWebServer()
+        slowServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.requestUrl!!.queryParameter("title") != null ->
+                        MockResponse().setBody(twoBooks("first"))
+                            .setHeader("Content-Type", "application/json")
+                    else -> MockResponse().setBodyDelay(3, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody("""{"books":[]}""")
+                }
+            }
+        }
+        slowServer.start()
+        try {
+            val json = Json { ignoreUnknownKeys = true }
+            val api = Retrofit.Builder()
+                .baseUrl(slowServer.url("/"))
+                .client(OkHttpClient())
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(LibriVoxApi::class.java)
+            val slowRepo = makeRepository(api, authorBudgetMs = 1_000L)
+            kotlinx.coroutines.runBlocking {
+                val page = slowRepo.search(
+                    SearchQuery(query = "copperfield", source = BookSource.LIBRIVOX, pageSize = 2),
+                )
+                assertTrue("the dropped enrichment is reported", page.partial)
+                assertTrue(page.fullPage)
+            }
+        } finally {
+            try {
+                slowServer.shutdown()
+            } catch (_: java.io.IOException) {
+                // the stalled response's queue can outlive the shutdown budget
+            }
+        }
+    }
+
+    @Test
+    fun anAuthorQueryThatLandsKeepsThePageComplete() = runTest {
+        // Both queries answer quickly: the page is complete, not partial.
+        val page = search()
+        assertFalse(page.partial)
+        assertEquals(2, page.books.size)
     }
 }

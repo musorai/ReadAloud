@@ -20,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -643,6 +644,47 @@ class SearchViewModelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
         assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
+    }
+
+    @Test
+    fun aTimedOutOutcomeCarriesTheTimeoutWording() = runTest {
+        // Review: a TIMED_OUT source surfaces the "did not respond in time"
+        // wording (sourceOutcomeNoteRes), never the "unavailable" one - and
+        // the outcome itself rides the uiState to the screen.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.TIMED_OUT,
+                        "did not respond in time",
+                    ),
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("slow source")
+        testScheduler.advanceUntilIdle()
+        val outcome = viewModel.uiState.value.outcomes.firstOrNull {
+            it.status == org.readaloud.app.domain.model.SourceStatus.TIMED_OUT
+        }
+        assertTrue("the TIMED_OUT outcome reaches the ui state", outcome != null)
+        assertEquals(
+            "did not respond in time",
+            outcome!!.detail,
+        )
+        assertEquals(
+            "the note wording for TIMED_OUT is the timeout string",
+            R.string.source_timed_out_note,
+            sourceOutcomeNoteRes(org.readaloud.app.domain.model.SourceStatus.TIMED_OUT),
+        )
+        assertEquals(
+            "the wording for everything else is the unavailable string",
+            R.string.source_unavailable_note,
+            sourceOutcomeNoteRes(org.readaloud.app.domain.model.SourceStatus.FAILED),
+        )
     }
 
     // --- H16/F7.11: a cancelled search never writes Error ---

@@ -3,6 +3,7 @@ package org.readaloud.app.data.repository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,12 +56,17 @@ class DiscoveryFederationTest {
         private val searchCallIndex = mutableMapOf<BookSource, Int>()
         /** Review round 2, major 5: scripted per-source pages consumed in call order. */
         var searchScript: Map<BookSource, List<org.readaloud.app.domain.model.SourcePage>> = emptyMap()
+        /** Review: sources whose search suspends forever (drives TIMED_OUT). */
+        var hangSources: Set<BookSource> = emptySet()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             if (query.source in rateLimitedSources) {
                 throw org.readaloud.app.data.remote.RateLimitException(retryAfterSeconds = 12)
+            }
+            if (query.source in hangSources) {
+                awaitCancellation()
             }
             val script = searchScript[query.source]
             if (script != null) {
@@ -418,6 +424,32 @@ class DiscoveryFederationTest {
             .groupBy({ it.source }, { it.page })
         assertEquals(setOf(0, 5), pagesBySource[BookSource.KNIGAVUHE]?.toSet())
         assertEquals(setOf(0, 1), pagesBySource[BookSource.LIBRIVOX]?.toSet())
+    }
+
+    @Test
+    fun aSlowSourceIsReportedAsTimedOutWithTheTimeoutWording() = runTest {
+        // Review round: a source whose page does not land within ITS budget
+        // (LibriVox: 15s, raised from 8s) is TIMED_OUT with the
+        // "did not respond in time" wording - not a generic failure.
+        val (discovery, books) = newRepo()
+        books.hangSources = setOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA, BookSource.KNIGAVUHE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val timedOut = results.outcomes.filter { it.status == SourceStatus.TIMED_OUT }
+        assertTrue("the slow sources time out", timedOut.isNotEmpty())
+        assertTrue(
+            "the wording distinguishes a timeout",
+            timedOut.all { it.detail == "did not respond in time" },
+        )
+    }
+
+    @Test
+    fun aFailingSourceIsReportedAsUnavailable() = runTest {
+        val (discovery, books) = newRepo()
+        books.throwOnSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val failed = results.outcomes.filter { it.status == SourceStatus.FAILED }
+        assertTrue(failed.isNotEmpty())
+        assertEquals("unavailable", failed.first().detail)
     }
 
     @Test

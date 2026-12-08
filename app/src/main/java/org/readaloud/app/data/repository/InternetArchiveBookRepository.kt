@@ -118,13 +118,26 @@ class InternetArchiveBookRepository internal constructor(
         val term = query.query.trim().ifEmpty { null }
         val baseSort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList()
         return when (query.audioType) {
-            IaAudioType.ALL -> {
-                val (docs, numFound) = fetchDocsResult(
-                    InternetArchiveQuery.build(collections, term, langClause),
-                    query.page, query.pageSize, baseSort,
-                )
-                pageFrom(docs, numFound, query)
-            }
+            // F8-review user report: with a term, "All audio" orders TAGGED
+            // audiobook items first and everything else after - the exact
+            // tagged/rest split and pagination of AUDIOBOOKS (the split is an
+            // exact set difference, so no item repeats and none is lost at
+            // the boundary). Plain IA relevance put single-chapter uploads,
+            // foreign editions and news clips above the real LibriVox
+            // audiobooks on the first screen.
+            IaAudioType.ALL ->
+                if (term != null) {
+                    searchAudiobooksFirst(collections, term, langClause, query.page, query.pageSize)
+                } else {
+                    // Browse (no term) keeps publicdate desc: the feed IS a
+                    // recency feed - tagged-first would reorder "recent"
+                    // into audiobook-first and change its meaning.
+                    val (docs, numFound) = fetchDocsResult(
+                        InternetArchiveQuery.build(collections, term, langClause),
+                        query.page, query.pageSize, baseSort,
+                    )
+                    pageFrom(docs, numFound, query)
+                }
 
             IaAudioType.PODCASTS -> {
                 val (docs, numFound) = fetchDocsResult(

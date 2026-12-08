@@ -91,25 +91,25 @@ class InternetArchiveBookRepositoryTest {
                 if (failTaggedCount && rows == 1 && q.contains("subject:(audiobooks")) {
                     return MockResponse().setResponseCode(500)
                 }
+                // The indices as the fixture defines them: slices by
+                // (1-based page, rows) so ANY page size reads the same
+                // underlying index consistently.
+                val tagged = listOf("t1", "t2", "t3")
+                val rest = listOf("r1", "r2", "r3", "r4", "r5")
                 val body = when {
                     // The tagged-count probe (rows=1): an empty docs array; the
                     // common envelope below carries numFound.
                     rows == 1 && q.contains("subject:(audiobooks") -> docs()
 
                     // The tagged index pages (1-based).
-                    q.contains("subject:(audiobooks") -> when (page) {
-                        1 -> docs("t1", "t2")
-                        2 -> docs("t3")
-                        else -> docs()
-                    }
+                    q.contains("subject:(audiobooks") ->
+                        tagged.drop((page - 1) * rows).take(rows)
+                            .joinToString(",", prefix = "[", postfix = "]") { doc(it) }
 
                     // The rest index pages (1-based).
-                    else -> when (page) {
-                        1 -> docs("r1", "r2")
-                        2 -> docs("r3", "r4")
-                        3 -> docs("r5")
-                        else -> docs()
-                    }
+                    else ->
+                        rest.drop((page - 1) * rows).take(rows)
+                            .joinToString(",", prefix = "[", postfix = "]") { doc(it) }
                 }
                 val numFound = if (q.contains("subject:(audiobooks")) 3 else 5
                 return MockResponse()
@@ -152,6 +152,56 @@ class InternetArchiveBookRepositoryTest {
         query = "", source = BookSource.INTERNET_ARCHIVE,
         audioType = IaAudioType.AUDIOBOOKS, page = page, pageSize = 2,
     )
+
+    /** Review: "All audio" WITH a term ranks tagged audiobooks first. */
+    private fun allAudioWithTerm(page: Int) = SearchQuery(
+        query = "copperfield", source = BookSource.INTERNET_ARCHIVE,
+        audioType = IaAudioType.ALL, page = page, pageSize = 3,
+    )
+
+    @Test
+    fun allAudioWithTermPutsTaggedAudiobooksBeforeRest() = runTest {
+        // Review: plain IA relevance put a single-chapter upload, a foreign
+        // edition and a news clip above the real LibriVox audiobooks. With a
+        // term, ALL reuses the tagged/rest split: tagged items (librivoxaudio
+        // collection) come first, the rest (everything else) after.
+        val page = repository.search(allAudioWithTerm(0))
+        assertEquals(listOf("t1", "t2", "t3"), page.books.map { it.id })
+        // The tagged index holds exactly this page's worth: the index ends.
+        assertFalse(page.fullPage)
+        assertNull(page.nextCursor)
+    }
+
+    @Test
+    fun allAudioPageSpanningTheTaggedRestBoundaryHasNoDuplicatesOrGaps() = runTest {
+        // pageSize 3, tagged index t1..t3, rest r1..r5:
+        // page 0 = [t1, t2, t3]; page 1 = [r1, r2, r3] - the boundary is
+        // seamless: no item repeats, none is lost.
+        val page0 = repository.search(allAudioWithTerm(0))
+        val page1 = repository.search(allAudioWithTerm(1))
+        val page0Ids = page0.books.map { it.id }
+        val page1Ids = page1.books.map { it.id }
+        assertEquals(listOf("t1", "t2", "t3"), page0Ids)
+        assertEquals(listOf("r1", "r2", "r3"), page1Ids)
+        assertEquals("no duplicates across the boundary", 6, (page0Ids + page1Ids).distinct().size)
+    }
+
+    @Test
+    fun podcastsRankingIsUnchanged() = runTest {
+        // PODCASTS keeps its subject-clause query and single-fetch shape:
+        // one advancedsearch (rows = pageSize), no tagged/rest machinery.
+        repository.search(
+            SearchQuery(
+                query = "", source = BookSource.INTERNET_ARCHIVE,
+                audioType = IaAudioType.PODCASTS, page = 0, pageSize = 2,
+            ),
+        )
+        assertTrue(
+            "the podcast clause rides the query",
+            rawQueries.single().contains("podcast"),
+        )
+        assertEquals(setOf(2), rowsSeen)
+    }
 
     @Test
     fun offlineIsAnErrorNeverAnEmptyPage() = runTest {
@@ -225,11 +275,11 @@ class InternetArchiveBookRepositoryTest {
         // Major 2: publicdate drives addedAt (F6.7) and F8.4's updates scan -
         // without it in fl[] advancedsearch never returns the field.
         repository.search(SearchQuery(query = "verne", source = BookSource.INTERNET_ARCHIVE))
-        val raw = rawQueries.single()
+        assertTrue("fl[] captured on every call", rawQueries.isNotEmpty())
         for (field in listOf("identifier", "title", "creator", "language", "year", "publicdate")) {
             assertTrue(
-                "fl[] carried $field in $raw",
-                raw.contains("fl%5B%5D=$field"),
+                "fl[] carried $field in ${rawQueries.first()}",
+                rawQueries.all { it.contains("fl%5B%5D=$field") },
             )
         }
     }

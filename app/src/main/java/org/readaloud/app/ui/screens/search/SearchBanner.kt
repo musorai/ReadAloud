@@ -127,6 +127,22 @@ internal fun FederatedBanner(
             )
         }
         if (failures.isNotEmpty()) {
+            // Review: the note distinguishes a TIMEOUT (the source did not
+            // respond in time) from a FAILURE (the source is unavailable) -
+            // LibriVox's slow API read as "unavailable" before.
+            failures.forEach { failure ->
+                Text(
+                    text = stringResource(
+                        sourceOutcomeNoteRes(failure.status),
+                        stringResource(sourceLabelRes(failure.source)),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(
+                        "${SearchTags.COVERAGE_NOTE}.outcome.${failure.source.name}",
+                    ),
+                )
+            }
             val labels = failures.map { stringResource(sourceLabelRes(it.source)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -151,4 +167,10 @@ internal fun FederatedBanner(
             }
         }
     }
+}
+
+/** Review: the per-source outcome wording - timeout vs unavailable. */
+internal fun sourceOutcomeNoteRes(status: SourceStatus): Int = when (status) {
+    SourceStatus.TIMED_OUT -> R.string.source_timed_out_note
+    else -> R.string.source_unavailable_note
 }
