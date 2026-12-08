@@ -113,7 +113,10 @@ fun BookDetailScreen(
                 state.fallbackUrl?.let { url ->
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            // F7.1/0.2: the last raw runCatching converted -
+                            // a failed browser open degrades, cancellation is
+                            // not possible in a click handler anyway.
+                            org.readaloud.app.util.catching {
                                 context.startActivity(
                                     android.content.Intent(
                                         android.content.Intent.ACTION_VIEW,

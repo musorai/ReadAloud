@@ -26,6 +26,7 @@ class BookRepositoryRouterTest {
 
     private class FakeNetworkMonitor(var online: Boolean) : NetworkMonitor {
         override val isOnline = flowOf(online)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = online
         override fun isOnWifi(): Boolean = true
     }

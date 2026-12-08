@@ -171,7 +171,7 @@
     <string name="detail_dest_device">Save to device</string>
     <string name="detail_dest_device_sub">Keep a local copy for offline listening.</string>
     <string name="detail_dest_server">Copy to server</string>
-    <string name="detail_dest_server_sub">Upload the book and remove the local copy; playback streams from your server.</string>
+    <string name="detail_dest_server_sub">Upload the book to your server (network needed); playback streams from it and the local copy stays.</string>
     <string name="detail_dest_both">Both</string>
     <string name="detail_dest_both_sub">Keep a copy on this device and upload a copy to the server.</string>
     <string name="detail_remember_choice">Remember this choice</string>
@@ -180,6 +180,11 @@
     <string name="abs_copy_cancel">Cancel</string>
     <string name="abs_copied">On your server</string>
     <string name="abs_failed">Copy failed</string>
+    <string name="abs_failed_forbidden">The server refused the copy</string>
+    <string name="abs_failed_not_found">The server has no such library or folder</string>
+    <string name="abs_failed_auth">Session expired - connect again</string>
+    <string name="abs_failed_inconclusive">Cannot check whether the book is already on the server - copy not started</string>
+    <string name="abs_copy_channel">Server copies</string>
     <string name="abs_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="library_copy_jobs">Copy jobs</string>
     <string name="library_retry">Retry</string>

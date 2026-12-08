@@ -30,7 +30,9 @@ import org.junit.runner.RunWith
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
+import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CopyStatus
 import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
@@ -940,5 +942,90 @@ class DownloadRepositoryImplTest {
         val stats = repository.getCacheStats().first()
         assertEquals("the storage total sums DISTINCT paths", 40L, stats.usedBytes)
         assertEquals(2, stats.bookCount)
+    }
+    // --- M22: "Both" chains the copy after the last downloaded unit ---
+
+    @Test
+    fun aBothDownloadEnqueuesTheCopyAfterItsLastUnit() = runBlocking {
+        // The book row (downloadBook inserts chapter rows with an FK to it).
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = bookId, source = source.name, title = "Book", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(
+                absUrl = server.url("/").toString(),
+                absLibraryId = "lib1",
+                absFolderId = "folder1",
+                absWifiOnly = false,
+            )
+        // The graph's AbsClient reads its base from the pinned settings
+        // DataStore (the settings REPOSITORY fake does not feed it).
+        FakeHolder.settingsDataStore.updateData {
+            it.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")] =
+                    server.url("/").toString()
+            }
+        }
+        // The copy server: NotFound lookup, then the upload 200.
+        server.enqueue(MockResponse().setResponseCode(200).setBody(copySearchJson(null)))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("OK"))
+        server.enqueue(bytesResponse(ByteArray(10) { 1 }))
+        server.enqueue(bytesResponse(ByteArray(10) { 2 }))
+
+        repository.downloadBook(
+            bookId, source,
+            listOf(
+                ChapterEntity(
+                    id = "c1", bookId = bookId, bookSource = source.name, position = 1,
+                    title = "Chapter One", audioUrl = server.url("/audio/c1.mp3").toString(), durationMs = 1000L,
+                ),
+                ChapterEntity(
+                    id = "c2", bookId = bookId, bookSource = source.name, position = 2,
+                    title = "Chapter Two", audioUrl = server.url("/audio/c2.mp3").toString(), durationMs = 1000L,
+                ),
+            ).map { it.toDomain() },
+            copyAfter = true,
+        )
+
+        // Both download units run (constraints met by the driver), then the
+        // copy-after tail enqueues the copy work, which uploads the freshly
+        // downloaded files.
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
+        var copied = false
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val driver = WorkManagerTestInitHelper.getTestDriver(context)
+            workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            workManager.getWorkInfosForUniqueWork(AbsCopyWorker.workName("$source:$bookId")).get()
+                .filter { !it.state.isFinished }
+                .forEach { driver?.setAllConstraintsMet(it.id) }
+            val copy = FakeHolder.serverCopyRepository.copies.value.firstOrNull()
+            if (copy != null && copy.status == CopyStatus.COPIED) {
+                copied = true
+                break
+            }
+            delay(20)
+        }
+        assertTrue("the Both download's copy completed after the last unit", copied)
+        assertTrue(
+            "both chapters downloaded before the copy",
+            database.chapterDao().getChapters(bookId, source.name).all { it.isDownloaded },
+        )
+        val copy = FakeHolder.serverCopyRepository.copies.value.single()
+        assertEquals(bookId, copy.bookId)
+    }
+    /** The search answer for the copy's pre-upload lookup (no matching item). */
+    private fun copySearchJson(itemId: String?): String {
+        val parts = buildList {
+            itemId?.let {
+                add("""{"libraryItem":{"id":"$it","media":{"metadata":{"title":"Book","authorName":"Author"}}}}""")
+            }
+        }
+        return """{"book":[${parts.joinToString(",")}]}"""
     }
 }

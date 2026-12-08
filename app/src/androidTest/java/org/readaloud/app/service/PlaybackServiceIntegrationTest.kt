@@ -1518,6 +1518,7 @@ class PlaybackServiceIntegrationTest {
     /** NetworkMonitor with a mutable online flag (offline-phase tests). */
     private class ControllableNetworkMonitor(var online: Boolean) : NetworkMonitor {
         override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = online
         override fun isOnWifi(): Boolean = true
     }

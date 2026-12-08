@@ -21,6 +21,7 @@ import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -84,6 +85,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val chapterDao: ChapterDao,
+    private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
@@ -115,6 +118,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val source = inputData.getString(KEY_SOURCE) ?: return@withContext failure(null, chain = false, message = "no source")
         val unitKey = inputData.getString(KEY_UNIT_KEY) ?: return@withContext failure(null, chain = false, message = "no unit key")
         val chain = inputData.getBoolean(KEY_CHAIN, false)
+        val copyAfter = inputData.getBoolean(KEY_COPY_AFTER, false)
         if (isStopped) return@withContext Result.success()
 
         // F3.1 (H10): a worker can run in a process where no UI ever restored
@@ -161,7 +165,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (allDone) {
             return@withContext bookLock.withLock {
                 downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-                chainNext(bookId, source, unit.key, chain)
+                chainNext(bookId, source, unit.key, chain, copyAfter)
             }
         }
 
@@ -189,7 +193,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                     if (isStopped) return@withLock Result.success()
                     chapterDao.markUnitDownloaded(unitRows.map { it.id }, recovery.absolutePath, System.currentTimeMillis())
                     downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-                    chainNext(bookId, source, unit.key, chain)
+                    chainNext(bookId, source, unit.key, chain, copyAfter)
                 }
             }
         }
@@ -220,7 +224,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             reportProgress(1, 1, unit.key)
             chapterDao.markUnitDownloaded(unitRows.map { it.id }, final.absolutePath, System.currentTimeMillis())
             downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-            chainNext(bookId, source, unit.key, chain)
+            chainNext(bookId, source, unit.key, chain, copyAfter)
         }
     }
 
@@ -512,6 +516,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         source: String,
         completedUnitKey: String,
         chain: Boolean,
+        copyAfter: Boolean,
     ): Result {
         if (!chain || isStopped) return Result.success()
         chapterDao.reattachStaleDownloadLinks(bookId, source)
@@ -524,10 +529,39 @@ class ChapterDownloadWorker @AssistedInject constructor(
             val next = units[index]
             val nextRows = next.chapters.mapNotNull { rowById[it.id] }
             if (nextRows.isNotEmpty() && nextRows.all { it.isDownloaded }) continue
-            enqueueUnit(applicationContext, bookId, source, next.key, chain = true).await()
+            enqueueUnit(applicationContext, bookId, source, next.key, chain = true, copyAfter = copyAfter).await()
             return Result.success()
         }
+        // The chain has no more units: a "Both" download (M22) ends here by
+        // enqueueing the copy, which uploads the freshly downloaded files.
+        if (copyAfter && !isStopped) {
+            enqueueCopyAfterDownload(applicationContext, bookId, source)
+        }
         return Result.success()
+    }
+
+    /**
+     * M22: the "Both" download's copy-after tail. The chain finished, so the
+     * freshly downloaded device files exist; the copy uploads them directly
+     * (keepLocal). The book row supplies the title/author the copy job names,
+     * and the copy's network constraint follows the user's Wi-Fi setting.
+     * Uses REPLACE: a re-download of the same book must supersede a pending
+     * copy-after, never duplicate it.
+     */
+    private suspend fun enqueueCopyAfterDownload(context: Context, bookId: String, source: String) {
+        val book = bookDao.getById(bookId, source) ?: return
+        val settings = settingsRepository.settings.first()
+        AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = "$source:$bookId",
+            bookId = bookId,
+            source = source,
+            title = book.title,
+            author = book.author,
+            keepLocal = true,
+            wifiOnly = settings.absWifiOnly,
+            replace = true,
+        )
     }
 
     private fun foregroundInfo(): ForegroundInfo {
@@ -555,6 +589,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
         /** H13: true only for work enqueued by downloadBook; a single chapter does not chain.
          *  Carried in the failure output too, so Retry re-enqueues with the same shape. */
         const val KEY_CHAIN = "chain"
+        /** M22: true when the chain's END must enqueue the "Both" copy. */
+        const val KEY_COPY_AFTER = "copy_after"
         const val KEY_PROGRESS = "progress_percent"
         const val KEY_ERROR = "error"
         private const val MAX_RETRIES = 3
@@ -593,6 +629,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             source: String,
             unitKey: String,
             chain: Boolean,
+            copyAfter: Boolean = false,
             replace: Boolean = false,
         ): androidx.work.Operation {
             // Minor 2: REPLACE when every PENDING work item under the unique
@@ -613,6 +650,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         KEY_SOURCE to source,
                         KEY_UNIT_KEY to unitKey,
                         KEY_CHAIN to chain,
+                        KEY_COPY_AFTER to copyAfter,
                     )
                 )
                 .setConstraints(

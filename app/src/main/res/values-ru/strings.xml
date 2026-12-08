@@ -171,7 +171,7 @@
     <string name="detail_dest_device">На устройство</string>
     <string name="detail_dest_device_sub">Локальная копия для офлайн-прослушивания.</string>
     <string name="detail_dest_server">На сервер</string>
-    <string name="detail_dest_server_sub">Загрузить книгу и удалить локальную копию; воспроизведение с сервера.</string>
+    <string name="detail_dest_server_sub">Загрузить книгу на сервер (нужна сеть); воспроизведение с сервера, локальная копия остаётся.</string>
     <string name="detail_dest_both">Оба</string>
     <string name="detail_dest_both_sub">Копия на устройстве и копия на сервере.</string>
     <string name="detail_remember_choice">Запомнить выбор</string>
@@ -180,6 +180,11 @@
     <string name="abs_copy_cancel">Отмена</string>
     <string name="abs_copied">На вашем сервере</string>
     <string name="abs_failed">Ошибка копирования</string>
+    <string name="abs_failed_forbidden">Сервер отклонил копирование</string>
+    <string name="abs_failed_not_found">На сервере нет такой библиотеки или папки</string>
+    <string name="abs_failed_auth">Сессия истекла - подключитесь заново</string>
+    <string name="abs_failed_inconclusive">Не удалось проверить, есть ли книга на сервере, - копирование не начато</string>
+    <string name="abs_copy_channel">Копии на сервер</string>
     <string name="abs_waiting_wifi">Ожидание Wi-Fi</string>
     <string name="library_copy_jobs">Задачи копирования</string>
     <string name="library_retry">Повторить</string>

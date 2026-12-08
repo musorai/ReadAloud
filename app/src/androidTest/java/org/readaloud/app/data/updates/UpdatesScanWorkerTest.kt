@@ -125,6 +125,7 @@ class UpdatesScanWorkerTest {
                     FakeHolder.settingsRepository,
                     object : org.readaloud.app.data.remote.NetworkMonitor {
                         override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+                        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
                         override fun isCurrentlyOnline(): Boolean = true
                         override fun isOnWifi(): Boolean = true
                     },

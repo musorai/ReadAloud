@@ -121,6 +121,7 @@ class BookCacheContractTest {
 
     private val onlineMonitor = object : NetworkMonitor {
         override val isOnline = kotlinx.coroutines.flow.flowOf(true)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline() = true
         override fun isOnWifi() = true
     }

@@ -11,9 +11,11 @@ interface DownloadRepository {
     /**
      * Enqueue the whole-book download chain (review remediation plan F4.1):
      * the chapters are grouped into units that share one audio file; the chain
-     * runs unit by unit with `KEY_CHAIN = true` (H13).
+     * runs unit by unit with `KEY_CHAIN = true` (H13). When [copyAfter] is
+     * true (M22, "Both"), the worker that completes the LAST unit enqueues
+     * the copy to the server, which uploads the freshly downloaded files.
      */
-    suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>)
+    suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>, copyAfter: Boolean = false)
 
     /** Enqueue the download of the ONE unit that contains [chapter] (never chains). */
     suspend fun downloadChapter(chapter: Chapter)

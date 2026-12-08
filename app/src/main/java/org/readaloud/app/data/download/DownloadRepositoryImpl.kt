@@ -66,7 +66,12 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private val workManager: WorkManager get() = WorkManager.getInstance(context)
 
-    override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) {
+    override suspend fun downloadBook(
+        bookId: String,
+        source: BookSource,
+        chapters: List<Chapter>,
+        copyAfter: Boolean,
+    ) {
         if (chapters.isEmpty()) return
         // Rows only, never rewrites: an existing row keeps its state (the
         // book's chapters come from the persisted details, so they exist).
@@ -80,7 +85,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // The chain starts at the first unit; the worker walks forward past
         // units that are already complete (F4.1). KEY_CHAIN = true (H13).
         val firstUnit = downloadUnits(chapters).firstOrNull() ?: return
-        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true)
+        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true, copyAfter = copyAfter)
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {

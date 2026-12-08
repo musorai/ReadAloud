@@ -66,6 +66,7 @@ object FakeRepositoryModule {
             FakeHolder.settingsRepository,
             object : NetworkMonitor {
                 override val isOnline: Flow<Boolean> = flowOf(true)
+                override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
                 override fun isCurrentlyOnline(): Boolean = true
                 override fun isOnWifi(): Boolean = true
             },
@@ -225,6 +226,7 @@ object FakeRepositoryModule {
     @Singleton
     fun provideNetworkMonitor(): NetworkMonitor = object : NetworkMonitor {
         override val isOnline: Flow<Boolean> = flowOf(true)
+        override val isOnWifiFlow = kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
         override fun isOnWifi(): Boolean = true
     }

@@ -3,6 +3,7 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -96,5 +97,39 @@ class LibraryAbsE2ETest {
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.serverCopyRepository.copies.value.isEmpty()
         }
+    }
+
+    /**
+     * F4.9: the copy queue NAMES the failure reason - a FAILED_FORBIDDEN job
+     * shows the server-refused label, not a bare "Copy failed"; the Retry
+     * affordance stays available for the renamed statuses.
+     */
+    @Test
+    fun copyQueueNamesTheFailureReason() {
+        kotlinx.coroutines.runBlocking {
+            FakeHolder.serverCopyRepository.upsert(
+                ServerCopy(
+                    bookKey = "LIBRIVOX:book2",
+                    status = CopyStatus.FAILED_FORBIDDEN,
+                    bookId = "book2",
+                    source = "LIBRIVOX",
+                    title = "Second Book",
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.onNodeWithTag(LibraryTags.TAB_DOWNLOADED).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag("library.copyJob.LIBRIVOX:book2")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("library.copyJob.LIBRIVOX:book2").assertExists()
+        // The named reason (en): the server-refused label.
+        composeRule.onNodeWithText(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .targetContext.getString(org.readaloud.app.R.string.abs_failed_forbidden),
+        ).assertExists()
+        // Retry stays available for the renamed failure.
+        composeRule.onNodeWithTag("library.copyJobRetry.LIBRIVOX:book2").assertExists()
     }
 }

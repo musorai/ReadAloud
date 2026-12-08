@@ -215,7 +215,7 @@ fun LibraryScreen(
                 }
             }
         } else {
-            val jobs by viewModel.copyJobs.collectAsStateWithLifecycle()
+            val jobs by viewModel.copyQueue.collectAsStateWithLifecycle()
             Column(modifier = Modifier.fillMaxSize()) {
                 if (jobs.isNotEmpty()) {
                     Text(
@@ -228,37 +228,35 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .heightIn(max = 220.dp),
                     ) {
-                        items(jobs, key = { it.bookKey }) { job ->
+                        items(jobs, key = { it.copy.bookKey }) { job ->
                             Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag("library.copyJob.${job.bookKey}"),
+                                .testTag("library.copyJob.${job.copy.bookKey}"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = job.title.ifBlank { job.bookKey },
+                                    text = job.copy.title.ifBlank { job.copy.bookKey },
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val statusText = when {
-                                    viewModel.isWaitingForWifi(job) -> R.string.abs_waiting_wifi
-                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPYING -> R.string.abs_copying
-                                    job.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
-                                    else -> R.string.abs_failed
-                                }
+                                // F4.9: the queue NAMES the failure reason,
+                                // computed from the job + settings + the live
+                                // network flow (Waiting for Wi-Fi included).
+                                val statusText = job.labelRes
                                 Text(
                                     text = stringResource(statusText),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (job.status == org.readaloud.app.domain.model.CopyStatus.COPYING) {
+                            if (job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING) {
                                 IconButton(
-                                    onClick = { viewModel.cancelCopy(job) },
-                                    modifier = Modifier.testTag("library.copyJobCancel.${job.bookKey}"),
+                                    onClick = { viewModel.cancelCopy(job.copy) },
+                                    modifier = Modifier.testTag("library.copyJobCancel.${job.copy.bookKey}"),
                                 ) {
                                     Icon(
                                         Icons.Filled.Delete,
@@ -266,10 +264,10 @@ fun LibraryScreen(
                                     )
                                 }
                             }
-                            if (job.status == org.readaloud.app.domain.model.CopyStatus.FAILED) {
+                            if (viewModel.isRetryable(job.copy.status)) {
                                 IconButton(
-                                    onClick = { viewModel.retryCopy(job) },
-                                    modifier = Modifier.testTag("library.copyJobRetry.${job.bookKey}"),
+                                    onClick = { viewModel.retryCopy(job.copy) },
+                                    modifier = Modifier.testTag("library.copyJobRetry.${job.copy.bookKey}"),
                                 ) {
                                     Icon(
                                         Icons.Filled.Delete,

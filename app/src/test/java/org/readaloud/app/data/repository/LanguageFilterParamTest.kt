@@ -87,6 +87,8 @@ class LanguageFilterParamTest {
     private object OnlineNetworkMonitor : org.readaloud.app.data.remote.NetworkMonitor {
         override val isOnline: kotlinx.coroutines.flow.Flow<Boolean> =
             kotlinx.coroutines.flow.flowOf(true)
+        override val isOnWifiFlow: kotlinx.coroutines.flow.Flow<Boolean> =
+            kotlinx.coroutines.flow.flowOf(true)
         override fun isCurrentlyOnline(): Boolean = true
         override fun isOnWifi(): Boolean = true
     }
