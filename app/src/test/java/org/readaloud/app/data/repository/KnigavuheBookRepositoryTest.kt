@@ -182,6 +182,18 @@ class KnigavuheBookRepositoryTest {
                 c.bookId == bookId && c.bookSource == source && !c.isDownloaded && c.id in ids
             }
         }
+        override suspend fun markStale(bookId: String, source: String, ids: List<String>) {
+            chapters.replaceAll { current ->
+                if (current.bookId == bookId && current.bookSource == source && current.id in ids) {
+                    current.copy(isStale = true)
+                } else {
+                    current
+                }
+            }
+        }
+        override suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity> =
+            chapters.filter { it.bookId == bookId && it.bookSource == source && !it.isStale }
+                .sortedBy { it.position }
         override suspend fun clearDownloadState(bookId: String, source: String) {
             chapters.replaceAll { current ->
                 if (current.bookId == bookId && current.bookSource == source) {

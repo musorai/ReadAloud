@@ -9,7 +9,6 @@ import org.readaloud.app.di.LibriVoxRepository
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.domain.repository.BookRepository
@@ -94,37 +93,17 @@ class BookRepositoryRouter @Inject constructor(
     /**
      * The shared Room read-back (F1.3): user-owned fields, download state and
      * the local paths of downloaded chapters ride along. The delegates keep
-     * these rows in shared tables, so any one of them serves the read.
-     * Stale downloaded rows left by a re-scan (their ids left the current
-     * listing) are filtered out the same way the BookCache read-back filters
-     * them (F1 review fixes) - see [withoutStaleDuplicates].
+     * these rows in shared tables, so any one of them serves the read. The
+     * rows are the VISIBLE listing only: since the F2 review fixes (findings
+     * 5/6) the re-cache marks kept stale rows (chapters.is_stale) and
+     * [ChapterDao.getVisibleChapters] - the shared read the delegates use -
+     * excludes them, so an offline queue can never carry a duplicate or dead
+     * chapter (the same rule the BookCache read-back applies).
      */
     private suspend fun cachedDetails(bookId: String, source: BookSource): BookDetails? =
         catching { librivox.getCachedDetails(bookId, source) }.getOrNull()?.let { details ->
-            details.copy(
-                chapters = withoutStaleDuplicates(details.chapters),
-                fromCache = true,
-            )
+            details.copy(fromCache = true)
         }
-
-    /**
-     * One row per position survives. The re-cache keeps stale rows only when
-     * they are downloaded, so a NOT-downloaded row is always from the CURRENT
-     * listing: when a stale downloaded row duplicates a fresh row's position,
-     * the fresh row wins (the same outcome as the BookCache read-back, which
-     * shows only the incoming listing's rows). When every row of a position is
-     * downloaded (the fresh id was re-downloaded), the first row is kept - any
-     * of them is a real, playable file.
-     */
-    private fun withoutStaleDuplicates(chapters: List<Chapter>): List<Chapter> =
-        chapters.groupBy { it.position }.flatMap { (_, group) ->
-            if (group.size <= 1) {
-                group
-            } else {
-                val fresh = group.filter { it.localPath == null }
-                listOf(fresh.firstOrNull() ?: group.first())
-            }
-        }.sortedBy { it.position }
 
     /** Offline and nothing cached: an IOException so detail screens map it to the network error kind. */
     class BookUnavailableOfflineException(bookId: String, source: BookSource) :

@@ -120,6 +120,18 @@ class PlaybackService : MediaSessionService() {
     @Volatile
     private var userLoadInFlight = false
 
+    /**
+     * The error-driven rebuild's job (re-check finding 1): a user request
+     * CANCELS it. Alone that is not enough - a fetch already in flight only
+     * notices cancellation at its next suspension point - so [loadGeneration]
+     * is checked again after the fetch, before anything touches the player.
+     */
+    private var rebuildJob: Job? = null
+
+    /** Bumped by every user PLAY_BOOK; the rebuild's fetch result is dropped when it moved. */
+    @Volatile
+    private var loadGeneration = 0
+
     /** The exit teardown (save + holder clear) has started (finding 11). */
     private var exitStarted = false
 
@@ -293,13 +305,17 @@ class PlaybackService : MediaSessionService() {
     ) {
         val player = mediaSession?.player ?: return
         // A new user request clears the previous load's error banner and its
-        // fresh-URL state (F2 review findings 5 and 12).
+        // fresh-URL state (F2 review findings 5 and 12), and cancels any
+        // error-driven rebuild in flight (re-check finding 1): a rebuild must
+        // never re-set a queue AFTER a newer user request.
         playbackErrorHolder.clear()
         retriedCurrentItem = false
         consecutiveErrors = 0
         recoveryPositionMs = C.TIME_UNSET
         // One load at a time (H5): a new request cancels the previous one.
         loadJob?.cancel()
+        rebuildJob?.cancel()
+        val generation = ++loadGeneration
         userLoadInFlight = true
         loadJob = serviceScope.launch {
             try {
@@ -397,7 +413,15 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
             } finally {
-                userLoadInFlight = false
+                // Only the CURRENT generation clears the in-flight flag
+                // (finding 3): a cancelled load's finally runs after the next
+                // load bumped the counter and would wrongly clear it. The
+                // GENERATION (captured before launch) is compared instead of
+                // the job: with Main.immediate the coroutine can complete
+                // INLINE, before `loadJob = launch{...}` assigns the field.
+                if (loadGeneration == generation) {
+                    userLoadInFlight = false
+                }
             }
         }
     }
@@ -412,6 +436,7 @@ class PlaybackService : MediaSessionService() {
      */
     @OptIn(UnstableApi::class)
     private fun stopPlayback() {
+
         val player = mediaSession?.player
         pauseAllPlayersAndStopSelf()
         finishPlayback(player)
@@ -533,6 +558,11 @@ class PlaybackService : MediaSessionService() {
 
     private fun pauseAndReport(kind: PlaybackErrorHolder.Kind) {
         mediaSession?.player?.pause()
+        // The recovery gate (re-check finding 2): the pause position is the
+        // recovery point, so a plain resume (mini-player play, notification,
+        // Bluetooth) clears the banner once playback runs ~10 s past it - not
+        // only via an AUTO transition.
+        recoveryPositionMs = mediaSession?.player?.currentPosition?.coerceAtLeast(0) ?: C.TIME_UNSET
         val identity = currentIdentity()
         playbackErrorHolder.publish(
             PlaybackErrorHolder.PlaybackError(
@@ -550,6 +580,8 @@ class PlaybackService : MediaSessionService() {
         if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS || !player.hasNextMediaItem()) {
             // Cap reached (or the queue ends here): stop trying, publish.
             player.pause()
+            // The recovery point at the cap, same as pauseAndReport (finding 2).
+            recoveryPositionMs = player.currentPosition.coerceAtLeast(0)
             val identity = currentIdentity()
             playbackErrorHolder.publish(
                 PlaybackErrorHolder.PlaybackError(
@@ -592,11 +624,6 @@ class PlaybackService : MediaSessionService() {
             return
         }
         if (userLoadInFlight) {
-            // A user PLAY_BOOK is loading and will replace this queue with
-            // fresh details anyway (finding 3): cancelling it here stranded a
-            // fast 403 between cancel and the bookkeeping - the book played
-            // while still trashed, and a listener's brand-new request could
-            // be dropped.
             return
         }
         retriedCurrentItem = true
@@ -604,8 +631,19 @@ class PlaybackService : MediaSessionService() {
         val currentChapterId = player.currentMediaItem?.mediaId
         val positionMs = player.currentPosition.coerceAtLeast(0)
         val resumeWhenReady = player.playWhenReady
-        serviceScope.launch {
+        // The generation snapshots the user-request counter (re-check finding
+        // 1): if a PLAY_BOOK lands while this fetch runs, the result is DROPPED
+        // after the fetch - the bare cancellation of 19f1edb's loadJob could
+        // not stop a fetch that was already in flight, and the rebuild then
+        // re-set book A over the user's book B while the holder named B.
+        val generationAtStart = loadGeneration
+        rebuildJob = serviceScope.launch {
             val details = catching { bookRepository.getBookDetails(bookId, source) }.getOrNull()
+            if (generationAtStart != loadGeneration) {
+                // A newer user request exists: anything we do here would
+                // override it (queue, holder, recovery point).
+                return@launch
+            }
             val items = details?.let { queueItems(it, source) }
             if (items == null) {
                 // Re-resolve failed: pause where we are, keep the position.

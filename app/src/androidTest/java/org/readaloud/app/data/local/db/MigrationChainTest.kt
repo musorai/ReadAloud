@@ -20,7 +20,7 @@ import androidx.room.migration.Migration
  * Migration safety (review remediation plan F1.7/T4): ONE MigrationTestHelper
  * case per SHIPPED starting version (1, 2, 3, 8, 9, 10, 11 - versions 4-7 were
  * never in a release), each seeding EVERY table that exists at that version
- * with user-owned data, migrating the full remaining chain to 11 and asserting
+ * with user-owned data, migrating the full remaining chain to 12 and asserting
  * the rows survive and read back through the DAOs. runMigrationsAndValidate
  * checks the post-migration schema against the exported 11.json, so any
  * migration/entity mismatch fails here rather than at runtime.
@@ -130,6 +130,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_8_9,
         DatabaseModule.MIGRATION_9_10,
         DatabaseModule.MIGRATION_10_11,
+        DatabaseModule.MIGRATION_11_12,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -137,7 +138,7 @@ class MigrationChainTest {
 
     /**
      * Creates a v[start] database, seeds every table that exists there,
-     * migrates to 11 (validated against the exported schema) and opens it
+     * migrates to 12 (validated against the exported schema) and opens it
      * through Room. Returns the opened database; the caller asserts and closes.
      */
     private fun migrateFrom(start: Int): ReadAloudDatabase {
@@ -147,7 +148,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 11, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 12, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -263,15 +264,15 @@ class MigrationChainTest {
     }
 
     @Test
-    fun fromVersion11NeedsNoMigration() = runBlocking {
-        // A current-install "migration": create at 11, seed, validate. Guards
+    fun fromVersion12NeedsNoMigration() = runBlocking {
+        // A current-install "migration": create at 12, seed, validate. Guards
         // the exported schema against accidental drift.
-        val name = "migration-chain-from-11"
-        val db = helper.createDatabase(name, 11)
+        val name = "migration-chain-from-12"
+        val db = helper.createDatabase(name, 12)
         seedCoreTables(db)
-        seedVersionedTables(db, 11)
+        seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 11, true)
+        helper.runMigrationsAndValidate(name, 12, true)
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
         try {
@@ -279,6 +280,27 @@ class MigrationChainTest {
             assertNotNull(room.trackedWorkDao().get("/works/OL1W"))
             assertNotNull(room.updateEventDao().get("e1"))
             assertNotNull(room.serverCopyDao().get("LIBRIVOX:b1"))
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun fromVersion11GainsTheStaleMarker() = runBlocking {
+        // The 11 -> 12 step: chapters gain is_stale (default 0 - unmarked);
+        // every seeded row reads back visible.
+        val name = "migration-chain-from-11-stale"
+        val db = helper.createDatabase(name, 11)
+        seedCoreTables(db)
+        seedVersionedTables(db, 11)
+        db.close()
+        helper.runMigrationsAndValidate(name, 12, true, DatabaseModule.MIGRATION_11_12)
+
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
+        try {
+            val chapters = room.chapterDao().getVisibleChapters("b1", "LIBRIVOX")
+            assertEquals("the seeded chapter is visible after the migration", 1, chapters.size)
+            assertTrue("unmarked rows are never stale", !chapters.first().isStale)
         } finally {
             room.close()
         }

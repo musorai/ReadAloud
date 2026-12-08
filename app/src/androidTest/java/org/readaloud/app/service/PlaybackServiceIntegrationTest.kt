@@ -648,6 +648,160 @@ class PlaybackServiceIntegrationTest {
     }
 
     /**
+     * Re-check finding 1: a rebuild in flight must not override a newer user
+     * request. Book A's first load 403s; the rebuild's re-fetch is GATED by
+     * the test; the user starts book B; only then does the gate open. The
+     * rebuild must not re-set A's queue afterwards: B keeps playing and the
+     * session holder still names B.
+     */
+    @Test
+    fun rebuildCannotOverrideANewUserRequest() {
+        MockWebServer().let { server ->
+            server.start()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(403)
+            }
+            val base = server.url("/").toString()
+            val badA = BookDetails(
+                book = Book(id = "rebuildA", source = BookSource.LIBRIVOX, title = "Book A", author = "Tester"),
+                chapters = listOf(
+                    Chapter("rebuildA-ch1", "rebuildA", BookSource.LIBRIVOX, 1, "A One", "${base}bad1.mp3", 3000),
+                    Chapter("rebuildA-ch2", "rebuildA", BookSource.LIBRIVOX, 2, "A Two", "${base}bad2.mp3", 3000),
+                ),
+            )
+            val goodA = BookDetails(
+                book = Book(id = "rebuildA", source = BookSource.LIBRIVOX, title = "Book A", author = "Tester"),
+                chapters = listOf(
+                    Chapter("rebuildA-ch1", "rebuildA", BookSource.LIBRIVOX, 1, "A One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                    Chapter("rebuildA-ch2", "rebuildA", BookSource.LIBRIVOX, 2, "A Two", "file://${audioDirFile("test-b.mp3")}", 3000),
+                ),
+            )
+            val goodB = BookDetails(
+                book = Book(id = "userB", source = BookSource.LIBRIVOX, title = "Book B", author = "Tester"),
+                chapters = listOf(
+                    Chapter("userB-ch1", "userB", BookSource.LIBRIVOX, 1, "B One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                ),
+            )
+            val calls = java.util.concurrent.atomic.AtomicInteger(0)
+            val gate = CountDownLatch(1)
+            FakeHolder.bookRepository.detailsDelegate = object : ThrowingBookRepository() {
+                override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        when (bookId) {
+                            "rebuildA" -> when (calls.incrementAndGet()) {
+                                1 -> badA
+                                else -> {
+                                    // The rebuild's re-fetch parks here until
+                                    // the user request has fully landed.
+                                    gate.await(30, TimeUnit.SECONDS)
+                                    goodA
+                                }
+                            }
+
+                            "userB" -> goodB
+                            else -> error("unexpected book $bookId")
+                        }
+                    }
+            }
+            FakeHolder.playbackErrorHolder.clear()
+            try {
+                startQueue(bookId = "rebuildA", firstChapterId = "rebuildA-ch1")
+                // The 403 fires; the rebuild's fetch parks on the gate.
+                waitUntil(timeoutMs = 20_000) { calls.get() >= 2 }
+
+                // The user starts book B while the rebuild is in flight.
+                // (waitUntil evaluates on main; no inner onMain - deadlock.)
+                sendPlayBook(bookId = "userB", chapterId = "userB-ch1", positionMs = 0)
+                waitUntil(timeoutMs = 20_000) {
+                    controller.currentMediaItem?.mediaId == "userB-ch1" &&
+                        controller.isPlaying &&
+                        FakeHolder.playbackSessionHolder.current.value ==
+                        PlaybackSessionHolder.SessionBook("userB", BookSource.LIBRIVOX)
+                }
+
+                // Release the (cancelled) rebuild: nothing may change.
+                gate.countDown()
+                Thread.sleep(1_500)
+                assertEquals(
+                    "the user's book must still be playing",
+                    "userB-ch1",
+                    onMain { controller.currentMediaItem?.mediaId },
+                )
+                assertEquals(
+                    "the session holder must still name the user's book",
+                    PlaybackSessionHolder.SessionBook("userB", BookSource.LIBRIVOX),
+                    sessionHolder.current.value,
+                )
+                assertTrue(onMain { controller.isPlaying })
+            } finally {
+                FakeHolder.bookRepository.detailsDelegate = null
+                releaseController()
+                server.shutdown()
+            }
+        }
+    }
+
+    /**
+     * Re-check finding 2: a plain resume (NOT Retry) after a network pause
+     * clears the published banner once playback really progresses. The dead
+     * port comes back to life (a second server on the SAME port) before the
+     * plain play(), so the resumed chapter can actually play; the AUTO
+     * transition and the 5s gate then reset the error state.
+     */
+    @Test
+    fun plainPlayAfterANetworkPauseClearsTheBanner() {
+        val server1 = MockWebServer()
+        server1.start()
+        val deadBase = server1.url("/").toString()
+        val deadPort = server1.port
+        server1.shutdown() // the port refuses connections for now
+
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
+            chapters = listOf(
+                Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
+                Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${deadBase}b.mp3", 3000),
+                Chapter("playbook-ch3", "playbook", BookSource.LIBRIVOX, 3, "Chapter Three", "file://${audioDirFile("test-b.mp3")}", 3000),
+            ),
+        )
+        FakeHolder.playbackErrorHolder.clear()
+        try {
+            startQueue()
+            playFromTheStart()
+            waitUntil(timeoutMs = 15_000) { controller.currentPosition >= 1000 }
+
+            // The advance into the dead chapter: NETWORK pause, banner up.
+            awaitPublishedError()
+            assertEquals(Kind.NETWORK, FakeHolder.playbackErrorHolder.error.value!!.kind)
+            waitUntil { !controller.playWhenReady && !controller.isPlaying }
+
+            // The network comes back (same port), then a PLAIN play - not the
+            // Retry button: the queue and position are untouched.
+            val server2 = MockWebServer()
+            server2.start(deadPort)
+            server2.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    audioResponse(assetBytes("test-b.mp3"))
+            }
+            onMain {
+                controller.prepare()
+                controller.play()
+            }
+
+            // Playback progresses; the banner must clear (AUTO transition and
+            // the recovery gate both reset it).
+            waitUntil(timeoutMs = 15_000) {
+                FakeHolder.playbackErrorHolder.error.value == null
+            }
+            assertTrue("playback must be running", onMain { controller.isPlaying })
+            server2.shutdown()
+        } finally {
+            releaseController()
+        }
+    }
+
+    /**
      * F2.3 (D7): decoder/format errors skip the broken chapter, capped at
      * MAX_CONSECUTIVE_ERRORS - the cap stops playback instead of advancing
      * into the (good) remainder, and a CONTENT error is published.

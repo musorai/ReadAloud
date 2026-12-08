@@ -36,7 +36,8 @@ interface ChapterDao {
             audio_url = :audioUrl,
             duration_ms = :durationMs,
             start_offset_ms = :startOffsetMs,
-            url_resolved_at = COALESCE(:urlResolvedAt, url_resolved_at)
+            url_resolved_at = COALESCE(:urlResolvedAt, url_resolved_at),
+            is_stale = 0
         WHERE id = :chapterId AND book_id = :bookId AND book_source = :source
         """,
     )
@@ -51,6 +52,21 @@ interface ChapterDao {
         startOffsetMs: Long,
         urlResolvedAt: Long?,
     )
+
+    /**
+     * Marks the named kept-stale rows (F2 review findings 5/6): their ids left
+     * the source's listing but they stay for the F4.6 reconciler because they
+     * are downloaded. The visible-chapters read path and the continue-listing
+     * JOIN aggregates exclude them exactly. The caller chunks the `IN` to stay
+     * under the platform's host variable limit.
+     */
+    @Query(
+        """
+        UPDATE chapters SET is_stale = 1
+        WHERE book_id = :bookId AND book_source = :source AND id IN (:ids)
+        """,
+    )
+    suspend fun markStale(bookId: String, source: String, ids: List<String>)
 
     /**
      * Deletes the named stale rows of the book, but only rows the user owns
@@ -98,9 +114,17 @@ interface ChapterDao {
             )
         }
         val incoming = chapters.mapTo(mutableSetOf()) { it.id }
-        val stale = getChapters(bookId, source).map { it.id }.filter { it !in incoming }
+        val stale = getChapters(bookId, source).filter { it.id !in incoming }
         stale.chunked(SQL_VARIABLE_CHUNK).forEach { chunk ->
-            deleteStaleNotDownloaded(bookId, source, chunk)
+            deleteStaleNotDownloaded(bookId, source, chunk.map { it.id })
+        }
+        // The stale rows that survive (downloaded: the F4.6 reconciler or an
+        // explicit user delete owns them) are MARKED, so the visible-chapters
+        // read path and the continue-listing JOIN aggregates can exclude them
+        // exactly (F2 review findings 5/6) without guessing freshness.
+        val keptStale = stale.filter { it.isDownloaded }.map { it.id }
+        keptStale.chunked(SQL_VARIABLE_CHUNK).forEach { chunk ->
+            markStale(bookId, source, chunk)
         }
     }
 
@@ -109,6 +133,22 @@ interface ChapterDao {
 
     @Query("SELECT * FROM chapters WHERE book_id = :bookId AND book_source = :source ORDER BY position ASC")
     suspend fun getChapters(bookId: String, source: String): List<ChapterEntity>
+
+    /**
+     * The rows the BookCache read-back returns: the CURRENT listing's rows
+     * only. Stale kept-downloaded rows are excluded here, so cached details
+     * and the offline queue can never carry a duplicate or dead chapter (F2
+     * review findings 5/6). Download/worker paths use [getChapters]: they
+     * must still see the stale rows' files.
+     */
+    @Query(
+        """
+        SELECT * FROM chapters
+        WHERE book_id = :bookId AND book_source = :source AND is_stale = 0
+        ORDER BY position ASC
+        """,
+    )
+    suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity>
 
     @Query("SELECT * FROM chapters WHERE id = :chapterId")
     suspend fun getChapter(chapterId: String): ChapterEntity?

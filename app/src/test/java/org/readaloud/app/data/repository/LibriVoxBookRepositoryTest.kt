@@ -100,6 +100,8 @@ class LibriVoxBookRepositoryTest {
         ) = error("unused")
 
         override suspend fun deleteStaleNotDownloaded(bookId: String, source: String, ids: List<String>) = error("unused")
+        override suspend fun markStale(bookId: String, source: String, ids: List<String>) = error("unused")
+        override suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity> = error("unused")
         override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> = error("unused")
         override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> = error("unused")
         override suspend fun getChapter(chapterId: String): ChapterEntity? = error("unused")

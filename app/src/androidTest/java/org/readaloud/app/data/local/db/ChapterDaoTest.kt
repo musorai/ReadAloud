@@ -253,4 +253,61 @@ class ChapterDaoTest {
         assertNull(row.downloadedAt)
         assertNotNull(row.title)
     }
+
+    // --- The stale marker (F2 review findings 5/6): kept stale downloaded
+    // --- rows are MARKED and excluded from the visible-chapters read. ---
+
+    @Test
+    fun keptStaleRowsAreMarkedAndHiddenFromTheVisibleRead() = runTest {
+        seedBook()
+        chapterDao.cacheChapters(
+            "b1",
+            "LIBRIVOX",
+            listOf(chapter("c1", position = 1), chapter("c2", position = 2)),
+        )
+        // A downloaded row whose id will leave the listing (the IA re-scan case).
+        chapterDao.insertOrIgnore(
+            chapter("c0-old", position = 1)
+                .copy(isDownloaded = true, localPath = "/old/c0.mp3", downloadedAt = 100L),
+        )
+        // Re-cache with a listing that no longer contains c0-old.
+        chapterDao.cacheChapters(
+            "b1",
+            "LIBRIVOX",
+            listOf(chapter("c1", position = 1), chapter("c2", position = 2)),
+        )
+
+        // The stale row survives on disk (the F4.6 reconciler owns it)...
+        val stored = chapterDao.getChapter("c0-old")
+        assertNotNull("the stale downloaded row must be kept", stored)
+        assertTrue("and it must be MARKED stale", stored!!.isStale)
+        assertTrue(stored.isDownloaded)
+
+        // ...but the visible read returns only the current listing's rows.
+        val visible = chapterDao.getVisibleChapters("b1", "LIBRIVOX")
+        assertEquals(listOf("c1", "c2"), visible.map { it.id })
+    }
+
+    @Test
+    fun reCachedListingRowsLoseTheStaleMark() = runTest {
+        seedBook()
+        chapterDao.cacheChapters("b1", "LIBRIVOX", listOf(chapter("c1")))
+        chapterDao.insertOrIgnore(
+            chapter("c2-old", position = 2)
+                .copy(isDownloaded = true, localPath = "/old/c2.mp3", downloadedAt = 100L),
+        )
+        // First re-cache: c2-old leaves the listing and is marked.
+        chapterDao.cacheChapters("b1", "LIBRIVOX", listOf(chapter("c1")))
+        assertTrue(chapterDao.getChapter("c2-old")!!.isStale)
+
+        // A later listing BRINGS the id back (a flaky source): the mark clears.
+        chapterDao.cacheChapters(
+            "b1",
+            "LIBRIVOX",
+            listOf(chapter("c1"), chapter("c2-old", position = 2)),
+        )
+        val row = chapterDao.getChapter("c2-old")!!
+        assertTrue("a row back in the listing is visible again", !row.isStale)
+        assertEquals(2, chapterDao.getVisibleChapters("b1", "LIBRIVOX").size)
+    }
 }

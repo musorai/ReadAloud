@@ -199,11 +199,25 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * F2 review findings 5/6: the stale-row marker. The re-cache keeps stale
+     * rows only when they are downloaded; from v12 they are MARKED (is_stale
+     * = 1 by cacheChapters, 0 for every listing row), so the visible-chapters
+     * read path and the continue-listing aggregates can exclude them exactly.
+     * Existing rows start unmarked (0): the next re-cache of their book sets
+     * the flags.
+     */
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `chapters` ADD COLUMN `is_stale` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .build()
 
     @Provides

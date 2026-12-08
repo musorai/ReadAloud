@@ -119,15 +119,15 @@ interface PlaybackPositionDao {
             b.added_at AS b_added_at, b.first_seen_at AS b_first_seen_at,
             b.work_key AS b_work_key,
             (SELECT COUNT(*) FROM chapters c
-                WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS chapter_count,
+                WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0) AS chapter_count,
             cur.position AS cur_position,
             cur.duration_ms AS cur_duration_ms,
             (SELECT MAX(c.position) FROM chapters c
-                WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS last_position,
+                WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0) AS last_position,
             (SELECT SUM(c.duration_ms) FROM chapters c
-                WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS total_duration_ms,
+                WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0) AS total_duration_ms,
             (SELECT SUM(c.duration_ms) FROM chapters c
-                WHERE c.book_id = p.book_id AND c.book_source = p.book_source
+                WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0
                     AND c.position < cur.position) AS before_duration_ms
         FROM playback_positions p
         JOIN books b ON b.id = p.book_id AND b.source = p.book_source
@@ -152,10 +152,10 @@ data class ContinueRow(
     @androidx.room.ColumnInfo(name = "cur_position") val currentChapterPosition: Int?,
     @androidx.room.ColumnInfo(name = "cur_duration_ms") val currentChapterDurationMs: Long?,
     /**
-     * The 1-based position of the LAST chapter - MAX over the rows, not the
-     * row COUNT: the F1 review fixes keep stale downloaded rows (an id the
-     * source's listing replaced) in the table, so COUNT(*) overshoots and the
-     * book would never count as finished (F2 review finding 6).
+     * The 1-based position of the LAST chapter - MAX over the VISIBLE rows
+     * (is_stale = 0), not the row count: the re-cache keeps stale downloaded
+     * rows whose ids left the listing, and they would overshoot both the
+     * count and the max (F2 review findings 5/6).
      */
     @androidx.room.ColumnInfo(name = "last_position") val lastChapterPosition: Int?,
     @androidx.room.ColumnInfo(name = "total_duration_ms") val totalDurationMs: Long?,
