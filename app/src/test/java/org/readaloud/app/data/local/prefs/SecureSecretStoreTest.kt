@@ -58,4 +58,34 @@ class SecureSecretStoreTest {
         store.saveSecret("pass1")
         assertEquals("pass1", store.readSecret())
     }
+
+    /**
+     * Minor 5: an unexpected cipher failure is NOT corruption — it propagates
+     * and the stored blob stays (it may have been written concurrently by a
+     * commit; deleting it would drop a good secret).
+     */
+    @Test
+    fun unexpectedCipherFailurePropagatesAndKeepsTheBlob() = runTest {
+        val dataStore = InMemoryPreferencesDataStore()
+        val flaky = object : SecretCipher {
+            var fail = false
+            override fun encrypt(plain: ByteArray): ByteArray = plain
+            override fun decrypt(blob: ByteArray): ByteArray {
+                if (fail) throw IllegalStateException("transient keystore hiccup")
+                return blob
+            }
+        }
+        val store = SecureSecretStore(dataStore, flaky)
+        store.save(SecretKey.TOKEN, "tok1")
+        flaky.fail = true
+        try {
+            store.read(SecretKey.TOKEN)
+            error("expected the unexpected failure to propagate")
+        } catch (e: IllegalStateException) {
+            // expected
+        }
+        // The blob survived: a later read still returns the token.
+        flaky.fail = false
+        assertEquals(SecretRead.Value("tok1"), store.read(SecretKey.TOKEN))
+    }
 }

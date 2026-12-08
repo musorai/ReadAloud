@@ -364,6 +364,89 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(enabledSources = sources) }
     }
 
+    override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+        state.update { settings ->
+            // Mirror the real repository (M29): the toggle modifies the
+            // EFFECTIVE source list and carries the collapse rule.
+            val current = org.readaloud.app.domain.model.DiscoveryScope
+                .enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (sourceName !in current) current.add(sourceName)
+            } else {
+                current.remove(sourceName)
+            }
+            val next =
+                if (current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
+                        .defaultEnabledNames(settings) &&
+                    current.none { it in org.readaloud.app.domain.model.DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            settings.copy(enabledSources = next)
+        }
+    }
+
+    override suspend fun addSkippedSeriesId(id: String) {
+        state.update { if (id !in it.skippedSeriesIds) it.copy(skippedSeriesIds = it.skippedSeriesIds + id) else it }
+    }
+
+    override suspend fun removeSkippedSeriesId(id: String) {
+        state.update { it.copy(skippedSeriesIds = it.skippedSeriesIds - id) }
+    }
+
+    override suspend fun addPreferredLanguage(tag: String) {
+        state.update { if (tag !in it.preferredLanguages) it.copy(preferredLanguages = it.preferredLanguages + tag) else it }
+    }
+
+    override suspend fun removePreferredLanguage(tag: String) {
+        state.update { it.copy(preferredLanguages = it.preferredLanguages - tag) }
+    }
+
+    override suspend fun clearPreferredLanguages() {
+        state.update { it.copy(preferredLanguages = emptyList()) }
+    }
+
+    override suspend fun clearHiddenShelves() {
+        state.update { it.copy(hiddenShelves = emptyList()) }
+    }
+
+    override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
+        state.update { settings ->
+            val hidden = settings.hiddenShelves.toMutableList()
+            if (visible) hidden.remove(typeName) else if (typeName !in hidden) hidden.add(typeName)
+            settings.copy(hiddenShelves = hidden)
+        }
+    }
+
+    override suspend fun moveShelf(typeName: String, up: Boolean) {
+        state.update { settings ->
+            val current = settings.shelfOrder
+                .ifEmpty { org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name } }
+                .toMutableList()
+            val index = current.indexOf(typeName)
+            if (index < 0) return@update settings
+            val target = if (up) index - 1 else index + 1
+            if (target !in current.indices) return@update settings
+            current.removeAt(index)
+            current.add(target, typeName)
+            settings.copy(shelfOrder = current)
+        }
+    }
+
+    override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {
+        state.update { settings ->
+            val mutedList = settings.mutedUpdateTypes.toMutableList()
+            if (muted) {
+                if (typeName !in mutedList) mutedList.add(typeName)
+            } else {
+                mutedList.remove(typeName)
+            }
+            settings.copy(mutedUpdateTypes = mutedList)
+        }
+    }
+
     override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {
         state.update { it.copy(browseSort = sort) }
     }
@@ -446,10 +529,6 @@ class FakeSettingsRepository : SettingsRepository {
 
     override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
         state.update { it.copy(expansionDisclosureAccepted = accepted) }
-    }
-
-    override suspend fun setShelfHidden(types: List<String>) {
-        state.update { it.copy(hiddenShelves = types) }
     }
 
     override suspend fun setShelfOrder(types: List<String>) {

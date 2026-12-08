@@ -2,12 +2,15 @@ package org.readaloud.app.data.remote.abs
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.readaloud.app.data.local.prefs.SecretKey
 import org.readaloud.app.data.local.prefs.SecretRead
 import org.readaloud.app.data.local.prefs.SecureSecretStore
@@ -55,13 +58,20 @@ class AbsSessionBootstrap @Inject constructor(
 ) {
     private val once = Mutex()
 
+    /** One-time marker for the scheme-less URL migration (B1). */
+    private val KEY_URL_MIGRATED = booleanPreferencesKey("abs_url_migrated")
+
     @Volatile
     private var outcome: AbsSessionRestore? = null
 
     suspend fun awaitReady(): AbsSessionRestore {
         outcome?.let { return it }
         return once.withLock {
-            outcome ?: restore().also { outcome = it }
+            outcome ?: withContext(Dispatchers.IO) {
+                // Keystore work and file IO must never run on the caller's
+                // main dispatcher (minor 6).
+                restore()
+            }.also { outcome = it }
         }
     }
 
@@ -90,12 +100,14 @@ class AbsSessionBootstrap @Inject constructor(
             SecretRead.Absent -> {
                 // Pre-migration crash (plain token copied nowhere yet) or an
                 // interrupted copy: fall back to the legacy plain token so the
-                // user is not forced out.
+                // user is not forced out. A configured URL with NO token at
+                // all is a session the user must renew -> Unauthenticated,
+                // which Settings shows as UNAUTHORIZED (minor 8).
                 val legacy = dataStore.dataWithIoFallback().first()[AbsPrefs.LEGACY_TOKEN]
                 if (legacy.isNullOrBlank()) {
                     tokenHolder.set(null)
                     hostHolder.set(null)
-                    AbsSessionRestore.NoSession
+                    AbsSessionRestore.Unauthenticated
                 } else {
                     tokenHolder.set(legacy)
                     hostHolder.set(url)
@@ -128,11 +140,21 @@ class AbsSessionBootstrap @Inject constructor(
     /**
      * One-time migration of a stored scheme-less URL to `http://` (D6, A15):
      * that is what such an URL resolved to before the https default existed,
-     * so rewriting keeps every existing user on their working server.
+     * so rewriting keeps every existing user on their working server. The
+     * boolean marker makes it strictly one-time (B1): NEW sessions always
+     * store an explicit scheme (commitSession takes the normalized base), so
+     * after the marker is set the migration never runs again and can never
+     * downgrade a fresh https session to http.
      */
     private suspend fun migrateSchemeLessUrl() {
-        val stored = dataStore.dataWithIoFallback().first()[AbsPrefs.URL]
-        if (stored.isNullOrBlank() || AbsUrls.hasScheme(stored)) return
-        dataStore.edit { it[AbsPrefs.URL] = AbsUrls.withHttpScheme(stored) }
+        val prefs = dataStore.dataWithIoFallback().first()
+        if (prefs[KEY_URL_MIGRATED] == true) return
+        val stored = prefs[AbsPrefs.URL]
+        dataStore.edit {
+            if (!stored.isNullOrBlank() && !AbsUrls.hasScheme(stored)) {
+                it[AbsPrefs.URL] = AbsUrls.withHttpScheme(stored)
+            }
+            it[KEY_URL_MIGRATED] = true
+        }
     }
 }

@@ -11,6 +11,34 @@ interface SettingsRepository {
     val settings: Flow<AppSettings>
 
     suspend fun setEnabledSources(sources: List<String>)
+
+    /**
+     * Toggles ONE source's discovery enablement with a read-modify-write
+     * inside ONE edit (plan F3.10, M29): quick toggles can no longer lose
+     * each other's updates. Carries the collapse-to-default rule (design 4.1).
+     */
+    suspend fun setSourceEnabled(sourceName: String, enabled: Boolean)
+
+    /** Adds/removes ONE skipped series inside a single edit (M29). */
+    suspend fun addSkippedSeriesId(id: String)
+    suspend fun removeSkippedSeriesId(id: String)
+
+    /** Adds/removes ONE preferred language inside a single edit (M29). */
+    suspend fun addPreferredLanguage(tag: String)
+    suspend fun removePreferredLanguage(tag: String)
+    suspend fun clearPreferredLanguages()
+
+    /** Shows/hides ONE Home shelf inside a single edit (M29). */
+    suspend fun setShelfHidden(typeName: String, visible: Boolean)
+
+    /** Restores the shelf defaults: nothing hidden, inside a single edit. */
+    suspend fun clearHiddenShelves()
+
+    /** Moves ONE shelf up/down inside a single edit (M29). */
+    suspend fun moveShelf(typeName: String, up: Boolean)
+
+    /** Mutes/unmutes ONE update type inside a single edit (M29). */
+    suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean)
     suspend fun setBrowseSort(sort: BrowseSort)
     suspend fun setPlaybackSpeed(speed: Float)
     suspend fun setSkipIntervalSeconds(seconds: Int)
@@ -41,7 +69,6 @@ interface SettingsRepository {
     suspend fun setDismissedRecommendations(keys: List<String>)
     suspend fun setEnrichmentEnabled(enabled: Boolean)
     suspend fun setExpansionDisclosureAccepted(accepted: Boolean)
-    suspend fun setShelfHidden(types: List<String>)
     suspend fun setShelfOrder(types: List<String>)
     suspend fun setUpdateNotificationsEnabled(enabled: Boolean)
     suspend fun setMutedUpdateTypes(types: List<String>)

@@ -136,6 +136,8 @@
     <string name="settings_abs_unreachable">Server unreachable.</string>
     <string name="settings_abs_connected">Connected to %1$s</string>
     <string name="settings_abs_connecting">Connecting…</string>
+    <string name="settings_abs_disconnected">Disconnected.</string>
+    <string name="settings_abs_insecure_pending">Waiting for confirmation to connect without encryption.</string>
     <string name="settings_abs_session_expired">Your server session has expired. Sign in again.</string>
     <string name="settings_abs_sign_in_again">Sign in again</string>
     <string name="settings_abs_insecure_title">Connect without encryption?</string>

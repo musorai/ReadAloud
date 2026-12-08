@@ -54,6 +54,12 @@ class AbsClient @Inject constructor(
      */
     private val sessionGeneration = AtomicLong(0L)
 
+    /**
+     * Serializes session commits against disconnect clearing (M1): a commit
+     * that raced a disconnect is rolled forward or blocked, never interleaved.
+     */
+    private val sessionMutex = Mutex()
+
     suspend fun configuredUrl(): String =
         dataStore.dataWithIoFallback().first()[AbsPrefs.URL] ?: ""
 
@@ -67,13 +73,14 @@ class AbsClient @Inject constructor(
     suspend fun coverUrl(itemId: String): String = baseUrl() + "api/items/$itemId/cover"
 
     /**
-     * Performs POST /login and returns the JWT WITHOUT committing anything.
-     * The commit happens in [commitSession] (or [login]) only after every
-     * validation step succeeded, so a failed attempt never overwrites a
-     * working configuration (M26).
+     * Performs POST /login against an ALREADY NORMALIZED base and returns the
+     * JWT WITHOUT committing anything. The commit happens in [commitSession]
+     * (or [login]) only after every validation step succeeded, so a failed
+     * attempt never overwrites a working configuration (M26). Taking the base
+     * instead of a raw user entry is what keeps the https default and the
+     * confirmed http fallback consistent end to end (B1/B2).
      */
-    suspend fun authenticate(url: String, username: String, password: String): String {
-        val base = normalize(url)
+    suspend fun authenticate(base: String, username: String, password: String): String {
         val response = api.login(
             base + "login",
             AbsLoginRequest(username = username, password = password),
@@ -92,35 +99,61 @@ class AbsClient @Inject constructor(
      * (called from [withAuthRetry]) for an already-configured server.
      */
     suspend fun login(url: String, username: String, password: String): String {
-        val token = authenticate(url, username, password)
-        commitSession(url, username, token, password)
+        val base = normalize(url)
+        val token = authenticate(base, username, password)
+        commitSession(base, username, token, password)
         return token
     }
 
     /**
-     * Commits URL, user, token and password together, and publishes them to the
-     * holders. Called only after login (and, for [AbsConnectionManager.connect],
-     * the library fetch) succeeded (M26).
+     * Commits the normalized base URL, user, token and password together, and
+     * publishes them to the holders (M26). The legacy plain token is removed
+     * in the same edit so an older stored value can never be re-migrated over
+     * a fresh session (B1, minor 4). Any failing step rolls the stores back;
+     * the whole operation is mutually exclusive with [invalidateSession] (M1).
      */
-    suspend fun commitSession(url: String, username: String, token: String, password: String) {
+    suspend fun commitSession(base: String, username: String, token: String, password: String) {
+        sessionMutex.withLock { commitLocked(base, username, token, password) }
+    }
+
+    private suspend fun commitLocked(base: String, username: String, token: String, password: String) {
+        val previous = dataStore.dataWithIoFallback().first()
+        val previousUrl = previous[AbsPrefs.URL]
+        val previousUser = previous[AbsPrefs.USER]
+        val previousLegacy = previous[AbsPrefs.LEGACY_TOKEN]
         dataStore.edit { prefs ->
-            prefs[AbsPrefs.URL] = url.trim()
+            prefs[AbsPrefs.URL] = base
             prefs[AbsPrefs.USER] = username
+            prefs.remove(AbsPrefs.LEGACY_TOKEN)
         }
-        secretStore.save(SecretKey.TOKEN, token)
-        secretStore.save(SecretKey.PASSWORD, password)
+        try {
+            secretStore.save(SecretKey.TOKEN, token)
+            secretStore.save(SecretKey.PASSWORD, password)
+        } catch (e: Throwable) {
+            // Roll the stores back so no half session stays behind (minor 4).
+            catching { secretStore.delete(SecretKey.TOKEN) }
+            dataStore.edit { prefs ->
+                if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
+                if (previousUser != null) prefs[AbsPrefs.USER] = previousUser else prefs.remove(AbsPrefs.USER)
+                if (previousLegacy != null) prefs[AbsPrefs.LEGACY_TOKEN] = previousLegacy
+            }
+            throw e
+        }
         tokenHolder.set(token)
-        hostHolder.set(url)
+        hostHolder.set(base)
     }
 
     /**
      * Bumps the session generation and drops the in-memory token. Called on
      * disconnect: a concurrent re-login that began before this call aborts
-     * (M28) instead of re-signing the user in behind their back.
+     * (M28), and because it shares [sessionMutex] with [commitSession], an
+     * in-flight login can never commit behind the clearing (M1).
      */
-    fun invalidateSession() {
-        sessionGeneration.incrementAndGet()
-        tokenHolder.set(null)
+    suspend fun invalidateSession() {
+        sessionMutex.withLock {
+            sessionGeneration.incrementAndGet()
+            tokenHolder.set(null)
+        }
     }
 
     suspend fun storedPassword(): String? = secretStore.readSecret()
@@ -130,13 +163,17 @@ class AbsClient @Inject constructor(
     }
 
     /**
-     * Single-attempt library fetch against an EXPLICIT base with the given
-     * credentials published in the holders. Used by the connect flow to
-     * validate NEW credentials before anything is committed (M26); the
-     * interceptor supplies the Authorization header from the holders.
+     * Single-attempt library fetch against an EXPLICIT (normalized) base with
+     * the given credentials published in the holders. Used by the connect flow
+     * to validate NEW credentials before anything is committed (M26); the
+     * interceptor supplies the Authorization header from the holders. 401/403
+     * surface as [AbsAuthException], everything else as unreachable (minor 3).
      */
     internal suspend fun fetchLibraries(base: String): AbsLibrariesResponse = try {
         api.libraries(AbsUrls.normalize(base) + "api/libraries")
+    } catch (e: HttpException) {
+        if (e.code() == 401 || e.code() == 403) throw AbsAuthException()
+        throw AbsUnreachableException()
     } catch (e: IOException) {
         throw AbsUnreachableException()
     }
@@ -271,26 +308,40 @@ class AbsClient @Inject constructor(
             (direct as? Response<*>)?.errorBody()?.close()
         }
         reloginOnce(tokenAtStart, generation)
-        return block(baseUrl())
+        // A retry that STILL fails with 401/403 is a broken session, not a
+        // network problem (minor 3).
+        return try {
+            block(baseUrl())
+        } catch (e: HttpException) {
+            if (e.code() == 401 || e.code() == 403) throw AbsAuthException()
+            throw e
+        }
     }
 
     /**
      * One silent re-login, shared by every concurrent 401 (M27): the first
      * flight logs in, the others skip when the token already changed while
      * they waited on the mutex. A disconnect since the failed request began
-     * aborts the re-login (M28).
+     * aborts (M28) — checked BOTH before the login and again inside the
+     * commit, which shares [sessionMutex] with the disconnect clearing, so an
+     * in-flight /login can never resurrect a disconnected session (M1).
      */
     private suspend fun reloginOnce(tokenAtStart: String?, generation: Long) {
         reloginMutex.withLock {
             if (sessionGeneration.get() != generation) throw AbsAuthException()
             if (tokenHolder.token.value != tokenAtStart) return
-            val url = configuredUrl()
-            if (url.isBlank()) throw AbsAuthException()
+            val base = baseUrl()
+            if (base.isBlank()) throw AbsAuthException()
             val password = (secretStore.read(SecretKey.PASSWORD) as? SecretRead.Value)?.text
                 ?: throw AbsAuthException()
             val username = dataStore.dataWithIoFallback().first()[AbsPrefs.USER]
                 ?: throw AbsAuthException()
-            login(url, username, password)
+            // Network login OUTSIDE the session mutex; commit inside it.
+            val token = authenticate(base, username, password)
+            sessionMutex.withLock {
+                if (sessionGeneration.get() != generation) throw AbsAuthException()
+                commitLocked(base, username, token, password)
+            }
         }
     }
 

@@ -45,6 +45,24 @@ class ExpandedDiscoveryTest {
         override suspend fun setEnabledSources(sources: List<String>) {
             state.value = state.value.copy(enabledSources = sources)
         }
+        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+            val current = state.value.enabledSources
+            val next = if (enabled) {
+                if (sourceName in current) current else current + sourceName
+            } else {
+                current - sourceName
+            }
+            state.value = state.value.copy(enabledSources = next)
+        }
+        override suspend fun addSkippedSeriesId(id: String) {}
+        override suspend fun removeSkippedSeriesId(id: String) {}
+        override suspend fun addPreferredLanguage(tag: String) {}
+        override suspend fun removePreferredLanguage(tag: String) {}
+        override suspend fun clearPreferredLanguages() {}
+        override suspend fun clearHiddenShelves() {}
+        override suspend fun setShelfHidden(typeName: String, visible: Boolean) {}
+        override suspend fun moveShelf(typeName: String, up: Boolean) {}
+        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {}
         override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {}
         override suspend fun setPlaybackSpeed(speed: Float) {}
         override suspend fun setSkipIntervalSeconds(seconds: Int) {}
@@ -65,7 +83,6 @@ class ExpandedDiscoveryTest {
         override suspend fun setDismissedRecommendations(keys: List<String>) {}
         override suspend fun setEnrichmentEnabled(enabled: Boolean) {}
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {}
-        override suspend fun setShelfHidden(types: List<String>) {}
         override suspend fun setShelfOrder(types: List<String>) {}
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {}
         override suspend fun setMutedUpdateTypes(types: List<String>) {}

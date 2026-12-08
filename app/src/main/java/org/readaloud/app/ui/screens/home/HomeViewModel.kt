@@ -394,21 +394,17 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
     }
 
-    /** Explicit, reversible skip: hides the series row until un-skipped. */
+    /** Explicit, reversible skip: hides the series row until un-skipped (M29: one edit). */
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            if (seriesId !in current) {
-                settingsRepository.setSkippedSeriesIds(current + seriesId)
-            }
+            settingsRepository.addSkippedSeriesId(seriesId)
             rebuildSeriesLane()
         }
     }
 
     fun undoSkipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            settingsRepository.setSkippedSeriesIds(current - seriesId)
+            settingsRepository.removeSkippedSeriesId(seriesId)
             rebuildSeriesLane()
         }
     }

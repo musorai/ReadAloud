@@ -160,7 +160,11 @@ class PlaybackService : MediaSessionService() {
                 // F3.1 (H10): the service can be started (media button, restart)
                 // without the app ever restoring the ABS session; restore token,
                 // host and the storage migrations before the first request.
-                absSessionBootstrap.awaitReady()
+                // Only ABS books need it, and an ABS storage failure must never
+                // fail a public-source book (minor 6).
+                if (source == BookSource.ABS_SERVER) {
+                    org.readaloud.app.util.catching { absSessionBootstrap.awaitReady() }
+                }
                 val details = bookRepository.getBookDetails(bookId, source)
                 if (details.chapters.isEmpty()) {
                     stopSelf()

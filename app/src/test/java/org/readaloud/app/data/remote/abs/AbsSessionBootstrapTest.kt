@@ -147,11 +147,32 @@ class AbsSessionBootstrapTest {
         assertEquals("legacy-jwt", tokenHolder.token.value)
 
         // Migration ran against the ALREADY migrated data: removing the token
-        // and restoring again does not resurrect it from anywhere.
+        // and restoring again does not resurrect it from anywhere — a
+        // configured URL without a token is UNAUTHORIZED, not "connected"
+        // (minor 8).
         secretStore.delete(SecretKey.TOKEN)
         bootstrap.resetForTest()
-        assertEquals(AbsSessionRestore.NoSession, bootstrap.awaitReady())
+        assertEquals(AbsSessionRestore.Unauthenticated, bootstrap.awaitReady())
         assertNull(tokenHolder.token.value)
         assertNull(hostHolder.host.value)
+    }
+
+    /**
+     * B1: the scheme-less rewrite is strictly one-time. Once the marker is
+     * set, a URL stored by a NEW session is never touched — the migration can
+     * never downgrade a fresh https entry to http.
+     */
+    @Test
+    fun migrationNeverRewritesAUrlStoredAfterTheMarker() = runTest {
+        storeString("abs_url", "legacy.example") // scheme-less, stored by an old version
+        secretStore.save(SecretKey.TOKEN, "tok1")
+        bootstrap.awaitReady() // migrates to http://legacy.example/ and sets the marker
+
+        // A later session stores a (pathologically scheme-less) URL; the
+        // marker must keep the migration away from it.
+        storeString("abs_url", "new.example")
+        bootstrap.resetForTest()
+        bootstrap.awaitReady()
+        assertEquals("new.example", readStored("abs_url"))
     }
 }

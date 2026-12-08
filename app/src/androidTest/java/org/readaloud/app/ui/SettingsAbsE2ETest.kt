@@ -12,6 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -45,15 +47,28 @@ class SettingsAbsE2ETest {
 
     private lateinit var server: MockWebServer
 
+    /** The URL the REAL graph commits during a connect (pinned settings store). */
+    private val storedUrl = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val storeCollector = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+
     @Before
     fun setup() {
         FakeHolder.reset()
+        storedUrl.value = null
         server = MockWebServer()
         server.start()
+        storeCollector.launch {
+            FakeHolder.settingsDataStore.data.collect { prefs ->
+                storedUrl.value = prefs[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")]
+            }
+        }
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        storeCollector.coroutineContext.cancelChildren()
+        server.shutdown()
+    }
 
     private fun goToSettings() {
         composeRule.onNodeWithTag("nav.settings").performClick()
@@ -108,13 +123,35 @@ class SettingsAbsE2ETest {
 
     @Test
     fun configuredSectionRendersConnectedState() {
-        FakeHolder.settingsRepository.state.value = AppSettings(absUrl = server.url("/").toString())
+        // F3.8 + minor 8: the configured branch renders the REAL status text,
+        // so this test CONNECTS for real (login + libraries) and then lets the
+        // screen render the configured branch.
+        server.enqueue(
+            MockResponse().setBody("""{"user":{"id":"u1","token":"tok","username":"user"}}""")
+                .setHeader("Content-Type", "application/json"),
+        )
+        server.enqueue(
+            MockResponse().setBody("""{"libraries":[{"id":"lib1","name":"Main","folders":[{"id":"fol1","fullPath":"/books"}]}]}""")
+                .setHeader("Content-Type", "application/json"),
+        )
         goToSettings()
-        // F3.8: the configured branch shows the connected TEXT, not only a tag.
+        composeRule.onNodeWithTag(SettingsTags.ABS_CONNECT).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.ABS_URL).performTextInput(server.url("/").toString())
+        composeRule.onNodeWithTag(SettingsTags.ABS_USER).performTextInput("user")
+        composeRule.onNodeWithTag(SettingsTags.ABS_PASS).performTextInput("pass")
+        composeRule.onNodeWithTag(SettingsTags.ABS_CONNECT).performClick()
+        // Wait for the real commit (the pinned settings store gains the URL).
+        composeRule.waitUntil(timeoutMillis = 10_000) { storedUrl.value != null }
+        // The screen reads the FAKE settings repository; mirror the stored URL
+        // into it so the configured branch renders (test-graph artifact).
+        FakeHolder.settingsRepository.state.value = AppSettings(absUrl = storedUrl.value!!)
+        // The REAL connection status is CONNECTED -> the connected TEXT shows.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(
+                composeRule.activity.getString(R.string.settings_abs_connected, storedUrl.value!!),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag(SettingsTags.ABS_STATUS).assertExists()
-        composeRule.onNodeWithText(
-            composeRule.activity.getString(R.string.settings_abs_connected, server.url("/")),
-        ).assertExists()
         composeRule.onNodeWithTag(SettingsTags.ABS_DISCONNECT).assertExists()
         composeRule.onNodeWithTag(SettingsTags.ABS_WIFI).assertExists()
         composeRule.onNodeWithTag("${SettingsTags.DESTINATION}.${DownloadDestination.ASK.name}").assertExists()

@@ -50,18 +50,44 @@ class SecureSecretStore @Inject constructor(
     }
 
     suspend fun read(key: SecretKey): SecretRead {
-        val stored = dataStore.data.first()[key.storageKey] ?: return SecretRead.Absent
+        val stored = dataStore.dataWithIoFallback().first()[key.storageKey] ?: return SecretRead.Absent
         val decrypted = org.readaloud.app.util.catching {
             String(cipher.decrypt(SecretBlob.decode(stored)))
         }
-        return when {
-            decrypted.isSuccess -> SecretRead.Value(decrypted.getOrThrow())
-            else -> {
-                // Keystore loss: keep no undecryptable plaintext blob around.
-                dataStore.edit { it.remove(key.storageKey) }
+        return decrypted.fold(
+            onSuccess = { SecretRead.Value(it) },
+            onFailure = { e ->
+                // Minor 5: only real Keystore/cipher corruptions may delete the
+                // blob, and only while it is still the failed one (a concurrent
+                // commit may have replaced it); anything else propagates.
+                if (!isKeystoreCorruption(e)) throw e
+                dataStore.edit { prefs ->
+                    if (prefs[key.storageKey] == stored) prefs.remove(key.storageKey)
+                }
                 SecretRead.Corrupt
+            },
+        )
+    }
+
+    /**
+     * True for failures that mean the stored blob can never be decrypted
+     * again: a bad authentication tag, an invalidated or missing Keystore key,
+     * or an undecodable blob. Cause-chain aware.
+     */
+    private fun isKeystoreCorruption(e: Throwable): Boolean {
+        var cause: Throwable? = e
+        while (cause != null) {
+            when (cause) {
+                is javax.crypto.AEADBadTagException,
+                is android.security.keystore.KeyPermanentlyInvalidatedException,
+                is java.security.UnrecoverableKeyException,
+                is java.security.InvalidKeyException,
+                is IllegalArgumentException,
+                -> return true
             }
+            cause = cause.cause
         }
+        return false
     }
 
     suspend fun delete(key: SecretKey) {

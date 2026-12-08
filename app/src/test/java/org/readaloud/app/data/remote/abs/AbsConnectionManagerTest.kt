@@ -6,6 +6,9 @@ import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFact
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
@@ -185,7 +188,9 @@ class AbsConnectionManagerTest {
         val result = manager.connect(server.url("/").toString(), "user", "wrong")
 
         assertTrue(result.isFailure)
-        assertEquals(AbsConnectionStatus.UNAUTHORIZED, manager.state.value.status)
+        // Minor 1: the still-working session keeps its status; the failure is
+        // reported through the Result only.
+        assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
         // The previously working configuration is untouched.
         assertEquals(urlBefore, storedPref("abs_url"))
         assertEquals("tokA", tokenHolder.token.value)
@@ -210,33 +215,167 @@ class AbsConnectionManagerTest {
         assertNull(hostHolder.host.value)
     }
 
+    /**
+     * B2, deterministic: an interceptor that rejects every https request with
+     * SSLHandshakeException stands in for the untrusted-TLS case. The failed
+     * attempt reports NEEDS_INSECURE_CONFIRM; the confirmed retry connects
+     * over http and stores the http base.
+     */
     @Test
     fun tlsFailureAsksForConfirmationThenConnectsOverHttp() = runBlocking {
-        buildManager()
-        // https:// against the PLAIN MockWebServer port: the TLS handshake
-        // fails (the D6 case). If the environment produces a different
-        // transport failure the classification assertions below still pin the
-        // mapping; the happy path is exercised when the handshake is an
-        // SSLException, as on a real server without TLS.
+        val json = Json { ignoreUnknownKeys = true }
+        val tlsRejectingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().isHttps) {
+                    throw javax.net.ssl.SSLHandshakeException(
+                        "PKIX path building failed: untrusted certificate",
+                    )
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(tlsRejectingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val tlsClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        manager = AbsConnectionManager(
+            tlsClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+
         val httpsUrl = server.url("/").toString().replaceFirst("http://", "https://")
-        val result = manager.connect(httpsUrl, "user", "pass")
-        val failure = result.exceptionOrNull()
+        val failed = manager.connect(httpsUrl, "user", "pass")
+        assertTrue("expected a failure", failed.isFailure)
+        assertEquals(AbsConnectionStatus.NEEDS_INSECURE_CONFIRM, manager.state.value.status)
+        assertNull("nothing committed on the failed attempt", storedPref("abs_url"))
 
-        if (failure != null && AbsConnectionManager.isTlsFailure(failure)) {
-            assertEquals(AbsConnectionStatus.NEEDS_INSECURE_CONFIRM, manager.state.value.status)
-            assertNull("nothing committed on the failed attempt", storedPref("abs_url"))
+        // The user confirms the dialog: the SAME attempt retries over http.
+        server.enqueue(loginResponse("tokHttp"))
+        server.enqueue(librariesJson("lib1"))
+        val insecure = manager.connectInsecure()
+        assertTrue("insecure retry must succeed: ${insecure.exceptionOrNull()}", insecure.isSuccess)
+        assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
+        // B1/B2: the stored URL is the http base, not the raw scheme-less entry.
+        assertEquals("http://localhost:${server.port}/", storedPref("abs_url"))
+        assertEquals("tokHttp", tokenHolder.token.value)
+        assertEquals("http", hostHolder.host.value?.scheme)
+    }
 
-            // The user confirms the dialog: the same attempt retries over http.
-            server.enqueue(loginResponse("tokHttp"))
-            server.enqueue(librariesJson("lib1"))
-            val insecure = manager.connectInsecure()
-            assertTrue(insecure.isSuccess)
-            assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
-            assertTrue(storedPref("abs_url").orEmpty().startsWith("http://"))
-            assertEquals("tokHttp", tokenHolder.token.value)
-        } else {
-            assertTrue(result.isFailure)
+    /**
+     * B1: a connect entered WITHOUT a scheme stores the explicit https base,
+     * and the one-time migration marker keeps the bootstrap from downgrading
+     * it to http on the next cold start.
+     */
+    @Test
+    fun schemeLessConnectStoresHttpsUrlThatSurvivesRestart() = runBlocking {
+        val json = Json { ignoreUnknownKeys = true }
+        // Rewrites https -> http so the plain MockWebServer can serve the
+        // https-base request; the stores see the https base, as in production.
+        val rewritingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.isHttps) {
+                    chain.proceed(request.newBuilder()
+                        .url(request.url.newBuilder().scheme("http").build())
+                        .build())
+                } else {
+                    chain.proceed(request)
+                }
+            }
+            .addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder))
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(rewritingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val rewritingClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        bootstrap = AbsSessionBootstrap(tokenHolder, hostHolder, secretStore, settingsStore)
+        manager = AbsConnectionManager(
+            rewritingClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+
+        server.enqueue(loginResponse("tokHttps"))
+        server.enqueue(librariesJson("lib1"))
+        // Scheme-less user entry, exactly the D6 default path.
+        val result = manager.connect("localhost:${server.port}", "user", "pass")
+        assertTrue("connect failed: ${result.exceptionOrNull()}", result.isSuccess)
+
+        // The stored URL and the host holder carry the explicit scheme.
+        assertEquals("https://localhost:${server.port}/", storedPref("abs_url"))
+        assertEquals("https", hostHolder.host.value?.scheme)
+
+        // Cold start: the bootstrap must NOT downgrade the fresh https entry.
+        bootstrap.resetForTest()
+        server.enqueue(librariesJson("lib1"))
+        val restored = bootstrap.awaitReady()
+        assertEquals(AbsSessionRestore.Restored, restored)
+        assertEquals("still https after restart", "https://localhost:${server.port}/", storedPref("abs_url"))
+        assertEquals("https", hostHolder.host.value?.scheme)
+    }
+
+    /**
+     * M1: a disconnect while /login is in flight must win. The re-login is
+     * aborted, the commit never happens, and the stores and holders stay as
+     * the disconnect left them: empty.
+     */
+    @Test
+    fun disconnectDuringLoginAbortsTheCommit() = runBlocking {
+        seedStoredSession(token = "stale")
+        buildManager()
+        server.enqueue(librariesJson("lib1")) // restore's own fetch
+        awaitRestoreSettled()
+
+        val librariesHeld = java.util.concurrent.CountDownLatch(1)
+        val loginHeld = java.util.concurrent.CountDownLatch(1)
+        val librariesSeen = java.util.concurrent.CountDownLatch(1)
+        val loginSeen = java.util.concurrent.CountDownLatch(1)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/libraries") -> {
+                        librariesSeen.countDown()
+                        librariesHeld.await(10, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(401)
+                    }
+                    path == "/login" -> {
+                        loginSeen.countDown()
+                        loginHeld.await(10, TimeUnit.SECONDS)
+                        loginResponse("zombie-token")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
         }
+
+        val result = CoroutineScope(Dispatchers.IO).async {
+            manager.refreshLibraries()
+        }
+        assertTrue(librariesSeen.await(5, TimeUnit.SECONDS))
+        librariesHeld.countDown() // release the 401 -> the re-login starts
+        assertTrue(loginSeen.await(5, TimeUnit.SECONDS))
+        // /login is in flight: now disconnect.
+        manager.disconnect()
+        loginHeld.countDown() // release the login
+        // The aborted re-login surfaces as the UNAUTHORIZED status, and the
+        // zombie session was never committed.
+        result.await()
+        assertEquals(AbsConnectionStatus.UNAUTHORIZED, manager.state.value.status)
+        // The zombie session was never committed: holders and secrets stay as
+        // the disconnect left them; the settings store keeps only the old
+        // URL (its clearing lives behind clearAbsConnection, whose DataStore
+        // write is covered by the E2E graph).
+        assertNull(tokenHolder.token.value)
+        assertNull(hostHolder.host.value)
+        assertEquals(SecretRead.Absent, secretStore.read(SecretKey.TOKEN))
+        assertEquals(SecretRead.Absent, secretStore.read(SecretKey.PASSWORD))
+        assertNull("zombie user not committed", storedPref("abs_user"))
+        assertNull("zombie legacy token not committed", storedPref("abs_token"))
+        assertEquals("", settings.state.value.absUrl)
     }
 
     @Test

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
@@ -28,8 +29,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         // defaults; the factory-level corruption handler covers the corrupt-file
         // case, this covers every other IOException.
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
-        .map { prefs ->
-            AppSettings(
+        .map(::decodeSettings)
+
+    private fun decodeSettings(prefs: Preferences): AppSettings =
+        AppSettings(
                 preferredSource = prefs[KEY_PREFERRED_SOURCE]
                     ?.let { catching { SourcePreference.valueOf(it) }.getOrNull() }
                     ?: SourcePreference.AUTO,
@@ -93,10 +96,110 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.let { org.readaloud.app.domain.model.UpdateDigest.fromStored(it) }
                 ?: org.readaloud.app.domain.model.UpdateDigest.OFF,
         )
-    }
 
     override suspend fun setEnabledSources(sources: List<String>) {
         dataStore.edit { it[KEY_ENABLED_SOURCES] = sources.joinToString(",") }
+    }
+
+    /**
+     * M29 (F3.10): read-modify-write of the enabled-source list inside ONE
+     * edit. Carries the collapse rule from the settings screen (design 4.1):
+     * an explicit list collapses to the empty "all enabled" default ONLY when
+     * it equals the default set and holds no opt-in source. The list being
+     * modified is the EFFECTIVE one (an empty stored list means every
+     * non-opt-in source), exactly like the original screen logic.
+     */
+    override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val settings = decodeSettings(prefs)
+            val current = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (sourceName !in current) current.add(sourceName)
+            } else {
+                current.remove(sourceName)
+            }
+            val next =
+                if (current.toSet() == DiscoveryScope.defaultEnabledNames(settings) &&
+                    current.none { it in DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            prefs[KEY_ENABLED_SOURCES] = next.joinToString(",")
+        }
+    }
+
+    override suspend fun addSkippedSeriesId(id: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).skippedSeriesIds
+            if (id !in current) prefs[KEY_SKIPPED_SERIES] = (current + id).joinToString(",")
+        }
+    }
+
+    override suspend fun removeSkippedSeriesId(id: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).skippedSeriesIds
+            prefs[KEY_SKIPPED_SERIES] = (current - id).joinToString(",")
+        }
+    }
+
+    override suspend fun addPreferredLanguage(tag: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).preferredLanguages
+            if (tag !in current) prefs[KEY_PREFERRED_LANGUAGES] = (current + tag).joinToString(",")
+        }
+    }
+
+    override suspend fun removePreferredLanguage(tag: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).preferredLanguages
+            prefs[KEY_PREFERRED_LANGUAGES] = (current - tag).joinToString(",")
+        }
+    }
+
+    override suspend fun clearPreferredLanguages() {
+        dataStore.edit { prefs -> prefs[KEY_PREFERRED_LANGUAGES] = "" }
+    }
+
+    override suspend fun clearHiddenShelves() {
+        dataStore.edit { prefs -> prefs[KEY_HIDDEN_SHELVES] = "" }
+    }
+
+    override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
+        dataStore.edit { prefs ->
+            val hidden = decodeSettings(prefs).hiddenShelves.toMutableList()
+            if (visible) hidden.remove(typeName) else if (typeName !in hidden) hidden.add(typeName)
+            prefs[KEY_HIDDEN_SHELVES] = hidden.joinToString(",")
+        }
+    }
+
+    override suspend fun moveShelf(typeName: String, up: Boolean) {
+        dataStore.edit { prefs ->
+            val settings = decodeSettings(prefs)
+            val current = settings.shelfOrder
+                .ifEmpty { org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name } }
+                .toMutableList()
+            val index = current.indexOf(typeName)
+            if (index < 0) return@edit
+            val target = if (up) index - 1 else index + 1
+            if (target !in current.indices) return@edit
+            current.removeAt(index)
+            current.add(target, typeName)
+            prefs[KEY_SHELF_ORDER] = current.joinToString(",")
+        }
+    }
+
+    override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {
+        dataStore.edit { prefs ->
+            val mutedList = decodeSettings(prefs).mutedUpdateTypes.toMutableList()
+            if (muted) {
+                if (typeName !in mutedList) mutedList.add(typeName)
+            } else {
+                mutedList.remove(typeName)
+            }
+            prefs[KEY_MUTED_UPDATE_TYPES] = mutedList.joinToString(",")
+        }
     }
 
     override suspend fun setBrowseSort(sort: BrowseSort) {
@@ -188,10 +291,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
         dataStore.edit { it[KEY_EXPANSION_DISCLOSURE] = accepted }
-    }
-
-    override suspend fun setShelfHidden(types: List<String>) {
-        dataStore.edit { it[KEY_HIDDEN_SHELVES] = types.joinToString(",") }
     }
 
     override suspend fun setShelfOrder(types: List<String>) {

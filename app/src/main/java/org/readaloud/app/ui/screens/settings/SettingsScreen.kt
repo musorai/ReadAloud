@@ -533,7 +533,10 @@ private fun AbsSection(
 ) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val configured = settings.absUrl.isNotBlank()
-    var url by remember { mutableStateOf("") }
+    // Minor 9: the "Sign in again" form prefills the configured server URL.
+    var url by remember(settings.absUrl) {
+        mutableStateOf(if (configured) settings.absUrl else "")
+    }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     var libraryMenu by remember { mutableStateOf(false) }
@@ -542,8 +545,9 @@ private fun AbsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.settings_abs_title))
 
-        // F3.8 (M25/M26): the configured branch shows the REAL connection
-        // status, and an expired session offers the "Sign in again" form.
+        // F3.8 (M25/M26) + minor 8: the configured branch renders the REAL
+        // connection status, ONE node per status text, with a "Sign in again"
+        // form when the session needs renewal.
         when {
             !configured -> {
                 CredentialForm(
@@ -562,9 +566,11 @@ private fun AbsSection(
                         pass = ""
                     },
                     submitTag = SettingsTags.ABS_CONNECT,
-                    showErrors = true,
-                    connectionStatus = connection.status,
+                    statusText = null,
                 )
+                // The unconfigured form's failure texts sit OUTSIDE the fields,
+                // tagged once (minor 8: never two ABS_STATUS nodes).
+                UnconfiguredStatusText(connection.status)
             }
             connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED -> {
                 Text(
@@ -587,25 +593,30 @@ private fun AbsSection(
                         pass = ""
                     },
                     submitTag = SettingsTags.ABS_CONNECT,
-                    showErrors = false,
-                    connectionStatus = connection.status,
+                    statusText = null,
                 )
             }
             else -> {
-                // CONNECTED (and DISCONNECTED, which a configured-but-not-yet-restored
-                // store shows until the restore lands): the plain connected line.
+                // Minor 8: exactly one status line, one text per status.
+                @Suppress("KotlinConstantConditions")
+                val statusText = when (connection.status) {
+                    org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTED ->
+                        stringResource(R.string.settings_abs_connected, settings.absUrl)
+                    org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING ->
+                        stringResource(R.string.settings_abs_connecting)
+                    org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE ->
+                        stringResource(R.string.settings_abs_unreachable)
+                    org.readaloud.app.data.remote.abs.AbsConnectionStatus.DISCONNECTED ->
+                        stringResource(R.string.settings_abs_disconnected)
+                    org.readaloud.app.data.remote.abs.AbsConnectionStatus.NEEDS_INSECURE_CONFIRM ->
+                        stringResource(R.string.settings_abs_insecure_pending)
+                    else -> stringResource(R.string.settings_abs_connected, settings.absUrl)
+                }
                 Text(
-                    text = stringResource(R.string.settings_abs_connected, settings.absUrl),
+                    text = statusText,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
                 )
-                if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
-                    Text(
-                        stringResource(R.string.settings_abs_unreachable),
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
-                    )
-                }
             }
         }
         if (configured) {
@@ -742,8 +753,7 @@ private fun CredentialForm(
     submitLabel: String,
     onSubmit: () -> Unit,
     submitTag: String,
-    showErrors: Boolean,
-    connectionStatus: org.readaloud.app.data.remote.abs.AbsConnectionStatus,
+    statusText: String?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
@@ -780,29 +790,44 @@ private fun CredentialForm(
         ) {
             Text(submitLabel)
         }
-        if (showErrors) {
-            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED) {
-                Text(
-                    stringResource(R.string.settings_abs_bad_credentials),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
-                )
-            }
-            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
-                Text(
-                    stringResource(R.string.settings_abs_unreachable),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
-                )
-            }
-            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING) {
-                Text(
-                    stringResource(R.string.settings_abs_connecting),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
-                )
-            }
+        statusText?.let { text ->
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+            )
         }
+    }
+}
+
+/**
+ * Failure/connecting status texts of the UNCONFIGURED form (minor 8): exactly
+ * one ABS_STATUS-tagged node at any time.
+ */
+@Composable
+private fun UnconfiguredStatusText(status: org.readaloud.app.data.remote.abs.AbsConnectionStatus) {
+    when (status) {
+        org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED -> Text(
+            stringResource(R.string.settings_abs_bad_credentials),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+        )
+        org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE -> Text(
+            stringResource(R.string.settings_abs_unreachable),
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+        )
+        org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING -> Text(
+            stringResource(R.string.settings_abs_connecting),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+        )
+        org.readaloud.app.data.remote.abs.AbsConnectionStatus.NEEDS_INSECURE_CONFIRM -> Text(
+            stringResource(R.string.settings_abs_insecure_pending),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+        )
+        else -> Unit
     }
 }
 
