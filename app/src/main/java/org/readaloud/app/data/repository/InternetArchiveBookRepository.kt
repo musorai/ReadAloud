@@ -288,15 +288,23 @@ class InternetArchiveBookRepository internal constructor(
         // error, not a network round-trip with an empty path segment.
         if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
 
-        // No offline fallback here (review remediation plan F2.2, A28): the
-        // router owns the single fallback (an IOException with nothing cached
-        // propagates as THAT IOException - review round 3, m2; OfflineException
-        // is the router's offline short-circuit). F6's rules stay in the
-        // repository: a metadata 404 is a definite miss and maps to
+        // No offline CACHE fallback here (review remediation plan F2.2, A28):
+        // the router owns the cached fallback (an IOException with nothing
+        // cached propagates as THAT IOException - review round 3, m2). F6's
+        // rules stay in the repository: offline (no request attempted) is an
+        // OfflineException, a metadata 404 is a definite miss and maps to
         // InternetArchiveBookNotfoundException; every other error propagates.
         // Cache the successful fetch and return the persisted rows (F1.3):
         // user-owned fields, download state and local paths survive.
-        val details = api.metadata(bookId).toBookDetails(bookId)
+        if (!networkMonitor.isCurrentlyOnline()) {
+            throw org.readaloud.app.domain.model.OfflineException()
+        }
+        val details = try {
+            api.metadata(bookId).toBookDetails(bookId)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 404) throw InternetArchiveBookNotfoundException(bookId)
+            throw e
+        }
         return bookCache.cache(details.book, details.chapters)
     }
 

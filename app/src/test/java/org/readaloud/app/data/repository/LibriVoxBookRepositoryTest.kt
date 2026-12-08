@@ -44,6 +44,7 @@ class LibriVoxBookRepositoryTest {
     private var online = true
     private var feedBody: String? = null
     private var respond404 = false
+    private var detailsStatus: Int? = null
     private val requestCount = java.util.concurrent.atomic.AtomicInteger()
 
     private class FakeSearchCacheDao : SearchCacheDao {
@@ -76,6 +77,11 @@ class LibriVoxBookRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestCount.incrementAndGet()
+                // F2 getBookDetails tests pin the details response code (the
+                // id query) without disturbing the F6 feed scenarios.
+                if (request.requestUrl!!.queryParameter("id") != null && detailsStatus != null) {
+                    return MockResponse().setResponseCode(detailsStatus!!)
+                }
                 if (respond404) {
                     return MockResponse()
                         .setResponseCode(404)
@@ -122,7 +128,7 @@ class LibriVoxBookRepositoryTest {
 
     @Test
     fun details404MapsToBookNotFound() = runTest {
-        respond404 = true
+        detailsStatus = 404
         val error = try {
             repository.getBookDetails("book-x", BookSource.LIBRIVOX)
             error("expected BookNotfoundException")
@@ -134,7 +140,7 @@ class LibriVoxBookRepositoryTest {
 
     @Test
     fun detailsOtherHttpErrorsStayBare() = runTest {
-        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
+        detailsStatus = 500
         val error = try {
             repository.getBookDetails("book-x", BookSource.LIBRIVOX)
             error("expected HttpException")
