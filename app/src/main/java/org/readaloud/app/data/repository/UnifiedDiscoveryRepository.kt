@@ -141,9 +141,6 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
             val done = java.util.concurrent.ConcurrentHashMap<BookSource, SourceFetch>()
             val entityDone = java.util.concurrent.atomic.AtomicReference<EntityFetch?>(null)
-            val entityFinished = java.util.concurrent.atomic.AtomicBoolean(
-                !(query.includeEntities && query.text.isNotBlank() && query.page == 0),
-            )
             val sendMutex = kotlinx.coroutines.sync.Mutex()
             val snapshot: suspend (EntityFetch?) -> Unit = { entity ->
                 sendMutex.withLock {
@@ -164,10 +161,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
             coroutineScope {
                 // The entity fan-out completes like a source: its snapshot
                 // carries the entity refs once they are in.
-                val entityJob = if (!entityFinished.get()) {
+                val entityJob = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
                     launch {
                         entityDone.set(fetchEntityGroups(query.text.trim(), scoped))
-                        entityFinished.set(true)
                         snapshot(entityDone.get())
                     }
                 } else {
@@ -175,8 +171,14 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 }
                 scoped.map { source ->
                     launch {
+                        // Review N1: the source's own deadline ends a margin
+                        // BEFORE the outer timeout, so a source whose partial
+                        // path reads deadlineAt (Knigavuhe validation,
+                        // LibriVox author enrichment) always wins over the
+                        // outer TIMED_OUT.
                         val deadline = System.currentTimeMillis() +
-                            sourceTimeoutMs(source, streaming)
+                            sourceTimeoutMs(source, streaming) -
+                            SOURCE_DEADLINE_MARGIN_MS
                         val fetch = fetchSource(source, query, settings, deadline)
                         done[source] = fetch
                         snapshot(entityDone.get())
@@ -390,9 +392,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
             SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
-        // B2: the deadline comes from the CALLER (streaming vs non-streaming
-        // budgets); the source reads it through SearchQuery.deadlineAt.
-        val timeout = deadline - System.currentTimeMillis()
+        // B2/N1: the deadline comes from the CALLER already margin-adjusted
+        // (1s before the outer budget); the source reads it through
+        // SearchQuery.deadlineAt. The OUTER timeout stays the full budget.
+        val timeout = deadline - System.currentTimeMillis() + SOURCE_DEADLINE_MARGIN_MS
         // F7.2 (review round 3, major 5): the source's own cursor from the
         // caller-carried map. "" = exhausted (skipped without a request);
         // an ABSENT source starts at its page 0 - on a load-more that means
@@ -426,9 +429,12 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     // Review B6: the throwable is logged before the detail is
                     // replaced - the cause never disappears into the outcome.
                     else -> {
-                        // println lands in logcat on device and stays JVM-test-
-                        // safe (android.util.Log is not mocked in unit tests).
-                        println("DiscoverySource: source $source failed: $t")
+                        // Review N2: Log.w WITHOUT any query text (the log
+                        // carries only the source and the throwable). catching
+                        // keeps android.util.Log JVM-test-safe (not mocked).
+                        catching {
+                            android.util.Log.w("DiscoverySource", "source $source failed", t)
+                        }
                         failed(SourceStatus.FAILED, "unavailable")
                     }
                 }
@@ -611,6 +617,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
         /** B2: search()'s LibriVox budget (non-streaming callers). */
         const val LIBRIVOX_TIMEOUT_MS = 8_000L
+
+        /** Review N1: the source's own deadline ends this margin before the
+         *  outer timeout, so the source's partial path always wins. */
+        const val SOURCE_DEADLINE_MARGIN_MS = 1_000L
 
         /** Review remediation M13: Knigavuhe's page includes candidate
          *  validation with ONE budget shared across the query's genres. */

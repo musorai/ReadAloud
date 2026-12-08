@@ -104,11 +104,19 @@ internal fun FederatedBanner(
                 modifier = Modifier.testTag("${SearchTags.CACHE_NOTE}.online"),
             )
         }
-        if (state.pendingSources.isNotEmpty()) {
-            // B3 streaming: a quiet in-progress line - sources still running.
-            val pending = state.pendingSources.map { stringResource(sourceLabelRes(it)) }
+        if (!state.pageComplete) {
+            // B3 streaming + review round: the in-progress line stays up for
+            // the WHOLE page run - including the gap between the last source
+            // and the entity fan-out, when pendingSources is momentarily
+            // empty (neutral wording then).
+            val text = if (state.pendingSources.isEmpty()) {
+                stringResource(R.string.search_still_searching)
+            } else {
+                val pending = state.pendingSources.map { stringResource(sourceLabelRes(it)) }
+                stringResource(R.string.search_pending_sources, pending.joinToString(", "))
+            }
             Text(
-                text = stringResource(R.string.search_pending_sources, pending.joinToString(", ")),
+                text = text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.pending"),

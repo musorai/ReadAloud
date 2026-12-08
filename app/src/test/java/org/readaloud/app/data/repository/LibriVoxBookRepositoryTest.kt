@@ -404,7 +404,7 @@ class LibriVoxBookRepositoryTest {
                 query = "quick",
                 source = BookSource.LIBRIVOX,
                 pageSize = 2,
-                deadlineAt = testScheduler.currentTime + 8_000L,
+                deadlineAt = System.currentTimeMillis() + 8_000L,
             ),
         )
         assertFalse(page.partial)
@@ -412,6 +412,27 @@ class LibriVoxBookRepositoryTest {
             listOf("by-title", "by-author").sorted(),
             page.books.map { it.id }.sorted(),
         )
+    }
+
+    @Test
+    fun aTitleLandingInTheLast500MsStillReturnsAsPartial() = runTest {
+        // Review N3: the author wait is CAPPED at the deadline - the title
+        // landing in the deadline's last stretch still returns its books
+        // (partial; the author wait never runs past the deadline, even with
+        // the MIN floor).
+        val api = ScriptedApi(titleDelayMs = 500, authorDelayMs = 60_000)
+        val repo = makeRepository(api, authorBudgetMs = 60_000L)
+        val deadline = System.currentTimeMillis() + 500L
+        val page = repo.search(
+            SearchQuery(
+                query = "late title",
+                source = BookSource.LIBRIVOX,
+                pageSize = 2,
+                deadlineAt = deadline,
+            ),
+        )
+        assertTrue("the title books still return", page.books.map { it.id } == listOf("by-title"))
+        assertTrue(page.partial)
     }
 }
 

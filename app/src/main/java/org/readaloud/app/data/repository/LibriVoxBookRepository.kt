@@ -165,12 +165,18 @@ class LibriVoxBookRepository internal constructor(
                     // SearchQuery.deadlineAt - streaming 30s, search 8s), so
                     // the title-only partial page is reachable under BOTH
                     // budgets. Without a deadline (direct JVM tests) the
-                    // injected seam applies.
+                    // injected seam applies. Review N3: the wait is CAPPED at
+                    // the deadline - never past it, even with the MIN floor.
                     val budgetDeadline = query.deadlineAt
                         ?: (searchStartedAt + authorEnrichmentBudgetMs)
-                    val remaining = budgetDeadline -
-                        System.currentTimeMillis() - AUTHOR_ENRICHMENT_MARGIN_MS
-                    val landed = withTimeoutOrNull(remaining.coerceAtLeast(MIN_AUTHOR_WAIT_MS)) {
+                    val wait = (budgetDeadline -
+                        System.currentTimeMillis() - AUTHOR_ENRICHMENT_MARGIN_MS)
+                        .coerceAtLeast(MIN_AUTHOR_WAIT_MS)
+                        .coerceAtMost(
+                            (query.deadlineAt ?: (searchStartedAt + authorEnrichmentBudgetMs)) -
+                                System.currentTimeMillis(),
+                        )
+                    val landed = withTimeoutOrNull(wait) {
                         authorDeferred.await()
                     }
                     if (landed == null) {

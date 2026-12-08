@@ -733,6 +733,7 @@ class SearchViewModel @Inject constructor(
                     resultsFromCache = false,
                     partialSources = false,
                     appendError = null,
+                    pageComplete = false,
                     expandedWorks = emptyList(),
                     expandedFailed = false,
                     // F7.10 review: a fresh page-0 run owns the session - the
@@ -759,10 +760,8 @@ class SearchViewModel @Inject constructor(
             // bumps the generation and cancels this job - a stale emission
             // landing anyway is dropped.
             val generation = discoveryGeneration
-            println("RUN-DEBUG runDiscovery gen=$generation page=$page append=$append text=${query.text}")
             session.searchStream(queryWithCursors).collect { results ->
-                if (generation != discoveryGeneration) { println("RUN-DEBUG stale gen"); return@collect }
-                println("RUN-DEBUG emission pending=${results.pendingSources} complete=${results.complete} books=${results.books.map { it.id }}")
+                if (generation != discoveryGeneration) return@collect
                 // B1 (review): the repository marks EXACTLY one emission
                 // complete - intermediate snapshots are never final even when
                 // their pendingSources happen to be empty.
@@ -821,6 +820,9 @@ class SearchViewModel @Inject constructor(
                         partialSources = results.partialPages,
                         // B3: the in-progress line - sources still running.
                         pendingSources = results.pendingSources,
+                        // Review round 6: the page is complete only on the
+                        // repository's one complete emission.
+                        pageComplete = results.complete,
                         // Page 0: canLoadMore stays false until the final
                         // emission (a load-more before that would restart
                         // unfinished sources at page 0 and duplicate them).

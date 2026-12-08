@@ -248,7 +248,8 @@ class SearchViewModelTest {
                         // B1: the LAST scripted emission is the complete one
                         // (mirrors the real repository's exactly-one-complete
                         // emission contract).
-                        emit(if (streamScript.isEmpty()) emission.copy(complete = true) else emission)
+                        val out = if (streamScript.isEmpty()) emission.copy(complete = true) else emission
+                        emit(out)
                         midStreamGate?.let { it.await() }
                     }
                     return@flow
@@ -1010,14 +1011,28 @@ class SearchViewModelTest {
         viewModel = createViewModel()
         testScheduler.advanceUntilIdle() // the init browse feed settles first
         viewModel.onQueryChanged("empty stream") // retires + cancels init; debounce queued
+        // The gap-window snapshot: EMPTY books, pendingSources momentarily
+        // EMPTY (between the last source and the entity fan-out) but the page
+        // INCOMPLETE - the real shape the review flagged. The trailing
+        // emission is the complete one.
         discoveryRepository.streamScript.addLast(
-            streamSnapshot(books = emptyList(), pending = listOf(BookSource.INTERNET_ARCHIVE))
+            streamSnapshot(books = emptyList(), pending = emptyList())
                 .copy(complete = false),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = emptyList(), pending = emptyList())
+                .copy(complete = true),
         )
         discoveryRepository.holdAfterNextEmission()
         testScheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.books.isEmpty())
-        assertTrue("still searching", viewModel.uiState.value.pendingSources.isNotEmpty())
+        assertFalse("the incomplete page is not complete", viewModel.uiState.value.pageComplete)
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        // The complete emission: the empty state becomes eligible.
+        assertTrue(viewModel.uiState.value.pageComplete)
+        assertTrue(viewModel.uiState.value.pendingSources.isEmpty())
         assertFalse(viewModel.uiState.value.canLoadMore)
     }
 
