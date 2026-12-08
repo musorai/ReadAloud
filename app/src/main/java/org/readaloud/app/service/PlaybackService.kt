@@ -42,7 +42,9 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsQualified
 import org.readaloud.app.data.remote.abs.isResumeRequest
+import org.readaloud.app.data.remote.abs.isUsableMappedStart
 import org.readaloud.app.data.remote.abs.mapBookPositionToChapter
+import org.readaloud.app.data.remote.abs.resolveStartIndex
 import org.readaloud.app.data.remote.abs.serverResumePositionMs
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.model.BookDetails
@@ -400,8 +402,20 @@ class PlaybackService : MediaSessionService() {
                         val serverPositionMs = serverResumePositionMs(local?.updatedAt, server)
                         if (serverPositionMs != null) {
                             val (index, offsetMs) = mapBookPositionToChapter(details.chapters, serverPositionMs)
-                            startPosition = offsetMs
-                            serverResumeIndex = index
+                            // Review MINOR-A: a target chapter with an UNKNOWN
+                            // duration (not the book's last) could receive an
+                            // offset past its real end — Media3 would end the
+                            // item and start chapter k+1 at 0:00. Such a start
+                            // is rejected: the local position stays.
+                            if (isUsableMappedStart(details.chapters, index)) {
+                                startPosition = offsetMs
+                                // Review MAJOR-R1: the server-resumed chapter
+                                // overrides the replayed local chapter — a
+                                // newer server position 2min into chapter 3
+                                // must start chapter 3, not chapter 1 at
+                                // 2min.
+                                serverResumeIndex = index
+                            }
                         }
                     }
                 }
@@ -415,11 +429,7 @@ class PlaybackService : MediaSessionService() {
                 val requestedIndex = chapterId?.let { id ->
                     details.chapters.indexOfFirst { it.id == id }
                 } ?: -1
-                val startIndex = if (requestedIndex >= 0) {
-                    requestedIndex
-                } else {
-                    serverResumeIndex ?: 0
-                }
+                val startIndex = resolveStartIndex(requestedIndex, serverResumeIndex)
                 val safePosition = if (requestedIndex >= 0 || serverResumeIndex != null) {
                     startPosition
                 } else {

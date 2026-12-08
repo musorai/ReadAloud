@@ -291,6 +291,42 @@ class AbsProgressMergeTest {
         assertEquals(false, isResumeRequest("ch2", 1_000L, null))
     }
 
+    /**
+     * Review MAJOR-R1: when the server wins, its resumed chapter OVERRIDES the
+     * replayed local chapter — a newer server position 2min into chapter 3
+     * must start chapter 3, not chapter 1 at 2min. Without a server resume
+     * the requested (local) chapter wins.
+     */
+    @Test
+    fun serverResumeIndexOverridesTheReplayedLocalChapterIndex() {
+        // Replay of the local row (ch1 -> index 0) + server wins with ch3.
+        assertEquals(2, resolveStartIndex(0, 2))
+        assertEquals(1, resolveStartIndex(0, 1))
+    }
+
+    @Test
+    fun withoutAServerResumeTheRequestedChapterIndexWins() {
+        assertEquals(0, resolveStartIndex(0, null))
+        assertEquals(3, resolveStartIndex(3, null))
+    }
+
+    /**
+     * Review MINOR-A: a mapped chapter with an UNKNOWN duration (not the
+     * book's last) is not a usable start — Media3 would run past the offset
+     * into chapter k+1 at 0:00. A known duration, or the last chapter, is.
+     */
+    @Test
+    fun mappedStartIsRejectedWhenTheTargetDurationIsUnknownAndItIsNotTheLastChapter() {
+        val chapters = listOf(
+            chapter("ch1", position = 1, startOffsetMs = 0, durationMs = 8000),
+            chapter("ch2", position = 2, startOffsetMs = 8000, durationMs = null),
+            chapter("ch3", position = 3, startOffsetMs = 0, durationMs = 8000),
+        )
+        assertEquals(false, isUsableMappedStart(chapters, 1)) // unknown, not last
+        assertTrue(isUsableMappedStart(chapters, 0)) // known duration
+        assertTrue(isUsableMappedStart(chapters, 2)) // the book's last chapter
+    }
+
     /** Review MAJOR-2: the newer-timestamp rule with a local row PRESENT. */
     @Test
     fun serverNewerWinsWithALocalRowPresent() {

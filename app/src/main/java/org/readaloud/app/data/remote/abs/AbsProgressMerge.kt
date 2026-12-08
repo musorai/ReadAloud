@@ -73,3 +73,24 @@ fun mapBookPositionToChapter(chapters: List<Chapter>, bookPositionMs: Long): Pai
     }
     return index to offsetMs.coerceAtLeast(0)
 }
+
+/**
+ * Review MAJOR-R1: which queue index a load starts at — the SERVER-resumed
+ * chapter when the server won the merge (it overrides the replayed local
+ * chapter), else the explicitly requested chapter, else the first.
+ */
+fun resolveStartIndex(requestedIndex: Int, serverResumeIndex: Int?): Int =
+    serverResumeIndex ?: requestedIndex.takeIf { it >= 0 } ?: 0
+
+/**
+ * Review MINOR-A: whether a mapped start (chapter [index] at a computed
+ * offset) is USABLE. When the target chapter's duration is unknown and it is
+ * NOT the book's last chapter, Media3 could run past the offset into chapter
+ * k+1 at 0:00 — such a start is rejected (the caller keeps the local
+ * position). The last chapter is accepted: running past its offset just
+ * reaches the book's real end.
+ */
+fun isUsableMappedStart(chapters: List<Chapter>, index: Int): Boolean {
+    val chapter = chapters.getOrNull(index) ?: return false
+    return (chapter.durationMs ?: 0L) > 0 || index == chapters.lastIndex
+}
