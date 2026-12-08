@@ -991,8 +991,12 @@ notes), F5.0 and F6.6's topology (enabling work the reviewers required), F7.0
 - **Hotfix scope.** F1 changes DAO behaviour on every detail load. It has no
   schema change, depends on nothing after F0.3, and ships with DAO, contract,
   worker and migration tests plus a signature check (F1.8).
-- **Schema change (11 -> 12).** Additive table only, in F8.4; covered by
-  `MigrationChainTest` from every shipped version.
+- **Schema change (11 -> 12).** One unreleased migration combining two
+  lanes: F2 adds `chapters.is_stale` (stale downloaded rows kept by F1's
+  re-cache), F8.4/F8.7 add `scan_seen` (with `last_seen_at`) and
+  `tracked_works.last_attempted_at`. The second branch to merge combines
+  both into a single `MIGRATION_11_12` and one exported `12.json`;
+  `MigrationChainTest` covers 11 -> 12 from every shipped version.
 - **Playback start path (F2.4).** Session commands touch notification,
   lock-screen and Bluetooth flows. Integration tests cover start, stop,
   failure, restore and foreign controllers; the F10 live register checks the
