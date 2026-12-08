@@ -200,15 +200,28 @@ a user reported it; reproduced by installing the release APK on the emulator.
 | Search | Configured source browses server, chips hidden | SearchAbsE2ETest.configuredSourceBrowsesServerAndHidesChips | L1 |
 | Search | Dead server surfaces error + retry | SearchAbsE2ETest.deadServerSurfacesErrorState | L1 |
 | Detail | Sheet opens for public book when unremembered | DestinationSheetE2ETest.sheetOpensForPublicBookWhenUnremembered | L1 |
-| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy (pending F4.8: the copy flow is being reworked) | L1 |
+| Detail | Picking server enqueues a copy | DestinationSheetE2ETest.pickingServerEnqueuesCopy | L1 |
 | Detail | Remembered destination skips the sheet | DestinationSheetE2ETest.rememberedDestinationSkipsSheet | L1 |
-| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge (pending F4.8: library state rework) | L1 |
-| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow (pending F4.8: the copy flow is being reworked) | L1 |
+| Library | Copied book shows server badge | LibraryAbsE2ETest.copiedBookShowsServerBadge | L1 |
+| Library > Downloaded | Queue lists jobs; cancel removes row | LibraryAbsE2ETest.copyQueueListsJobsAndCancelRemovesRow | L1 |
 | Unit | Auth: login stores token/secret; one silent re-login on 401; repeated 401 surfaces; bearer only for ABS host | AbsClientAuthTest | unit |
 | Unit | Upload multipart carries identity + files; 403/500 surface raw | AbsUploadTest | unit |
 | Unit | Progress merge: larger timestamp wins, ties to server | AbsProgressMergeTest | unit |
 | Unit | Destination resolution: sheet vs direct vs device | DestinationDefaultTest | unit |
-| Manual | Live server round trip: browse, play, copy, cache | manual register (docs/akniga-token-flow.md style steps); copy rows pending F4.8 | manual |
+| Manual | Live server round trip: browse, play, copy, cache | manual register (docs/akniga-token-flow.md style steps) | manual |
+
+**Copy to server (F4.8):**
+
+| Area | Control / behaviour | Test | Level |
+|---|---|---|---|
+| Marker | The mandatory pre-upload lookup: an item found copies without uploading, an inconclusive answer refuses to upload (FAILED_INCONCLUSIVE), a failure never uploads | AbsUploadWorkerTest.preUploadLookupFoundCopiesWithoutUploading, preUploadLookupInconclusiveRefusesToUpload, lookupFailureNeverUploadsAndTheRetryCapEndsTheJob | L1 (WorkManager) |
+| Marker | UPLOAD_SENT is written right before the send; a marker row (UPLOAD_SENT or FAILED_PENDING_SCAN) is never uploaded again - a Retry only polls the lookup, and cancel keeps marker rows | AbsUploadWorkerTest.uploadAlways500EndsPendingScanAndNeverReuploads, appCancelDuringUploadKeepsThePendingScanMarker, aMarkerRowWithNoVisibleChaptersStillPolls, stagingFetchFailureNeverMarksUploadSentAndTheRetryRedoesTheLookup + ServerCopyDaoTest (markCopyingUnlessSentInsertsAnAbsentRowAsCopying, markCopyingUnlessSentKeepsAMarkerRow, markCopyingUnlessSentMarksAFailedRowCopying, deleteUnlessMarkedKeepsAMarkerRow) + BookDetailE2ETest.copyToServerOnAPendingScanRowKeepsTheMarker + LibraryAbsE2ETest.retryOfAPendingScanRowRunsPollOnlyWithNoUpload, cancelOfAnUploadSentJobKeepsTheMarkerRow | L1 (WorkManager) + L1 |
+| Cap-out | A retry cap ends the job FAILED_PENDING_SCAN (on the next scan it would land), never a silent drop | AbsUploadWorkerTest.uploadAlways500EndsPendingScanAndNeverReuploads, lookupFailureNeverUploadsAndTheRetryCapEndsTheJob | L1 (WorkManager) |
+| akniga (D3) | The book's ONE audio file uploads once; chapter offsets post to `/api/items/{id}/chapters` with backoff, and ONLY to an item this app uploaded | AbsUploadWorkerTest.aknigaUploadsSingleFileThenPostsChaptersWithBackoff | L1 (WorkManager) |
+| Staging | Chapters stage as files in `files/copy-staging/`; staging survives retries and is deleted in a terminal state; a staging fetch failure never marks UPLOAD_SENT and the retry redoes the lookup | AbsUploadWorkerTest.stagingSurvivesRetriesAndIsDeletedInATerminalState, stagingFetchFailureNeverMarksUploadSentAndTheRetryRedoesTheLookup | L1 (WorkManager) |
+| Constraints | Wi-Fi-only copies wait on UNMETERED, otherwise CONNECTED; the queue shows "Waiting for Wi-Fi" while the copy work is ENQUEUED and clears when it runs | LibraryAbsE2ETest.waitingForWifiShowsAndClearsLive (the CopyWifiSettingWatcher re-enqueue itself has no dedicated test - the visible queue behavior is covered) | L1 |
+| Both | "Device + server" chains the copy after the last download unit; a copy-after on a pending-scan row never uploads | DownloadRepositoryImplTest.aBothDownloadEnqueuesTheCopyAfterItsLastUnit, bothCopyAfterOnAPendingScanRowNeverUploads | L1 |
+| Queue states | The library names the failure reason; failed statuses are retryable | LibraryAbsE2ETest.copyQueueNamesTheFailureReason + LibraryViewModel.isRetryable (code contract) | L1 |
 | Manual | Wi-Fi gating on real mobile data | manual register | manual |
 | Manual | Notification Cancel action on a real device | manual register | manual |
 | Manual | Offline playback of cached server book with server stopped | manual register | manual |
@@ -285,7 +298,7 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Series resolution | Химеролог fixture resolves in both directions; persisted partner short-circuits; disabled sources never probed | SeriesCrossResolverTest (5, recorded fixtures) | unit |
 | akniga series | Series page parsing (visible listing over undercounting JSON-LD); book "Серия" identity with verbatim position | AknigaScraperTest (3 series tests) | unit |
 | Migration | The 1->10 walk keeps user data; follows gain additive partner columns | MigrationChainTest | L2 |
-| Rotated URLs | Downloads refresh once on a 4xx and re-enqueue; copies refresh before staging | implemented in ChapterDownloadWorker/AbsCopyWorker; covered by the live register (copy half pending F4.8) | L3 |
+| Rotated URLs | Downloads refresh once on a 4xx and re-enqueue; copies refresh before staging | ChapterDownloadWorkerTest (anHtmlErrorPageFromAnExpiredKnigavuheUrlTriggersTheRotationRefresh, knigavuheRotatedUrlRefreshKeepsThePartNameAndResumes); the copy-side refresh before staging is implemented in AbsCopyWorker but has no dedicated test (live register) | L3 |
 | Live register | Opt-in toggle, isolation, genre-lane vocabulary on the release APK | scripts/smoke-test-release.sh Flow 11 (gated on site reachability) | L3 |
 
 **Phase 11 - Home shelves:**
