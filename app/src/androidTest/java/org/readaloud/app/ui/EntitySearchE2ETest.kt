@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -39,11 +40,14 @@ import org.readaloud.app.data.remote.abs.AbsHostHolder
 import org.readaloud.app.data.remote.abs.AbsTokenHolder
 import org.readaloud.app.data.repository.EntitySearchRepositoryImpl
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.entity.EntityTags
 import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.screens.series.SeriesDetailTags
 import retrofit2.Retrofit
 import androidx.room.Room
 
@@ -332,5 +336,69 @@ class EntitySearchE2ETest {
         composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9").performClick()
         composeRule.awaitTag(EntityTags.TITLE)
         composeRule.onNodeWithText(nastyName).assertExists()
+    }
+
+    /**
+     * F7.11 route round trip: the SeriesDetail route's seriesId and
+     * seriesName carrying "+", "%" and Cyrillic survive BookDetail's series
+     * row -> createRoute -> Navigation's single argument decode verbatim -
+     * the page title shows the exact name and the provider listing opens
+     * with its books.
+     */
+    @Test
+    fun seriesDetailRouteRoundTripsSpecialCharacters() {
+        val nastySeriesId = "sr+100%"
+        val nastySeriesName = "Серия 50%+1"
+        val holder = org.readaloud.app.domain.model.Book(
+            id = "abs-ser", source = BookSource.ABS_SERVER, title = "Holder Book",
+            author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+            seriesPosition = "2.",
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(BookSource.ABS_SERVER to listOf(holder))
+        FakeHolder.bookRepository.detailsToReturn = org.readaloud.app.domain.model.BookDetails(
+            book = holder,
+            chapters = org.readaloud.app.testing.fakeChapters(holder.id, BookSource.ABS_SERVER),
+        )
+        FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            // The route args arrived decoded exactly once: the listing is
+            // requested for THIS series id, not a corrupted one.
+            org.junit.Assert.assertEquals(nastySeriesId, target.id)
+            org.junit.Assert.assertEquals(nastySeriesName, target.name)
+            listOf(
+                org.readaloud.app.domain.model.Book(
+                    id = "sb1", source = BookSource.ABS_SERVER, title = "Series Book One",
+                    author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+                ),
+                org.readaloud.app.domain.model.Book(
+                    id = "sb2", source = BookSource.ABS_SERVER, title = "Series Book Two",
+                    author = "A", seriesId = nastySeriesId, seriesName = nastySeriesName,
+                ),
+            )
+        }
+        // The ABS source is discovery-eligible with just a configured URL;
+        // every fetch below runs on the fake graph (no server traffic).
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = "http://abs.local/",
+            enabledSources = listOf("ABS_SERVER"),
+        )
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.OPEN)
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("holder")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.abs-ser")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.abs-ser").performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+
+        // The detail's series row opens the SeriesDetail route.
+        composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
+        composeRule.awaitTag(SeriesDetailTags.TITLE)
+        composeRule.onNodeWithText(nastySeriesName).assertExists()
+        composeRule.awaitTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.sb1")
+        composeRule.onNodeWithTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.sb2").assertExists()
     }
 }

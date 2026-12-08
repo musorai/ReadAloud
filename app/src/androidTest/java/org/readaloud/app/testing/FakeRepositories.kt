@@ -94,6 +94,14 @@ class FakeBookRepository : BookRepository {
      */
     var perSourceSearch: Map<BookSource, List<Book>>? = null
 
+    /**
+     * Per-source PAGE maps (F7.11 load-more): each source maps to its list of
+     * pages, indexed by query.page. Unlike [perSourceSearch] (which returns
+     * the same list on every call), this serves REAL pages, so a load-more
+     * append actually adds rows.
+     */
+    var perSourcePages: Map<BookSource, List<List<Book>>>? = null
+
     /** Same for the idle browse feed. */
     var perSourceBrowse: Map<BookSource, List<Book>>? = null
 
@@ -112,6 +120,7 @@ class FakeBookRepository : BookRepository {
 
     fun resetFederation() {
         perSourceSearch = null
+        perSourcePages = null
         perSourceBrowse = null
         throwOnSources = emptySet()
         throwOnSourcesFromPage = emptyMap()
@@ -136,6 +145,14 @@ class FakeBookRepository : BookRepository {
         if (emptyFrom != null && query.page >= emptyFrom) {
             // Feed exhaustion is a REAL empty page: full, not partial.
             return SourcePage(books = emptyList())
+        }
+        perSourcePages?.let { pages ->
+            val sourcePages = pages[query.source] ?: emptyList()
+            val pageBooks = sourcePages.getOrNull(query.page) ?: emptyList()
+            return SourcePage(
+                books = pageBooks,
+                fullPage = query.page + 1 < sourcePages.size,
+            )
         }
         perSourceSearch?.let {
             val books = it[query.source] ?: emptyList()
