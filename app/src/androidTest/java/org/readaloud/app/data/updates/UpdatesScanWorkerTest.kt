@@ -56,19 +56,38 @@ class UpdatesScanWorkerTest {
     private val notificationManager: NotificationManager
         get() = context.getSystemService(NotificationManager::class.java)
 
-    /** The active updates summary notifications (0 or 1). */
+    /**
+     * Review isolation fix: only notifications THIS test posted count.
+     * [UpdateNotifier] posts every updates summary under the same fixed
+     * [UpdateNotifier.NOTIFICATION_ID] on the same channel (the scan worker
+     * and the digest worker share it), and NotificationManager.cancelAll()
+     * is asynchronous - so a summary still active from earlier work (a
+     * scan/digest worker of an earlier test class, or one the cancel has
+     * not yet removed) must never be counted. Captured in [setUp] before
+     * the cancel, so anything posted before this test started is older.
+     */
+    private var testStartedAt = 0L
+
+    /** The scan's summary notifications posted by this test (0 or 1). */
     private val postedSummaries: Int
         get() = notificationManager.activeNotifications.count {
-            it.notification.channelId == org.readaloud.app.data.notifications.UpdateNotifier.CHANNEL_ID
+            it.notification.channelId == org.readaloud.app.data.notifications.UpdateNotifier.CHANNEL_ID &&
+                it.id == org.readaloud.app.data.notifications.UpdateNotifier.NOTIFICATION_ID &&
+                it.tag == null &&
+                it.postTime >= testStartedAt
         }
 
     @Before
     fun setUp() {
+        // The start time goes down BEFORE the cancel: a summary posted any
+        // time before this test began is older and never counted.
+        testStartedAt = System.currentTimeMillis()
         // Clear the throw hook BEFORE reset(): reset() itself calls
         // updateData, which would blow up on a flag left by an earlier test.
         FakeHolder.updatesDataStore.failUpdateData = null
         FakeHolder.reset()
         notificationManager.cancelAll()
+        waitUntilChannelClear()
         if (Build.VERSION.SDK_INT >= 33) {
             // The notifier posts nothing without the runtime permission;
             // grant it so the tests can observe what the worker posted.
@@ -76,6 +95,24 @@ class UpdatesScanWorkerTest {
                 context.packageName,
                 android.Manifest.permission.POST_NOTIFICATIONS,
             )
+        }
+    }
+
+    /**
+     * NotificationManager.cancelAll() is asynchronous: a bounded poll until
+     * no notification on the updates channel is active, so a summary left by
+     * earlier work is really gone before this test's assertions run.
+     * Whatever survives the budget is older than [testStartedAt] and is
+     * excluded by the post-time filter anyway.
+     */
+    private fun waitUntilChannelClear() {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            val active = notificationManager.activeNotifications.count {
+                it.notification.channelId == org.readaloud.app.data.notifications.UpdateNotifier.CHANNEL_ID
+            }
+            if (active == 0) return
+            Thread.sleep(100)
         }
     }
 
