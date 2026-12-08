@@ -46,11 +46,15 @@ object AbsChapterMapper {
             .orEmpty()
             .filter { it.ino.isNotBlank() && it.exclude != true && it.invalid != true }
         if (audioFiles.isNotEmpty()) {
-            // One chapter per file, ordered by index; the start offsets
-            // accumulate the preceding KNOWN durations (F3.7).
+            // One chapter per file, ordered by index; start offsets accumulate
+            // the preceding KNOWN durations (F3.7). Once ONE duration is
+            // unknown, every LATER offset is unknown too (review MAJOR-1): it
+            // stays 0, and consumers (the reporter, the reverse mapping)
+            // derive "coordinates unknown" from the duration list.
             var offsetMs = 0L
+            var offsetsKnown = true
             return audioFiles.sortedBy { it.index }.mapIndexed { index, file ->
-                val durationMs = file.duration?.let { (it * 1000).toLong() }
+                val durationMs = file.duration?.let { (it * 1000).toLong() }?.takeIf { it > 0 }
                 val chapter = Chapter(
                     id = "${item.id}-${file.ino}",
                     bookId = item.id,
@@ -60,9 +64,9 @@ object AbsChapterMapper {
                         ?: "Chapter ${index + 1}",
                     audioUrl = fileUrl(file.ino),
                     durationMs = durationMs,
-                    startOffsetMs = offsetMs,
+                    startOffsetMs = if (offsetsKnown) offsetMs else 0L,
                 )
-                if (durationMs != null && durationMs > 0) offsetMs += durationMs
+                if (durationMs != null) offsetMs += durationMs else offsetsKnown = false
                 chapter
             }
         }

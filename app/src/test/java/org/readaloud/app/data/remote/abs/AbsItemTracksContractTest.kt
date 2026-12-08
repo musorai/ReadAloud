@@ -99,7 +99,9 @@ class AbsItemTracksContractTest {
         val chapter = chapters(item).single()
         assertEquals(24_000L, chapter.durationMs)
         assertEquals(0L, chapter.startOffsetMs)
-        // The embedded chapters stay in media.chapters (F3.7 will map them).
+        // F3.7 (done): the embedded chapters are kept available on the model;
+        // the player's progress coordinates come from the track offsets and
+        // durations above.
         assertEquals(
             listOf("Part One", "Part Two", "Part Three"),
             item.media?.chapters?.map { it.title },
@@ -204,6 +206,49 @@ class AbsItemTracksContractTest {
             ),
         )
         assertEquals(listOf("Track 1"), chapters(invalidVariant).map { it.title })
+    }
+
+    /**
+     * F3.7 review MAJOR-1: once ONE duration is unknown, every LATER offset is
+     * unknown too (0) — an offset like 8000+8000 past an unknown 8s would
+     * corrupt the progress coordinates (a 7.5s position in file 2 would look
+     * like 15.5/16s = finished).
+     */
+    @Test
+    fun unknownDurationInTheMiddleLeavesLaterOffsetsUnknown() {
+        val item = parse("item_multitrack_default.json").let { base ->
+            base.copy(
+                media = base.media?.copy(
+                    audioFiles = listOf(
+                        base.media.audioFiles!![0], // 8s, known
+                        base.media.audioFiles!![1].copy(duration = null), // unknown
+                        base.media.audioFiles!![2], // 8s, known
+                    ),
+                ),
+            )
+        }
+        val chapters = chapters(item)
+        assertEquals(listOf(0L, 8_000L, 0L), chapters.map { it.startOffsetMs })
+        assertEquals(listOf(8_000L, null, 8_000L), chapters.map { it.durationMs })
+    }
+
+    /** An unknown LAST duration keeps the earlier (known) offsets. */
+    @Test
+    fun unknownLastDurationKeepsEarlierOffsets() {
+        val item = parse("item_multitrack_default.json").let { base ->
+            base.copy(
+                media = base.media?.copy(
+                    audioFiles = listOf(
+                        base.media.audioFiles!![0],
+                        base.media.audioFiles!![1],
+                        base.media.audioFiles!![2].copy(duration = null),
+                    ),
+                ),
+            )
+        }
+        val chapters = chapters(item)
+        assertEquals(listOf(0L, 8_000L, 16_000L), chapters.map { it.startOffsetMs })
+        assertEquals(listOf(8_000L, 8_000L, null), chapters.map { it.durationMs })
     }
 
     /** A4: an inode beyond Long (or non-numeric) must not fail the item. */

@@ -1,6 +1,7 @@
 package org.readaloud.app.data.remote.abs
 
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.PlaybackPosition
 
 /**
  * F3.7: the server-side progress merge and the coordinate mapping, pure so
@@ -16,6 +17,21 @@ import org.readaloud.app.domain.model.Chapter
  * player queue addresses chapters, so a winning server position maps back to
  * (chapter index, offset within that chapter) with [mapBookPositionToChapter].
  */
+
+/**
+ * Review MAJOR-2: is this request a RESUME (the caller replays the SAVED
+ * local position, so the server's newer value may still win) or an EXPLICIT
+ * PICK (the user chose a different chapter/position — the server must never
+ * override that)? A request with no chapterId at all is a resume; a request
+ * whose chapterId AND position equal the saved local row is a resume too;
+ * anything else is a pick.
+ */
+fun isResumeRequest(chapterId: String?, startPositionMs: Long, local: PlaybackPosition?): Boolean {
+    if (chapterId == null) return true
+    if (local == null) return false
+    return chapterId == local.chapterId && startPositionMs == local.positionMs
+}
+
 fun serverResumePositionMs(localUpdatedAtMs: Long?, server: AbsProgress?): Long? {
     if (server == null || server.currentTime <= 0 || server.isFinished) return null
     val serverUpdatedAt = server.lastUpdate
@@ -26,27 +42,30 @@ fun serverResumePositionMs(localUpdatedAtMs: Long?, server: AbsProgress?): Long?
 }
 
 /**
- * Maps a book-absolute position onto the (position-ordered) chapter list:
- * returns (chapter index, position within that chapter). A position exactly
- * AT a chapter's start offset lands ON that chapter ("boundary at a track
- * start"). When the chapters carry no usable durations/offsets (all zero —
- * "unknown durations"), the position cannot be placed beyond the first
- * chapter and the raw offset stays with chapter 0, never pretending to be
- * finished (M16).
+ * Maps a book-absolute position onto the chapter list: returns (chapter
+ * index, position within that chapter). [chapters] MUST be in position order
+ * (the cached ABS listing and [AbsChapterMapper] both are); the input is NOT
+ * re-sorted. A position exactly AT a chapter's start offset lands ON that
+ * chapter ("boundary at a track start").
+ *
+ * Review MAJOR-1: chapters past an UNKNOWN duration carry no usable offset
+ * (the mapper leaves them at 0), so the mapping never advances into a
+ * non-first chapter with a zero offset; with unknown durations the position
+ * stays with chapter 0 and can never look finished (M16).
  */
 fun mapBookPositionToChapter(chapters: List<Chapter>, bookPositionMs: Long): Pair<Int, Long> {
     if (chapters.isEmpty()) return 0 to bookPositionMs.coerceAtLeast(0)
     if (bookPositionMs <= 0) return 0 to 0L
-    val ordered = chapters.sortedBy { it.position }
     var index = 0
-    for (i in 1 until ordered.size) {
-        val start = ordered[i].startOffsetMs
-        // A start offset of 0 (unknown durations — M16) never advances the
-        // chapter; only a REAL forward boundary within the position does.
+    for (i in 1 until chapters.size) {
+        val start = chapters[i].startOffsetMs
+        // A start offset of 0 on a non-first chapter means UNKNOWN (no
+        // accumulated duration) — never advance into it. Only a REAL forward
+        // boundary within the position does.
         if (start in 1..bookPositionMs) index = i else break
     }
-    var offsetMs = bookPositionMs - ordered[index].startOffsetMs
-    val duration = ordered[index].durationMs
+    var offsetMs = bookPositionMs - chapters[index].startOffsetMs
+    val duration = chapters[index].durationMs
     if (duration != null && duration > 0) {
         // Past this chapter's end cannot happen for a known next offset; the
         // clamp only guards the LAST chapter (the book's end).

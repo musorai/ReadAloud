@@ -36,10 +36,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.readaloud.app.MainActivity
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsQualified
+import org.readaloud.app.data.remote.abs.isResumeRequest
 import org.readaloud.app.data.remote.abs.mapBookPositionToChapter
 import org.readaloud.app.data.remote.abs.serverResumePositionMs
 import org.readaloud.app.di.ApplicationScope
@@ -156,6 +158,9 @@ class PlaybackService : MediaSessionService() {
 
         private const val POSITION_SAVE_INTERVAL_MS = 5_000L
         private const val MAX_CONSECUTIVE_ERRORS = 3
+
+        /** F3.7 (review MAJOR-3): the server progress fetch must not delay a resume. */
+        private const val PROGRESS_FETCH_TIMEOUT_MS = 2_500L
 
         /** Playback must run this far past the recovery point before the error state resets (finding 2). */
         private const val RECOVERY_PROGRESS_MS = 10_000L
@@ -374,30 +379,30 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
 
-                // Server-side resume (F3.7): whenever the user did not pick a
-                // chapter, fetch the server progress and merge by DESIGN's
-                // rule (the newer timestamp wins: server lastUpdate vs local
-                // updatedAt; ties and missing timestamps prefer the server;
-                // finished/zero/missing server records never win). A winning
-                // server position is BOOK-ABSOLUTE and maps back to (track,
-                // offset within the track) — a position inside track 2 starts
-                // track 2 there, not track 1 at a book offset.
+                // Server-side resume (F3.7): a request that replays the SAVED
+                // local position (no chapterId, or chapterId+position equal to
+                // the saved row) is a RESUME — the server's newer progress may
+                // still win (DESIGN's rule). A request that DIFFERS from the
+                // saved row is an explicit pick — the server never overrides
+                // it. The fetch is ONE item's record with a short bound: a
+                // hanging server must not delay playback past the bound (the
+                // local value starts playback).
                 var startPosition = startPositionMs
                 var serverResumeIndex: Int? = null
-                if (source == BookSource.ABS_SERVER && chapterId == null) {
-                    val server = catching {
-                        absClient.progressAll().firstOrNull {
-                            it.libraryItemId == bookId && it.episodeId == null
+                if (source == BookSource.ABS_SERVER) {
+                    val local = catching {
+                        playbackRepository.getPosition(bookId, source)
+                    }.getOrNull()
+                    if (isResumeRequest(chapterId, startPositionMs, local)) {
+                        val server = catching {
+                            withTimeoutOrNull(PROGRESS_FETCH_TIMEOUT_MS) { absClient.progress(bookId) }
+                        }.getOrNull()
+                        val serverPositionMs = serverResumePositionMs(local?.updatedAt, server)
+                        if (serverPositionMs != null) {
+                            val (index, offsetMs) = mapBookPositionToChapter(details.chapters, serverPositionMs)
+                            startPosition = offsetMs
+                            serverResumeIndex = index
                         }
-                    }.getOrNull()
-                    val localUpdatedAt = catching {
-                        playbackRepository.getPosition(bookId, source)?.updatedAt
-                    }.getOrNull()
-                    val serverPositionMs = serverResumePositionMs(localUpdatedAt, server)
-                    if (serverPositionMs != null) {
-                        val (index, offsetMs) = mapBookPositionToChapter(details.chapters, serverPositionMs)
-                        startPosition = offsetMs
-                        serverResumeIndex = index
                     }
                 }
 

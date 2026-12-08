@@ -1448,10 +1448,11 @@ class PlaybackServiceIntegrationTest {
                     progressBodies.any { body -> pushedCurrentTime(body) >= 3.9 }
                 }
 
+                // Review NIT 7: wait for a NEW body — the pushes before the
+                // stop (the queue-start save, the periodic save) already exist.
+                val bodiesBeforeStop = progressBodies.size
                 sendStop()
-                waitUntil(timeoutMs = 15_000) {
-                    progressBodies.any { body -> pushedCurrentTime(body) >= 3.9 }
-                }
+                waitUntil(timeoutMs = 15_000) { progressBodies.size > bodiesBeforeStop }
 
                 val body = progressBodies.last { pushedCurrentTime(it) >= 3.9 }
                 val payload = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject
@@ -1475,7 +1476,10 @@ class PlaybackServiceIntegrationTest {
                 )
             } finally {
                 releaseController()
-                server.shutdown()
+                // The hanging progress socket (the 15s delayed response) is
+                // intentionally still open at test end — shutdown gives up
+                // waiting for it and throws; the process teardown reclaims it.
+                runCatching { server.shutdown() }
             }
         }
     }
@@ -1485,6 +1489,128 @@ class PlaybackServiceIntegrationTest {
         kotlinx.serialization.json.Json.parseToJsonElement(body)
             .jsonObject["mediaProgress"]?.jsonArray?.firstOrNull()
             ?.jsonObject?.get("currentTime")?.jsonPrimitive?.double ?: 0.0
+
+    /**
+     * Review MAJOR-3: the resume's server-progress fetch is ONE per-item call
+     * with a 2.5s bound. A hanging server must not delay playback: the request
+     * here REPLAYS the saved local row (a resume), the fetch hangs, times out,
+     * and playback starts from the LOCAL position (chapter two at ~1s) within
+     * the bound.
+     */
+    @Test
+    fun hangingServerProgressDoesNotDelayTheLocalResume() {
+        MockWebServer().let { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        // The per-item progress fetch HANGS (headers never land).
+                        path.startsWith("/api/me/progress/") ->
+                            MockResponse().setHeadersDelay(15, TimeUnit.SECONDS).setBody("{}")
+                        path.startsWith("/api/libraries") ->
+                            MockResponse().setBody("""{"libraries":[]}""")
+                                .setHeader("Content-Type", "application/json")
+                        else -> MockResponse().setBody("OK")
+                    }
+                }
+            }
+            server.start()
+
+            val secrets = org.readaloud.app.data.local.prefs.SecureSecretStore(
+                FakeHolder.secretsDataStore,
+                org.readaloud.app.data.local.prefs.AndroidSecretCipher(),
+            )
+            runBlocking {
+                FakeHolder.settingsDataStore.updateData { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[androidx.datastore.preferences.core.stringPreferencesKey("abs_url")] =
+                            server.url("/").toString()
+                    }
+                }
+                secrets.save(org.readaloud.app.data.local.prefs.SecretKey.TOKEN, "tok")
+                secrets.save(org.readaloud.app.data.local.prefs.SecretKey.PASSWORD, "pass")
+            }
+            val db = FakeHolder.database
+            runBlocking {
+                db.bookDao().insertOrIgnore(
+                    org.readaloud.app.data.local.db.entity.BookEntity(
+                        id = "absbook",
+                        source = BookSource.ABS_SERVER.name,
+                        title = "ABS Playback",
+                        author = "Tester",
+                        genre = null,
+                        description = null,
+                        coverUrl = null,
+                        durationMs = 9000,
+                    ),
+                )
+                listOf(0L to "absbook-ch1", 3000L to "absbook-ch2", 6000L to "absbook-ch3")
+                    .forEachIndexed { index, (offset, id) ->
+                        db.chapterDao().insertOrIgnore(
+                            org.readaloud.app.data.local.db.entity.ChapterEntity(
+                                id = id,
+                                bookId = "absbook",
+                                bookSource = BookSource.ABS_SERVER.name,
+                                position = index + 1,
+                                title = "Chapter ${index + 1}",
+                                audioUrl = "file://${audioDirFile(if (index == 1) "test-a.mp3" else "test-b.mp3")}",
+                                durationMs = 3000,
+                                startOffsetMs = offset,
+                            ),
+                        )
+                    }
+            }
+            FakeHolder.bookRepository.detailsToReturn = BookDetails(
+                book = Book(id = "absbook", source = BookSource.ABS_SERVER, title = "ABS Playback", author = "Tester"),
+                chapters = listOf(
+                    Chapter("absbook-ch1", "absbook", BookSource.ABS_SERVER, 1, "One", "file://${audioDirFile("test-b.mp3")}", 3000, startOffsetMs = 0),
+                    Chapter("absbook-ch2", "absbook", BookSource.ABS_SERVER, 2, "Two", "file://${audioDirFile("test-a.mp3")}", 3000, startOffsetMs = 3000),
+                    Chapter("absbook-ch3", "absbook", BookSource.ABS_SERVER, 3, "Three", "file://${audioDirFile("test-b.mp3")}", 3000, startOffsetMs = 6000),
+                ),
+            )
+            // The saved LOCAL row: chapter two at 1s. The request below replays
+            // exactly this row -> a RESUME (the merge runs, hits the hang).
+            FakeHolder.playbackRepository.seedPosition(
+                PlaybackPosition(
+                    bookId = "absbook",
+                    bookSource = BookSource.ABS_SERVER,
+                    chapterId = "absbook-ch2",
+                    positionMs = 1000,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+
+            try {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                startQueue(
+                    bookId = "absbook",
+                    source = BookSource.ABS_SERVER,
+                    firstChapterId = "absbook-ch1",
+                    chapterId = "absbook-ch2",
+                    positionMs = 1000,
+                )
+                val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                assertTrue(
+                    "the resume must start within the fetch bound + margin, took ${elapsed}ms",
+                    elapsed < 10_000,
+                )
+                waitUntil(timeoutMs = 10_000) {
+                    controller.currentMediaItem?.mediaId == "absbook-ch2"
+                }
+                val position = onMain { controller.currentPosition }
+                assertTrue(
+                    "playback must start from the LOCAL position (~1000), was $position",
+                    position in 800..2_200,
+                )
+            } finally {
+                releaseController()
+                // The hanging progress socket (the 15s delayed response) is
+                // intentionally still open at test end — shutdown gives up
+                // waiting for it and throws; the process teardown reclaims it.
+                runCatching { server.shutdown() }
+            }
+        }
+    }
 
     /**
      * F2.4 (S4/A4): PLAY_BOOK is granted only to THIS app's own controllers.

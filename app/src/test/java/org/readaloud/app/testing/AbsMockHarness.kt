@@ -85,6 +85,11 @@ class AbsMockHarness : AutoCloseable {
     /** The recorded request path of the call the client just made. */
     fun takePath(): String = server.takeRequest().path.orEmpty()
 
+    /** Blocks (bounded) until the next request arrives; returns its JSON body. */
+    fun takeRequestBody(): String =
+        server.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS)
+            ?.body?.readUtf8().orEmpty()
+
     /** Shuts the MockWebServer down (the harness is [AutoCloseable]). */
     override fun close() {
         server.shutdown()

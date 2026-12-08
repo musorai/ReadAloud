@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.readaloud.app.di.NetworkModule
 import org.readaloud.app.domain.model.BookSource
@@ -197,18 +198,132 @@ class AbsProgressMergeTest {
             entity("ch2", position = 2, startOffsetMs = 8000, durationMs = 8000),
             entity("ch3", position = 3, startOffsetMs = 16000, durationMs = 8000),
         )
-        val (absoluteMs, bookDurationMs) =
+        val (absoluteMs, bookDurationMs, inFirstChapter) =
             org.readaloud.app.service.absReportCoordinates(chapters, "ch2", 1_000L)
         assertEquals(9_000L, absoluteMs) // 8000 offset + 1000 position
         assertEquals(24_000L, bookDurationMs)
+        assertEquals(false, inFirstChapter)
     }
 
     @Test
     fun reportCoordinatesWithoutChaptersFallBackToTheRawPositionAndUnknownDuration() {
-        val (absoluteMs, bookDurationMs) =
+        val (absoluteMs, bookDurationMs, inFirstChapter) =
             org.readaloud.app.service.absReportCoordinates(emptyList(), "ch2", 1_000L)
         assertEquals(1_000L, absoluteMs)
         assertNull(bookDurationMs) // M16: unknown duration, never "finished"
+        assertEquals(false, inFirstChapter)
+    }
+
+    /**
+     * Review MAJOR-1: ONE unknown duration makes the BOOK duration unknown
+     * (offsets past it are untrusted) — the reporter then pushes only from
+     * the FIRST chapter (whose offset is genuinely 0) and skips otherwise.
+     */
+    @Test
+    fun unknownDurationMakesBookDurationUnknownAndLimitsPushesToTheFirstChapter() {
+        val chapters = listOf(
+            entity("ch1", position = 1, startOffsetMs = 0, durationMs = 8000),
+            entity("ch2", position = 2, startOffsetMs = 8000, durationMs = null),
+            entity("ch3", position = 3, startOffsetMs = 0, durationMs = 8000),
+        )
+        // Playing chapter two: the offset is untrusted past the unknown
+        // duration -> the reporter SKIPS this push.
+        val (_, bookDuration, inFirst) =
+            org.readaloud.app.service.absReportCoordinates(chapters, "ch2", 1_000L)
+        assertNull("the book duration must be unknown", bookDuration)
+        assertEquals(false, inFirst)
+        // Playing the first chapter: the push still goes out (offset is 0).
+        val (absolute, durationFromFirst, inFirstThere) =
+            org.readaloud.app.service.absReportCoordinates(chapters, "ch1", 1_500L)
+        assertEquals(1_500L, absolute)
+        assertNull(durationFromFirst)
+        assertEquals(true, inFirstThere)
+    }
+
+    @Test
+    fun allKnownDurationsKeepTheBookDurationAndAllowPushesEverywhere() {
+        val chapters = listOf(
+            entity("ch1", position = 1, startOffsetMs = 0, durationMs = 3000),
+            entity("ch2", position = 2, startOffsetMs = 3000, durationMs = 3000),
+        )
+        val (absolute, bookDuration, inFirst) =
+            org.readaloud.app.service.absReportCoordinates(chapters, "ch2", 1_000L)
+        assertEquals(4_000L, absolute)
+        assertEquals(6_000L, bookDuration)
+        assertEquals(false, inFirst) // coordinates known -> pushes everywhere
+    }
+
+    // ------------------------------------------------------------------
+    // Review MAJOR-2: RESUME vs EXPLICIT PICK (the saved local row decides).
+    // ------------------------------------------------------------------
+
+    private val savedRow = org.readaloud.app.domain.model.PlaybackPosition(
+        bookId = "li",
+        bookSource = BookSource.ABS_SERVER,
+        chapterId = "ch2",
+        positionMs = 1_000L,
+        updatedAt = 5_000L,
+    )
+
+    @Test
+    fun requestWithoutChapterIdIsAResume() {
+        assertEquals(true, isResumeRequest(null, -1L, savedRow))
+        assertEquals(true, isResumeRequest(null, -1L, null))
+    }
+
+    @Test
+    fun requestReplayingTheSavedRowIsAResume() {
+        assertEquals(true, isResumeRequest("ch2", 1_000L, savedRow))
+    }
+
+    @Test
+    fun requestForADifferentChapterIsAnExplicitPick() {
+        assertEquals(false, isResumeRequest("ch3", 1_000L, savedRow))
+    }
+
+    @Test
+    fun requestForADifferentPositionIsAnExplicitPick() {
+        assertEquals(false, isResumeRequest("ch2", 2_000L, savedRow))
+    }
+
+    @Test
+    fun requestWithChapterIdButNoSavedRowIsAnExplicitPick() {
+        assertEquals(false, isResumeRequest("ch2", 1_000L, null))
+    }
+
+    /** Review MAJOR-2: the newer-timestamp rule with a local row PRESENT. */
+    @Test
+    fun serverNewerWinsWithALocalRowPresent() {
+        // local updatedAt 1000 < server lastUpdate 2000 -> the server wins.
+        assertEquals(9_000L, serverResumePositionMs(1_000L, server(9.0, lastUpdate = 2_000L)))
+    }
+
+    @Test
+    fun localNewerWinsWithALocalRowPresent() {
+        // local updatedAt 7000 > server lastUpdate 1000 -> the local value stays.
+        assertNull(serverResumePositionMs(7_000L, server(9.0, lastUpdate = 1_000L)))
+    }
+
+    /**
+     * Review MINOR-4: a KNOWN duration is sent; an UNKNOWN duration is OMITTED
+     * from the payload (never sent as 0, which would overwrite the server's
+     * stored duration).
+     */
+    @Test
+    fun progressPayloadOmitsAnUnknownDurationAndSendsAKnownOne() = runTest {
+        AbsMockHarness().use { harness ->
+            harness.enqueueJson("OK")
+            harness.client.reportProgress("li", 4_000L, 24_000L)
+            var body = harness.takeRequestBody()
+            assertTrue(body.contains("\"currentTime\":4.0"))
+            assertTrue("the known duration is sent: $body", body.contains("\"duration\":24.0"))
+
+            harness.enqueueJson("OK")
+            harness.client.reportProgress("li", 4_000L, null)
+            body = harness.takeRequestBody()
+            assertTrue(body.contains("\"currentTime\":4.0"))
+            assertTrue("the unknown duration must be omitted: $body", !body.contains("duration"))
+        }
     }
 
     private fun entity(

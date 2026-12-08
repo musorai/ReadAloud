@@ -295,7 +295,13 @@ data class AbsProgress(
 data class AbsProgressUpdate(
     val libraryItemId: String,
     val currentTime: Double,
-    val duration: Double,
+    /**
+     * MINOR-4: the BOOK duration when known; null = unknown. The payload is
+     * serialized with `explicitNulls = false` (AbsClient.reportProgress), so
+     * an unknown duration is OMITTED and never overwrites the server's stored
+     * duration with 0.
+     */
+    val duration: Double? = null,
 )
 
 @Serializable

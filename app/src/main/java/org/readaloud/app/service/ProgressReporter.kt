@@ -35,37 +35,54 @@ class AbsProgressReporter @Inject constructor(
      * F3.7 (H6): ABS stores ONE book-absolute time. The player reports the
      * position within the current track, so the reported value is
      * `chapter.startOffsetMs + positionMs`, and the reported duration is the
-     * BOOK duration (last chapter's offset + duration) — not the track's.
-     * When the chapters are unknown (nothing cached), the raw position goes
-     * out with duration 0: the server keeps its own duration, so the position
-     * stays "unknown" and can never mark the book finished (M16).
+     * BOOK duration (last offset + duration) — not the track's. An unknown
+     * duration anywhere makes the duration null, which the client OMITS from
+     * the payload (MINOR-4, never overwrites the server's stored duration),
+     * and the push only happens while in the FIRST chapter (review MAJOR-1:
+     * later offsets are untrusted) — otherwise nothing is reported and the
+     * server position stays "unknown", never finished (M16). Stale
+     * downloaded rows are excluded ([ChapterDao.getVisibleChapters], review
+     * MINOR-5).
      */
     override suspend fun report(bookId: String, chapterId: String, positionMs: Long, durationMs: Long) {
-        val chapters = chapterDao
-            .getChapters(bookId, org.readaloud.app.domain.model.BookSource.ABS_SERVER.name)
-        val (bookAbsoluteMs, bookDurationMs) = absReportCoordinates(chapters, chapterId, positionMs)
-        absClient.reportProgress(bookId, bookAbsoluteMs, bookDurationMs ?: 0L)
+        val chapters = chapterDao.getVisibleChapters(
+            bookId,
+            org.readaloud.app.domain.model.BookSource.ABS_SERVER.name,
+        )
+        val (bookAbsoluteMs, bookDurationMs, inFirstChapter) =
+            absReportCoordinates(chapters, chapterId, positionMs)
+        if (!inFirstChapter && bookDurationMs == null) return // coordinates unknown (M16)
+        absClient.reportProgress(bookId, bookAbsoluteMs, bookDurationMs)
     }
 }
 
 /**
- * Pure coordinate half of [AbsProgressReporter.report]: the cached chapter
+ * Pure coordinate half of [AbsProgressReporter.report]: the CACHED chapter
  * rows in [position] order, the playing [chapterId] and the player's
  * [positionMs] WITHIN that chapter come in; the book-absolute time and the
  * book duration (null = unknown, M16) go out.
+ *
+ * Review MAJOR-1: ONE unknown (null/0) chapter duration makes the BOOK
+ * duration unknown — later offsets cannot be trusted past it — and marks the
+ * book "coordinates unknown": the reporter then pushes only while playing the
+ * FIRST chapter (whose offset is genuinely 0) and skips the push otherwise.
  */
 internal fun absReportCoordinates(
     chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>,
     chapterId: String,
     positionMs: Long,
-): Pair<Long, Long?> {
+): Triple<Long, Long?, Boolean> {
     val ordered = chapters.sortedBy { it.position }
+    val durationsKnown = ordered.all { (it.durationMs ?: 0L) > 0 }
     val current = ordered.firstOrNull { it.id == chapterId }
     val bookAbsoluteMs = (current?.startOffsetMs ?: 0L) + positionMs.coerceAtLeast(0)
-    val bookDurationMs = ordered.lastOrNull()
-        ?.let { it.startOffsetMs + (it.durationMs ?: 0L) }
-        ?.takeIf { it > 0 }
-    return bookAbsoluteMs to bookDurationMs
+    val bookDurationMs = if (durationsKnown && ordered.isNotEmpty()) {
+        ordered.last().let { it.startOffsetMs + (it.durationMs ?: 0L) }.takeIf { it > 0 }
+    } else {
+        null
+    }
+    val inFirstChapter = ordered.firstOrNull()?.id == chapterId
+    return Triple(bookAbsoluteMs, bookDurationMs, inFirstChapter)
 }
 
 @Module
