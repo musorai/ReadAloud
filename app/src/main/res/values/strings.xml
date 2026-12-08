@@ -138,6 +138,14 @@
     <string name="settings_abs_bad_credentials">The server rejected the credentials.</string>
     <string name="settings_abs_unreachable">Server unreachable.</string>
     <string name="settings_abs_connected">Connected to %1$s</string>
+    <string name="settings_abs_connecting">Connecting…</string>
+    <string name="settings_abs_disconnected">Disconnected.</string>
+    <string name="settings_abs_insecure_pending">Waiting for confirmation to connect without encryption.</string>
+    <string name="settings_abs_session_expired">Your server session has expired. Sign in again.</string>
+    <string name="settings_abs_sign_in_again">Sign in again</string>
+    <string name="settings_abs_insecure_title">Connect without encryption?</string>
+    <string name="settings_abs_insecure_text">A secure (HTTPS) connection to this server failed. You can connect without encryption (HTTP), but the password is then sent in the clear. Only do this on a trusted network.</string>
+    <string name="settings_abs_insecure_confirm">Connect without encryption</string>
     <string name="settings_abs_library">Library</string>
     <string name="settings_abs_pick">Pick</string>
     <string name="settings_abs_folder">Upload folder</string>
@@ -255,6 +263,8 @@
     <string name="settings_digest_daily">Daily</string>
     <string name="settings_digest_weekly">Weekly</string>
     <string name="settings_digest">Digest</string>
+    <string name="settings_notifications_permission_hint">Notifications are turned off for this app in system settings. Allow them there to hear about new updates.</string>
+    <string name="settings_notifications_open_settings">Open system settings</string>
     <plurals name="notification_updates_count">
         <item quantity="one">%1$d new update</item>
         <item quantity="other">%1$d new updates</item>
@@ -317,6 +327,7 @@
     <string name="discover_mode_available">Available audiobooks</string>
     <string name="discover_mode_expanded">Expanded discovery</string>
     <string name="discover_expand_action">Expand discovery</string>
+    <string name="discover_load_more">Load more</string>
     <string name="discover_expanded_section">More results - metadata only</string>
     <string name="discover_expanded_failed">Metadata service unavailable - showing available recordings only.</string>
     <string name="discover_expanded_work_none">No recording found in your enabled sources</string>

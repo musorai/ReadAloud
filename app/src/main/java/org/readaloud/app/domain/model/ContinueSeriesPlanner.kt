@@ -33,7 +33,13 @@ object ContinueSeriesPlanner {
 
     fun bookKey(book: Book): String = "${book.source.name}:${book.id}"
 
-    /** [currentBookKey] is the most recently played book, if any. */
+    /**
+     * [currentBookKey] is the most recently played book, if any. A book is
+     * planned at most once across the whole lane (H20): the same instalment
+     * surfaced by two series listings (own + merged partner, overlapping
+     * series) appears under its first eligible series only, and duplicate
+     * rows can never collide on a Compose lazy-list key.
+     */
     fun plan(
         candidates: List<Candidate>,
         finishedKeys: Set<String>,
@@ -52,4 +58,5 @@ object ContinueSeriesPlanner {
             }
             next?.let { Planned(candidate.seriesId, candidate.seriesName, it) }
         }
+        .distinctBy { bookKey(it.book) }
 }

@@ -102,16 +102,19 @@ class ExploreGenresE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         FakeHolder.entitySearchRepository.delegate =
             EntitySearchRepositoryImpl(
@@ -141,7 +144,9 @@ class ExploreGenresE2ETest {
                 val body = when {
                     path.contains("/filterdata") ->
                         """{"languages":[],"genres":["Fantasy","Drama"],"bookCount":2,"authorCount":1,"seriesCount":0}"""
-                    path.contains("filter=genres.Fantasy") ->
+                    // F3.5: the filter value is base64- then URL-encoded inside
+                    // AbsClient.items ("Fantasy" -> "RmFudGFzeQ==" -> "RmFudGFzeQ%3D%3D").
+                    path.contains("filter=genres.RmFudGFzeQ%3D%3D") ->
                         """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}"""
                     else -> """{"results":[],"total":0,"limit":20,"page":0}"""
                 }
@@ -163,9 +168,9 @@ class ExploreGenresE2ETest {
         }
         composeRule.onNodeWithTag("${HomeTags.GENRE_CHIP}.Fantasy").performClick()
         // Federated genre search (design 5.1): Discover opens with the genre
-        // selected; the repository routes it to the server, whose own
-        // vocabulary carries the genre.
-        composeRule.awaitTag(SearchTags.OPEN)
+        // selected. F7.10: the hand-off opens the field, so the FIELD tag is
+        // the tab's visible control (the open icon only shows while closed).
+        composeRule.awaitTag(SearchTags.FIELD)
         composeRule.waitUntil(timeoutMillis = 8000) {
             FakeHolder.bookRepository.searchQueries.any {
                 it.source == BookSource.ABS_SERVER && it.genre == "Fantasy"

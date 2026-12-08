@@ -92,12 +92,17 @@ class AbsBookRepository @Inject constructor(
         return BookDetails(book = book, chapters = chapters)
     }
 
+    /**
+     * F3.4 (H8): the STORED library selection wins. The first library is only
+     * a fallback for a fresh connect, and it is persisted (inside
+     * [AbsConnectionManager.refreshLibraries]), so browse, search and detail
+     * always read the user's library, never whichever the server listed first.
+     */
     private suspend fun effectiveLibraryId(): String {
-        val state = connectionManager.state.value
-        val fromState = state.libraries.firstOrNull { it.id.isNotBlank() }?.id
-        if (fromState != null) return fromState
         val stored = settingsRepository.settings.first().absLibraryId
         if (stored.isNotBlank()) return stored
+        val fromState = connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }
+        if (fromState != null) return fromState.id
         // First call after a cold start can race the connection manager's
         // library refresh; load once more before giving up on an empty id.
         connectionManager.refreshLibraries()
@@ -144,6 +149,8 @@ class AbsBookRepository @Inject constructor(
         val meta = item.media?.metadata ?: item.mediaMetadata ?: return
         val links = meta.series.orEmpty()
         if (links.isEmpty()) return
+        // Best-effort derived data (plan Task 13.1): a failure here never fails
+        // the detail load, but it still respects coroutine cancellation.
         catching {
             links.forEach { link ->
                 if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
@@ -164,31 +171,16 @@ class AbsBookRepository @Inject constructor(
         }
     }
 
+    /**
+     * C6: the chapter list is built by [AbsChapterMapper] from `media.tracks`
+     * (expanded response) with the `media.audioFiles` fallback; see there.
+     * M3: the id and the ino are percent-encoded as single URL path segments
+     * (plain numeric inodes stay byte-identical).
+     */
     private suspend fun toChapters(item: AbsItem): List<Chapter> {
-        val tracks = item.media?.tracks.orEmpty()
-        if (tracks.isEmpty()) {
-            return listOf(
-                Chapter(
-                    id = "${item.id}-0",
-                    bookId = item.id,
-                    bookSource = BookSource.ABS_SERVER,
-                    position = 1,
-                    title = item.media?.metadata?.title ?: item.id,
-                    audioUrl = client.fileUrl(item.id, 0),
-                ),
-            )
-        }
-        return tracks.mapIndexed { index, track ->
-            Chapter(
-                id = "${item.id}-${track.ino}",
-                bookId = item.id,
-                bookSource = BookSource.ABS_SERVER,
-                position = index + 1,
-                title = track.metadata?.title
-                    ?: track.audioFile?.metadata?.filename?.substringBeforeLast('.')
-                    ?: "Chapter ${index + 1}",
-                audioUrl = client.fileUrl(item.id, track.ino),
-            )
+        val base = client.baseUrl()
+        return AbsChapterMapper.chapters(item) { ino ->
+            base + "api/items/${AbsUrls.encodePathSegment(item.id)}/file/${AbsUrls.encodePathSegment(ino)}"
         }
     }
 

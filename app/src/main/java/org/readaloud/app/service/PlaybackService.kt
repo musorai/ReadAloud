@@ -95,6 +95,8 @@ class PlaybackService : MediaSessionService() {
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
 
+    @Inject lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
+
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionSaveJob: Job? = null
@@ -322,6 +324,15 @@ class PlaybackService : MediaSessionService() {
                 // Save the OUTGOING book's position before the queue is replaced
                 // (F2.5). For the same book this refreshes its row - harmless.
                 saveCurrentPosition(player, force = true)
+
+                // F3.1 (H10): the service can be started (media button,
+                // restart) without the app ever restoring the ABS session;
+                // restore token, host and the storage migrations before the
+                // first request. Only ABS books need it, and an ABS storage
+                // failure must never fail a public-source book (minor 6).
+                if (source == BookSource.ABS_SERVER) {
+                    catching { absSessionBootstrap.awaitReady() }
+                }
 
                 // The exception is kept (finding 4): an IOException (offline,
                 // BookUnavailableOfflineException included) maps to NETWORK.

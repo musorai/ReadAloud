@@ -138,6 +138,14 @@
     <string name="settings_abs_bad_credentials">Сервер отклонил учётные данные.</string>
     <string name="settings_abs_unreachable">Сервер недоступен.</string>
     <string name="settings_abs_connected">Подключено к %1$s</string>
+    <string name="settings_abs_connecting">Подключение…</string>
+    <string name="settings_abs_disconnected">Отключено.</string>
+    <string name="settings_abs_insecure_pending">Ожидание подтверждения подключения без шифрования.</string>
+    <string name="settings_abs_session_expired">Сессия на сервере истекла. Войдите снова.</string>
+    <string name="settings_abs_sign_in_again">Войти снова</string>
+    <string name="settings_abs_insecure_title">Подключиться без шифрования?</string>
+    <string name="settings_abs_insecure_text">Не удалось подключиться к серверу по защищённому соединению (HTTPS). Можно подключиться без шифрования (HTTP), но тогда пароль будет передан в открытом виде. Делайте это только в доверенной сети.</string>
+    <string name="settings_abs_insecure_confirm">Подключиться без шифрования</string>
     <string name="settings_abs_library">Библиотека</string>
     <string name="settings_abs_pick">Выбрать</string>
     <string name="settings_abs_folder">Папка загрузки</string>
@@ -257,6 +265,8 @@
     <string name="settings_digest_daily">Ежедневно</string>
     <string name="settings_digest_weekly">Еженедельно</string>
     <string name="settings_digest">Сводка</string>
+    <string name="settings_notifications_permission_hint">Уведомления для этого приложения отключены в настройках системы. Разрешите их там, чтобы узнавать о новых обновлениях.</string>
+    <string name="settings_notifications_open_settings">Открыть настройки системы</string>
     <plurals name="notification_updates_count">
         <item quantity="one">%1$d новое обновление</item>
         <item quantity="few">%1$d новых обновления</item>
@@ -321,6 +331,7 @@
     <string name="discover_mode_available">Доступные аудиокниги</string>
     <string name="discover_mode_expanded">Расширенный поиск</string>
     <string name="discover_expand_action">Расширить поиск</string>
+    <string name="discover_load_more">Загрузить ещё</string>
     <string name="discover_expanded_section">Другие результаты - только метаданные</string>
     <string name="discover_expanded_failed">Сервис метаданных недоступен - показаны только доступные записи.</string>
     <string name="discover_expanded_work_none">В включённых источниках запись не найдена</string>

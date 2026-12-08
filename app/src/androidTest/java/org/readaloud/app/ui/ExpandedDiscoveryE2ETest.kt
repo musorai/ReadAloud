@@ -146,6 +146,43 @@ class ExpandedDiscoveryE2ETest {
         waitWorkRow()
     }
 
+    /**
+     * F7.10 (M38) route round trip: a work whose title carries "+", "%", "/"
+     * and Cyrillic survives createRoute's Uri.encode and Navigation's single
+     * argument decode verbatim - no form-encoding "+"-to-space corruption,
+     * no second-decode throw on the trailing "%".
+     */
+    @Test
+    fun workRouteRoundTripsSpecialCharacters() {
+        val nastyTitle = "Тест+50% / Часть 1"
+        FakeHolder.bookRepository.perSourceSearch = emptyMap()
+        FakeHolder.expandedDiscoveryRepository.works = listOf(
+            MetadataWork(
+                workKey = "OLNASTY",
+                title = nastyTitle,
+                author = "A+B 100%",
+                firstPublishYear = 1999,
+                provider = MetadataWork.PROVIDER_OPEN_LIBRARY,
+                availability = MetadataAvailability.NONE_IN_SOURCES,
+            ),
+        )
+        FakeHolder.settingsRepository.state.value = AppSettings(expansionDisclosureAccepted = true)
+        goToDiscover()
+        search("nasty")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.EXPANDED_WORK}.OLNASTY")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.EXPANDED_WORK}.OLNASTY").performClick()
+        composeRule.awaitTag(WorkTags.TITLE)
+        composeRule.onNodeWithText(nastyTitle).assertExists()
+    }
+
     @Test
     fun workPageCarriesNoPlaybackAffordances() {
         FakeHolder.bookRepository.perSourceSearch = emptyMap()

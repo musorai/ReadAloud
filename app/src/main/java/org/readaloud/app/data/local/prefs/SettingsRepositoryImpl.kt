@@ -1,61 +1,70 @@
 package org.readaloud.app.data.local.prefs
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
-
-internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+import org.readaloud.app.util.catching
 
 class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : SettingsRepository {
 
-    override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
+    override val settings: Flow<AppSettings> = dataStore.data
+        // M31: a read failure (file replaced under us and similar) degrades to
+        // defaults; the factory-level corruption handler covers the corrupt-file
+        // case, this covers every other IOException.
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map(::decodeSettings)
+
+    private fun decodeSettings(prefs: Preferences): AppSettings =
         AppSettings(
-            preferredSource = prefs[KEY_PREFERRED_SOURCE]
-                ?.let { runCatching { SourcePreference.valueOf(it) }.getOrNull() }
-                ?: SourcePreference.AUTO,
-            enabledSources = prefs[KEY_ENABLED_SOURCES]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
-            browseSort = prefs[KEY_BROWSE_SORT]
-                ?.let { runCatching { BrowseSort.valueOf(it) }.getOrNull() }
-                ?: BrowseSort.NEWEST,
-            playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
-            skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
-            cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
-            autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
-            absUrl = prefs[KEY_ABS_URL] ?: "",
-            absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
-            absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
-            absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
-            downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
-                ?.let { runCatching { DownloadDestination.valueOf(it) }.getOrNull() }
-                ?: DownloadDestination.ASK,
-            rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
-            preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
-            narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
-                ?.let { runCatching { NarrationPreference.valueOf(it) }.getOrNull() }
-                ?: NarrationPreference.ANY,
+                preferredSource = prefs[KEY_PREFERRED_SOURCE]
+                    ?.let { catching { SourcePreference.valueOf(it) }.getOrNull() }
+                    ?: SourcePreference.AUTO,
+                enabledSources = prefs[KEY_ENABLED_SOURCES]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                browseSort = prefs[KEY_BROWSE_SORT]
+                    ?.let { catching { BrowseSort.valueOf(it) }.getOrNull() }
+                    ?: BrowseSort.NEWEST,
+                playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
+                skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
+                cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
+                autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
+                absUrl = prefs[KEY_ABS_URL] ?: "",
+                absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
+                absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
+                absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
+                downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
+                    ?.let { catching { DownloadDestination.valueOf(it) }.getOrNull() }
+                    ?: DownloadDestination.ASK,
+                rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
+                preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
+                    ?.let { catching { NarrationPreference.valueOf(it) }.getOrNull() }
+                    ?: NarrationPreference.ANY,
             skippedSeriesIds = prefs[KEY_SKIPPED_SERIES]
                 ?.split(',')
                 ?.map { it.trim() }
@@ -88,10 +97,118 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.let { org.readaloud.app.domain.model.UpdateDigest.fromStored(it) }
                 ?: org.readaloud.app.domain.model.UpdateDigest.OFF,
         )
-    }
 
     override suspend fun setEnabledSources(sources: List<String>) {
         dataStore.edit { it[KEY_ENABLED_SOURCES] = sources.joinToString(",") }
+    }
+
+    /**
+     * M29 (F3.10): read-modify-write of the enabled-source list inside ONE
+     * edit. Carries the collapse rule from the settings screen (design 4.1):
+     * an explicit list collapses to the empty "all enabled" default ONLY when
+     * it equals the default set and holds no opt-in source. The list being
+     * modified is the EFFECTIVE one (an empty stored list means every
+     * non-opt-in source), exactly like the original screen logic.
+     */
+    override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val settings = decodeSettings(prefs)
+            val current = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (sourceName !in current) current.add(sourceName)
+            } else {
+                current.remove(sourceName)
+            }
+            val next =
+                if (current.toSet() == DiscoveryScope.defaultEnabledNames(settings) &&
+                    current.none { it in DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            prefs[KEY_ENABLED_SOURCES] = next.joinToString(",")
+        }
+    }
+
+    override suspend fun addSkippedSeriesId(id: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).skippedSeriesIds
+            if (id !in current) prefs[KEY_SKIPPED_SERIES] = (current + id).joinToString(",")
+        }
+    }
+
+    override suspend fun removeSkippedSeriesId(id: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).skippedSeriesIds
+            prefs[KEY_SKIPPED_SERIES] = (current - id).joinToString(",")
+        }
+    }
+
+    override suspend fun addPreferredLanguage(tag: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).preferredLanguages
+            if (tag !in current) prefs[KEY_PREFERRED_LANGUAGES] = (current + tag).joinToString(",")
+        }
+    }
+
+    override suspend fun removePreferredLanguage(tag: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).preferredLanguages
+            prefs[KEY_PREFERRED_LANGUAGES] = (current - tag).joinToString(",")
+        }
+    }
+
+    override suspend fun clearPreferredLanguages() {
+        dataStore.edit { prefs -> prefs[KEY_PREFERRED_LANGUAGES] = "" }
+    }
+
+    override suspend fun clearHiddenShelves() {
+        dataStore.edit { prefs -> prefs[KEY_HIDDEN_SHELVES] = "" }
+    }
+
+    /** Shelf defaults in ONE edit (re-check MINOR-6): nothing hidden, no custom order. */
+    override suspend fun restoreShelfDefaults() {
+        dataStore.edit { prefs ->
+            prefs[KEY_HIDDEN_SHELVES] = ""
+            prefs[KEY_SHELF_ORDER] = ""
+        }
+    }
+
+    override suspend fun setShelfHidden(typeName: String, visible: Boolean) {
+        dataStore.edit { prefs ->
+            val hidden = decodeSettings(prefs).hiddenShelves.toMutableList()
+            if (visible) hidden.remove(typeName) else if (typeName !in hidden) hidden.add(typeName)
+            prefs[KEY_HIDDEN_SHELVES] = hidden.joinToString(",")
+        }
+    }
+
+    override suspend fun moveShelf(typeName: String, up: Boolean) {
+        dataStore.edit { prefs ->
+            val settings = decodeSettings(prefs)
+            val current = settings.shelfOrder
+                .ifEmpty { org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.map { it.name } }
+                .toMutableList()
+            val index = current.indexOf(typeName)
+            if (index < 0) return@edit
+            val target = if (up) index - 1 else index + 1
+            if (target !in current.indices) return@edit
+            current.removeAt(index)
+            current.add(target, typeName)
+            prefs[KEY_SHELF_ORDER] = current.joinToString(",")
+        }
+    }
+
+    override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {
+        dataStore.edit { prefs ->
+            val mutedList = decodeSettings(prefs).mutedUpdateTypes.toMutableList()
+            if (muted) {
+                if (typeName !in mutedList) mutedList.add(typeName)
+            } else {
+                mutedList.remove(typeName)
+            }
+            prefs[KEY_MUTED_UPDATE_TYPES] = mutedList.joinToString(",")
+        }
     }
 
     override suspend fun setBrowseSort(sort: BrowseSort) {
@@ -114,16 +231,35 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_AUTO_CLEANUP] = enabled }
     }
 
-    override suspend fun setAbsUrl(url: String) {
-        dataStore.edit { it[KEY_ABS_URL] = url }
-    }
-
     override suspend fun setAbsLibraryId(id: String) {
         dataStore.edit { it[KEY_ABS_LIBRARY_ID] = id }
     }
 
     override suspend fun setAbsFolderId(id: String) {
         dataStore.edit { it[KEY_ABS_FOLDER_ID] = id }
+    }
+
+    /** Library + folder in one edit (F3.4/F3.10): readers never see a mixed selection. */
+    override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ABS_LIBRARY_ID] = libraryId
+            prefs[KEY_ABS_FOLDER_ID] = folderId
+        }
+    }
+
+    /**
+     * Everything the ABS connection owns in the settings store, one edit
+     * (F3.9/F3.10): URL, library, folder and the remembered download
+     * destination (back to "ask every time").
+     */
+    override suspend fun clearAbsConnection() {
+        dataStore.edit { prefs ->
+            prefs[KEY_ABS_URL] = ""
+            prefs[KEY_ABS_LIBRARY_ID] = ""
+            prefs[KEY_ABS_FOLDER_ID] = ""
+            prefs[KEY_DOWNLOAD_DESTINATION] = DownloadDestination.ASK.name
+            prefs[KEY_REMEMBER_DESTINATION] = false
+        }
     }
 
     override suspend fun setAbsWifiOnly(enabled: Boolean) {
@@ -150,8 +286,19 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_SKIPPED_SERIES] = ids.joinToString(",") }
     }
 
-    override suspend fun setDismissedRecommendations(keys: List<String>) {
-        dataStore.edit { it[KEY_DISMISSED_RECS] = keys.joinToString(",") }
+    /** One dismissed recommendation per edit (re-check MINOR-6, M29). */
+    override suspend fun addDismissedRecommendation(key: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).dismissedRecommendations
+            if (key !in current) prefs[KEY_DISMISSED_RECS] = (current + key).joinToString(",")
+        }
+    }
+
+    override suspend fun removeDismissedRecommendation(key: String) {
+        dataStore.edit { prefs ->
+            val current = decodeSettings(prefs).dismissedRecommendations
+            prefs[KEY_DISMISSED_RECS] = (current - key).joinToString(",")
+        }
     }
 
     override suspend fun setEnrichmentEnabled(enabled: Boolean) {
@@ -160,10 +307,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
         dataStore.edit { it[KEY_EXPANSION_DISCLOSURE] = accepted }
-    }
-
-    override suspend fun setShelfHidden(types: List<String>) {
-        dataStore.edit { it[KEY_HIDDEN_SHELVES] = types.joinToString(",") }
     }
 
     override suspend fun setShelfOrder(types: List<String>) {
@@ -180,6 +323,13 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {
         dataStore.edit { it[KEY_UPDATE_DIGEST] = digest.name }
+    }
+
+    override suspend fun lastDigestAt(): Long? =
+        dataStore.dataWithIoFallback().first()[KEY_LAST_DIGEST_AT]
+
+    override suspend fun setLastDigestAt(epochMs: Long) {
+        dataStore.edit { it[KEY_LAST_DIGEST_AT] = epochMs }
     }
 
     private companion object {
@@ -207,5 +357,6 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_UPDATE_NOTIFICATIONS = booleanPreferencesKey("update_notifications")
         val KEY_MUTED_UPDATE_TYPES = stringPreferencesKey("muted_update_types")
         val KEY_UPDATE_DIGEST = stringPreferencesKey("update_digest")
+        val KEY_LAST_DIGEST_AT = longPreferencesKey("last_digest_at")
     }
 }

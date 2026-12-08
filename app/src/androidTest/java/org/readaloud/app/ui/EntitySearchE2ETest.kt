@@ -88,7 +88,7 @@ class EntitySearchE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val ok = OkHttpClient.Builder().build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
@@ -96,9 +96,12 @@ class EntitySearchE2ETest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         return client to manager
     }
@@ -158,12 +161,15 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=authors.a1") -> MockResponse()
+                    // F3.5: filter values are base64- then URL-encoded inside
+                    // AbsClient.items ("a1" -> "YTE%3D", "s1" -> "czE%3D",
+                    // "Fantasy" -> "RmFudGFzeQ%3D%3D").
+                    path.contains("filter=authors.YTE%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li9","media":{"metadata":{"title":"Entity Book","authorName":"Author One","series":[{"id":"s9","name":"Author Series"}]}}}],"total":1,"limit":50,"page":0}""",
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=series.s1") -> MockResponse()
+                    path.contains("filter=series.czE%3D") -> MockResponse()
                         .setBody(
                             """
                             {"results":[
@@ -173,7 +179,7 @@ class EntitySearchE2ETest {
                             """.trimIndent(),
                         )
                         .setHeader("Content-Type", "application/json")
-                    path.contains("filter=genres.Fantasy") -> MockResponse()
+                    path.contains("filter=genres.RmFudGFzeQ%3D%3D") -> MockResponse()
                         .setBody(
                             """{"results":[{"id":"li7","media":{"metadata":{"title":"Fantasy Book","authorName":"Author Two"}}}],"total":1,"limit":50,"page":0}""",
                         )
@@ -288,5 +294,47 @@ class EntitySearchE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(SearchTags.RETRY).assertExists()
+    }
+
+    /**
+     * F7.10 (M38) route round trip: an entity name carrying "+", "%", "/"
+     * and Cyrillic survives the Entity route's Uri.encode and Navigation's
+     * single argument decode verbatim - the page title shows the exact name
+     * (no "+"-to-space corruption, no decode throw on the trailing "%").
+     */
+    @Test
+    fun entityRouteRoundTripsSpecialCharacters() {
+        val nastyName = "Тест+50% / Автор"
+        wireAbsRepositories()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val body = if (path.contains("/search")) {
+                    """
+                    {"book":[],"narrators":[],"tags":[],"genres":[],"series":[],
+                     "authors":[{"id":"a9","name":"$nastyName","numBooks":1}]}
+                    """.trimIndent()
+                } else {
+                    """{"results":[],"total":0,"limit":20,"page":0}"""
+                }
+                return MockResponse().setBody(body).setHeader("Content-Type", "application/json")
+            }
+        }
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            absUrl = server.url("/").toString(),
+            absLibraryId = "lib1",
+            enabledSources = listOf("ABS_SERVER"),
+        )
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("nasty")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.ENTITY_CHIP}.AUTHOR.ABS_SERVER.a9").performClick()
+        composeRule.awaitTag(EntityTags.TITLE)
+        composeRule.onNodeWithText(nastyName).assertExists()
     }
 }
