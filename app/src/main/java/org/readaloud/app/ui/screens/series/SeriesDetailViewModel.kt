@@ -94,7 +94,7 @@ class SeriesDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(loading = false, loadFailed = true) }
                     return@launch
                 }
-                var fetchedPage = primary.getOrDefault(
+                val fetchedPage = primary.getOrDefault(
                     org.readaloud.app.domain.model.EntityBooksPage(),
                 )
                 var fetched = fetchedPage.books
@@ -111,14 +111,22 @@ class SeriesDetailViewModel @Inject constructor(
                         seriesCrossResolver.resolvePartner(follow)
                     }.getOrNull()
                     if (partner != null) {
-                        val partnerBooks = catching {
+                        val partnerPage = catching {
                             entitySearchRepository.booksFor(
                                 EntityRefTarget(
                                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
                                 ),
                             )
-                        }.getOrNull()?.books.orEmpty()
-                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
+                        }.getOrNull()
+                        // Review round 5, minor 2: the partner page's
+                        // incompleteness is the merged listing's too.
+                        if (partnerPage?.incomplete == true) {
+                            _uiState.update { it.copy(incomplete = true) }
+                        }
+                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(
+                            fetched,
+                            partnerPage?.books.orEmpty(),
+                        )
                     }
                 }
                 _uiState.update { it.copy(incomplete = fetchedPage.incomplete) }

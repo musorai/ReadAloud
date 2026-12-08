@@ -179,8 +179,10 @@ data class DiscoveryQuery(
      * each source named on its PREVIOUS page, carried by the CALLER (the
      * ViewModel) - the repository keeps no session state. Values: a numeric
      * string is the source's next page; "" means the source is exhausted
-     * (skipped without a request); an ABSENT source (it failed or timed out,
-     * or this is a fresh query) starts at its page 0.
+     * (skipped without a request); an ABSENT source starts at its page 0 -
+     * on a load-more that means it FAILED earlier and the ViewModel had no
+     * cursor to keep (a source the ViewModel still HAS a cursor for is never
+     * absent).
      */
     val cursors: Map<BookSource, String> = emptyMap(),
     /**
@@ -218,8 +220,9 @@ data class DiscoveryResults(
     /**
      * F7.2 per-source continuations (review round 3, major 5): the cursor
      * each fetched source continues at - a numeric string (its next page),
-     * or "" when its index ended. A source that FAILED or TIMED OUT is
-     * ABSENT: the caller's next load-more gives it its page 0 again.
+     * or "" when its index ended. A source that FAILED, TIMED OUT or was
+     * RATE LIMITED is ABSENT: the ViewModel keeps its PREVIOUS cursor, so
+     * the next load-more retries the source at its own next page.
      */
     val continuations: Map<BookSource, String> = emptyMap(),
     /** Set when the requested scope intersected to nothing (disabled sources). */

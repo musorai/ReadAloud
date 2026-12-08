@@ -60,6 +60,12 @@ data class SearchUiState(
      * the spinner; tapping it resets the cap and loads the next page.
      */
     val loadMoreBlocked: Boolean = false,
+    /**
+     * Review round 5, MAJOR 2: an APPEND whose sources ALL failed. The list
+     * stays on screen (it is real), a footer names the failure and offers a
+     * "Load more" retry that continues with the cursors already kept.
+     */
+    val appendError: SearchErrorKind? = null,
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,

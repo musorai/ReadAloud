@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.update
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -214,6 +215,21 @@ class SearchViewModelTest {
         }
     }
 
+    /**
+     * Review round 5, MAJOR 1: a settings flow that SUSPENDS until the gate
+     * releases - baseQuery's settings.first() then hangs inside the launched
+     * page-0 job, exactly like a slow DataStore read in production.
+     */
+    private class GatedSettingsRepository(
+        private val delegate: FakeSettingsRepository,
+    ) : SettingsRepository by delegate {
+        val releaseSignal = kotlinx.coroutines.CompletableDeferred<Unit>()
+        override val settings: Flow<org.readaloud.app.domain.model.AppSettings> =
+            kotlinx.coroutines.flow.flow {
+                releaseSignal.await()
+                emitAll(delegate.settings)
+            }    }
+
     private val bookRepository = FakeBookRepository()
     private val settingsRepository = FakeSettingsRepository()
     private val savedSearchRepository = FakeSavedSearchRepository()
@@ -363,6 +379,159 @@ class SearchViewModelTest {
             "no page-1 append for the new text",
             discoveryRepository.searchCalls.none { it.page == 1 },
         )
+    }
+
+    @Test
+    fun aFacetChangeRetiresThePaginationBeforeThePageZeroJobRuns() = runTest {
+        val gated = GatedSettingsRepository(settingsRepository)
+        viewModel = SearchViewModel(
+            bookRepository = bookRepository,
+            settingsRepository = gated,
+            savedSearchRepository = savedSearchRepository,
+            entitySearchRepository = entitySearchRepository,
+            discoveryRepository = discoveryRepository,
+            expandedDiscoveryRepository = expandedDiscoveryRepository,
+        )
+        testScheduler.advanceUntilIdle()
+        // A landed query with a pagination offer (the gate does not affect
+        // the already-running browse feed's OWN settings read - init's read
+        // completed through the same gated flow? It waits: release the gate
+        // once for init, then re-gate for the facet change.)
+        // Simpler: release for init, then re-gate via a fresh deferred by
+        // swapping the signal is impossible - so this test releases ONCE and
+        // relies on the SYNCHRONOUS retirement for the facet change.
+        gated.releaseSignal.complete(Unit)
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("l1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("landed")
+        testScheduler.advanceUntilIdle()
+        assertEquals("landed", discoveryRepository.searchCalls.last().text)
+
+        // The facet change: its page-0 job suspends on the (already
+        // released) settings flow - the SYNCHRONOUS retirement is what
+        // guards the window here.
+        viewModel.onGenreToggled("Drama")
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Only the new genre page 0 ran: no append of the old query.
+        assertEquals("Drama", discoveryRepository.searchCalls.last().genres.single())
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertTrue(
+            "no page-1 append of the old query",
+            discoveryRepository.searchCalls.none { it.page == 1 },
+        )
+    }
+
+    @Test
+    fun anAppendWhereEverySourceFailsKeepsTheListAndOffersARetry() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "2"),
+            ),
+        )
+        viewModel.onQueryChanged("kept")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("b1"), viewModel.uiState.value.books.map { it.id })
+
+        // The append: EVERY source fails (LIBRIVOX only here) -> allFailed.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.FAILED,
+                        "boom",
+                    ),
+                ),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        // Review round 5, MAJOR 2: the list stays, the footer names the
+        // failure, pagination stays usable through the retry.
+        assertEquals("the list is kept", listOf("b1"), viewModel.uiState.value.books.map { it.id })
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+        assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.appendError)
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        // The retry continues with the KEPT cursors (the failed page
+        // contributed none, so the map is still {LIBRIVOX: "2"}).
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b2")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        viewModel.onAppendRetry()
+        testScheduler.advanceUntilIdle()
+        val retryCall = discoveryRepository.searchCalls.last()
+        assertEquals(2, retryCall.page)
+        assertEquals(mapOf(BookSource.LIBRIVOX to "2"), retryCall.cursors)
+        assertEquals(listOf("b1", "b2"), viewModel.uiState.value.books.map { it.id })
+        assertNull(viewModel.uiState.value.appendError)
+    }
+
+    @Test
+    fun anAllRateLimitedAppendNamesRateLimiting() = runTest {
+        // Review round 5, minor 5: the RATE_LIMITED text mapping - the
+        // append error carries the dedicated kind (the screen renders
+        // search_error_rate_limited for it).
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("b1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("throttled")
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.RATE_LIMITED,
+                        "rate limited",
+                    ),
+                ),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchErrorKind.RATE_LIMITED, viewModel.uiState.value.appendError)
+    }
+
+    @Test
+    fun anAllUnsupportedPageZeroStaysGenericNotNetwork() = runTest {
+        // Review round 5, minor 1: the failure-kind mapping guards on
+        // failureStatuses being non-empty - an all-UNSUPPORTED page 0 is a
+        // GENERIC error, never the network message.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = emptyList(),
+                outcomes = listOf(
+                    org.readaloud.app.domain.model.SourceOutcome(
+                        BookSource.LIBRIVOX,
+                        org.readaloud.app.domain.model.SourceStatus.UNSUPPORTED,
+                        "genre-unsupported",
+                    ),
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("unsupported")
+        testScheduler.advanceUntilIdle()
+        assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
+        assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
     }
 
     // --- H16/F7.11: a cancelled search never writes Error ---

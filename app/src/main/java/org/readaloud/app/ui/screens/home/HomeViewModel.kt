@@ -319,15 +319,19 @@ class HomeViewModel @Inject constructor(
                 val partner = catching {
                     seriesCrossResolver.resolvePartner(follow)
                 }.getOrNull()
-                val partnerBooks = partner?.let { p ->
+                val partnerPage = partner?.let { p ->
                     catching {
                         entitySearchRepository.booksFor(
                             EntityRefTarget(
                                 EntityPageKind.SERIES, p.source, p.externalId, p.name,
                             ),
-                        ).books
-                    }.getOrNull().orEmpty()
-                }.orEmpty()
+                        )
+                    }.getOrNull()
+                }
+                // Review round 5, minor 2: an incomplete page either side is
+                // unknown ground truth - no next-volume suggestion from it.
+                if (partnerPage?.incomplete == true) return@catching null
+                val partnerBooks = partnerPage?.books.orEmpty()
                 val books = SeriesMerge.merge(ownBooks, partnerBooks)
                 if (books.isEmpty()) null
                 else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
