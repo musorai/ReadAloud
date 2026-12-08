@@ -507,6 +507,54 @@ class AbsUploadWorkerTest {
         assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
     }
 
+    @Test
+    fun aMarkerRowWithNoVisibleChaptersStillPolls() {
+        // Marker-edge case 1 (the marker-edge-cases round): the visible-
+        // chapters check must not write FAILED over a marker row - a FAILED
+        // row invites a re-upload on the next Retry. A UPLOAD_SENT row with
+        // NO visible chapter rows goes poll-only: it ends FAILED_PENDING_SCAN
+        // (the lookup stays NotFound past the bound), never FAILED, and no
+        // upload reaches the server.
+        var searchRequests = 0
+        var uploadRequests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.contains("/search?q=") -> {
+                    searchRequests++
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                }
+                request.path!!.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        // No chapter rows at all - and the marker row.
+        runBlocking {
+            FakeHolder.serverCopyRepository.upsert(
+                org.readaloud.app.domain.model.ServerCopy(
+                    bookKey = copyKey,
+                    status = CopyStatus.UPLOAD_SENT,
+                    bookId = bookId,
+                    source = source,
+                    title = title,
+                    author = author,
+                ),
+            )
+        }
+
+        enqueueCopy()
+        assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
+        assertEquals(
+            "the marker row was NEVER reset to FAILED",
+            CopyStatus.FAILED_PENDING_SCAN,
+            FakeHolder.serverCopyRepository.copies.value.single().status,
+        )
+        assertEquals("nothing was uploaded", 0, uploadRequests)
+        assertTrue("the poll ran against the lookup", searchRequests >= copyBackoff.scanAttempts)
+    }
+
     // --- M1: the UPLOAD_SENT marker and the bounded scan poll ---
 
     @Test

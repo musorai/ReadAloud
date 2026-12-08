@@ -186,19 +186,16 @@ class LibraryViewModel @Inject constructor(
     fun cancelCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         org.readaloud.app.data.download.AbsCopyWorker.cancel(context, copy.bookKey)
         viewModelScope.launch {
-            // The re-check round (blocker 2): a marker row survives an
-            // app-requested cancel - deleting an UPLOAD_SENT or
-            // FAILED_PENDING_SCAN row invites a duplicate upload while the
-            // first send may still be scanning. A marker row ends
-            // FAILED_PENDING_SCAN; only a COPYING row is deleted.
-            if (copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
-                copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
-            ) {
+            // The re-check round (blocker 2) + the marker-edge-cases round:
+            // the ROW decides, not this UI snapshot - the conditional DAO
+            // delete keeps an UPLOAD_SENT or FAILED_PENDING_SCAN row (the
+            // send may still be scanning), and such a row ends
+            // FAILED_PENDING_SCAN; only a non-marker row is deleted.
+            val deleted = serverCopyRepository.deleteUnlessMarked(copy.bookKey)
+            if (!deleted) {
                 serverCopyRepository.upsert(
                     copy.copy(status = org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN),
                 )
-            } else {
-                serverCopyRepository.delete(copy.bookKey)
             }
         }
     }

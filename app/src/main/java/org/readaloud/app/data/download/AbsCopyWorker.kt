@@ -158,16 +158,14 @@ class AbsCopyWorker @AssistedInject constructor(
             // F4.8: only the VISIBLE listing copies - stale kept rows (the F2
             // re-cache marker) never stage, fetch or upload.
             val chapters = chapterDao.getVisibleChapters(bookId, source)
-            if (chapters.isEmpty()) {
-                terminal = true
-                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
-            }
             val isAkniga = source == BookSource.AKNINGA.name
 
             if (uploadAlreadySent) {
-                // POLL-ONLY MODE (M1): an earlier upload of this book may be
-                // in flight or pending a scan - no attempt and no user Retry
-                // uploads again. Poll the lookup for the item id.
+                // POLL-ONLY MODE (M1) - BEFORE the visible-chapters check (the
+                // marker-edge-cases round): a marker row with no visible
+                // chapter rows still polls (writing FAILED here would invite a
+                // re-upload on the next Retry); the akniga offsets simply
+                // cannot be posted without chapter rows.
                 val result = awaitScannedOrPendingScan(
                     bookKey, bookId, title, author, source, isAkniga, chapters,
                 )
@@ -175,6 +173,11 @@ class AbsCopyWorker @AssistedInject constructor(
                 // reschedule never comes back from it.
                 terminal = true
                 return@withContext result
+            }
+
+            if (chapters.isEmpty()) {
+                terminal = true
+                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
             }
 
             // The MANDATORY pre-upload lookup. A lookup that THROWS never
@@ -393,7 +396,7 @@ class AbsCopyWorker @AssistedInject constructor(
             }.getOrNull()
             if (outcome is AbsTitleAuthorLookup.Found) {
                 val itemId = outcome.item.id
-                if (isAkniga) {
+                if (isAkniga && chapters.isNotEmpty()) {
                     val posted = postChaptersWithBackoff(itemId, chapters, bookId)
                     if (!posted) {
                         // D3 fallback: the book IS on the server; the chapter

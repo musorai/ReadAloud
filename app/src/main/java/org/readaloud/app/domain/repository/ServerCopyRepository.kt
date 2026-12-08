@@ -20,4 +20,13 @@ interface ServerCopyRepository {
      * request must run poll-only (which the worker does by reading the row).
      */
     suspend fun markCopyingUnlessSent(copy: ServerCopy): Boolean
+
+    /**
+     * The conditional delete (the marker-edge-cases round): deletes the row
+     * unless it is UPLOAD_SENT or FAILED_PENDING_SCAN (the send may still be
+     * scanning - a deleted marker invites a duplicate upload). Returns true
+     * when a non-marker row was deleted; false when a marker row survives
+     * (the caller then writes FAILED_PENDING_SCAN instead).
+     */
+    suspend fun deleteUnlessMarked(bookKey: String): Boolean
 }

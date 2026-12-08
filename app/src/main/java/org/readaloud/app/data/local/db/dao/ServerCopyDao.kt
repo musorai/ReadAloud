@@ -23,6 +23,19 @@ interface ServerCopyDao {
     @Query("DELETE FROM server_copies WHERE book_key = :bookKey")
     suspend fun delete(bookKey: String)
 
+    /**
+     * The marker-edge-cases round: the conditional delete of
+     * [markCopyingUnlessSent]'s mirror. An UPLOAD_SENT or
+     * FAILED_PENDING_SCAN row is NOT deleted (the send may still be
+     * scanning - the caller then ends it FAILED_PENDING_SCAN); returns the
+     * number of deleted rows (1 = a non-marker row was deleted).
+     */
+    @Query(
+        "DELETE FROM server_copies " +
+            "WHERE book_key = :bookKey AND status NOT IN ('UPLOAD_SENT', 'FAILED_PENDING_SCAN')",
+    )
+    suspend fun deleteUnlessMarked(bookKey: String): Int
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOrIgnore(copy: ServerCopyEntity)
 
@@ -52,5 +65,4 @@ interface ServerCopyDao {
     suspend fun markCopyingUnlessSent(entity: ServerCopyEntity): Boolean {
         insertOrIgnore(entity)
         return updateStatusToCopyingUnlessMarked(entity.bookKey) > 0
-    }
-}
+    }}

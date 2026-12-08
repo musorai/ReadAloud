@@ -559,9 +559,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (book == null) {
             // Log/flag: the copy cannot name itself without the book row.
             android.util.Log.w("ChapterDownloadWorker", "copy-after: book row $source/$bookId missing")
-            serverCopyRepository.upsert(
-                ServerCopy("$source:$bookId", status = CopyStatus.FAILED, bookId = bookId, source = source),
-            )
+            // The marker-edge-cases round: the FAILED write must never clobber
+            // a marker row - an UPLOAD_SENT or FAILED_PENDING_SCAN row keeps
+            // its status (a FAILED row would invite a re-upload on Retry).
+            val existing = serverCopyRepository.get("$source:$bookId")
+            val isMarker = existing?.status == CopyStatus.UPLOAD_SENT ||
+                existing?.status == CopyStatus.FAILED_PENDING_SCAN
+            if (!isMarker) {
+                serverCopyRepository.upsert(
+                    ServerCopy("$source:$bookId", status = CopyStatus.FAILED, bookId = bookId, source = source),
+                )
+            }
             return
         }
         val settings = settingsRepository.settings.first()

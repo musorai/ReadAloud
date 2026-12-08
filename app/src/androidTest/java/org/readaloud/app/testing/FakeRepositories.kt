@@ -688,6 +688,23 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
         copies.update { it.filterNot { c -> c.bookKey == bookKey } }
     }
 
+    override suspend fun deleteUnlessMarked(bookKey: String): Boolean {
+        var deleted = false
+        copies.update { current ->
+            val existing = current.firstOrNull { it.bookKey == bookKey }
+            if (existing == null ||
+                (existing.status != org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT &&
+                    existing.status != org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN)
+            ) {
+                deleted = existing != null
+                current.filterNot { c -> c.bookKey == bookKey }
+            } else {
+                current
+            }
+        }
+        return deleted
+    }
+
     override suspend fun markCopyingUnlessSent(
         copy: org.readaloud.app.domain.model.ServerCopy,
     ): Boolean {
