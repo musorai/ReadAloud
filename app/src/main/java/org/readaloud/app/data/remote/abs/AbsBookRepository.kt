@@ -180,10 +180,14 @@ class AbsBookRepository @Inject constructor(
     /**
      * C6: the chapter list is built by [AbsChapterMapper] from `media.tracks`
      * (expanded response) with the `media.audioFiles` fallback; see there.
+     * M3: the id and the ino are percent-encoded as single URL path segments
+     * (plain numeric inodes stay byte-identical).
      */
     private suspend fun toChapters(item: AbsItem): List<Chapter> {
         val base = client.baseUrl()
-        return AbsChapterMapper.chapters(item) { ino -> base + "api/items/${item.id}/file/$ino" }
+        return AbsChapterMapper.chapters(item) { ino ->
+            base + "api/items/${AbsUrls.encodePathSegment(item.id)}/file/${AbsUrls.encodePathSegment(ino)}"
+        }
     }
 
     private companion object {

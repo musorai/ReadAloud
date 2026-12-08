@@ -81,7 +81,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
         val dir = File(applicationContext.filesDir, "downloads/$source/$bookId")
         dir.mkdirs()
-        val target = File(dir, "$chapterId.mp3")
+        // M3: the chapter id carries a server-side ino — sanitize the FILE
+        // NAME part (path separators gone); normal numeric/UUID ids stay
+        // byte-identical so existing downloads keep resolving.
+        val target = File(dir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapterId)}.mp3")
 
         // Already downloaded and file intact: just continue the chain
         val existing = chapterDao.getChapter(chapterId)

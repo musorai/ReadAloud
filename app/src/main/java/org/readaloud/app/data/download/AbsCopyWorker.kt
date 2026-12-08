@@ -105,13 +105,13 @@ class AbsCopyWorker @AssistedInject constructor(
                         deviceFile
                     } else {
                         stagingDir.mkdirs()
-                        val copy = File(stagingDir, "${chapter.id}.audio")
+                        val copy = File(stagingDir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         deviceFile.copyTo(copy, overwrite = true)
                         copy
                     }
                 } else {
                     stagingDir.mkdirs()
-                    val target = File(stagingDir, "${chapter.id}.audio")
+                    val target = File(stagingDir, "${org.readaloud.app.data.remote.abs.AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                     if (fetchToFile(chapter.audioUrl, target) == null) {
                         serverCopyRepository.upsert(
                             ServerCopy(bookKey, status = CopyStatus.FAILED, bookId = bookId, source = source, title = title, author = author),

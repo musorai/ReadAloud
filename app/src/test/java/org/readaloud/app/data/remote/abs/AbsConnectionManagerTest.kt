@@ -555,6 +555,151 @@ class AbsConnectionManagerTest {
         assertEquals(AbsConnectFailure.UNREACHABLE, manager.state.value.lastConnectFailure)
     }
 
+    /**
+     * Review N1: after a TLS failure the user CONFIRMS the insecure dialog;
+     * when the http retry itself fails (wrong password), the failure must be
+     * classified against the ORIGINAL status with its failure text — not
+     * resurrect the dialog (pendingInsecure is already cleared: a dead dialog
+     * whose Confirm does nothing).
+     */
+    @Test
+    fun failedInsecureRetrySurfacesTheErrorWithoutADeadDialog() = runBlocking {
+        val json = Json { ignoreUnknownKeys = true }
+        val tlsRejectingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().isHttps) {
+                    throw javax.net.ssl.SSLHandshakeException("PKIX path building failed: untrusted certificate")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(tlsRejectingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val tlsClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        manager = AbsConnectionManager(
+            tlsClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+
+        val httpsUrl = server.url("/").toString().replaceFirst("http://", "https://")
+        manager.connect(httpsUrl, "user", "pass")
+        assertEquals(AbsConnectionStatus.NEEDS_INSECURE_CONFIRM, manager.state.value.status)
+
+        // The confirmed http retry hits a WRONG PASSWORD.
+        server.enqueue(MockResponse().setResponseCode(401))
+        val retry = manager.connectInsecure()
+
+        assertTrue(retry.isFailure)
+        assertEquals(
+            "the original pre-dialog status, not a resurrected dialog",
+            AbsConnectionStatus.UNAUTHORIZED,
+            manager.state.value.status,
+        )
+        assertEquals(AbsConnectFailure.BAD_CREDENTIALS, manager.state.value.lastConnectFailure)
+        // No dead dialog: nothing is pending any more.
+        assertTrue(manager.connectInsecure().isFailure)
+    }
+
+    /** Review N1: an unreachable http port after the confirm stays on the sign-in form. */
+    @Test
+    fun unreachableInsecureRetryFromUnauthorizedStaysOnTheForm() = runBlocking {
+        seedStoredSession(token = "stale")
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's refreshLibraries
+        server.enqueue(MockResponse().setResponseCode(401)) // restore's re-login
+        val json = Json { ignoreUnknownKeys = true }
+        val tlsRejectingOk = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (chain.request().isHttps) {
+                    throw javax.net.ssl.SSLHandshakeException("PKIX path building failed: untrusted certificate")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+        val api = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(tlsRejectingOk)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val tlsClient = AbsClient(api, json, settingsStore, tokenHolder, hostHolder, secretStore)
+        manager = AbsConnectionManager(
+            tlsClient, bootstrap, settings, tokenHolder, hostHolder, secretStore, settingsStore,
+        )
+        awaitStatus(AbsConnectionStatus.UNAUTHORIZED)
+
+        val httpsUrl = server.url("/").toString().replaceFirst("http://", "https://")
+        manager.connect(httpsUrl, "user", "pass")
+        assertEquals(AbsConnectionStatus.NEEDS_INSECURE_CONFIRM, manager.state.value.status)
+
+        // Confirm: the http port answers, but the server rejects (down/error).
+        server.enqueue(MockResponse().setResponseCode(500))
+        val retry = manager.connectInsecure()
+
+        assertTrue(retry.isFailure)
+        assertEquals(
+            "back on the sign-in-again form",
+            AbsConnectionStatus.UNAUTHORIZED,
+            manager.state.value.status,
+        )
+        assertEquals(AbsConnectFailure.UNREACHABLE, manager.state.value.lastConnectFailure)
+    }
+
+    /**
+     * Review M1: a refreshLibraries that started under the OLD session (the
+     * restore-time fetch) must drop its result once a NEW session is
+     * committed — the commit bumps the session generation, so the stale
+     * refresh cannot overwrite the new session's library state, no matter how
+     * slow the old server was.
+     */
+    @Test
+    fun staleRefreshCannotOverwriteANewlyCommittedSession() = runBlocking {
+        seedStoredSession(token = "stale")
+        server.enqueue(librariesJson("lib-old")) // restore's own fetch
+        buildManager()
+        awaitRestoreSettled()
+        assertEquals(listOf("lib-old"), manager.state.value.libraries.map { it.id })
+
+        // A SLOW refresh for the old session is in flight (the old server is
+        // slow to answer).
+        val releaseOld = java.util.concurrent.CountDownLatch(1)
+        val oldSeen = java.util.concurrent.CountDownLatch(1)
+        val pastOld = java.util.concurrent.atomic.AtomicBoolean(false)
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/login" -> loginResponse("newtok")
+                    path.startsWith("/api/libraries") && !pastOld.getAndSet(true) -> {
+                        oldSeen.countDown()
+                        releaseOld.await(10, TimeUnit.SECONDS)
+                        librariesJson("lib-old-stale")
+                    }
+                    path.startsWith("/api/libraries") -> librariesJson("lib-new")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val stale = CoroutineScope(Dispatchers.IO).async { manager.refreshLibraries() }
+        assertTrue(oldSeen.await(5, TimeUnit.SECONDS))
+
+        // While the old refresh hangs, the user signs in again (new session).
+        assertTrue(manager.connect(server.url("/").toString(), "user", "pass").isSuccess)
+        assertEquals(listOf("lib-new"), manager.state.value.libraries.map { it.id })
+
+        // The old server finally answers its stale library list.
+        releaseOld.countDown()
+        stale.await()
+        assertEquals(
+            "the stale refresh must drop its result, not overwrite the new libraries",
+            listOf("lib-new"),
+            manager.state.value.libraries.map { it.id },
+        )
+        assertEquals(AbsConnectionStatus.CONNECTED, manager.state.value.status)
+    }
+
     /** Review MAJOR-1 remainder: cancelling the dialog restores the previous status. */
     @Test
     fun cancellingTheInsecureDialogFromUnauthorizedRestoresTheForm() = runBlocking {

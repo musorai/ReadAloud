@@ -31,6 +31,20 @@ sealed interface SecretRead {
 }
 
 /**
+ * Raw ciphertext snapshot for the commit rollback (review MINOR-4/M2). The
+ * three arms matter: a read that FAILED (storage I/O) must not be treated as
+ * [Absent] — the rollback would then DELETE a still-working token; it skips
+ * the restore of that key instead.
+ */
+sealed interface SecretBlobRead {
+    data class Blob(val value: String) : SecretBlobRead
+    data object Absent : SecretBlobRead
+
+    /** The store could not be read; the previous value is unknown. */
+    data object Unreadable : SecretBlobRead
+}
+
+/**
  * Stores Audiobookshelf secrets (password, JWT) encrypted with an AndroidKeyStore
  * AES-GCM key. Silent re-login needs the password at rest (the server has no
  * refresh tokens); the Keystore key never leaves the hardware-backed store.
@@ -100,12 +114,20 @@ class SecureSecretStore @Inject constructor(
      * save can never write a "restored" value into the wrong DataStore (the
      * settings store), which previously let one server's token survive under
      * another server's URL.
+     *
+     * M2: reads the store DIRECTLY (no I/O fallback) so a failing read is
+     * [SecretBlobRead.Unreadable], never a silent "absent" — an absent would
+     * make the rollback delete a still-working token.
      */
-    suspend fun rawBlob(key: SecretKey): String? =
-        dataStore.dataWithIoFallback().first()[key.storageKey]
+    suspend fun rawBlob(key: SecretKey): SecretBlobRead {
+        val stored = org.readaloud.app.util.catching {
+            dataStore.data.first()[key.storageKey]
+        }.getOrElse { return SecretBlobRead.Unreadable }
+        return if (stored == null) SecretBlobRead.Absent else SecretBlobRead.Blob(stored)
+    }
 
-    /** Writes a snapshotted ciphertext back; null restores "absent". */
-    suspend fun putRawBlob(key: SecretKey, blob: String?) {
+    /** Writes a snapshotted ciphertext back; null restores "absent". Throws on store failure. */
+    internal suspend fun putRawBlob(key: SecretKey, blob: String?) {
         dataStore.edit { prefs ->
             if (blob != null) prefs[key.storageKey] = blob else prefs.remove(key.storageKey)
         }

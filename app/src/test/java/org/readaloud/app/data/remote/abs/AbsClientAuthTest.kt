@@ -193,6 +193,74 @@ class AbsClientAuthTest {
         assertNull(dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_token")))
     }
 
+    /**
+     * Review M2, second arm: when RESTORING the previous token blob itself
+     * fails (transient storage error), the NEW token must not stay under the
+     * rolled-back URL — it is deleted, forcing a re-auth on the next cold
+     * start. And the password snapshot restores on the retrying store.
+     */
+    @Test
+    fun failedTokenRestoreDeletesTheTokenInsteadOfLeavingTheNewOne() = runTest {
+        server.enqueue(jsonResponse("""{"user":{"token":"tok1"}}"""))
+        val base = client.normalize(server.url("/").toString())
+        val tok1 = client.authenticate(base, "user", "pass1")
+        client.commitSession(base, "user", tok1, "pass1")
+
+        // A store whose SECOND updateData fails: write #1 is the token save,
+        // #2 is exactly the token-restore put of the rollback (the password
+        // save dies in the cipher before any write).
+        val flaky = object : androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+            by secretsStore {
+            var failWriteNumber = Int.MAX_VALUE
+            private var writes = 0
+            override suspend fun updateData(
+                transform: suspend (androidx.datastore.preferences.core.Preferences) ->
+                    androidx.datastore.preferences.core.Preferences,
+            ): androidx.datastore.preferences.core.Preferences {
+                writes += 1
+                if (writes == failWriteNumber) throw java.io.IOException("storage hiccup")
+                return secretsStore.updateData(transform)
+            }
+        }
+        val countingCipher = object : org.readaloud.app.data.local.prefs.SecretCipher {
+            private val delegate = org.readaloud.app.data.local.prefs.JvmSecretCipher()
+            private var encrypts = 0
+            override fun encrypt(plain: ByteArray): ByteArray {
+                encrypts += 1
+                if (encrypts >= 2) throw java.security.GeneralSecurityException("keystore gone")
+                return delegate.encrypt(plain)
+            }
+
+            override fun decrypt(blob: ByteArray): ByteArray = delegate.decrypt(blob)
+        }
+        val brokenStore = org.readaloud.app.data.local.prefs.SecureSecretStore(flaky, countingCipher)
+        val brokenJson = Json { ignoreUnknownKeys = true }
+        val brokenApi = Retrofit.Builder()
+            .baseUrl(server.url("/"))
+            .client(OkHttpClient.Builder().addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder)).build())
+            .addConverterFactory(brokenJson.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(AbsApi::class.java)
+        val brokenClient = AbsClient(brokenApi, brokenJson, dataStore, tokenHolder, hostHolder, brokenStore)
+        // Write #1 = token save; #2 = the password save's updateData (the
+        // cipher throws inside its transform); #3 = exactly the token RESTORE.
+        flaky.failWriteNumber = 3
+        try {
+            brokenClient.commitSession(base, "user", "tok2", "pass2")
+            fail("expected the commit to fail")
+        } catch (e: Exception) {
+            // either the keystore failure or the restore failure propagates
+        }
+
+        // The new token did NOT survive the rolled-back URL: the failed
+        // restore deleted it -> re-auth on the next cold start.
+        assertEquals(SecretRead.Absent, secretStore.read(SecretKey.TOKEN))
+        // The URL/user rolled back; the in-memory holder keeps the OLD token
+        // (a failed commit never publishes new credentials).
+        assertEquals(base, dataStore.data.firstOrNull()?.get(stringPreferencesKey("abs_url")))
+        assertEquals("tok1", tokenHolder.token.value)
+    }
+
     @Test
     fun interceptorAttachesBearerForAbsHost() = runTest {
         tokenHolder.set("tok")

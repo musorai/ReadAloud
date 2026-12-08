@@ -17,6 +17,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
+import org.readaloud.app.data.local.prefs.SecretBlobRead
 import org.readaloud.app.data.local.prefs.SecretKey
 import org.readaloud.app.data.local.prefs.SecretRead
 import org.readaloud.app.data.local.prefs.SecureSecretStore
@@ -107,6 +108,14 @@ class AbsClient @Inject constructor(
      */
     suspend fun commitSession(base: String, username: String, token: String, password: String) {
         sessionMutex.withLock { commitLocked(base, username, token, password) }
+        // M1: a committed session is a NEW session — bump the generation so a
+        // refreshLibraries that started under the OLD session (e.g. the
+        // restore-time fetch of a previous server) drops its result instead of
+        // overwriting the new session's library state. (Bumped HERE, not in
+        // commitLocked: the silent re-login path commits the SAME session's
+        // refreshed token, and its concurrent flights must still skip via the
+        // generation/token checks, not abort.)
+        sessionGeneration.incrementAndGet()
     }
 
     private suspend fun commitLocked(base: String, username: String, token: String, password: String) {
@@ -133,8 +142,28 @@ class AbsClient @Inject constructor(
         } catch (e: Throwable) {
             // Roll the stores back so no half session stays behind (minor 4):
             // the previous blobs are RESTORED, not deleted.
-            catching { secretStore.putRawBlob(SecretKey.TOKEN, previousTokenBlob) }
-            catching { secretStore.putRawBlob(SecretKey.PASSWORD, previousPasswordBlob) }
+            //
+            // M2: distinguish absent/unreadable. A restore of the TOKEN that
+            // itself FAILS must not leave the NEW token under the rolled-back
+            // URL — delete the token (forces re-auth) instead. A token snapshot
+            // that could not be READ is skipped entirely: the previous value is
+            // unknown, and treating it as absent would delete a working token.
+            when (val previousToken = previousTokenBlob) {
+                is SecretBlobRead.Blob -> {
+                    val restored = catching {
+                        secretStore.putRawBlob(SecretKey.TOKEN, previousToken.value)
+                    }.isSuccess
+                    if (!restored) catching { secretStore.delete(SecretKey.TOKEN) }
+                }
+                SecretBlobRead.Absent -> catching { secretStore.putRawBlob(SecretKey.TOKEN, null) }
+                SecretBlobRead.Unreadable -> Unit
+            }
+            when (val previousPassword = previousPasswordBlob) {
+                is SecretBlobRead.Blob ->
+                    catching { secretStore.putRawBlob(SecretKey.PASSWORD, previousPassword.value) }
+                SecretBlobRead.Absent -> catching { secretStore.putRawBlob(SecretKey.PASSWORD, null) }
+                SecretBlobRead.Unreadable -> Unit
+            }
             dataStore.edit { prefs ->
                 if (previousUrl != null) prefs[AbsPrefs.URL] = previousUrl else prefs.remove(AbsPrefs.URL)
                 if (previousUser != null) prefs[AbsPrefs.USER] = previousUser else prefs.remove(AbsPrefs.USER)

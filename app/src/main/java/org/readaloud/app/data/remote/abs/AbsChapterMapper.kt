@@ -21,7 +21,11 @@ import org.readaloud.app.domain.model.Chapter
 object AbsChapterMapper {
 
     fun chapters(item: AbsItem, fileUrl: (ino: String) -> String): List<Chapter> {
-        val tracks = item.media?.tracks.orEmpty()
+        // NIT: a track without an ino cannot produce a usable id or a file URL
+        // ("file/" and "<id>-") — treat it as unusable; if NOTHING usable
+        // remains, the audioFiles fallback (and then the defensive chapter)
+        // still applies.
+        val tracks = item.media?.tracks.orEmpty().filter { it.ino.isNotBlank() }
         if (tracks.isNotEmpty()) {
             return tracks.sortedBy { it.index }.mapIndexed { index, track ->
                 Chapter(
@@ -36,7 +40,7 @@ object AbsChapterMapper {
         }
         val audioFiles = item.media?.audioFiles
             .orEmpty()
-            .filter { it.exclude != true && it.invalid != true }
+            .filter { it.ino.isNotBlank() && it.exclude != true && it.invalid != true }
         if (audioFiles.isNotEmpty()) {
             return audioFiles.sortedBy { it.index }.mapIndexed { index, file ->
                 Chapter(

@@ -55,22 +55,19 @@ class AbsConnectionManager @Inject constructor(
     val state: StateFlow<AbsConnectionState> = _state.asStateFlow()
 
     /**
-     * The init restore, as a Job so a racing connect can WAIT (bounded) for
-     * the settled status instead of reading DISCONNECTED while
-     * [restoreOnStart] is still on its way to CONNECTED/UNAUTHORIZED
-     * (review: connect read the status before restoreOnStart had set it).
+     * The init restore, split in two (review M1): [restoreStatusJob] settles
+     * the STATUS only (storage, no network); [restoreJob] additionally runs
+     * the network refresh. A connect waits only for the status so it never
+     * stalls on a slow old server, and the committed session's generation
+     * bump (AbsClient.commitSession) makes an in-flight OLD-session refresh
+     * drop its result instead of overwriting the new libraries.
      */
-    private val restoreJob: Job = scope.launch { restoreOnStart() }
-
-    private suspend fun restoreOnStart() {
-        // Minor 7: a storage failure at startup degrades to no session; it
-        // must never crash the process.
+    private val restoreStatusJob: Job = scope.launch {
         val outcome = catching { bootstrap.awaitReady() }
             .getOrElse { AbsSessionRestore.NoSession }
         when (outcome) {
             AbsSessionRestore.Restored -> {
                 _state.update { it.copy(status = AbsConnectionStatus.CONNECTED) }
-                refreshLibraries()
             }
             AbsSessionRestore.Unauthenticated ->
                 // Keystore loss (F3.9), or a configured URL without any
@@ -78,6 +75,13 @@ class AbsConnectionManager @Inject constructor(
                 // dropped (minor 8).
                 _state.update { it.copy(status = AbsConnectionStatus.UNAUTHORIZED) }
             AbsSessionRestore.NoSession -> Unit
+        }
+    }
+
+    private val restoreJob: Job = scope.launch {
+        restoreStatusJob.join()
+        if (_state.value.status == AbsConnectionStatus.CONNECTED) {
+            refreshLibraries()
         }
     }
 
@@ -117,10 +121,11 @@ class AbsConnectionManager @Inject constructor(
         var preAttemptStatus = AbsConnectionStatus.DISCONNECTED
         return catching {
             // MINOR-3 + review: the one-time restore must have settled before
-            // any connect — bounded wait for the init restore, then awaitReady
-            // INSIDE catching so a storage failure in the migrations maps to
-            // UNREACHABLE instead of crashing the caller's scope.
-            withTimeoutOrNull(RESTORE_SETTLE_WAIT_MS) { restoreJob.join() }
+            // any connect — bounded wait for the STATUS part only (M1: the
+            // restore's network refresh must not stall a connect), then
+            // awaitReady INSIDE catching so a storage failure in the migrations
+            // maps to UNREACHABLE instead of crashing the caller's scope.
+            withTimeoutOrNull(RESTORE_SETTLE_WAIT_MS) { restoreStatusJob.join() }
             bootstrap.awaitReady()
             preAttemptStatus = _state.value.status
             val liveSession = preAttemptStatus == AbsConnectionStatus.CONNECTED
@@ -156,6 +161,19 @@ class AbsConnectionManager @Inject constructor(
                 // app waits for the insecure-connection confirmation.
                 pendingInsecure = null
                 val tlsFailure = !allowInsecure && isTlsFailure(t)
+                // Review N1: an ALLOW-INSECURE attempt is a RETRY of an
+                // attempt that already showed the dialog; its pre-attempt
+                // status is NEEDS_INSECURE_CONFIRM, so classifying against it
+                // resurrects the dialog with pendingInsecure already cleared —
+                // a dead dialog and a lost error. Classify against the status
+                // the ORIGINAL attempt came from instead, and clear it: this
+                // attempt is terminal either way.
+                val classifyFrom = if (allowInsecure) {
+                    statusBeforeInsecure ?: AbsConnectionStatus.DISCONNECTED
+                } else {
+                    preAttemptStatus
+                }
+                statusBeforeInsecure = null
                 val nextStatus = when {
                     // D6, re-check MAJOR-1: the insecure fallback is offered
                     // for EVERY TLS failure, live session or not.
@@ -165,14 +183,12 @@ class AbsConnectionManager @Inject constructor(
                         AbsConnectionStatus.NEEDS_INSECURE_CONFIRM
                     }
                     // Live session: keep describing the session the user has.
-                    preAttemptStatus == AbsConnectionStatus.CONNECTED -> preAttemptStatus
+                    classifyFrom == AbsConnectionStatus.CONNECTED -> classifyFrom
                     // Review MAJOR-1 remainder: from UNAUTHORIZED (the
                     // sign-in-again form) a non-TLS failure must stay ON the
                     // form — UNREACHABLE would hide it behind the configured
                     // branch. The failure text says what went wrong.
-                    preAttemptStatus == AbsConnectionStatus.UNAUTHORIZED -> preAttemptStatus
-                    preAttemptStatus == AbsConnectionStatus.NEEDS_INSECURE_CONFIRM ->
-                        AbsConnectionStatus.NEEDS_INSECURE_CONFIRM
+                    classifyFrom == AbsConnectionStatus.UNAUTHORIZED -> classifyFrom
                     t is AbsAuthException -> AbsConnectionStatus.UNAUTHORIZED
                     else -> AbsConnectionStatus.UNREACHABLE
                 }

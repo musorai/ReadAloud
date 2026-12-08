@@ -42,4 +42,46 @@ internal object AbsUrls {
 
     private fun withTrailingSlash(url: String): String =
         if (url.endsWith("/")) url else "$url/"
+
+    /**
+     * M3: percent-encodes a server-provided id/ino for use as ONE URL path
+     * segment (`/api/items/{id}/file/{ino}`). Plain numeric inodes — every
+     * recorded value so far — stay BYTE-IDENTICAL, so existing ids, chapters
+     * and downloads do not change; anything else gets every character outside
+     * the unreserved set percent-encoded (UTF-8, uppercase hex), dots
+     * included, so a value like `..` or `a/b` can neither traverse nor split
+     * the path.
+     */
+    fun encodePathSegment(value: String): String {
+        if (value.matches(Regex("[0-9]+"))) return value
+        return value.toByteArray(Charsets.UTF_8).joinToString("") { byte ->
+            val c = byte.toInt().toChar()
+            if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '_' || c == '~') {
+                c.toString()
+            } else {
+                "%" + java.lang.String.format(java.util.Locale.US, "%02X", byte)
+            }
+        }
+    }
+
+    /**
+     * M3: sanitizes a server-derived id for use as ONE LOCAL FILE NAME part
+     * (`<chapterId>.mp3`, `<chapterId>.audio`). Plain numeric inodes and
+     * normal ids stay byte-identical; path separators and other unsafe
+     * characters become `_`, so a hostile `ino` cannot write outside the
+     * book's download directory.
+     */
+    fun sanitizeFileNamePart(value: String): String {
+        val cleaned = buildString {
+            for (c in value) {
+                append(
+                    when {
+                        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '.' || c == '_' || c == '-' -> c
+                        else -> '_'
+                    },
+                )
+            }
+        }
+        return if (cleaned == "." || cleaned == "..") "_" else cleaned
+    }
 }

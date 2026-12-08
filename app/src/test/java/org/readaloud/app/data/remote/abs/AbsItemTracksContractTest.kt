@@ -256,6 +256,39 @@ class AbsItemTracksContractTest {
         )
     }
 
+    /**
+     * The NIT: a track without an ino cannot produce a usable id or file URL
+     * ("file/" and "<id>-") — it is skipped, and when nothing usable remains
+     * the audioFiles fallback applies.
+     */
+    @Test
+    fun tracksWithoutAnInoAreSkippedAndTheFallbackStillApplies() {
+        val item = parse("item_multitrack_default.json")
+        val withBlankInoTracks = item.copy(
+            media = item.media?.copy(
+                tracks = item.media.audioFiles!!.map {
+                    AbsTrack(index = it.index, ino = "", title = it.metadata?.filename)
+                },
+                audioFiles = item.media.audioFiles,
+            ),
+        )
+        // No usable track -> the audioFiles fallback produces the SAME chapters.
+        assertEquals(chapters(item), chapters(withBlankInoTracks))
+
+        // One usable track + one blank: only the usable one becomes a chapter.
+        val mixed = item.copy(
+            media = item.media?.copy(
+                tracks = listOf(
+                    AbsTrack(index = 1, ino = "34", title = "Track 1.mp3"),
+                    AbsTrack(index = 2, ino = "", title = "broken.mp3"),
+                ),
+            ),
+        )
+        val mixedChapters = chapters(mixed)
+        assertEquals(1, mixedChapters.size)
+        assertEquals("${item.id}-34", mixedChapters.first().id)
+    }
+
     // ------------------------------------------------------------------
     // The old broken path stays only as the defensive last resort.
     // ------------------------------------------------------------------
