@@ -17,4 +17,10 @@ data class TrackedWork(
     val trackedAt: Long,
     /** Last bounded recheck timestamp; null when never rechecked. */
     val lastCheckedAt: Long? = null,
+    /**
+     * Last recheck ATTEMPT timestamp, complete or not (review remediation
+     * F8.7 review round): drives the rotation so a permanently failing
+     * source cannot freeze the batch.
+     */
+    val lastAttemptedAt: Long? = null,
 )

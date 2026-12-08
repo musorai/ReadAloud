@@ -22,7 +22,7 @@ data class WorkUiState(
     val tracked: Boolean = false,
     /** Three-state availability, never a global "does not exist" claim. */
     val availability: MetadataAvailability = MetadataAvailability.UNKNOWN,
-    /** Recordings found by the last availability check (for the Find action). */
+    /** Recordings of THIS work found by the last availability check. */
     val foundBooks: Int = 0,
     /** A source failed or timed out: the check is incomplete, retry is offered. */
     val checkIncomplete: Boolean = false,
@@ -104,12 +104,21 @@ class WorkViewModel @Inject constructor(
                 }
                 return@launch
             }
-            val incomplete = result.outcomes.any {
-                it.status == SourceStatus.FAILED ||
-                    it.status == SourceStatus.TIMED_OUT ||
-                    it.status == SourceStatus.OFFLINE
-            } || result.outcomes.isEmpty()
-            val found = result.books.isNotEmpty()
+            val incomplete = !result.isCompleteCheck()
+            // The availability claim is grounded in the work's identity
+            // (review remediation F8.7, M44): a hit counts only when it
+            // matches the work's title and author - the same rule the
+            // scanner's bounded recheck applies, and [foundBooks] counts the
+            // matched recordings only.
+            val matched = result.books.count {
+                org.readaloud.app.domain.model.WorkIdentity.matches(
+                    workTitle = title,
+                    workAuthor = author.ifBlank { null },
+                    candidateTitle = it.title,
+                    candidateAuthor = it.author,
+                )
+            }
+            val found = matched > 0
             _uiState.update {
                 it.copy(
                     loading = false,
@@ -118,7 +127,7 @@ class WorkViewModel @Inject constructor(
                         incomplete -> MetadataAvailability.UNKNOWN
                         else -> MetadataAvailability.NONE_IN_SOURCES
                     },
-                    foundBooks = result.books.size,
+                    foundBooks = matched,
                     checkIncomplete = incomplete,
                 )
             }

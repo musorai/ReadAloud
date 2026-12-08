@@ -12,6 +12,8 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
+import org.readaloud.app.domain.model.UpdateEvent
+import org.readaloud.app.util.catching
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,13 +27,11 @@ class UpdatesScanWorker @AssistedInject constructor(
     @Assisted workerParams: WorkerParameters,
     private val scanner: UpdateScanner,
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
-    private val updateRepository: org.readaloud.app.domain.repository.UpdateRepository,
     private val notifier: org.readaloud.app.data.notifications.UpdateNotifier,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val created = runCatching { scanner.scan() }
-            .map { it }
+        val created = catching { scanner.scan() }
             .getOrElse { return Result.retry() }
         notifyIfSelected(created)
         return Result.success()
@@ -39,21 +39,16 @@ class UpdatesScanWorker @AssistedInject constructor(
 
     /**
      * Digest OFF posts as soon as a scan creates events; DAILY/WEEKLY defer
-     * the summary to the digest job. Muted types never notify; the feed keeps
-     * every event either way.
+     * the summary to the digest job. The pure decision lives in
+     * [UpdateNotificationRules.toPostOnScan] (review remediation F8.6/M42):
+     * only the events THIS scan created are considered, so an old unseen
+     * event never triggers a post, and muted types never notify - the feed
+     * keeps every event either way.
      */
-    private suspend fun notifyIfSelected(created: Int) {
-        if (created <= 0) return
-        val settings = settingsRepository.settings.first()
-        val unseen = updateRepository.observeEvents().first().filterNot { it.seen }
+    private suspend fun notifyIfSelected(created: List<UpdateEvent>) {
         val eligible = org.readaloud.app.data.notifications.UpdateNotificationRules
-            .eligible(unseen, settings.mutedUpdateTypes)
-        if (org.readaloud.app.data.notifications.UpdateNotificationRules.shouldPostOnScan(
-                notificationsEnabled = settings.updateNotificationsEnabled,
-                digest = settings.updateDigest,
-                created = created,
-            )
-        ) {
+            .toPostOnScan(created, settingsRepository.settings.first())
+        if (eligible.isNotEmpty()) {
             notifier.postSummary(eligible)
         }
     }
