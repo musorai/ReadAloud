@@ -353,7 +353,35 @@ fun SearchScreen(
             // the viewport observer drives the loading; after the row-less
             // append cap the spinner gives way to a manual "Load more" (B11,
             // F7.10 review).
-            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore) {
+            if (state.appendError != null) {
+                // Review round 5, MAJOR 2: a failed append keeps the list and
+                // names the failure in a footer with a retry that continues
+                // with the kept cursors.
+                item(key = "append_error") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.search_append_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag(SearchTags.APPEND_ERROR),
+                        )
+                        TextButton(
+                            onClick = viewModel::onAppendRetry,
+                            modifier = Modifier.testTag("${SearchTags.LOAD_MORE}.retry"),
+                        ) {
+                            Text(stringResource(R.string.discover_load_more))
+                        }
+                    }
+                }
+            }
+            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore &&
+                state.appendError == null
+            ) {
                 item(key = "load_more") {
                     Box(
                         modifier = Modifier
@@ -394,6 +422,7 @@ fun SearchScreen(
                         text = stringResource(
                             when (state.errorKind) {
                                 SearchErrorKind.NETWORK -> R.string.search_error_network
+                                SearchErrorKind.RATE_LIMITED -> R.string.search_error_rate_limited
                                 else -> R.string.search_error_generic
                             }
                         ),
@@ -563,6 +592,7 @@ private fun DiscoveryFocus.labelRes(): Int = when (this) {
     DiscoveryFocus.NARRATORS -> R.string.discover_focus_narrators
     DiscoveryFocus.GENRES -> R.string.discover_focus_genres
 }
+
 
 /**
  * One metadata-only work in the expanded section (design 5.4): identity,

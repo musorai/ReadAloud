@@ -38,7 +38,9 @@
     <string name="search_no_results">Ничего не найдено</string>
     <string name="search_retry">Повторить</string>
     <string name="search_error_network">Ошибка сети. Проверьте подключение и повторите попытку.</string>
+    <string name="search_error_rate_limited">Каталог сейчас ограничивает частоту запросов. Попробуйте через минуту.</string>
     <string name="search_error_generic">Что-то пошло не так. Попробуйте ещё раз.</string>
+    <string name="search_append_failed">Не удалось загрузить следующую страницу.</string>
     <string name="search_loading">Поиск…</string>
     <string name="search_add_bookmark">Добавить в закладки</string>
     <string name="search_remove_bookmark">Убрать из закладок</string>
@@ -201,6 +203,9 @@
     <string name="search_entity_partial">Некоторые источники недоступны</string>
     <string name="entity_empty">Книги не найдены</string>
     <string name="entity_unsupported">Этот источник не поддерживает страницы сущностей</string>
+    <string name="entity_load_failed">Не удалось загрузить страницу. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="entity_incomplete_note">Некоторые записи ещё не проверены, поэтому список может быть неполным.</string>
+    <string name="series_load_failed">Не удалось загрузить список серии. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="series_missing_header">Пропущенные части</string>
     <string name="series_missing_volume">Часть %1$d отсутствует в каталоге</string>
     <string name="series_find_book">Найти книгу</string>
@@ -351,4 +356,6 @@
     <string name="entity_series">Серии</string>
     <string name="entity_series_count">%1$d книг</string>
     <string name="discover_cached_results">Показаны кэшированные результаты - устройство офлайн.</string>
+    <string name="discover_from_cache_note">Часть результатов взята из локального кэша.</string>
+    <string name="discover_partial_sources">Некоторые источники вернули только неполные страницы.</string>
 </resources>

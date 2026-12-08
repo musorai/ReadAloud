@@ -49,7 +49,7 @@ class AbsCopyWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val absClient: AbsClient,
-    private val okHttpClient: OkHttpClient,
+    @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,
     private val chapterDao: org.readaloud.app.data.local.db.dao.ChapterDao,
     private val serverCopyRepository: ServerCopyRepository,

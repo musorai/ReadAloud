@@ -16,6 +16,7 @@ import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -117,7 +118,7 @@ class FakeBookRepository : BookRepository {
         searchEmptyFromPage = null
     }
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         if (query.source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.search(query) }
         }
@@ -132,12 +133,19 @@ class FakeBookRepository : BookRepository {
             throw java.io.IOException("source failed on page ${query.page}")
         }
         val emptyFrom = searchEmptyFromPage
-        if (emptyFrom != null && query.page >= emptyFrom) return emptyList()
-        perSourceSearch?.let { return it[query.source] ?: emptyList() }
+        if (emptyFrom != null && query.page >= emptyFrom) {
+            // Feed exhaustion is a REAL empty page: full, not partial.
+            return SourcePage(books = emptyList())
+        }
+        perSourceSearch?.let {
+            val books = it[query.source] ?: emptyList()
+            return SourcePage(books = books, fullPage = books.size >= query.pageSize)
+        }
         throwOnSearch?.let { throw it }
-        return if (query.query.isBlank()) books else books.filter {
+        val books = if (query.query.isBlank()) books else books.filter {
             it.title.contains(query.query, ignoreCase = true) || it.author.contains(query.query, ignoreCase = true)
         }.ifEmpty { books }
+        return SourcePage(books = books, fullPage = books.size >= query.pageSize)
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -154,16 +162,29 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getNewReleases(source, page) }
         }
         if (source == BookSource.INTERNET_ARCHIVE) {
             iaDelegate?.let { return it.getNewReleases(source, page) }
         }
-        perSourceBrowse?.let { return it[source] ?: emptyList() }
+        perSourceBrowse?.let {
+            val books = it[source] ?: emptyList()
+            return SourcePage(books = books)
+        }
         // Simulate feed exhaustion: page 0 has content, later pages are empty
-        return if (page == 0) books else emptyList()
+        // (a real empty page: fullPage = true tells the federation the source
+        // is DONE, not that the page was clipped).
+        return if (page == 0) {
+            SourcePage(books = books, fullPage = true)
+        } else {
+            SourcePage(books = emptyList(), fullPage = true)
+        }
     }
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
@@ -698,12 +719,13 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
 
     override suspend fun booksFor(
         target: org.readaloud.app.domain.model.EntityRefTarget,
-    ): List<Book> {
+    ): org.readaloud.app.domain.model.EntityBooksPage {
         if (target.source == BookSource.KNIGAVUHE && knigavuheHandler != null) {
             return knigavuheHandler!!.booksFor(target)
         }
-        seriesBooks?.let { return it(target) }
-        return delegate?.booksFor(target) ?: emptyList()
+        seriesBooks?.let { return org.readaloud.app.domain.model.EntityBooksPage(books = it(target)) }
+        return delegate?.booksFor(target)
+            ?: org.readaloud.app.domain.model.EntityBooksPage()
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> =

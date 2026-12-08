@@ -5,6 +5,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -12,7 +13,8 @@ import javax.inject.Singleton
 /**
  * Routes [BookRepository] calls to the per-source implementation. Bookmarks and
  * cached books live in shared Room tables, so those are source-agnostic and served
- * by either delegate.
+ * by either delegate. `search`/`getNewReleases` pass the per-source
+ * [SourcePage] through unchanged (review remediation F5.0).
  */
 @Singleton
 class BookRepositoryRouter @Inject constructor(
@@ -31,13 +33,17 @@ class BookRepositoryRouter @Inject constructor(
         BookSource.KNIGAVUHE -> knigavuhe
     }
 
-    override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)
+    override suspend fun search(query: SearchQuery): SourcePage = repo(query.source).search(query)
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
         repo(source).getBookDetails(bookId, source)
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
-        repo(source).getNewReleases(source, page)
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage =
+        repo(source).getNewReleases(source, page, languageOverride)
 
     override fun getBookmarks(): Flow<List<Book>> = librivox.getBookmarks()
 

@@ -39,6 +39,10 @@ data class SeriesDetailUiState(
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
+    val loadFailed: Boolean = false,
+    /** Review round 4, item 8: the listing omitted unvalidated candidates. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -80,7 +84,24 @@ class SeriesDetailViewModel @Inject constructor(
         } else {
             viewModelScope.launch {
                 val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
-                var fetched = entitySearchRepository.booksFor(target)
+                // F5 review fix 4: a failed listing is a NAMED error - the old
+                // uncaught throw killed the loader coroutine, leaving the
+                // screen spinning or reading as an empty series.
+                val primary = org.readaloud.app.util.catching {
+                    entitySearchRepository.booksFor(target)
+                }
+                if (primary.isFailure) {
+                    _uiState.update { it.copy(loading = false, loadFailed = true) }
+                    return@launch
+                }
+                val fetchedPage = primary.getOrDefault(
+                    org.readaloud.app.domain.model.EntityBooksPage(),
+                )
+                // Review round 6, item 2: the listing is incomplete when the
+                // OWN page OR the partner page says so (the last write used to
+                // lose the partner's verdict).
+                var incomplete = fetchedPage.incomplete
+                var fetched = fetchedPage.books
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
                 // per SeriesMerge, with workKey-verified dedupe. Resolution
@@ -94,16 +115,26 @@ class SeriesDetailViewModel @Inject constructor(
                         seriesCrossResolver.resolvePartner(follow)
                     }.getOrNull()
                     if (partner != null) {
-                        val partnerBooks = catching {
+                        val partnerPage = catching {
                             entitySearchRepository.booksFor(
                                 EntityRefTarget(
                                     EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
                                 ),
                             )
-                        }.getOrNull().orEmpty()
-                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
+                        }.getOrNull()
+                        // Review round 5, minor 2 + review round 6, item 2:
+                        // the partner page's incompleteness is the merged
+                        // listing's too.
+                        if (partnerPage?.incomplete == true) {
+                            incomplete = true
+                        }
+                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(
+                            fetched,
+                            partnerPage?.books.orEmpty(),
+                        )
                     }
                 }
+                _uiState.update { it.copy(incomplete = incomplete) }
                 booksFlow.value = fetched
             }
         }

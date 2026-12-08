@@ -199,7 +199,8 @@ class HomeViewModelTest {
         override suspend fun search(query: String, source: BookSource): EntitySearchResults =
             EntitySearchResults()
 
-        override suspend fun booksFor(target: EntityRefTarget): List<Book> = emptyList()
+        override suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage =
+            org.readaloud.app.domain.model.EntityBooksPage()
         override suspend fun genreSuggestions(source: BookSource): List<String> = emptyList()
     }
 
@@ -227,11 +228,16 @@ class HomeViewModelTest {
     }
 
     private class StubBookRepository : BookRepository {
-        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): List<Book> =
-            emptyList()
+        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): org.readaloud.app.domain.model.SourcePage =
+            org.readaloud.app.domain.model.SourcePage(books = emptyList())
         override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
             error("unused")
-        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> = emptyList()
+        override suspend fun getNewReleases(
+            source: BookSource,
+            page: Int,
+            languageOverride: List<String>?,
+        ): org.readaloud.app.domain.model.SourcePage =
+            org.readaloud.app.domain.model.SourcePage(books = emptyList())
         override fun getBookmarks(): Flow<List<Book>> = kotlinx.coroutines.flow.flowOf(emptyList())
         override suspend fun setBookmarked(book: Book, isBookmarked: Boolean) = Unit
         override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
@@ -250,13 +256,14 @@ class HomeViewModelTest {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         val resolver = SeriesCrossResolver(
             org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
-                org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
+                org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(okhttp3.OkHttpClient()),
                 json,
             ),
             org.readaloud.app.data.remote.akniga.AknigaScraper(
                 org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                     org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                     json,
+                    okhttp3.OkHttpClient(),
                 ),
                 json,
             ),

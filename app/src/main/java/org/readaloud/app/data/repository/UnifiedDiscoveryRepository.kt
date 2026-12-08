@@ -17,6 +17,7 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.EntitySearchFailure
+import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.ListeningFacet
 import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.EntityPageKind
@@ -152,11 +153,23 @@ class UnifiedDiscoveryRepository @Inject constructor(
             outcomes = bookFetches.map { it.outcome },
             entityFailures = entity?.failures.orEmpty(),
             hasMore = if (textMode) {
+                // Review remediation F5.0: fullPage comes from the page's own
+                // raw fullness, never from books.size >= pageSize.
                 bookFetches.any { it.fullPage }
             } else {
                 bookFetches.any { it.books.isNotEmpty() }
             },
             cached = !networkMonitor.isCurrentlyOnline(),
+            // F5 review fix 2: cache HITS while online are their own note -
+            // the old `cached` flag claimed the device was offline.
+            fromCache = bookFetches.any { it.fromCache },
+            // F5 review fix 8: partial pages surface as a coverage note.
+            partialPages = bookFetches.any { it.partial },
+            // F7.2 (review round 3, major 5): the stateless per-source
+            // continuations the CALLER carries into the next load-more.
+            continuations = bookFetches
+                .filter { it.continuation != null }
+                .associate { it.outcome.source to it.continuation!! },
             coverageNote = coverageNote(bookFetches, query),
             localFacetCoverage = localActive,
         )
@@ -207,11 +220,20 @@ class UnifiedDiscoveryRepository @Inject constructor(
         return result
     }
 
-    /** One source's slice of the fan-out: books and outcome. */
-    private class SourceFetch(
+    /** One source's slice of the fan-out: books, outcome and continuation. */
+    private data class SourceFetch(
         val books: List<Book>,
         val outcome: SourceOutcome,
         val fullPage: Boolean,
+        val fromCache: Boolean = false,
+        /** F5 review fix 8: the page knew it was incomplete; the outcome reports it. */
+        val partial: Boolean = false,
+        /** F7.2: the NEXT SOURCE PAGE the page names (its cursor as an int);
+         *  null when the page names none. */
+        val nextSourcePage: Int? = null,
+        /** F7.2: the stateless continuation string for the caller's cursor
+         *  map (the next page, "" = exhausted, null = failed - start over). */
+        val continuation: String? = null,
     )
 
     /** The entity fan-out's own slice (F7.4): refs and failures, separate timeout. */
@@ -270,19 +292,61 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
             SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
-        val fetched = withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-            catching { doFetch(source, query, settings) }
+        // Review remediation M13: the per-source timeout is raised for
+        // Knigavuhe, whose page includes candidate validation (its budget is
+        // shared across the query's genres, not multiplied per genre).
+        val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
+        // F7.2 (review round 3, major 5): the source's own cursor from the
+        // caller-carried map. "" = exhausted (skipped without a request);
+        // an ABSENT source starts at its page 0 - on a load-more that means
+        // it failed earlier and the ViewModel had no cursor to keep (a kept
+        // cursor is never absent: the ViewModel merges continuations over its
+        // map, so a failed source RETRIES its own next page).
+        val cursor = query.cursors[source]
+        if (cursor == "") {
+            // Exhausted on a previous page: skipped, and it STAYS exhausted
+            // in the continuation the caller carries forward.
+            return SourceFetch(
+                emptyList(), SourceOutcome(source, SourceStatus.OK), false,
+                continuation = "",
+            )
         }
-        return fetched?.fold(
+        val usedPage = cursor?.toIntOrNull() ?: 0
+        val fetched = withTimeoutOrNull(timeout) {
+            catching { doFetch(source, query, settings, usedPage) }
+        }
+        val result = fetched?.fold(
             onSuccess = { it },
-            onFailure = { failed(SourceStatus.FAILED, it.message ?: "Search failed") },
+            onFailure = { t ->
+                when (t) {
+                    // Review round 2, major 3: the typed rate-limit error gets
+                    // its own per-source outcome - the screen can name it.
+                    is org.readaloud.app.data.remote.RateLimitException ->
+                        failed(SourceStatus.RATE_LIMITED, "rate limited")
+                    // F5 review fix 11: offline is its own outcome.
+                    is org.readaloud.app.domain.model.OfflineException ->
+                        failed(SourceStatus.OFFLINE, "offline")
+                    else -> failed(SourceStatus.FAILED, t.message ?: "Search failed")
+                }
+            },
         ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
+        // F7.2: compute the STATELESS continuation the caller carries forward.
+        // A FAILED/TIMED_OUT/RATE_LIMITED source gets NO continuation: its
+        // next load-more starts at its page 0 again (m4).
+        val continuation = when {
+            result.outcome.status != SourceStatus.OK -> null
+            result.nextSourcePage != null -> result.nextSourcePage.toString()
+            result.fullPage -> (usedPage + 1).toString()
+            else -> "" // the source's index ended for this query
+        }
+        return result.copy(continuation = continuation)
     }
 
     private suspend fun doFetch(
         source: BookSource,
         query: DiscoveryQuery,
         settings: AppSettings,
+        usedPage: Int,
     ): SourceFetch {
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
@@ -299,42 +363,76 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     false,
                 )
             }
+            // Review remediation M13: ONE validation deadline covers every
+            // selected genre, carried on the query (Knigavuhe consumes it).
+            // F5 review fix 1: a genre that fails AFTER earlier ones succeeded
+            // makes the page PARTIAL (its books still show), not FAILED; the
+            // pages' cache flags OR together (F5 review fix 16).
+            val deadline = System.currentTimeMillis() + GENRE_VALIDATION_BUDGET_MS
             val books = mutableListOf<Book>()
             val seen = mutableSetOf<String>()
             var fullPage = false
+            var partial = false
+            var fromCache = false
+            var anyGenreSucceeded = false
+            var lastFailure: String? = null
             for (genre in enforced) {
-                val page = bookRepository.search(
-                    SearchQuery(
-                        query = "",
-                        source = source,
-                        genre = genre,
-                        page = query.page,
-                        pageSize = query.pageSize,
-                        languageOverride = languageOverride(query),
-                    ),
-                )
-                fullPage = fullPage || page.size >= query.pageSize
-                for (book in page) {
+                val page = try {
+                    bookRepository.search(
+                        SearchQuery(
+                            query = "",
+                            source = source,
+                            genre = genre,
+                            page = usedPage,
+                            pageSize = query.pageSize,
+                            languageOverride = languageOverride(query),
+                            deadlineAt = deadline,
+                        ),
+                    )
+                } catch (t: Throwable) {
+                    if (t is kotlin.coroutines.cancellation.CancellationException) throw t
+                    if (anyGenreSucceeded) {
+                        // Earlier genres produced books: this genre is lost,
+                        // the page stays honest about the gap.
+                        partial = true
+                        lastFailure = t.message ?: genre
+                        continue
+                    }
+                    throw t
+                }
+                anyGenreSucceeded = true
+                fullPage = fullPage || page.fullPage
+                partial = partial || page.partial
+                fromCache = fromCache || page.fromCache
+                for (book in page.books) {
                     if (seen.add("${book.source.name}:${book.id}")) books.add(book)
                 }
             }
             return SourceFetch(
                 books = postFilterLanguage(books, query),
-                outcome = SourceOutcome(source, SourceStatus.OK),
+                outcome = when {
+                    books.isEmpty() && partial ->
+                        SourceOutcome(source, SourceStatus.FAILED, lastFailure ?: "genre pages incomplete")
+                    partial -> SourceOutcome(source, SourceStatus.OK, "partial")
+                    else -> SourceOutcome(source, SourceStatus.OK)
+                },
                 fullPage = fullPage,
+                fromCache = fromCache,
+                partial = partial,
             )
         }
 
         val text = query.text.trim()
-        val books = if (text.isEmpty()) {
-            // Idle browse: the merged feed, each source on its own cursor.
-            bookRepository.getNewReleases(source, page = query.page)
+        val page = if (text.isEmpty()) {
+            // Idle browse: the merged feed, each source on its own cursor;
+            // the language override rides along (review round 2, major 4).
+            bookRepository.getNewReleases(source, page = usedPage, languageOverride = languageOverride(query))
         } else {
             bookRepository.search(
                 SearchQuery(
                     query = text,
                     source = source,
-                    page = query.page,
+                    page = usedPage,
                     pageSize = query.pageSize,
                     audioType = if (source == BookSource.INTERNET_ARCHIVE) query.iaAudioType
                     else org.readaloud.app.domain.model.IaAudioType.ALL,
@@ -344,15 +442,27 @@ class UnifiedDiscoveryRepository @Inject constructor(
         }
         val filtered = if (source == BookSource.INTERNET_ARCHIVE) {
             // IA enforces language natively (639-2 clause); no local post-filter.
-            books
+            page.books
         } else {
-            postFilterLanguage(books, query)
+            postFilterLanguage(page.books, query)
         }
 
         return SourceFetch(
             books = filtered,
-            outcome = SourceOutcome(source, SourceStatus.OK),
-            fullPage = books.size >= query.pageSize,
+            // F5 review fix 8: a source's PARTIAL page is an OK outcome that
+            // says so - the books on screen are real, the gaps are named.
+            outcome = if (page.partial) {
+                SourceOutcome(source, SourceStatus.OK, "partial")
+            } else {
+                SourceOutcome(source, SourceStatus.OK)
+            },
+            // Review remediation F5.0: fullPage is the source page's own
+            // verdict, never books.size >= pageSize.
+            fullPage = page.fullPage,
+            fromCache = page.fromCache,
+            partial = page.partial,
+            // F7.2: the source's own continuation cursor.
+            nextSourcePage = page.nextCursor?.trim()?.toIntOrNull(),
         )
     }
 
@@ -365,9 +475,12 @@ class UnifiedDiscoveryRepository @Inject constructor(
         if (query.languagesAll) return books
         val override = query.languages
         if (override.isEmpty()) return books
+        // Review round 2, item 8: tags compare by PRIMARY subtag - "en-US"
+        // satisfies an "en" preference.
+        val wanted = override.mapNotNull { LanguageTags.primarySubtag(it) }.toSet()
         return books.filter { book ->
             val language = book.language
-            language.isNullOrBlank() || language in override
+            language.isNullOrBlank() || LanguageTags.primarySubtag(language) in wanted
         }
     }
 
@@ -389,6 +502,13 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
+
+        /** Review remediation M13: Knigavuhe's page includes candidate
+         *  validation with ONE budget shared across the query's genres. */
+        const val KNIGAVUHE_TIMEOUT_MS = 15_000L
+
+        /** F5 review fix 1/16: the genre pages' shared validation deadline. */
+        const val GENRE_VALIDATION_BUDGET_MS = 6_000L
 
         /** The entity fan-out's own deadline (F7.4); books never wait on it. */
         const val ENTITY_TIMEOUT_MS = 5_000L

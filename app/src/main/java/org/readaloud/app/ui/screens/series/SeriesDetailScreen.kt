@@ -115,8 +115,35 @@ fun SeriesDetailScreen(
                 )
             }
 
+            state.loadFailed -> {
+                // F5 review fix 4: a failed listing is a NAMED error, never
+                // an empty series.
+                Text(
+                    text = stringResource(R.string.series_load_failed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .testTag("seriesDetail.loadFailed"),
+                )
+            }
+
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (state.incomplete) {
+                        // Review round 4, item 8: the listing omitted
+                        // unvalidated candidates - the series page says so.
+                        item(key = "incomplete") {
+                            Text(
+                                text = stringResource(R.string.entity_incomplete_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .testTag("seriesDetail.incomplete"),
+                            )
+                        }
+                    }
                     // K3 (provider design 4): a merged listing labels every
                     // row with its provider; a single-provider list keeps its
                     // existing look.

@@ -329,7 +329,10 @@ followed akniga series can be resolved and matched at all.
    disagreement risk: akniga JSON-LD hasPart can undercount the page's links;
    the parser trusts the visible listing and records the count mismatch.
 2. `SeriesCrossMatcher` (domain, pure), inputs and normalization specified
-   (finding 3):
+   (finding 3; F5.1 premise correction: the akniga Химеролог listing is a
+   co-authored CYCLE - "Сапфир Олег, Альтергот Марк" - not a multi-author
+   anthology; the original series parse leaked sidebar books into the
+   listing, which manufactured the anthology appearance):
    - Inputs: the followed series displayName (Follow stores only displayName -
      there is no author field on Follow) PLUS authors derived from each side's
      listing (akniga cards split "Фамилия Имя"; Knigavuhe cards are
@@ -339,12 +342,10 @@ followed akniga series can be resolved and matched at all.
      handles the name-order difference). There is NO title/name alias
      mechanism in the codebase to reuse (only language-code aliases) - the
      matcher carries its own normalization rules.
-   - Multi-author cycles and anthologies (live check: the akniga Химеролог
-     series lists books by five different authors): an anthology NEVER merges
-     with a single-author cycle; two listings merge only when the normalized
-     name matches AND they share at least one author token, OR the cycle is
-     single-author on both sides with equal author. Uncertain matches stay
-     separate (design 4).
+   - Multi-author author strings and true anthologies: a listing whose author
+     strings carry several tokens merges only when the normalized name matches
+     AND at least one author token is shared; an anthology NEVER merges with a
+     cycle that shares no author. Uncertain matches stay separate (design 4).
 3. Merged series view identity and navigation (finding 8): the SeriesDetail
    route is single-source (`series/{source}/{seriesId}/{seriesName}`) and
    SeriesDetailViewModel loads one source's booksFor with per-source

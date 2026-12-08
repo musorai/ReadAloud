@@ -5,6 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Solr query construction (review remediation F6.3/F6.4: H30, H31/B20, M7):
+ * language clauses OR every IA-indexed 639-2 variant, and every user token is
+ * escaped and phrase-quoted before it reaches the query.
+ */
 class InternetArchiveQueryTest {
 
     @Test
@@ -19,7 +24,7 @@ class InternetArchiveQueryTest {
         // term is matched in title/creator/series only (verified live 2026-12-06).
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "kafka", emptyList())
         assertEquals(
-            "(title:(kafka) OR creator:(kafka) OR series:(kafka)) AND " +
+            "(title:(\"kafka\") OR creator:(\"kafka\") OR series:(\"kafka\")) AND " +
                 "(collection:librivoxaudio) AND mediatype:audio",
             q,
         )
@@ -31,7 +36,8 @@ class InternetArchiveQueryTest {
         assertEquals("mediatype:audio", browse)
         val search = InternetArchiveQuery.build(listOf("*"), "hobbit", listOf("de"))
         assertEquals(
-            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio AND language:ger",
+            "(title:(\"hobbit\") OR creator:(\"hobbit\") OR series:(\"hobbit\")) AND mediatype:audio" +
+                " AND (language:ger OR language:deu)",
             search,
         )
     }
@@ -48,17 +54,21 @@ class InternetArchiveQueryTest {
     }
 
     @Test
-    fun preferredTagsConvertToIso6392() {
-        // The user's normalised tag becomes IA's native 639-2 code (plan risk F1).
-        assertEquals("language:ger", InternetArchiveQuery.languageClause(listOf("de")))
-        assertEquals("language:eng", InternetArchiveQuery.languageClause(listOf("en")))
-        assertEquals("(language:ger OR language:fre)", InternetArchiveQuery.languageClause(listOf("de", "fr")))
+    fun preferredTagsConvertToEveryIso6392Variant() {
+        // M7: IA indexes German under BOTH "ger" and "deu"; the clause ORs every
+        // variant so neither spelling's items silently disappear.
+        assertEquals("(language:ger OR language:deu)", InternetArchiveQuery.languageClause(listOf("de")))
+        assertEquals("(language:eng)", InternetArchiveQuery.languageClause(listOf("en")))
+        assertEquals(
+            "(language:ger OR language:deu OR language:fre OR language:fra)",
+            InternetArchiveQuery.languageClause(listOf("de", "fr")),
+        )
     }
 
     @Test
     fun languageClauseIsAppendedToTheQuery() {
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), null, listOf("de"))
-        assertEquals("(collection:librivoxaudio) AND mediatype:audio AND language:ger", q)
+        assertEquals("(collection:librivoxaudio) AND mediatype:audio AND (language:ger OR language:deu)", q)
     }
 
     @Test
@@ -68,9 +78,58 @@ class InternetArchiveQueryTest {
     }
 
     @Test
-    fun termIsTrimmed() {
+    fun termIsTrimmedAndQuoted() {
         val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "  kafka  ", emptyList())
-        assertTrue(q.startsWith("(title:(kafka)"))
+        assertTrue(q.startsWith("(title:(\"kafka\")"))
+    }
+
+    // --- H31/B20: escaping and phrase-quoting ---
+
+    @Test
+    fun luceneSpecialsAreEscapedAndQuotedNotOperators() {
+        // A term with query syntax must become literal text, never operators:
+        // `:` would be a field separator, `(` a group, `NOT` a boolean.
+        val q = InternetArchiveQuery.build(listOf("*"), "death: 1937 (film)", emptyList())
+        val expectedTerm = "\"death\\:\" AND \"1937\" AND \"\\(film\\)\""
+        assertEquals(
+            "(title:($expectedTerm) OR " +
+                "creator:($expectedTerm) OR " +
+                "series:($expectedTerm)) AND mediatype:audio",
+            q,
+        )
+    }
+
+    @Test
+    fun lowerCasedOperatorsStayTerms() {
+        // "or"/"and"/"not" typed by the user are quoted terms, never operators
+        // (whether IA's parser honours lower-cased operators is unconfirmed -
+        // quoting sidesteps the question entirely).
+        assertEquals("\"cat\" AND \"or\" AND \"dog\"", InternetArchiveQuery.quotedTerm("cat or dog"))
+    }
+
+    @Test
+    fun quotesInsideTheTermAreEscaped() {
+        assertEquals("\"\\\"hobbit\\\"\"", InternetArchiveQuery.quotedTerm("\"hobbit\""))
+    }
+
+    @Test
+    fun wildcardCharactersStayLiteral() {
+        // `*` and `?` must not turn a term into a glob.
+        assertEquals("\"100\\*\\?\"", InternetArchiveQuery.quotedTerm("100*?"))
+    }
+
+    @Test
+    fun blankTermProducesNoFieldClause() {
+        val q = InternetArchiveQuery.build(listOf("librivoxaudio"), "   ", emptyList())
+        assertEquals("(collection:librivoxaudio) AND mediatype:audio", q)
+    }
+
+    @Test
+    fun primarySubtagTagsResolveToTheirVariants() {
+        // Review round 2, item 8: "en-US" resolves by PRIMARY subtag - the old
+        // exact map lookup filtered nothing for regional tags.
+        assertEquals("(language:eng)", InternetArchiveQuery.languageClause(listOf("en-US")))
+        assertEquals("(language:ger OR language:deu)", InternetArchiveQuery.languageClause(listOf("de-AT")))
     }
 
     @Test
@@ -80,7 +139,7 @@ class InternetArchiveQueryTest {
             listOf(InternetArchiveQuery.podcastClause()),
         )
         assertEquals(
-            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio AND subject:(podcast)",
+            "(title:(\"hobbit\") OR creator:(\"hobbit\") OR series:(\"hobbit\")) AND mediatype:audio AND subject:(podcast)",
             q,
         )
     }
@@ -106,7 +165,7 @@ class InternetArchiveQueryTest {
         )
         val q = InternetArchiveQuery.buildWithExtras(listOf("*"), "hobbit", null, exclusions)
         assertEquals(
-            "(title:(hobbit) OR creator:(hobbit) OR series:(hobbit)) AND mediatype:audio" +
+            "(title:(\"hobbit\") OR creator:(\"hobbit\") OR series:(\"hobbit\")) AND mediatype:audio" +
                 " -collection:librivoxaudio -collection:folksoundomy_audiobooks" +
                 " -subject:audiobooks -subject:audiobook",
             q,

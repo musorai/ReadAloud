@@ -26,7 +26,7 @@ enum class SearchStatus { Idle, Loading, Success, Error }
 enum class LanguageFacetMode { PREFERRED, ALL, SELECTED }
 
 /** Error kinds mapped to localized strings in the UI (ViewModels stay context-free). */
-enum class SearchErrorKind { NETWORK, GENERIC }
+enum class SearchErrorKind { NETWORK, RATE_LIMITED, GENERIC }
 
 /**
  * Browse-mode ordering. [queryBlank] false means a text query is active and the
@@ -60,6 +60,12 @@ data class SearchUiState(
      * the spinner; tapping it resets the cap and loads the next page.
      */
     val loadMoreBlocked: Boolean = false,
+    /**
+     * Review round 5, MAJOR 2: an APPEND whose sources ALL failed. The list
+     * stays on screen (it is real), a footer names the failure and offers a
+     * "Load more" retry that continues with the cursors already kept.
+     */
+    val appendError: SearchErrorKind? = null,
     val bookmarkedKeys: Set<String> = emptySet(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,
@@ -101,6 +107,10 @@ data class SearchUiState(
     val localFacetCoverage: Boolean = false,
     /** Results served from cache while offline; never labelled confirmed live. */
     val resultsCached: Boolean = false,
+    /** F5 review fix 2: cache HITS while online (noted, not "offline"). */
+    val resultsFromCache: Boolean = false,
+    /** F5 review fix 8: at least one source's page reported itself partial. */
+    val partialSources: Boolean = false,
     /** Filter-sheet facets (design 5.3); defaults mean "no filter". */
     val durationFacet: DurationFacet = DurationFacet.ANY,
     val listeningFacet: ListeningFacet = ListeningFacet.ANY,
@@ -179,3 +189,49 @@ val VERIFIED_GENRES: List<String>
  */
 val AKNINGA_SECTIONS: List<Pair<String, String>> =
     CatalogGenres.AKNINGA_SECTIONS
+
+/**
+ * F7.2: re-sorts the MERGED, workKey-deduplicated list under the active sort
+ * facet (review round 3, B1 tests). Each federated page sorts only itself;
+ * after an append the union must be re-sorted, or a later page's smaller
+ * titles stay stuck at the bottom. RELEVANCE keeps the merge order.
+ */
+internal fun reSortMerged(books: List<Book>, sort: DiscoverySort): List<Book> = when (sort) {
+    DiscoverySort.TITLE -> books.sortedBy { it.title.lowercase() }
+    DiscoverySort.AUTHOR -> books.sortedBy { it.author.lowercase() }
+    DiscoverySort.DURATION ->
+        books.sortedWith(compareBy({ it.durationMs == null }, { it.durationMs ?: 0L }))
+    DiscoverySort.RECENT ->
+        books.sortedWith(compareBy({ it.addedAt == null }, { -(it.addedAt ?: 0L) }))
+    DiscoverySort.RELEASE ->
+        books.sortedWith(compareBy({ it.releaseDate == null }, { -(it.releaseDate ?: 0L) }))
+    else -> books
+}
+
+/**
+ * F7.2: merges an APPENDED federated page into what is on screen -
+ * de-duplicated on BOTH identities (review round 4, item 4): a work's
+ * [Book.workKey] when known, AND the recording identity "source:id". An
+ * appended copy that matches either an already-present entry is dropped -
+ * the same recording with a workKey on one page and without on the other
+ * must never survive twice (duplicate LazyColumn keys crash Compose). The
+ * union is then re-sorted under the active sort facet (each page sorts only
+ * itself).
+ */
+internal fun mergeAppendedPage(
+    previous: List<Book>,
+    next: List<Book>,
+    sort: DiscoverySort,
+): List<Book> {
+    val seenWorkKeys = mutableSetOf<String>()
+    val seenRecordings = mutableSetOf<String>()
+    val merged = mutableListOf<Book>()
+    for (book in previous + next) {
+        val workKey = book.workKey?.takeIf { it.isNotBlank() }
+        val recording = "${book.source.name}:${book.id}"
+        if (workKey != null && !seenWorkKeys.add(workKey)) continue
+        if (!seenRecordings.add(recording)) continue
+        merged.add(book)
+    }
+    return reSortMerged(merged, sort)
+}

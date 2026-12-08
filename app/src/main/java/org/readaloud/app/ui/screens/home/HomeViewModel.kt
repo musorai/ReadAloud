@@ -325,9 +325,14 @@ class HomeViewModel @Inject constructor(
         recomputeShelves()
         val candidates = follows.mapNotNull { follow ->
             catching {
-                val ownBooks = entitySearchRepository.booksFor(
+                val ownPage = entitySearchRepository.booksFor(
                     EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
                 )
+                // Review round 4, item 8: an INCOMPLETE page is unknown
+                // ground truth - a next volume planned from it could name a
+                // book the validation never verified. No suggestion from it.
+                if (ownPage.incomplete) return@catching null
+                val ownBooks = ownPage.books
                 // K3 (provider design 4): the verified cross-provider partner
                 // merges into the candidate listing; the planner then finds
                 // the next eligible instalment across sources. Uncertain
@@ -335,15 +340,19 @@ class HomeViewModel @Inject constructor(
                 val partner = catching {
                     seriesCrossResolver.resolvePartner(follow)
                 }.getOrNull()
-                val partnerBooks = partner?.let { p ->
+                val partnerPage = partner?.let { p ->
                     catching {
                         entitySearchRepository.booksFor(
                             EntityRefTarget(
                                 EntityPageKind.SERIES, p.source, p.externalId, p.name,
                             ),
                         )
-                    }.getOrNull().orEmpty()
-                }.orEmpty()
+                    }.getOrNull()
+                }
+                // Review round 5, minor 2: an incomplete page either side is
+                // unknown ground truth - no next-volume suggestion from it.
+                if (partnerPage?.incomplete == true) return@catching null
+                val partnerBooks = partnerPage?.books.orEmpty()
                 val books = SeriesMerge.merge(ownBooks, partnerBooks)
                 if (books.isEmpty()) null
                 else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)

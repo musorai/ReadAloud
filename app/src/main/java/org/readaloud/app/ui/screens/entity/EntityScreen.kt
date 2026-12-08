@@ -125,6 +125,21 @@ fun EntityScreen(
                 }
             }
 
+            state.loadFailed -> {
+                // F5 review fix 4: a dead page is an error the screen names,
+                // never an empty list that reads as "nothing here".
+                item(key = "loadFailed") {
+                    Text(
+                        text = stringResource(R.string.entity_load_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag("entity.loadFailed"),
+                    )
+                }
+            }
+
             state.books.isEmpty() -> {
                 item(key = "empty") {
                     Text(
@@ -138,6 +153,21 @@ fun EntityScreen(
             }
 
             else -> {
+                if (state.incomplete) {
+                    // Review round 3, m3: the page omitted unvalidated
+                    // candidates - the omission is on the screen, the list
+                    // never reads as the complete listing.
+                    item(key = "incomplete") {
+                        Text(
+                            text = stringResource(R.string.entity_incomplete_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("entity.incomplete"),
+                        )
+                    }
+                }
                 // Series exposure (design 6) on author pages: the series the
                 // provider attributes to these books. A row without a series
                 // identity is a label, never a link to an invented page.

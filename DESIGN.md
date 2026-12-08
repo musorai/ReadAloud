@@ -137,13 +137,17 @@ and are deliberately not consumed.
 
 **Cross-provider series (with akniga):** a followed series gains a persisted
 partner identity only through the conservative matcher - normalized name
-match AND corroborating authors (token sets; anthologies need a shared
-author; missing authors never merge; same-name-different-author never
-merges). Discovered by probing the akniga name-as-slug series page (from
+match AND corroborating authors (token sets; multi-author listings need a
+shared author token; missing authors never merge; same-name-different-author
+never merges). Discovered by probing the akniga name-as-slug series page (from
 Knigavuhe) or the Knigavuhe search + page header (from akniga); disabled
 sources are never probed. Merged listings dedupe on the verified enrichment
 workKey, interleave by position label when labels exist, and otherwise group
 by provider with per-row provider labels - order is never invented.
+akniga series pages list the cycle's own cards only (the parse reads the
+series cards and ignores the sidebar, so the akniga Химеролог listing is the
+co-authored Сапфир/Альтергот cycle, not an anthology; `span.number` markers
+are not read as positions until a recorded multi-volume fixture proves it).
 
 **Known limitations:** no publication year on book pages (stays unknown);
 the Discworld series page truncates its listing in static HTML (a JS
