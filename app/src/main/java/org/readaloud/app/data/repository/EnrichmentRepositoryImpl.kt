@@ -13,6 +13,7 @@ import org.readaloud.app.data.local.db.entity.EnrichmentEntity
 import org.readaloud.app.data.remote.enrichment.OlDoc
 import org.readaloud.app.data.remote.enrichment.OpenLibraryApi
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.domain.repository.EnrichmentRepository
@@ -41,8 +42,14 @@ class EnrichmentRepositoryImpl @Inject constructor(
         // Cached results (including unlinked/ambiguous ones) end the lookup.
         dao.get(bookKey)?.toDomain()?.let { return it }
 
+        val settings = settingsRepository.settings.first()
         // Opt-in gate: default off means nothing ever leaves the device.
-        if (!settingsRepository.settings.first().enrichmentEnabled) return null
+        if (!settings.enrichmentEnabled) return null
+        // S5 (plan F3.11): the user's own Audiobookshelf server is private
+        // scope. Sending its titles/Authors to a public provider needs the
+        // same private-scope confirmation as expanded discovery; without it,
+        // server books are skipped entirely.
+        if (book.source == BookSource.ABS_SERVER && !settings.expansionDisclosureAccepted) return null
         if (book.title.isBlank()) return null
 
         val query = buildString {

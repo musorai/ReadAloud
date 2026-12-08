@@ -55,6 +55,8 @@ class ExpandedDiscoveryTest {
         }
         override suspend fun setAbsLibraryId(id: String) {}
         override suspend fun setAbsFolderId(id: String) {}
+        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {}
+        override suspend fun clearAbsConnection() {}
         override suspend fun setAbsWifiOnly(enabled: Boolean) {}
         override suspend fun setDownloadDestination(destination: org.readaloud.app.domain.model.DownloadDestination) {}
         override suspend fun setRememberDownloadDestination(remember: Boolean) {}

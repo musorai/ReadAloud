@@ -93,12 +93,17 @@ class AbsBookRepository @Inject constructor(
         return BookDetails(book = book, chapters = chapters)
     }
 
+    /**
+     * F3.4 (H8): the STORED library selection wins. The first library is only
+     * a fallback for a fresh connect, and it is persisted (inside
+     * [AbsConnectionManager.refreshLibraries]), so browse, search and detail
+     * always read the user's library, never whichever the server listed first.
+     */
     private suspend fun effectiveLibraryId(): String {
-        val state = connectionManager.state.value
-        val fromState = state.libraries.firstOrNull { it.id.isNotBlank() }?.id
-        if (fromState != null) return fromState
         val stored = settingsRepository.settings.first().absLibraryId
         if (stored.isNotBlank()) return stored
+        val fromState = connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }
+        if (fromState != null) return fromState.id
         // First call after a cold start can race the connection manager's
         // library refresh; load once more before giving up on an empty id.
         connectionManager.refreshLibraries()
@@ -145,7 +150,9 @@ class AbsBookRepository @Inject constructor(
         val meta = item.media?.metadata ?: item.mediaMetadata ?: return
         val links = meta.series.orEmpty()
         if (links.isEmpty()) return
-        runCatching {
+        // Best-effort derived data (plan Task 13.1): a failure here never fails
+        // the detail load, but it still respects coroutine cancellation.
+        org.readaloud.app.util.catching {
             links.forEach { link ->
                 if (link.id.isNullOrBlank() || link.name.isNullOrBlank()) return@forEach
                 val tracked = AbsSeriesMapper.trackedSeries(

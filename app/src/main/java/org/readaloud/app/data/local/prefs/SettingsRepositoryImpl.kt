@@ -1,16 +1,17 @@
 package org.readaloud.app.data.local.prefs
 
-import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
@@ -18,44 +19,48 @@ import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
-
-internal val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+import org.readaloud.app.util.catching
 
 class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : SettingsRepository {
 
-    override val settings: Flow<AppSettings> = dataStore.data.map { prefs ->
-        AppSettings(
-            preferredSource = prefs[KEY_PREFERRED_SOURCE]
-                ?.let { runCatching { SourcePreference.valueOf(it) }.getOrNull() }
-                ?: SourcePreference.AUTO,
-            enabledSources = prefs[KEY_ENABLED_SOURCES]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
-            browseSort = prefs[KEY_BROWSE_SORT]
-                ?.let { runCatching { BrowseSort.valueOf(it) }.getOrNull() }
-                ?: BrowseSort.NEWEST,
-            playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
-            skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
-            cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
-            autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
-            absUrl = prefs[KEY_ABS_URL] ?: "",
-            absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
-            absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
-            absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
-            downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
-                ?.let { runCatching { DownloadDestination.valueOf(it) }.getOrNull() }
-                ?: DownloadDestination.ASK,
-            rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
-            preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
-            narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
-                ?.let { runCatching { NarrationPreference.valueOf(it) }.getOrNull() }
-                ?: NarrationPreference.ANY,
+    override val settings: Flow<AppSettings> = dataStore.data
+        // M31: a read failure (file replaced under us and similar) degrades to
+        // defaults; the factory-level corruption handler covers the corrupt-file
+        // case, this covers every other IOException.
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs ->
+            AppSettings(
+                preferredSource = prefs[KEY_PREFERRED_SOURCE]
+                    ?.let { catching { SourcePreference.valueOf(it) }.getOrNull() }
+                    ?: SourcePreference.AUTO,
+                enabledSources = prefs[KEY_ENABLED_SOURCES]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                browseSort = prefs[KEY_BROWSE_SORT]
+                    ?.let { catching { BrowseSort.valueOf(it) }.getOrNull() }
+                    ?: BrowseSort.NEWEST,
+                playbackSpeed = prefs[KEY_PLAYBACK_SPEED] ?: 1.0f,
+                skipIntervalSeconds = prefs[KEY_SKIP_INTERVAL] ?: 30,
+                cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
+                autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
+                absUrl = prefs[KEY_ABS_URL] ?: "",
+                absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
+                absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
+                absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
+                downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
+                    ?.let { catching { DownloadDestination.valueOf(it) }.getOrNull() }
+                    ?: DownloadDestination.ASK,
+                rememberDownloadDestination = prefs[KEY_REMEMBER_DESTINATION] ?: false,
+                preferredLanguages = prefs[KEY_PREFERRED_LANGUAGES]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+                narrationPreference = prefs[KEY_NARRATION_PREFERENCE]
+                    ?.let { catching { NarrationPreference.valueOf(it) }.getOrNull() }
+                    ?: NarrationPreference.ANY,
             skippedSeriesIds = prefs[KEY_SKIPPED_SERIES]
                 ?.split(',')
                 ?.map { it.trim() }
@@ -124,6 +129,29 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setAbsFolderId(id: String) {
         dataStore.edit { it[KEY_ABS_FOLDER_ID] = id }
+    }
+
+    /** Library + folder in one edit (F3.4/F3.10): readers never see a mixed selection. */
+    override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_ABS_LIBRARY_ID] = libraryId
+            prefs[KEY_ABS_FOLDER_ID] = folderId
+        }
+    }
+
+    /**
+     * Everything the ABS connection owns in the settings store, one edit
+     * (F3.9/F3.10): URL, library, folder and the remembered download
+     * destination (back to "ask every time").
+     */
+    override suspend fun clearAbsConnection() {
+        dataStore.edit { prefs ->
+            prefs[KEY_ABS_URL] = ""
+            prefs[KEY_ABS_LIBRARY_ID] = ""
+            prefs[KEY_ABS_FOLDER_ID] = ""
+            prefs[KEY_DOWNLOAD_DESTINATION] = DownloadDestination.ASK.name
+            prefs[KEY_REMEMBER_DESTINATION] = false
+        }
     }
 
     override suspend fun setAbsWifiOnly(enabled: Boolean) {

@@ -2,25 +2,39 @@ package org.readaloud.app.data.remote.abs
 
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import org.readaloud.app.data.local.prefs.SecretKey
 import org.readaloud.app.data.local.prefs.JvmSecretCipher
+import org.readaloud.app.data.local.prefs.SecretRead
 import org.readaloud.app.data.local.prefs.SecureSecretStore
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import retrofit2.HttpException
 import retrofit2.Retrofit
 
 class AbsClientAuthTest {
     private lateinit var server: MockWebServer
     private lateinit var dataStore: InMemoryPreferencesDataStore
+    private lateinit var secretsStore: InMemoryPreferencesDataStore
     private lateinit var tokenHolder: AbsTokenHolder
     private lateinit var hostHolder: AbsHostHolder
     private lateinit var secretStore: SecureSecretStore
@@ -30,10 +44,12 @@ class AbsClientAuthTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
+        // TWO stores like production: settings (client) vs secrets.
         dataStore = InMemoryPreferencesDataStore()
+        secretsStore = InMemoryPreferencesDataStore()
         tokenHolder = AbsTokenHolder()
         hostHolder = AbsHostHolder()
-        secretStore = SecureSecretStore(dataStore, JvmSecretCipher())
+        secretStore = SecureSecretStore(secretsStore, JvmSecretCipher())
         val json = Json { ignoreUnknownKeys = true }
         val ok = OkHttpClient.Builder().addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder)).build()
         val api = Retrofit.Builder()
@@ -42,11 +58,14 @@ class AbsClientAuthTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
     }
 
     @After
     fun tearDown() = server.shutdown()
+
+    private fun jsonResponse(body: String): MockResponse =
+        MockResponse().setBody(body).setHeader("Content-Type", "application/json")
 
     private suspend fun seedStoredSession(token: String = "old") {
         tokenHolder.set(token)
@@ -55,23 +74,21 @@ class AbsClientAuthTest {
             it.toMutablePreferences().apply {
                 this[stringPreferencesKey("abs_url")] = server.url("/").toString()
                 this[stringPreferencesKey("abs_user")] = "user"
-                this[stringPreferencesKey("abs_token")] = token
             }
         }
-        secretStore.saveSecret("pass")
+        secretStore.save(SecretKey.TOKEN, token)
+        secretStore.save(SecretKey.PASSWORD, "pass")
     }
 
     @Test
     fun loginStoresTokenUrlAndEncryptedPassword() = runTest {
-        server.enqueue(
-            MockResponse()
-                .setBody("""{"user":{"token":"tok123"}}""")
-                .setHeader("Content-Type", "application/json"),
-        )
+        server.enqueue(jsonResponse("""{"user":{"token":"tok123"}}"""))
         val token = client.login(server.url("/").toString(), "user", "pass")
         assertEquals("tok123", token)
         assertEquals("tok123", tokenHolder.token.value)
-        assertEquals("pass", secretStore.readSecret())
+        // F3.9: the JWT lives in the Keystore-backed store, never in plain DataStore.
+        assertEquals("tok123", (secretStore.read(SecretKey.TOKEN) as SecretRead.Value).text)
+        assertEquals("pass", (secretStore.read(SecretKey.PASSWORD) as SecretRead.Value).text)
         val recorded = server.takeRequest()
         assertEquals("/login", recorded.path)
         assertNull(recorded.getHeader("Authorization"))
@@ -82,15 +99,11 @@ class AbsClientAuthTest {
         seedStoredSession()
         // Stored token is rejected; the client re-logs-in once and retries.
         server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(jsonResponse("""{"user":{"token":"tok2"}}"""))
         server.enqueue(
-            MockResponse()
-                .setBody("""{"user":{"token":"tok2"}}""")
-                .setHeader("Content-Type", "application/json"),
-        )
-        server.enqueue(
-            MockResponse()
-                .setBody("""{"libraries":[{"id":"lib1","name":"Main","folders":[{"id":"fol1","fullPath":"/audiobooks"}]}]}""")
-                .setHeader("Content-Type", "application/json"),
+            jsonResponse(
+                """{"libraries":[{"id":"lib1","name":"Main","folders":[{"id":"fol1","fullPath":"/audiobooks"}]}]}""",
+            ),
         )
         val result = client.libraries()
         assertEquals("lib1", result.libraries.first().id)
@@ -105,7 +118,7 @@ class AbsClientAuthTest {
         server.enqueue(MockResponse().setResponseCode(401))
         try {
             client.libraries()
-            throw AssertionError("expected AbsAuthException")
+            fail("expected AbsAuthException")
         } catch (e: AbsAuthException) {
             // expected: the silent re-login itself was rejected
         }
@@ -120,5 +133,143 @@ class AbsClientAuthTest {
         ok.newCall(okhttp3.Request.Builder().url(server.url("/api/anything")).build())
             .execute().use { it.body?.string() }
         assertEquals("Bearer tok", server.takeRequest().getHeader("Authorization"))
+    }
+
+    /** H11: endpoints that return Response<T> carry a 401 in the response, not an exception. */
+    @Test
+    fun response401OnUploadTriggersReloginThenRetries() = runTest {
+        seedStoredSession()
+        server.enqueue(MockResponse().setResponseCode(401)) // upload rejected
+        server.enqueue(jsonResponse("""{"user":{"token":"tok2"}}""")) // silent re-login
+        server.enqueue(MockResponse().setResponseCode(200)) // retried upload
+        java.io.File(System.getProperty("java.io.tmpdir"), "abs-auth-test.txt")
+            .writeText("data")
+        val response = client.upload(
+            title = "T",
+            author = "A",
+            libraryId = "lib",
+            folderId = "fol",
+            files = listOf(
+                "f.txt" to java.io.File(System.getProperty("java.io.tmpdir"), "abs-auth-test.txt"),
+            ),
+        )
+        response.body()?.close()
+        assertTrue(response.isSuccessful)
+        assertEquals(3, server.requestCount)
+        assertEquals("tok2", tokenHolder.token.value)
+    }
+
+    /** M27/M28: reportProgress must check isSuccessful instead of swallowing failures. */
+    @Test
+    fun reportProgressThrowsOnFailedWrite() = runTest {
+        seedStoredSession()
+        server.enqueue(MockResponse().setResponseCode(500))
+        try {
+            client.reportProgress("item1", 1000, 2000)
+            fail("expected AbsUnreachableException")
+        } catch (e: AbsUnreachableException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun reportProgress401RelogsInAndSucceeds() = runTest {
+        seedStoredSession()
+        server.enqueue(MockResponse().setResponseCode(401)) // progress write rejected
+        server.enqueue(jsonResponse("""{"user":{"token":"tok2"}}"""))
+        server.enqueue(MockResponse().setResponseCode(200)) // retried write
+        client.reportProgress("item1", 1000, 2000)
+        assertEquals(3, server.requestCount)
+        assertEquals("tok2", tokenHolder.token.value)
+    }
+
+    /** M27: concurrent 401s single-flight ONE re-login; the waiter skips its own. */
+    @Test
+    fun concurrent401sPerformOnlyOneSilentRelogin() = runTest {
+        seedStoredSession()
+        val loginCount = AtomicInteger(0)
+        val libraryRequests = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/login" -> {
+                        loginCount.incrementAndGet()
+                        jsonResponse("""{"user":{"token":"tok-${loginCount.get()}"}}""")
+                    }
+                    path.startsWith("/api/libraries") -> {
+                        if (libraryRequests.incrementAndGet() <= 2) {
+                            MockResponse().setResponseCode(401)
+                        } else {
+                            jsonResponse("""{"libraries":[{"id":"lib1","name":"Main","folders":[]}]}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val results = (1..2).map {
+            async { client.libraries() }
+        }.awaitAll()
+        assertEquals(listOf("lib1", "lib1"), results.map { it.libraries.first().id })
+        assertEquals("exactly one silent re-login", 1, loginCount.get())
+    }
+
+    /** M28: a re-login that began before a disconnect aborts and never hits /login. */
+    @Test
+    fun disconnectAbortsAPendingRelogin() = runTest {
+        seedStoredSession()
+        val receivedFirst = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val loginCount = AtomicInteger(0)
+        val librariesServed = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/login" -> {
+                        loginCount.incrementAndGet()
+                        jsonResponse("""{"user":{"token":"tok-x"}}""")
+                    }
+                    path.startsWith("/api/libraries") -> {
+                        if (librariesServed.incrementAndGet() == 1) {
+                            receivedFirst.countDown()
+                            // Hold the request until the test has disconnected.
+                            release.await(10, TimeUnit.SECONDS)
+                            MockResponse().setResponseCode(401)
+                        } else {
+                            jsonResponse("""{"libraries":[{"id":"lib1","name":"Main","folders":[]}]}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        // An INDEPENDENT scope: a child failure would cancel the runTest job
+        // even when await() catches it, and the abort is expected here.
+        val result = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).async { client.libraries() }
+        assertTrue(receivedFirst.await(5, TimeUnit.SECONDS))
+        client.invalidateSession()
+        release.countDown()
+        try {
+            result.await()
+            fail("expected AbsAuthException")
+        } catch (e: AbsAuthException) {
+            // expected: the abort, not a resurrected session
+        }
+        assertEquals("no login happened after the disconnect", 0, loginCount.get())
+    }
+
+    /** A parsed endpoint surfacing a non-401 HTTP error keeps the HttpException path. */
+    @Test
+    fun nonUnauthorizedHttpExceptionSurfaces() = runTest {
+        seedStoredSession()
+        server.enqueue(MockResponse().setResponseCode(500))
+        try {
+            client.libraries()
+            fail("expected HttpException")
+        } catch (e: HttpException) {
+            assertEquals(500, e.code())
+        }
     }
 }

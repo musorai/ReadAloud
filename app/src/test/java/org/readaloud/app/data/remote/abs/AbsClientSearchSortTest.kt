@@ -56,7 +56,7 @@ class AbsClientSearchSortTest {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
         // Seed a session so withAuthRetry resolves the base URL and the interceptor
         // can attach a bearer; the enqueued responses succeed, so no re-login occurs.
         tokenHolder.set("tok")

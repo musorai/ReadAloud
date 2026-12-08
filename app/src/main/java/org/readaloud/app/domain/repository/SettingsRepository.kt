@@ -19,6 +19,20 @@ interface SettingsRepository {
     suspend fun setAbsUrl(url: String)
     suspend fun setAbsLibraryId(id: String)
     suspend fun setAbsFolderId(id: String)
+
+    /**
+     * Persists the Audiobookshelf library choice AND its upload folder in ONE
+     * edit (plan F3.4/F3.10, findings H8, M29): readers never see a library
+     * with a folder from the previous selection.
+     */
+    suspend fun setAbsLibrarySelection(libraryId: String, folderId: String)
+
+    /**
+     * Clears everything the Audiobookshelf connection owns in the settings
+     * store, in ONE edit (plan F3.9/F3.10): URL, library, folder, and the
+     * remembered download destination (back to "ask every time").
+     */
+    suspend fun clearAbsConnection()
     suspend fun setAbsWifiOnly(enabled: Boolean)
     suspend fun setDownloadDestination(destination: DownloadDestination)
     suspend fun setRememberDownloadDestination(remember: Boolean)

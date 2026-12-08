@@ -396,6 +396,22 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(absFolderId = id) }
     }
 
+    override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {
+        state.update { it.copy(absLibraryId = libraryId, absFolderId = folderId) }
+    }
+
+    override suspend fun clearAbsConnection() {
+        state.update {
+            it.copy(
+                absUrl = "",
+                absLibraryId = "",
+                absFolderId = "",
+                downloadDestination = org.readaloud.app.domain.model.DownloadDestination.ASK,
+                rememberDownloadDestination = false,
+            )
+        }
+    }
+
     override suspend fun setAbsWifiOnly(enabled: Boolean) {
         state.update { it.copy(absWifiOnly = enabled) }
     }

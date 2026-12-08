@@ -64,6 +64,8 @@ class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var absClient: AbsClient
 
+    @Inject lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
+
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionSaveJob: Job? = null
@@ -108,7 +110,9 @@ class PlaybackService : MediaSessionService() {
             ACTION_PLAY_BOOK -> {
                 val bookId = intent.getStringExtra(EXTRA_BOOK_ID)
                 val sourceName = intent.getStringExtra(EXTRA_SOURCE)
-                val source = sourceName?.let { runCatching { BookSource.valueOf(it) }.getOrNull() }
+                val source = sourceName?.let {
+                    org.readaloud.app.util.catching { BookSource.valueOf(it) }.getOrNull()
+                }
                 if (bookId != null && source != null) {
                     loadAndPlay(
                         bookId = bookId,
@@ -153,6 +157,10 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             val player = mediaSession?.player ?: return@launch
             try {
+                // F3.1 (H10): the service can be started (media button, restart)
+                // without the app ever restoring the ABS session; restore token,
+                // host and the storage migrations before the first request.
+                absSessionBootstrap.awaitReady()
                 val details = bookRepository.getBookDetails(bookId, source)
                 if (details.chapters.isEmpty()) {
                     stopSelf()
@@ -164,7 +172,7 @@ class PlaybackService : MediaSessionService() {
                 // ties and missing timestamps prefer the server).
                 var startPosition = startPositionMs
                 if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
-                    val server = runCatching {
+                    val server = org.readaloud.app.util.catching {
                         absClient.progressAll().firstOrNull {
                             it.libraryItemId == bookId && it.episodeId == null
                         }
@@ -294,14 +302,15 @@ class PlaybackService : MediaSessionService() {
         if (sourceName == BookSource.ABS_SERVER.name) {
             val durationMs = player.duration.coerceAtLeast(0)
             serviceScope.launch {
-                runCatching { absClient.reportProgress(bookId, positionMs, durationMs) }
+                org.readaloud.app.util.catching { absClient.reportProgress(bookId, positionMs, durationMs) }
             }
         }
         serviceScope.launch {
             playbackRepository.savePosition(
                 PlaybackPosition(
                     bookId = bookId,
-                    bookSource = runCatching { BookSource.valueOf(sourceName) }.getOrDefault(BookSource.LIBRIVOX),
+                    bookSource = org.readaloud.app.util.catching { BookSource.valueOf(sourceName) }
+                        .getOrDefault(BookSource.LIBRIVOX),
                     chapterId = chapterId,
                     positionMs = positionMs,
                     updatedAt = System.currentTimeMillis(),
@@ -322,7 +331,8 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private fun String.toUriOrNull(): android.net.Uri? = runCatching { android.net.Uri.parse(this) }.getOrNull()
+    private fun String.toUriOrNull(): android.net.Uri? =
+        org.readaloud.app.util.catching { android.net.Uri.parse(this) }.getOrNull()
 
     companion object {
         const val ACTION_PLAY_BOOK = "org.readaloud.app.action.PLAY_BOOK"

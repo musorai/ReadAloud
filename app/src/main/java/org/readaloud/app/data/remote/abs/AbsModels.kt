@@ -213,7 +213,20 @@ data class AbsProgressUpdate(
 data class AbsProgressBatch(val mediaProgress: List<AbsProgressUpdate> = emptyList())
 
 /** Connection states surfaced in Settings and the browse banner. */
-enum class AbsConnectionStatus { DISCONNECTED, CONNECTING, CONNECTED, UNAUTHORIZED, UNREACHABLE }
+enum class AbsConnectionStatus {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    UNAUTHORIZED,
+    UNREACHABLE,
+
+    /**
+     * The TLS handshake against the entered https URL failed; the app waits
+     * for the "Connect without encryption?" confirmation before falling back
+     * to http (plan F3.3, decision D6).
+     */
+    NEEDS_INSECURE_CONFIRM,
+}
 
 data class AbsConnectionState(
     val status: AbsConnectionStatus = AbsConnectionStatus.DISCONNECTED,

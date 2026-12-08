@@ -58,6 +58,7 @@ object SettingsTags {
     const val ABS_CONNECT = "settings.absConnect"
     const val ABS_DISCONNECT = "settings.absDisconnect"
     const val ABS_STATUS = "settings.absStatus"
+    const val ABS_INSECURE_DIALOG = "settings.absInsecureDialog"
     const val ABS_LIBRARY = "settings.absLibrary"
     const val ABS_FOLDER = "settings.absFolder"
     const val ABS_WIFI = "settings.absWifi"
@@ -93,7 +94,7 @@ fun SettingsScreen(
     // Read the installed version from the package so the About section can never
     // drift from the build it ships in (it was hardcoded once and went stale).
     val appVersion = remember {
-        runCatching {
+        org.readaloud.app.util.catching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty()
     }
@@ -541,54 +542,73 @@ private fun AbsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.settings_abs_title))
 
-        if (!configured) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                label = { Text(stringResource(R.string.settings_abs_url)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_URL),
-            )
-            OutlinedTextField(
-                value = user,
-                onValueChange = { user = it },
-                label = { Text(stringResource(R.string.settings_abs_user)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_USER),
-            )
-            OutlinedTextField(
-                value = pass,
-                onValueChange = { pass = it },
-                label = { Text(stringResource(R.string.settings_abs_pass)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_PASS),
-            )
-            Button(
-                onClick = { viewModel.onConnect(url, user, pass) },
-                modifier = Modifier.testTag(SettingsTags.ABS_CONNECT),
-            ) {
-                Text(stringResource(R.string.settings_abs_connect))
+        // F3.8 (M25/M26): the configured branch shows the REAL connection
+        // status, and an expired session offers the "Sign in again" form.
+        when {
+            !configured -> {
+                CredentialForm(
+                    url = url,
+                    onUrl = { url = it },
+                    user = user,
+                    onUser = { user = it },
+                    pass = pass,
+                    onPass = { pass = it },
+                    submitLabel = stringResource(R.string.settings_abs_connect),
+                    onSubmit = {
+                        // F3.9 (S3): credentials leave the Compose state on submit.
+                        viewModel.onConnect(url, user, pass)
+                        url = ""
+                        user = ""
+                        pass = ""
+                    },
+                    submitTag = SettingsTags.ABS_CONNECT,
+                    showErrors = true,
+                    connectionStatus = connection.status,
+                )
             }
-            if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED) {
+            connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED -> {
                 Text(
-                    stringResource(R.string.settings_abs_bad_credentials),
+                    stringResource(R.string.settings_abs_session_expired),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
                 )
-            }
-            if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
-                Text(
-                    stringResource(R.string.settings_abs_unreachable),
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                CredentialForm(
+                    url = url,
+                    onUrl = { url = it },
+                    user = user,
+                    onUser = { user = it },
+                    pass = pass,
+                    onPass = { pass = it },
+                    submitLabel = stringResource(R.string.settings_abs_sign_in_again),
+                    onSubmit = {
+                        viewModel.onConnect(url, user, pass)
+                        url = ""
+                        user = ""
+                        pass = ""
+                    },
+                    submitTag = SettingsTags.ABS_CONNECT,
+                    showErrors = false,
+                    connectionStatus = connection.status,
                 )
             }
-        } else {
-            Text(
-                text = stringResource(R.string.settings_abs_connected, settings.absUrl),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
-            )
+            else -> {
+                // CONNECTED (and DISCONNECTED, which a configured-but-not-yet-restored
+                // store shows until the restore lands): the plain connected line.
+                Text(
+                    text = stringResource(R.string.settings_abs_connected, settings.absUrl),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                )
+                if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
+                    Text(
+                        stringResource(R.string.settings_abs_unreachable),
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                    )
+                }
+            }
+        }
+        if (configured) {
             // Library picker: shown when the server exposes more than one library.
             if (connection.libraries.size > 1) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -658,7 +678,13 @@ private fun AbsSection(
                 )
             }
             OutlinedButton(
-                onClick = viewModel::onDisconnect,
+                onClick = {
+                    // F3.9 (S3): credentials leave the Compose state on disconnect.
+                    viewModel.onDisconnect()
+                    url = ""
+                    user = ""
+                    pass = ""
+                },
                 modifier = Modifier.testTag(SettingsTags.ABS_DISCONNECT),
             ) {
                 Text(stringResource(R.string.settings_abs_disconnect))
@@ -673,6 +699,107 @@ private fun AbsSection(
                     onClick = { viewModel.onDownloadDestination(dest) },
                     label = { Text(stringResource(dest.labelRes())) },
                     modifier = Modifier.testTag("${SettingsTags.DESTINATION}.${dest.name}"),
+                )
+            }
+        }
+    }
+
+    // D6 (plan F3.3): the TLS handshake failed on the entered https URL; ask
+    // before falling back to plain http.
+    if (connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.NEEDS_INSECURE_CONFIRM) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::onCancelInsecureConnect,
+            title = { Text(stringResource(R.string.settings_abs_insecure_title)) },
+            text = { Text(stringResource(R.string.settings_abs_insecure_text)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::onConnectInsecure) {
+                    Text(stringResource(R.string.settings_abs_insecure_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::onCancelInsecureConnect) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+            modifier = Modifier.testTag(SettingsTags.ABS_INSECURE_DIALOG),
+        )
+    }
+}
+
+/**
+ * The shared server-URL / username / password form (F3.9, S3): the password
+ * field is masked, the URL field offers URI input, and the caller clears the
+ * state on submit.
+ */
+@Composable
+private fun CredentialForm(
+    url: String,
+    onUrl: (String) -> Unit,
+    user: String,
+    onUser: (String) -> Unit,
+    pass: String,
+    onPass: (String) -> Unit,
+    submitLabel: String,
+    onSubmit: () -> Unit,
+    submitTag: String,
+    showErrors: Boolean,
+    connectionStatus: org.readaloud.app.data.remote.abs.AbsConnectionStatus,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = url,
+            onValueChange = onUrl,
+            label = { Text(stringResource(R.string.settings_abs_url)) },
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
+            ),
+            modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_URL),
+        )
+        OutlinedTextField(
+            value = user,
+            onValueChange = onUser,
+            label = { Text(stringResource(R.string.settings_abs_user)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_USER),
+        )
+        OutlinedTextField(
+            value = pass,
+            onValueChange = onPass,
+            label = { Text(stringResource(R.string.settings_abs_pass)) },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+            ),
+            modifier = Modifier.fillMaxWidth().testTag(SettingsTags.ABS_PASS),
+        )
+        Button(
+            onClick = onSubmit,
+            modifier = Modifier.testTag(submitTag),
+        ) {
+            Text(submitLabel)
+        }
+        if (showErrors) {
+            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED) {
+                Text(
+                    stringResource(R.string.settings_abs_bad_credentials),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                )
+            }
+            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNREACHABLE) {
+                Text(
+                    stringResource(R.string.settings_abs_unreachable),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
+                )
+            }
+            if (connectionStatus == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING) {
+                Text(
+                    stringResource(R.string.settings_abs_connecting),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag(SettingsTags.ABS_STATUS),
                 )
             }
         }

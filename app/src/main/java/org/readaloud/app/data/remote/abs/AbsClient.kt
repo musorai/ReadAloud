@@ -3,12 +3,13 @@ package org.readaloud.app.data.remote.abs
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.IOException
-import org.readaloud.app.data.local.prefs.SecureSecretStore
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,6 +17,11 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
+import org.readaloud.app.data.local.prefs.SecretKey
+import org.readaloud.app.data.local.prefs.SecretRead
+import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.local.prefs.dataWithIoFallback
+import org.readaloud.app.util.catching
 import retrofit2.Response
 import retrofit2.HttpException
 
@@ -24,8 +30,11 @@ class AbsUnreachableException : Exception("Audiobookshelf server unreachable", )
 
 /**
  * Facade over [AbsApi]: normalizes the user-entered base URL, attaches auth with
- * one silent re-login on 401 (the server has no refresh tokens, so the password
- * is kept in [SecureSecretStore]).
+ * one single-flighted silent re-login on 401 (the server has no refresh tokens,
+ * so the password is kept in [SecureSecretStore]).
+ *
+ * The JWT lives in the Keystore-backed secret store next to the password
+ * (F3.9); [AbsSessionBootstrap] migrates older installs on first use.
  */
 @Singleton
 class AbsClient @Inject constructor(
@@ -33,55 +42,103 @@ class AbsClient @Inject constructor(
     private val json: Json,
     private val dataStore: DataStore<Preferences>,
     private val tokenHolder: AbsTokenHolder,
+    private val hostHolder: AbsHostHolder,
     private val secretStore: SecureSecretStore,
 ) {
-    suspend fun configuredUrl(): String = dataStore.data.first()[KEY_ABS_URL] ?: ""
+    /** Single flight for silent re-logins: one 401 storm logs in once (M27). */
+    private val reloginMutex = Mutex()
+
+    /**
+     * Session generation (M28): bumped on disconnect, so a re-login that began
+     * before the disconnect aborts instead of resurrecting the session.
+     */
+    private val sessionGeneration = AtomicLong(0L)
+
+    suspend fun configuredUrl(): String =
+        dataStore.dataWithIoFallback().first()[AbsPrefs.URL] ?: ""
 
     suspend fun baseUrl(): String = normalize(configuredUrl())
 
-    fun normalize(url: String): String {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return ""
-        val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "http://$trimmed"
-        }
-        return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
-    }
+    fun normalize(url: String): String = AbsUrls.normalize(url)
 
     suspend fun fileUrl(itemId: String, ino: Long): String =
         baseUrl() + "api/items/$itemId/file/$ino"
 
     suspend fun coverUrl(itemId: String): String = baseUrl() + "api/items/$itemId/cover"
 
-    suspend fun login(url: String, username: String, password: String): String {
+    /**
+     * Performs POST /login and returns the JWT WITHOUT committing anything.
+     * The commit happens in [commitSession] (or [login]) only after every
+     * validation step succeeded, so a failed attempt never overwrites a
+     * working configuration (M26).
+     */
+    suspend fun authenticate(url: String, username: String, password: String): String {
         val base = normalize(url)
         val response = api.login(
             base + "login",
             AbsLoginRequest(username = username, password = password),
         )
-        run {
-            if (!response.isSuccessful()) {
-                if (response.code() == 401 || response.code() == 403) throw AbsAuthException()
-                throw AbsUnreachableException()
-            }
-            val parsed = json.decodeFromString<AbsLoginResponse>(response.body()?.string().orEmpty())
-            val token = parsed.user?.token ?: throw AbsAuthException()
-            tokenHolder.set(token)
-            dataStore.edit { prefs ->
-                prefs[KEY_ABS_URL] = url.trim()
-                prefs[KEY_TOKEN] = token
-            }
-            secretStore.saveSecret(password)
-            return token
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            if (response.code() == 401 || response.code() == 403) throw AbsAuthException()
+            throw AbsUnreachableException()
         }
+        val parsed = json.decodeFromString<AbsLoginResponse>(response.body()?.string().orEmpty())
+        return parsed.user?.token ?: throw AbsAuthException()
+    }
+
+    /**
+     * [authenticate] plus the session commit. This is the SILENT re-login path
+     * (called from [withAuthRetry]) for an already-configured server.
+     */
+    suspend fun login(url: String, username: String, password: String): String {
+        val token = authenticate(url, username, password)
+        commitSession(url, username, token, password)
+        return token
+    }
+
+    /**
+     * Commits URL, user, token and password together, and publishes them to the
+     * holders. Called only after login (and, for [AbsConnectionManager.connect],
+     * the library fetch) succeeded (M26).
+     */
+    suspend fun commitSession(url: String, username: String, token: String, password: String) {
+        dataStore.edit { prefs ->
+            prefs[AbsPrefs.URL] = url.trim()
+            prefs[AbsPrefs.USER] = username
+        }
+        secretStore.save(SecretKey.TOKEN, token)
+        secretStore.save(SecretKey.PASSWORD, password)
+        tokenHolder.set(token)
+        hostHolder.set(url)
+    }
+
+    /**
+     * Bumps the session generation and drops the in-memory token. Called on
+     * disconnect: a concurrent re-login that began before this call aborts
+     * (M28) instead of re-signing the user in behind their back.
+     */
+    fun invalidateSession() {
+        sessionGeneration.incrementAndGet()
+        tokenHolder.set(null)
     }
 
     suspend fun storedPassword(): String? = secretStore.readSecret()
 
     suspend fun libraries(): AbsLibrariesResponse = withAuthRetry { base ->
         api.libraries(base + "api/libraries")
+    }
+
+    /**
+     * Single-attempt library fetch against an EXPLICIT base with the given
+     * credentials published in the holders. Used by the connect flow to
+     * validate NEW credentials before anything is committed (M26); the
+     * interceptor supplies the Authorization header from the holders.
+     */
+    internal suspend fun fetchLibraries(base: String): AbsLibrariesResponse = try {
+        api.libraries(AbsUrls.normalize(base) + "api/libraries")
+    } catch (e: IOException) {
+        throw AbsUnreachableException()
     }
 
     suspend fun items(
@@ -138,7 +195,7 @@ class AbsClient @Inject constructor(
 
     /** currentTimeMs/durationMs are milliseconds; the API stores seconds. */
     suspend fun reportProgress(itemId: String, currentTimeMs: Long, durationMs: Long) {
-        withAuthRetry { base ->
+        val response = withAuthRetry { base ->
             api.progressUpdate(
                 base + "api/me/progress/batch/update",
                 AbsProgressBatch(
@@ -152,6 +209,12 @@ class AbsClient @Inject constructor(
                 ),
             )
         }
+        // A failed progress write is a real failure, not silence (M27/M28).
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            throw AbsUnreachableException()
+        }
+        response.body()?.close()
     }
 
     suspend fun downloadItem(itemId: String): Response<ResponseBody> = withAuthRetry { base ->
@@ -190,26 +253,48 @@ class AbsClient @Inject constructor(
     }
 
     private suspend fun <T> withAuthRetry(block: suspend (base: String) -> T): T {
-        try {
-            return block(baseUrl())
+        val tokenAtStart = tokenHolder.token.value
+        val generation = sessionGeneration.get()
+        val direct = try {
+            block(baseUrl())
         } catch (e: HttpException) {
             if (e.code() != 401) throw e
+            null
         } catch (e: IOException) {
             throw AbsUnreachableException()
         }
-        // One silent re-login, then a single retry.
-        val url = configuredUrl()
-        val password = secretStore.readSecret() ?: throw AbsAuthException()
-        val username = dataStore.data.first()[KEY_ABS_USER] ?: throw AbsAuthException()
-        login(url, username, password)
+        // H11: a 401 can arrive as an HttpException (parsed endpoints) OR as a
+        // Response<T> with code 401 (upload/download/progress). Both re-login.
+        if (direct != null) {
+            val unauthorized = direct is Response<*> && direct.code() == 401
+            if (!unauthorized) return direct
+            (direct as? Response<*>)?.errorBody()?.close()
+        }
+        reloginOnce(tokenAtStart, generation)
         return block(baseUrl())
     }
 
-    private companion object {
-        val KEY_ABS_URL = stringPreferencesKey("abs_url")
-        val KEY_ABS_USER = stringPreferencesKey("abs_user")
-        val KEY_TOKEN = stringPreferencesKey("abs_token")
+    /**
+     * One silent re-login, shared by every concurrent 401 (M27): the first
+     * flight logs in, the others skip when the token already changed while
+     * they waited on the mutex. A disconnect since the failed request began
+     * aborts the re-login (M28).
+     */
+    private suspend fun reloginOnce(tokenAtStart: String?, generation: Long) {
+        reloginMutex.withLock {
+            if (sessionGeneration.get() != generation) throw AbsAuthException()
+            if (tokenHolder.token.value != tokenAtStart) return
+            val url = configuredUrl()
+            if (url.isBlank()) throw AbsAuthException()
+            val password = (secretStore.read(SecretKey.PASSWORD) as? SecretRead.Value)?.text
+                ?: throw AbsAuthException()
+            val username = dataStore.dataWithIoFallback().first()[AbsPrefs.USER]
+                ?: throw AbsAuthException()
+            login(url, username, password)
+        }
+    }
 
+    private companion object {
         fun String.encodeUrlComponent(): String = java.net.URLEncoder.encode(this, "UTF-8")
     }
 }

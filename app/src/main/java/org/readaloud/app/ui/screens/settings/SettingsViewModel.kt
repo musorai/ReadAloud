@@ -32,6 +32,15 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { connectionManager.connect(url, username, password) }
     }
 
+    /** Confirmed the "Connect without encryption?" dialog (plan F3.3, D6). */
+    fun onConnectInsecure() {
+        viewModelScope.launch { connectionManager.connectInsecure() }
+    }
+
+    fun onCancelInsecureConnect() {
+        connectionManager.cancelInsecureConfirm()
+    }
+
     fun onDisconnect() {
         viewModelScope.launch { connectionManager.disconnect() }
     }

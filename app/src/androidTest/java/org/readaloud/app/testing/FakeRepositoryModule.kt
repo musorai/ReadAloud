@@ -137,15 +137,39 @@ object FakeRepositoryModule {
 
     // The real AbsClient / SecureSecretStore stay in the test graph, so the
     // stores and cipher they need must be provided here too (SettingsModule is
-    // replaced by this module in tests).
+    // replaced by this module in tests). The settings and secrets stores are
+    // PINNED like the database: the ABS classes in the graph under test
+    // (AbsClient, AbsConnectionManager, the bootstrap) must see the same
+    // storage across the per-method Hilt components and the long-lived
+    // PlaybackService.
     @Provides
     @Singleton
-    fun provideSettingsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+    fun provideSettingsDataStore(): DataStore<Preferences> = FakeHolder.settingsDataStore
 
     @Provides
     @Singleton
     @org.readaloud.app.di.SecretsDataStore
-    fun provideSecretsDataStore(): DataStore<Preferences> = InMemoryPreferencesDataStore()
+    fun provideSecretsDataStore(): DataStore<Preferences> = FakeHolder.secretsDataStore
+
+    // The ABS session plumbing is shared with PlaybackService (F3.1: it calls
+    // awaitReady() before the queue build), so token holder, host holder and
+    // the bootstrap are pinned on FakeHolder for the same reason as the
+    // session holder: every per-method component and the service must resolve
+    // the SAME instances, and reset() clears them between tests.
+    @Provides
+    @Singleton
+    fun provideAbsTokenHolder(): org.readaloud.app.data.remote.abs.AbsTokenHolder =
+        FakeHolder.absTokenHolder
+
+    @Provides
+    @Singleton
+    fun provideAbsHostHolder(): org.readaloud.app.data.remote.abs.AbsHostHolder =
+        FakeHolder.absHostHolder
+
+    @Provides
+    @Singleton
+    fun provideAbsSessionBootstrap(): org.readaloud.app.data.remote.abs.AbsSessionBootstrap =
+        FakeHolder.absSessionBootstrap
 
     @Provides
     @Singleton
@@ -217,6 +241,36 @@ object FakeHolder {
      */
     val updatesDataStore = InMemoryPreferencesDataStore()
 
+    /**
+     * The ONE settings store of the test graph: the real ABS classes in the
+     * graph (client, connection manager, session bootstrap) read and write it.
+     * Pinned for the same reason as the database; emptied in [reset].
+     */
+    val settingsDataStore = InMemoryPreferencesDataStore()
+
+    /** The ONE secrets store (ABS password + token), pinned and emptied likewise. */
+    val secretsDataStore = InMemoryPreferencesDataStore()
+
+    val absTokenHolder = org.readaloud.app.data.remote.abs.AbsTokenHolder()
+
+    val absHostHolder = org.readaloud.app.data.remote.abs.AbsHostHolder()
+
+    /**
+     * The ONE session bootstrap (F3.1): the long-lived PlaybackService calls
+     * awaitReady() on it. Built over the pinned stores so a restore in one
+     * test's component is visible everywhere; [reset] forgets the recorded
+     * outcome so the next test restores against its own fresh storage.
+     */
+    val absSessionBootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+        absTokenHolder,
+        absHostHolder,
+        org.readaloud.app.data.local.prefs.SecureSecretStore(
+            secretsDataStore,
+            org.readaloud.app.data.local.prefs.AndroidSecretCipher(),
+        ),
+        settingsDataStore,
+    )
+
     fun reset() {
         // Persistence: both stores exist for the whole process, so each test
         // starts from empty tables and preferences. A test that never reached
@@ -225,6 +279,13 @@ object FakeHolder {
         database?.let { kotlinx.coroutines.runBlocking { it.clearAllTables() } }
         kotlinx.coroutines.runBlocking {
             updatesDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            settingsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            secretsDataStore.updateData { androidx.datastore.preferences.core.emptyPreferences() }
+            // ABS session: forget the restore outcome of the previous test so
+            // the next test's fresh stores are migrated/restored again.
+            absSessionBootstrap.resetForTest()
+            absTokenHolder.set(null)
+            absHostHolder.set(null)
         }
         followRepository.resetAll()
         savedSearchRepository.resetAll()
