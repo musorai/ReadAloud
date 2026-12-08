@@ -186,4 +186,33 @@ fun WorkManager.awaitFinishedWork(id: UUID, timeoutMillis: Long = 15_000): WorkI
     }
 }
 
+/**
+ * A [androidx.work.ForegroundUpdater] that fails the foreground start exactly
+ * the way a restricted background launch does in production (F4.2): the
+ * future fails with `ForegroundServiceStartNotAllowedException` on API 31+
+ * (an `IllegalStateException` subclass) or a plain `IllegalStateException`
+ * below. Wire it through [androidx.work.testing.TestListenableWorkerBuilder]
+ * to exercise the real [org.readaloud.app.data.download.DownloadForegroundStarter]
+ * catch: the worker must continue as a plain worker.
+ */
+class RestrictedForegroundUpdater : androidx.work.ForegroundUpdater {
+    override fun setForegroundAsync(
+        context: Context,
+        id: UUID,
+        info: androidx.work.ForegroundInfo,
+    ): com.google.common.util.concurrent.ListenableFuture<Void> =
+        androidx.concurrent.futures.CallbackToFutureAdapter.getFuture { completer ->
+            completer.setException(
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    android.app.ForegroundServiceStartNotAllowedException(
+                        "restricted background start (test)",
+                    )
+                } else {
+                    IllegalStateException("restricted background start (test)")
+                },
+            )
+            null
+        }
+}
+
 private const val POLL_INTERVAL_MS = 20L

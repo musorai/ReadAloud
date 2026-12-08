@@ -448,6 +448,9 @@ object FakeHolder {
             cancelledBooks.clear()
             deletedBooks.clear()
             pinnedBooks.clear()
+            workStates.value = emptyList()
+            retriedUnits.clear()
+            retriedChains.clear()
         }
     }
 }

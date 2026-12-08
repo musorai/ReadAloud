@@ -13,6 +13,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.DownloadWorkUi
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SearchQuery
@@ -421,13 +422,29 @@ class FakeDownloadRepository : DownloadRepository {
     val deletedBooks = mutableListOf<String>()
     val pinnedBooks = mutableSetOf<String>()
 
+    /** F4.3: live work states the E2E drives directly. */
+    val workStates = MutableStateFlow<List<DownloadWorkUi>>(emptyList())
+
+    /** F4.3: units the Retry affordance re-enqueued, "SOURCE:bookId:unitKey". */
+    val retriedUnits = mutableListOf<String>()
+
+    /** F4.3: the chain shape each retry carried (minor 2), aligned with [retriedUnits]. */
+    val retriedChains = mutableListOf<Boolean>()
+
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) { /* no-op in tests */ }
 
     override suspend fun downloadChapter(chapter: Chapter) { /* no-op in tests */ }
 
     override fun getDownloadedBooks(): Flow<List<DownloadedBook>> = downloads
 
-    override suspend fun cancelBook(bookId: String) {
+    override fun observeActiveDownloadWork(): Flow<List<DownloadWorkUi>> = workStates
+
+    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
+        retriedUnits.add("$source:$bookId:$unitKey")
+        retriedChains.add(chain)
+    }
+
+    override suspend fun cancelBook(bookId: String, source: BookSource) {
         cancelledBooks.add(bookId)
     }
 
@@ -439,7 +456,7 @@ class FakeDownloadRepository : DownloadRepository {
         if (pinned) pinnedBooks.add("$source:$bookId") else pinnedBooks.remove("$source:$bookId")
     }
 
-    override suspend fun enforceCacheLimit() { /* no-op in tests */ }
+    override suspend fun enforceCacheLimit(triggerBookId: String?, triggerSource: BookSource?) { /* no-op in tests */ }
 
     override fun getCacheStats(): Flow<CacheStats> = stats
 }

@@ -198,6 +198,16 @@ class FakeChapterDao : ChapterDao {
     override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = flowOf(emptyList())
     override fun observeAllChapters(): Flow<List<ChapterEntity>> = flowOf(chapters)
     override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = flowOf(emptyList())
+    // F4 additions (review remediation plan F4.6/F4.7): the reconciler's
+    // missing-file pass and the per-book SQL aggregates of the downloads list.
+    override suspend fun getDownloadedRows(): List<ChapterEntity> =
+        chapters.filter { it.isDownloaded }
+    override fun observeBookDownloadAggregates(): Flow<List<org.readaloud.app.data.local.db.dao.BookDownloadAggregate>> =
+        flowOf(emptyList())
+    override fun observeDownloadedDistinctPaths(): Flow<List<org.readaloud.app.data.local.db.dao.DownloadedPathRow>> =
+        flowOf(emptyList())
+    override fun observeAllDistinctPaths(): Flow<List<String>> = flowOf(emptyList())
+    override fun observeDownloadedBookCount(): Flow<Int> = flowOf(0)
 }
 
 /**
