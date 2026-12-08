@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.UpdateDigest
@@ -47,15 +48,6 @@ class UpdateNotificationRulesTest {
     fun emptyMutesKeepEverything() {
         val events = listOf(event(FollowEntityType.AUTHOR), event(FollowEntityType.NARRATOR))
         assertEquals(2, UpdateNotificationRules.eligible(events, emptyList()).size)
-    }
-
-    @Test
-    fun scanPostsImmediatelyOnlyWhenDigestOff() {
-        assertTrue(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.OFF, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(false, UpdateDigest.OFF, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.DAILY, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.WEEKLY, 3))
-        assertFalse(UpdateNotificationRules.shouldPostOnScan(true, UpdateDigest.OFF, 0))
     }
 
     @Test
@@ -153,5 +145,67 @@ class UpdateNotificationRulesTest {
             NotificationPermissionAction.NONE,
             UpdateNotificationRules.permissionActionAfterRequest(sdkInt = 30, granted = false),
         )
+    }
+
+    // --- toPostOnScan: the pure F8.6/M42 decision (F8 review round) ---
+
+    private val settings = AppSettings(
+        updateNotificationsEnabled = true,
+        updateDigest = UpdateDigest.OFF,
+    )
+
+    @Test
+    fun postsOnlyTheEventsTheScanCreated() {
+        // M42: the decision sees ONLY the scan's created events. An old
+        // unseen event cannot appear in the input, so it can never post:
+        // the worker no longer re-queries the whole feed.
+        val created = listOf(event(FollowEntityType.AUTHOR))
+        assertEquals(
+            listOf(FollowEntityType.AUTHOR),
+            UpdateNotificationRules.toPostOnScan(created, settings).map { it.reasonType },
+        )
+    }
+
+    @Test
+    fun toPostOnScanDropsMutedTypes() {
+        val created = listOf(
+            event(FollowEntityType.AUTHOR),
+            event(FollowEntityType.GENRE),
+        )
+        val eligible = UpdateNotificationRules.toPostOnScan(
+            created,
+            settings.copy(mutedUpdateTypes = listOf("GENRE")),
+        )
+        assertEquals(listOf(FollowEntityType.AUTHOR), eligible.map { it.reasonType })
+    }
+
+    @Test
+    fun toPostOnScanStaysSilentOnADigestCadence() {
+        val created = listOf(event(FollowEntityType.NARRATOR), event(FollowEntityType.AUTHOR))
+        assertTrue(
+            UpdateNotificationRules
+                .toPostOnScan(created, settings.copy(updateDigest = UpdateDigest.DAILY))
+                .isEmpty(),
+        )
+        assertTrue(
+            UpdateNotificationRules
+                .toPostOnScan(created, settings.copy(updateDigest = UpdateDigest.WEEKLY))
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun toPostOnScanStaysSilentWhenTheMasterSwitchIsOff() {
+        val created = listOf(event(FollowEntityType.AUTHOR))
+        assertTrue(
+            UpdateNotificationRules
+                .toPostOnScan(created, settings.copy(updateNotificationsEnabled = false))
+                .isEmpty(),
+        )
+    }
+
+    @Test
+    fun toPostOnScanNeverInventsEventsFromAnEmptyScan() {
+        assertTrue(UpdateNotificationRules.toPostOnScan(emptyList(), settings).isEmpty())
     }
 }

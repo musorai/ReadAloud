@@ -1,15 +1,24 @@
 package org.readaloud.app.data.download
 
 import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.readaloud.app.data.local.db.dao.BookDao
@@ -19,31 +28,43 @@ import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.DownloadWorkUi
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.util.catching
 import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
- * Download management over the per-chapter WorkManager chain (Task 4.1-4.3).
+ * Download management over the per-UNIT WorkManager chain (review remediation
+ * plan F4.1-F4.7).
  *
- * Deletion policy: deleteDownload removes chapter rows and files but keeps the
- * book row, so an existing bookmark survives a download deletion.
+ * Unit model (F4.1, finding C4): chapters that share one audio file form one
+ * download unit ([downloadUnits]); all rows of a unit share `local_path`, and
+ * deletion, eviction and storage accounting work on DISTINCT paths - the old
+ * per-row accounting counted a shared akniga file once per chapter.
  *
- * Persistence integrity (review remediation plan F1.4, finding C1): downloads
- * only ensure a chapter ROW exists (INSERT OR IGNORE). They never rewrite
- * rows, so download state cached by a details load can never be reset here.
+ * Persistence integrity (F1.4, finding C1): downloads only ensure a chapter
+ * ROW exists (INSERT OR IGNORE). They never rewrite rows, so download state
+ * cached by a details load can never be reset here.
+ *
+ * Deletion policy (F1.6/F4.4, finding H15): deleteDownload clears the download
+ * flags but KEEPS the chapter rows and the book row, so cached metadata and
+ * bookmarks survive. Files are removed only after the book's work ids finished
+ * (bounded) and only after no row references them any more.
  */
 @Singleton
 class DownloadRepositoryImpl @Inject constructor(
     private val chapterDao: ChapterDao,
     private val bookDao: BookDao,
     private val settingsRepository: SettingsRepository,
+    private val playbackSessionHolder: PlaybackSessionHolder,
+    private val downloadLocks: DownloadLocks,
     @ApplicationContext private val context: Context,
 ) : DownloadRepository {
+
+    private val workManager: WorkManager get() = WorkManager.getInstance(context)
 
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) {
         if (chapters.isEmpty()) return
@@ -56,153 +77,327 @@ class DownloadRepositoryImpl @Inject constructor(
         if (source == BookSource.ABS_SERVER) {
             bookDao.setPinned(bookId, source.name, true)
         }
-        val first = chapters.minByOrNull { it.position } ?: return
-        ChapterDownloadWorker.enqueue(context, bookId, source, first)
+        // The chain starts at the first unit; the worker walks forward past
+        // units that are already complete (F4.1). KEY_CHAIN = true (H13).
+        val firstUnit = downloadUnits(chapters).firstOrNull() ?: return
+        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true)
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
         chapterDao.insertOrIgnore(chapter.toEntity())
-        ChapterDownloadWorker.enqueue(context, chapter.bookId, chapter.bookSource, chapter)
-    }
-
-    override fun getDownloadedBooks(): Flow<List<DownloadedBook>> =
-        combine(
-            chapterDao.observeBooksWithDownloads(),
-            chapterDao.observeAllChapters(),
-        ) { bookEntities, allChapters ->
-            bookEntities.map { bookEntity ->
-                val bookChapters = allChapters.filter { it.bookId == bookEntity.id && it.bookSource == bookEntity.source }
-                val downloaded = bookChapters.filter { it.isDownloaded }
-                DownloadedBook(
-                    book = bookEntity.toDomain(),
-                    downloadedChapters = downloaded.size,
-                    totalChapters = bookChapters.size,
-                    sizeBytes = downloaded.sumOf { it.fileSize() },
-                    isPinned = bookEntity.isPinned,
-                )
-            }
-        }
-
-    override suspend fun cancelBook(bookId: String) {
-        WorkManager.getInstance(context).cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId))
-    }
-
-    override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
-        // Cancel queued/running chapter work first, so nothing can recreate
-        // what this is about to delete (review remediation plan F1.6, A29).
-        // The operation is awaited: after this returns, every QUEUED chain
-        // member of this book is cancelled.
-        catching {
-            WorkManager.getInstance(context)
-                .cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId))
-                .await()
-        }
-        // Cancelling does not stop an already-RUNNING worker: wait (bounded)
-        // until no work under the tag is running before touching its files.
-        awaitNoRunningWork(bookId)
-        val chapters = chapterDao.getChapters(bookId, source.name)
-        chapters.filter { it.isDownloaded }.forEach { chapter ->
-            chapter.localPath?.let { path -> catching { File(path).delete() } }
-        }
-        // The whole book directory goes: this also clears files orphaned by
-        // the C1 bug (rows gone, files left), the hotfix lever until the F4.6
-        // reconciler ships.
-        catching {
-            File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
-                .deleteRecursively()
-        }
-        // The rows survive with their download state cleared: the cached
-        // chapter metadata backs Continue Listening progress and offline
-        // detail views. Only the files and flags are gone.
-        chapterDao.clearDownloadState(bookId, source.name)
-        // Book row intentionally kept so bookmarks survive download deletion
+        // H13: a single-chapter download never chains. The unit key comes from
+        // the STORED VISIBLE rows (F2's stale marker hides replaced ids), so
+        // all chapters sharing the chapter's audio file download together
+        // under one key (F4.1).
+        val rows = chapterDao.getVisibleChapters(chapter.bookId, chapter.bookSource.name)
+        val unit = downloadUnits(rows.map { it.toDomain() }).containing(chapter.id) ?: return
+        ChapterDownloadWorker.enqueueUnit(
+            context,
+            chapter.bookId,
+            chapter.bookSource.name,
+            unit.key,
+            chain = false,
+        )
     }
 
     /**
-     * Waits (bounded) until no work under the book's tag is RUNNING, so a
-     * worker that already started cannot re-write a file after deletion.
+     * F4.7 (finding M24): one SQL aggregate per book (counts) plus one row per
+     * DISTINCT downloaded path; the file sizes - a file-system property - are
+     * read on Dispatchers.IO, the whole list is emitted downstream unchanged
+     * unless something actually changed.
      */
-    private suspend fun awaitNoRunningWork(bookId: String) {
-        val tag = ChapterDownloadWorker.bookTag(bookId)
-        val deadline = android.os.SystemClock.elapsedRealtime() + RUNNING_WAIT_MS
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            val running = catching {
-                WorkManager.getInstance(context).getWorkInfosByTag(tag).get()
-                    .any { it.state == WorkInfo.State.RUNNING }
-            }.getOrDefault(false)
-            if (!running) return
-            delay(50)
+    override fun getDownloadedBooks(): Flow<List<DownloadedBook>> =
+        combine(
+            chapterDao.observeBookDownloadAggregates(),
+            chapterDao.observeDownloadedDistinctPaths(),
+        ) { aggregates, paths ->
+            val pathsByBook = paths.groupBy { it.bookSource to it.bookId }
+            aggregates.map { aggregate ->
+                val bookPaths = pathsByBook[aggregate.book.source to aggregate.book.id].orEmpty()
+                DownloadedBook(
+                    book = aggregate.book.toDomain(),
+                    downloadedChapters = aggregate.downloadedChapters,
+                    totalChapters = aggregate.totalChapters,
+                    sizeBytes = bookPaths.sumOf { fileLength(it.localPath) },
+                    isPinned = aggregate.book.isPinned,
+                )
+            }
+        }.flowOn(Dispatchers.IO).distinctUntilChanged()
+
+    /**
+     * F4.3 (finding A31): observes the root download tag and maps every
+     * active work item to its book through the per-book tag that includes the
+     * source. A book shows RUNNING progress first, then queued work, then a
+     * FAILED chain (the worker's output carries the failed unit key).
+     */
+    override fun observeActiveDownloadWork(): Flow<List<DownloadWorkUi>> =
+        workManager.getWorkInfosByTagFlow(ChapterDownloadWorker.WORK_TAG_ROOT)
+            .map { infos -> infos.mapNotNull { it.workKey() } }
+            .map { keys -> keys.distinct().mapNotNull { buildWorkUi(it) } }
+            .flowOn(Dispatchers.IO)
+            .distinctUntilChanged()
+
+    private data class WorkKey(val bookId: String, val source: String)
+
+    /** Parses the source-scoped per-book tag `download:<source>:<bookId>` (F4.3). */
+    private fun WorkInfo.workKey(): WorkKey? {
+        val tag = tags.firstOrNull { it.startsWith(ChapterDownloadWorker.WORK_TAG_ROOT + ":") }
+            ?: return null
+        val parts = tag.removePrefix(ChapterDownloadWorker.WORK_TAG_ROOT + ":").split(':', limit = 2)
+        if (parts.size != 2) return null
+        return WorkKey(bookId = parts[1], source = parts[0])
+    }
+
+    private suspend fun buildWorkUi(key: WorkKey): DownloadWorkUi? {
+        val tag = ChapterDownloadWorker.workTag(key.bookId, key.source)
+        val infos = catching { workManager.getWorkInfosByTag(tag).get() }.getOrDefault(emptyList())
+        if (infos.isEmpty()) return null
+        val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
+        val queued = infos.firstOrNull { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        val failed = infos.firstOrNull { it.state == WorkInfo.State.FAILED }
+        return when {
+            running != null -> DownloadWorkUi(
+                bookId = key.bookId,
+                source = BookSource.fromStored(key.source),
+                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                progressPercent = running.progress.getInt(ChapterDownloadWorker.KEY_PROGRESS, -1)
+                    .takeIf { it >= 0 },
+                failed = false,
+                failedUnitKey = null,
+                failedChain = false,
+            )
+            queued != null -> DownloadWorkUi(
+                bookId = key.bookId,
+                source = BookSource.fromStored(key.source),
+                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                progressPercent = null,
+                failed = false,
+                failedUnitKey = null,
+                failedChain = false,
+            )
+            failed != null -> DownloadWorkUi(
+                bookId = key.bookId,
+                source = BookSource.fromStored(key.source),
+                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                progressPercent = null,
+                failed = true,
+                failedUnitKey = failed.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY),
+                failedChain = failed.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, false),
+            )
+            else -> null
         }
+    }
+
+    /** F4.3 Retry: re-enqueue the failed unit with the shape the failure carried
+     *  (minor 2): a single-chapter failure stays single, a book chain continues. */
+    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
+        val rows = chapterDao.getVisibleChapters(bookId, source.name)
+        val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }
+            ?: return
+        ChapterDownloadWorker.enqueueUnit(
+            context,
+            bookId,
+            source.name,
+            unit.key,
+            chain = chain,
+            replace = true,
+        )
+    }
+
+    override suspend fun cancelBook(bookId: String, source: BookSource) {
+        // Both tags: the source-scoped tag of the F4.3 work and the legacy
+        // `book:<id>` tag the pre-F4 chain used (F4.3/F4.4).
+        catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.workTag(bookId, source.name)).await() }
+        catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId)).await() }
+        // Minor 1 (review on 2fe45e0): the prune is SCOPED to this book. A
+        // global pruneWork() would wipe every other book's finished records -
+        // cancelling book A must not remove book B's "Download failed" row
+        // and its Retry. APPEND_OR_REPLACE with a no-op request deletes the
+        // failed unique chain outright.
+        pruneBookWork(bookId, source)
+    }
+
+    /**
+     * Deletes the FAILED unique-work records of ONE book: each failed unit's
+     * chain is replaced by a no-op [DownloadPruneWorker] request (no download
+     * tags - invisible to the visible-state query; tagged [PRUNE_TAG] so a
+     * later download of the same unit can REPLACE it - minor 2 of the
+     * chain-cancel round).
+     */
+    private suspend fun pruneBookWork(bookId: String, source: BookSource) {
+        catching {
+            (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source.name)).get() +
+                workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+                .filter { it.state == WorkInfo.State.FAILED }
+                .forEach { info ->
+                    val unitKey = info.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY)
+                        ?: return@forEach
+                    workManager.enqueueUniqueWork(
+                        ChapterDownloadWorker.workName(bookId, source.name, unitKey),
+                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                        OneTimeWorkRequestBuilder<DownloadPruneWorker>()
+                            .addTag(PRUNE_TAG)
+                            // The prune waits for connectivity like any other
+                            // book work: it is a trivial no-op, and keeping it
+                            // PENDING for a moment is what lets a following
+                            // enqueueUnit REPLACE it with the real download
+                            // (minor 2 of the chain-cancel round).
+                            .setConstraints(
+                                Constraints.Builder()
+                                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                                    .build(),
+                            )
+                            .build(),
+                    )
+                }
+        }
+    }
+
+    /**
+     * F4.4 (finding H15) + Major-1 (review on 2fe45e0): cancel, then clear
+     * the rows and remove the files under the per-book [DownloadLocks] lock,
+     * with a SECOND awaited cancel INSIDE the lock. WorkManager serializes
+     * its operations, so this second cancel lands after any chain member the
+     * worker's finalize section enqueued while holding this lock (its enqueue
+     * is awaited) - an escaping enqueue cannot survive the delete and start
+     * downloading into the removed book. Cancelling also sets isStopped for a
+     * RUNNING worker BEFORE the lock is taken, so the finalize section that
+     * acquires the lock afterwards declines to write.
+     */
+    override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
+        val chapters = chapterDao.getChapters(bookId, source.name)
+        // Distinct paths first (rows share unit files, F4.1): the deletion set
+        // is what the rows reference, read BEFORE the flags are cleared.
+        val paths = chapters.filter { it.isDownloaded }
+            .mapNotNull { it.localPath }
+            .distinct()
+        cancelBook(bookId, source)
+        downloadLocks.forBook(bookId, source.name).withLock {
+            // The second cancel, under the lock (Major-1): ordered after the
+            // worker's awaited chain enqueue by WorkManager's operation queue.
+            cancelBook(bookId, source)
+            // The rows survive with their download state cleared: the cached
+            // chapter metadata backs Continue Listening progress and offline
+            // detail views. Only the flags and files are gone.
+            chapterDao.clearDownloadState(bookId, source.name)
+            // After clearDownloadState no row references any path. The whole
+            // book directory goes: this also clears files orphaned by the C1
+            // bug (rows gone, files left), which the reconciler otherwise
+            // re-verifies.
+            catching {
+                File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
+                    .deleteRecursively()
+            }
+            paths.forEach { path -> catching { File(path).delete() } }
+        }
+        // Book row intentionally kept so bookmarks survive download deletion
     }
 
     override suspend fun setPinned(bookId: String, source: BookSource, pinned: Boolean) {
         bookDao.setPinned(bookId, source.name, pinned)
     }
 
-    override suspend fun enforceCacheLimit() {
-        val settings = settingsRepository.settings.first()
-        val limit = settings.cacheLimitBytes
-        if (!settings.autoCleanup) return
+    /**
+     * F4.5 (findings H15/A13): evict least-recently-used downloads beyond the
+     * configured limit. Protected books - pinned, held by the playback
+     * session, with queued or running work, or the run's trigger - are skipped;
+     * the pass ends when only protected books remain (a book larger than the
+     * limit is evicted once, never loops). Books are ordered by
+     * `last_played_at` (F2.5), then by their earliest download.
+     */
+    override suspend fun enforceCacheLimit(triggerBookId: String?, triggerSource: BookSource?) =
+        withContext(Dispatchers.IO) {
+            val settings = settingsRepository.settings.first()
+            val limit = settings.cacheLimitBytes
+            if (!settings.autoCleanup) return@withContext
 
-        val bookEntities = chapterDao.observeBooksWithDownloads().first()
-        if (bookEntities.isEmpty()) return
-        val allChapters = chapterDao.observeAllChapters().first()
+            val aggregates = chapterDao.observeBookDownloadAggregates().first()
+            if (aggregates.isEmpty()) return@withContext
+            val paths = chapterDao.observeDownloadedDistinctPaths().first()
+            val pathsByBook = paths.groupBy { it.bookSource to it.bookId }
 
-        data class BookInfo(
-            val bookId: String,
-            val source: String,
-            val sizeBytes: Long,
-            val orderKey: Long,
-            val isPinned: Boolean,
-        )
-
-        val infos = bookEntities.map { book ->
-            val downloaded = allChapters.filter { it.bookId == book.id && it.bookSource == book.source && it.isDownloaded }
-            BookInfo(
-                bookId = book.id,
-                source = book.source,
-                sizeBytes = downloaded.sumOf { it.fileSize() },
-                orderKey = book.lastPlayedAt
-                    ?: downloaded.maxOfOrNull { it.downloadedAt ?: 0L }
-                    ?: 0L,
-                isPinned = book.isPinned,
+            data class Candidate(
+                val bookId: String,
+                val source: String,
+                val sizeBytes: Long,
+                val orderKey: Long,
             )
+
+            val candidates = aggregates.map { aggregate ->
+                val bookPaths = pathsByBook[aggregate.book.source to aggregate.book.id].orEmpty()
+                Candidate(
+                    bookId = aggregate.book.id,
+                    source = aggregate.book.source,
+                    sizeBytes = bookPaths.sumOf { fileLength(it.localPath) },
+                    orderKey = aggregate.book.lastPlayedAt
+                        ?: bookPaths.minOfOrNull { it.downloadedAt ?: 0L }
+                        ?: 0L,
+                )
+            }
+            var total = candidates.sumOf { it.sizeBytes }
+            if (total <= limit) return@withContext
+
+            val held = playbackSessionHolder.current.value
+            candidates
+                .sortedBy { it.orderKey }
+                .forEach { candidate ->
+                    if (total <= limit) return@withContext
+                    if (aggregateIsPinned(candidate.bookId, candidate.source)) return@forEach
+                    if (candidate.bookId == triggerBookId && candidate.source == triggerSource?.name) return@forEach
+                    if (held?.bookId == candidate.bookId && held.source.name == candidate.source) return@forEach
+                    if (hasActiveWork(candidate.bookId, candidate.source)) return@forEach
+
+                    // Eviction is an automatic deleteDownload (F1.6 semantics):
+                    // the flags go, the rows stay, the book's files go - under
+                    // the per-book lock, paired with the worker's finalize
+                    // section (M3), with the same second awaited cancel inside
+                    // the lock (Major-1) so an escaping chain enqueue cannot
+                    // survive the eviction.
+                    downloadLocks.forBook(candidate.bookId, candidate.source).withLock {
+                        cancelBook(candidate.bookId, BookSource.fromStored(candidate.source))
+                        chapterDao.clearDownloadState(candidate.bookId, candidate.source)
+                        catching {
+                            File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
+                                .deleteRecursively()
+                        }
+                    }
+                    total -= candidate.sizeBytes
+                }
         }
 
-        var total = infos.sumOf { it.sizeBytes }
-        if (total <= limit) return
-
-        infos
-            .filter { !it.isPinned }
-            .sortedBy { it.orderKey }
-            .forEach { info ->
-                if (total <= limit) return
-                val chapters = chapterDao.getChapters(info.bookId, info.source)
-                chapters.filter { it.isDownloaded }.forEach { chapter ->
-                    chapter.localPath?.let { path -> catching { File(path).delete() } }
-                }
-                chapterDao.deleteForBook(info.bookId, info.source)
-                total -= info.sizeBytes
-            }
+    private suspend fun aggregateIsPinned(bookId: String, source: String): Boolean {
+        val book = bookDao.getById(bookId, source) ?: return false
+        return book.isPinned
     }
+
+    /** Books with queued or running download work are never evicted (A13).
+     *  Defaults to TRUE on a query error: eviction must fail safe and skip. */
+    private fun hasActiveWork(bookId: String, source: String): Boolean = catching {
+        (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source)).get() +
+            workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+            .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+    }.getOrDefault(true)
 
     override fun getCacheStats(): Flow<CacheStats> =
         combine(
-            chapterDao.observeAllDownloaded(),
+            chapterDao.observeAllDistinctPaths(),
+            chapterDao.observeDownloadedBookCount(),
             settingsRepository.settings,
-        ) { downloaded, settings ->
+        ) { paths, bookCount, settings ->
             CacheStats(
-                usedBytes = downloaded.sumOf { it.fileSize() },
+                usedBytes = paths.sumOf { fileLength(it) },
                 limitBytes = settings.cacheLimitBytes,
-                bookCount = downloaded.map { "${it.bookId}:${it.bookSource}" }.distinct().size,
+                bookCount = bookCount,
             )
-        }
+        }.flowOn(Dispatchers.IO).distinctUntilChanged()
 
-    private fun org.readaloud.app.data.local.db.entity.ChapterEntity.fileSize(): Long =
-        localPath?.let { path -> catching { File(path).length() }.getOrDefault(0L) } ?: 0L
+    private fun fileLength(path: String): Long =
+        catching { File(path).length() }.getOrDefault(0L)
 
-    private companion object {
-        /** Bounded wait for an in-flight worker to notice its cancellation. */
-        const val RUNNING_WAIT_MS = 5_000L
+    companion object {
+        /** The tag of a no-op prune request (minor 2): not a download tag, so
+         *  the visible-state query never sees it, and enqueueUnit can tell a
+         *  pending prune from a pending download. */
+        const val PRUNE_TAG = "download-prune"
     }
 }

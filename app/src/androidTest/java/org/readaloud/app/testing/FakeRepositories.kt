@@ -13,6 +13,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.DownloadWorkUi
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SearchQuery
@@ -116,8 +117,19 @@ class FakeBookRepository : BookRepository {
     /** Same for the idle browse feed. */
     var perSourceBrowse: Map<BookSource, List<Book>>? = null
 
+    /**
+     * Full SourcePage overrides for the browse feed (scanner tests F8.9): a
+     * present entry replaces the whole page for that source, so tests can
+     * model `partial` and `fromCache` results, which a bare book list cannot
+     * express.
+     */
+    var perSourceBrowsePages: Map<BookSource, org.readaloud.app.domain.model.SourcePage>? = null
+
     /** Sources whose search throws: partial-failure isolation tests. */
     var throwOnSources: Set<BookSource> = emptySet()
+
+    /** Sources whose BROWSE (getNewReleases) throws: scanner failure tests. */
+    var throwOnBrowseSources: Set<BookSource> = emptySet()
 
     /**
      * Sources whose search throws FROM a page onward: later-page failure
@@ -133,7 +145,9 @@ class FakeBookRepository : BookRepository {
         perSourceSearch = null
         perSourcePages = null
         perSourceBrowse = null
+        perSourceBrowsePages = null
         throwOnSources = emptySet()
+        throwOnBrowseSources = emptySet()
         throwOnSourcesFromPage = emptyMap()
         searchEmptyFromPage = null
     }
@@ -203,6 +217,10 @@ class FakeBookRepository : BookRepository {
         if (source == BookSource.INTERNET_ARCHIVE) {
             iaDelegate?.let { return it.getNewReleases(source, page) }
         }
+        perSourceBrowsePages?.let { pages ->
+            pages[source]?.let { return it }
+        }
+        if (source in throwOnBrowseSources) throw java.io.IOException("browse failed")
         perSourceBrowse?.let {
             val books = it[source] ?: emptyList()
             return SourcePage(books = books)
@@ -404,13 +422,29 @@ class FakeDownloadRepository : DownloadRepository {
     val deletedBooks = mutableListOf<String>()
     val pinnedBooks = mutableSetOf<String>()
 
+    /** F4.3: live work states the E2E drives directly. */
+    val workStates = MutableStateFlow<List<DownloadWorkUi>>(emptyList())
+
+    /** F4.3: units the Retry affordance re-enqueued, "SOURCE:bookId:unitKey". */
+    val retriedUnits = mutableListOf<String>()
+
+    /** F4.3: the chain shape each retry carried (minor 2), aligned with [retriedUnits]. */
+    val retriedChains = mutableListOf<Boolean>()
+
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) { /* no-op in tests */ }
 
     override suspend fun downloadChapter(chapter: Chapter) { /* no-op in tests */ }
 
     override fun getDownloadedBooks(): Flow<List<DownloadedBook>> = downloads
 
-    override suspend fun cancelBook(bookId: String) {
+    override fun observeActiveDownloadWork(): Flow<List<DownloadWorkUi>> = workStates
+
+    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
+        retriedUnits.add("$source:$bookId:$unitKey")
+        retriedChains.add(chain)
+    }
+
+    override suspend fun cancelBook(bookId: String, source: BookSource) {
         cancelledBooks.add(bookId)
     }
 
@@ -422,7 +456,7 @@ class FakeDownloadRepository : DownloadRepository {
         if (pinned) pinnedBooks.add("$source:$bookId") else pinnedBooks.remove("$source:$bookId")
     }
 
-    override suspend fun enforceCacheLimit() { /* no-op in tests */ }
+    override suspend fun enforceCacheLimit(triggerBookId: String?, triggerSource: BookSource?) { /* no-op in tests */ }
 
     override fun getCacheStats(): Flow<CacheStats> = stats
 }
@@ -971,6 +1005,18 @@ class FakeTrackedWorkRepository :
     ): org.readaloud.app.domain.model.TrackedWork? =
         works.value.firstOrNull { it.workKey == workKey }
 
+    /**
+     * Mirrors the Room rotation query (F8.7/M43; review round): least
+     * recently ATTEMPTED first, NULL `lastAttemptedAt` first, then oldest
+     * track.
+     */
+    override suspend fun nextForRecheck(
+        limit: Int,
+    ): List<org.readaloud.app.domain.model.TrackedWork> =
+        works.value.sortedWith(
+            compareBy({ it.lastAttemptedAt ?: Long.MIN_VALUE }, { it.trackedAt }),
+        ).take(limit)
+
     override suspend fun track(work: org.readaloud.app.domain.model.TrackedWork) {
         works.update { current ->
             (current.filterNot { it.workKey == work.workKey } + work)
@@ -986,6 +1032,14 @@ class FakeTrackedWorkRepository :
         works.update { current ->
             current.map {
                 if (it.workKey == workKey) it.copy(lastCheckedAt = checkedAt) else it
+            }
+        }
+    }
+
+    override suspend fun recordAttempt(workKey: String, attemptedAt: Long) {
+        works.update { current ->
+            current.map {
+                if (it.workKey == workKey) it.copy(lastAttemptedAt = attemptedAt) else it
             }
         }
     }

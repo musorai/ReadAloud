@@ -21,6 +21,7 @@ import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
 import org.readaloud.app.di.ApiQualified
 import org.readaloud.app.di.DownloadQualified
 import org.readaloud.app.di.NetworkModule
+import org.readaloud.app.testing.CdnRewriteInterceptor
 
 /**
  * The F6.6 HTTP client topology, pinned by the graph itself: ONE bare base
@@ -169,15 +170,25 @@ class AbsModuleTest {
     fun downloadClientCarriesOnlyTheUserAgent() {
         val downloads = entryPoint().downloadClient()
         assertNotSame(entryPoint().baseClient(), downloads)
+        // The TEST graph adds exactly one test-only interceptor after the
+        // production set: the knigavuhe.org CDN rewrite of FakeNetworkModule
+        // (CdnRewriteTarget routes a rotation test's CDN-shaped URL to the
+        // test's MockWebServer). Production adds the User-Agent only.
         assertEquals(
-            "downloads carry exactly ONE interceptor: the UA",
-            1,
+            "downloads carry the UA plus (in tests) the CDN rewrite",
+            1 + if (downloads.interceptors.any { it is CdnRewriteInterceptor }) 1 else 0,
             downloads.interceptors.size,
         )
         assertTrue(
-            "the one download interceptor is the User-Agent",
-            downloads.interceptors[0] is org.readaloud.app.di.NetworkModule.UserAgentInterceptor,
+            "the download client carries the production User-Agent interceptor",
+            downloads.interceptors.any { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
         )
+        downloads.interceptors.filterNot { it is CdnRewriteInterceptor }.forEach { interceptor ->
+            assertTrue(
+                "every non-test interceptor is the User-Agent (found $interceptor)",
+                interceptor is org.readaloud.app.di.NetworkModule.UserAgentInterceptor,
+            )
+        }
         assertEquals(
             "no retry on downloads (a resumed Range request must not restart)",
             0,

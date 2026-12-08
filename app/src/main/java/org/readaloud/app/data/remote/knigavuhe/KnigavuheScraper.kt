@@ -489,7 +489,16 @@ class KnigavuheScraper internal constructor(
         private val HOURS_REGEX = Regex("""(\d+)\s*час""")
         private val MINUTES_REGEX = Regex("""(\d+)\s*мин""")
 
-        /** "24 августа 2020" -> epoch millis; null when unparseable. */
+        /** Knigavuhe prints its dates in the site's zone (F8.3/H24). */
+        private val MOSCOW = java.util.TimeZone.getTimeZone("Europe/Moscow")
+
+        /**
+         * "24 августа 2020" -> epoch millis; null when unparseable. Knigavuhe
+         * prints day-precision dates in the site's own zone (review
+         * remediation F8.3, finding H24): the millis are midnight in
+         * Europe/Moscow, never in whatever zone the device happens to sit in -
+         * the scan compares them against the baseline day in the same zone.
+         */
         fun parseRussianDate(text: String?): Long? {
             if (text.isNullOrBlank()) return null
             val m = ADDED_DATE_REGEX.find(text) ?: return null
@@ -498,7 +507,7 @@ class KnigavuheScraper internal constructor(
             val day = dayStr.toIntOrNull() ?: return null
             val year = yearStr.toIntOrNull() ?: return null
             return catching {
-                java.util.Calendar.getInstance().apply {
+                java.util.Calendar.getInstance(MOSCOW).apply {
                     clear()
                     set(year, month - 1, day, 0, 0, 0)
                 }.timeInMillis

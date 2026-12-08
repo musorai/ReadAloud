@@ -236,6 +236,23 @@ data class DiscoveryResults(
     val partial: Boolean get() = outcomes.any { it.status != SourceStatus.OK }
     val allFailed: Boolean get() = outcomes.isNotEmpty() && searched.isEmpty() && scopeNote == null
 
+    /**
+     * Whether this search ran to completion (review remediation F8.7 review
+     * round): no FAILED, TIMED_OUT or OFFLINE outcome, at least one outcome
+     * (the fan-out actually ran), and no page that reported itself partial.
+     * The one shared verdict for the bounded tracked-work recheck's
+     * `last_checked_at` and the work page's availability claim - a check
+     * that is not complete is incompleteness, never unavailability.
+     */
+    fun isCompleteCheck(): Boolean =
+        outcomes.isNotEmpty() &&
+            outcomes.none {
+                it.status == SourceStatus.FAILED ||
+                    it.status == SourceStatus.TIMED_OUT ||
+                    it.status == SourceStatus.OFFLINE
+            } &&
+            !partialPages
+
     fun entityResults(): EntitySearchResults = EntitySearchResults(
         authors = authors,
         series = series,

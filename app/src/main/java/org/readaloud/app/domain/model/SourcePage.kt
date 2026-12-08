@@ -27,6 +27,15 @@ data class SourcePage(
     val partial: Boolean = false,
     val nextCursor: String? = null,
     val fromCache: Boolean = false,
+    /**
+     * The ids the RAW page carried before the source's own client-side
+     * filters (LibriVox's language filter) shrank it (review remediation
+     * F8.4 review round): the scan window is the UNFILTERED first page, so a
+     * book hidden by today's language preference is recorded as seen and
+     * never surfaces as new when the preference changes. Null when the page
+     * has no separate raw window - the window then falls back to [books].
+     */
+    val windowIds: List<String>? = null,
 )
 
 /**

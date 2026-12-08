@@ -159,6 +159,13 @@ object KnigavuheTestStack {
         override fun observeAllChapters() = kotlinx.coroutines.flow.flowOf(chapters)
         override fun observeBooksWithDownloads() =
             kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.entity.BookEntity>())
+        override suspend fun getDownloadedRows() = chapters.filter { it.isDownloaded }
+        override fun observeBookDownloadAggregates() =
+            kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.dao.BookDownloadAggregate>())
+        override fun observeDownloadedDistinctPaths() =
+            kotlinx.coroutines.flow.flowOf(emptyList<org.readaloud.app.data.local.db.dao.DownloadedPathRow>())
+        override fun observeAllDistinctPaths() = kotlinx.coroutines.flow.flowOf(emptyList<String>())
+        override fun observeDownloadedBookCount() = kotlinx.coroutines.flow.flowOf(0)
     }
 
     /** The F1.3 contract: write-through, read back the persisted rows. */

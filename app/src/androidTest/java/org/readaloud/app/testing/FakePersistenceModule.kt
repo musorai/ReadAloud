@@ -14,6 +14,7 @@ import org.readaloud.app.data.local.db.dao.EnrichmentDao
 import org.readaloud.app.data.local.db.dao.FollowDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.SavedSearchDao
+import org.readaloud.app.data.local.db.dao.ScanSeenDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.SeriesDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
@@ -66,7 +67,8 @@ object FakePersistenceModule {
 
     @Provides
     fun provideSearchCacheDao(database: ReadAloudDatabase): SearchCacheDao =
-        database.searchCacheDao()
+        org.readaloud.app.testing.FakeHolder.searchCacheDaoOverride
+            ?: database.searchCacheDao()
 
     @Provides
     fun provideServerCopyDao(database: ReadAloudDatabase): ServerCopyDao =
@@ -96,6 +98,10 @@ object FakePersistenceModule {
     @Provides
     fun provideTrackedWorkDao(database: ReadAloudDatabase): TrackedWorkDao =
         database.trackedWorkDao()
+
+    @Provides
+    fun provideScanSeenDao(database: ReadAloudDatabase): ScanSeenDao =
+        database.scanSeenDao()
 
     @Provides
     @Singleton

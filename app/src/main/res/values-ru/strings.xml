@@ -101,6 +101,15 @@
     <string name="downloads_pin">Сохранить на устройстве</string>
     <string name="downloads_unpin">Убрать закрепление</string>
     <string name="downloads_pinned">Закреплено</string>
+    <!-- Download work state (F4.3) and the reconciler report (F4.6) -->
+    <string name="downloads_queued">В очереди</string>
+    <string name="downloads_downloading">Загрузка… %1$d%%</string>
+    <string name="downloads_failed">Загрузка не удалась</string>
+    <string name="downloads_retry">Повторить</string>
+    <string name="downloads_cancel">Отмена</string>
+    <string name="downloads_reclaimed">Освобождено %1$s</string>
+    <string name="download_notification_channel">Загрузки</string>
+    <string name="download_notification_title">Загрузка аудиокниги</string>
 
     <!-- Settings -->
     <string name="settings_languages">Предпочитаемые языки</string>

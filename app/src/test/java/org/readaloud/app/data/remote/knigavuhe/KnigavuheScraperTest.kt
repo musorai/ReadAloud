@@ -189,14 +189,41 @@ class KnigavuheScraperTest {
     }
 
     @Test
+    fun russianDateParsesIndependentlyOfTheDeviceZone() {
+        // F8.3/H24 (review round, minor 12): the parse pins Europe/Moscow, so
+        // the SAME millis come out whatever zone the device sits in.
+        val moscow = java.util.TimeZone.getTimeZone("Europe/Moscow")
+        val expected = java.util.Calendar.getInstance(moscow).apply {
+            clear()
+            set(2020, java.util.Calendar.AUGUST, 24, 0, 0, 0)
+        }.timeInMillis
+        val original = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Los_Angeles", "Asia/Tokyo")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                assertEquals(
+                    "the parse must not depend on $zone",
+                    expected,
+                    KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020"),
+                )
+            }
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
     fun russianAndRfc822DatesParse() {
         val ms = KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020")
         assertNotNull(ms)
-        val cal = java.util.Calendar.getInstance()
+        // F8.3/H24: day-precision dates are midnight in Europe/Moscow - the
+        // site's zone - never the device's default zone.
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Moscow"))
         cal.timeInMillis = ms!!
         assertEquals(24, cal.get(java.util.Calendar.DAY_OF_MONTH))
         assertEquals(java.util.Calendar.AUGUST, cal.get(java.util.Calendar.MONTH))
         assertEquals(2020, cal.get(java.util.Calendar.YEAR))
+        assertEquals(0, cal.get(java.util.Calendar.HOUR_OF_DAY))
         assertNull(KnigavuheScraper.parseRussianDate("нет даты"))
 
         val rfc = KnigavuheScraper.parseRfc822Date("Mon, 07 Dec 2026 14:00:03 +0300")

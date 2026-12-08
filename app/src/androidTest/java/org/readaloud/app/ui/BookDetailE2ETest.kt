@@ -89,6 +89,41 @@ class BookDetailE2ETest {
         }
     }
 
+    // --- F4.3: the book's download chain state on the detail screen ---
+
+    @Test
+    fun detailShowsRunningDownloadProgress() {
+        FakeHolder.downloadRepository.workStates.value = listOf(
+            org.readaloud.app.domain.model.DownloadWorkUi(
+                bookId = "book1", source = BookSource.LIBRIVOX, book = null,
+                progressPercent = 55, failed = false, failedUnitKey = null, failedChain = false,
+            ),
+        )
+        openFirstBook()
+        composeRule.awaitTag(BookDetailTags.DOWNLOAD_PROGRESS, timeoutMs = 5000)
+    }
+
+    @Test
+    fun detailShowsFailedDownloadWithRetryAndCancel() {
+        FakeHolder.downloadRepository.workStates.value = listOf(
+            org.readaloud.app.domain.model.DownloadWorkUi(
+                bookId = "book1", source = BookSource.LIBRIVOX, book = null,
+                progressPercent = null, failed = true, failedUnitKey = "book1-ch0", failedChain = false,
+            ),
+        )
+        openFirstBook()
+        composeRule.awaitTag(BookDetailTags.DOWNLOAD_FAILED, timeoutMs = 5000)
+        composeRule.onNodeWithTag(BookDetailTags.DOWNLOAD_RETRY).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            FakeHolder.downloadRepository.retriedUnits == listOf("LIBRIVOX:book1:book1-ch0") &&
+                FakeHolder.downloadRepository.retriedChains == listOf(false)
+        }
+        composeRule.onNodeWithTag(BookDetailTags.DOWNLOAD_CANCEL).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "book1" in FakeHolder.downloadRepository.cancelledBooks
+        }
+    }
+
     @Test
     fun playNavigatesToPlayer() {
         openFirstBook()

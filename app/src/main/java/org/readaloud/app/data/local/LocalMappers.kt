@@ -17,8 +17,15 @@ private fun encodeGenres(genres: List<String>): String? =
     if (genres.isEmpty()) null else genreJson.encodeToString(genres)
 
 private fun decodeGenres(value: String?): List<String> =
-    value?.let { runCatching { genreJson.decodeFromString<List<String>>(it) }.getOrDefault(emptyList()) }
-        .orEmpty()
+    value?.let {
+        // A malformed stored genre list reads as empty; kotlinx.serialization
+        // throws SerializationException, an IllegalArgumentException.
+        try {
+            genreJson.decodeFromString<List<String>>(it)
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+    }.orEmpty()
 
 fun Book.toEntity(): BookEntity = BookEntity(
     id = id,

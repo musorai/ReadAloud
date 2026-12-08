@@ -40,6 +40,11 @@ data class BookDetailUiState(
     val showDestinationSheet: Boolean = false,
     /** Copy state of this book on the server, null when never copied. */
     val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
+    /**
+     * Live WorkManager state of THIS book's download (F4.3, A31): progress
+     * while running, Retry/Cancel when failed, null when nothing is in flight.
+     */
+    val downloadWork: org.readaloud.app.domain.model.DownloadWorkUi? = null,
     /** Followed entities for this book's provider, keyed "TYPE" (AUTHOR/NARRATOR). */
     val followedKinds: Set<String> = emptySet(),
     /** Opt-in enrichment result with provenance; null when off/absent/failed. */
@@ -98,6 +103,15 @@ class BookDetailViewModel @Inject constructor(
             chapterDao.observeChapters(bookId, source.name).collect { entities ->
                 _uiState.update {
                     it.copy(downloadedChapterIds = entities.filter { e -> e.isDownloaded }.map { e -> e.id }.toSet())
+                }
+            }
+        }
+        // F4.3: the download chain's live state, by the per-book tag that
+        // includes the source (progress, failed with Retry, Cancel).
+        viewModelScope.launch {
+            downloadRepository.observeActiveDownloadWork().collect { works ->
+                _uiState.update {
+                    it.copy(downloadWork = works.firstOrNull { w -> w.bookId == bookId && w.source == source })
                 }
             }
         }
@@ -249,6 +263,19 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             downloadRepository.downloadChapter(chapter)
         }
+    }
+
+    /** F4.3: Retry on a failed download chain - re-enqueues the failed unit
+     *  with the chain shape the failure carried (minor 2). */
+    fun onRetryDownload() {
+        val work = _uiState.value.downloadWork ?: return
+        val unitKey = work.failedUnitKey ?: return
+        viewModelScope.launch { downloadRepository.retryUnit(bookId, source, unitKey, work.failedChain) }
+    }
+
+    /** F4.3: Cancel on an in-flight or failed download chain. */
+    fun onCancelDownload() {
+        viewModelScope.launch { downloadRepository.cancelBook(bookId, source) }
     }
 
     fun load() {

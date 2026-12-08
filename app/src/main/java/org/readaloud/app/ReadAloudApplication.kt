@@ -6,7 +6,11 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.readaloud.app.di.ApplicationScope
+import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.util.catching
 
 @HiltAndroidApp
 class ReadAloudApplication : Application(), Configuration.Provider {
@@ -20,10 +24,12 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
 
-    /** Process-lifetime scope for the eager session restore (no cancellation needed). */
-    private val appScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
-    )
+    @Inject
+    lateinit var downloadRepository: DownloadRepository
+
+    @Inject
+    @ApplicationScope
+    lateinit var appScope: CoroutineScope
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -40,13 +46,21 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         // immediate. A storage failure degrades to no session; it must never
         // crash the app at startup (minor 7).
         appScope.launch {
-            org.readaloud.app.util.catching { absSessionBootstrap.awaitReady() }
+            catching { absSessionBootstrap.awaitReady() }
         }
         // Phase 15: the updates scan is periodic, network-constrained work;
         // KEEP keeps a single scheduled scan across launches. The digest
         // schedule re-syncs with the setting on every start.
         org.readaloud.app.data.updates.UpdatesScanWorker.schedulePeriodic(this)
         digestScheduler.reschedule()
+        // F4.6: the one-off download reconciler runs once per start under the
+        // network constraint (it waits for connectivity offline).
+        org.readaloud.app.data.download.DownloadReconcilerWorker.schedule(this)
+        // F4.5: the cache limit is enforced once at app start (and after each
+        // completed download unit, from the worker).
+        appScope.launch {
+            catching { downloadRepository.enforceCacheLimit() }
+        }
     }
 
     /**
