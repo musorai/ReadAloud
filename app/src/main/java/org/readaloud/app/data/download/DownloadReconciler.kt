@@ -114,20 +114,24 @@ class DownloadReconcilerWorker @AssistedInject constructor(
         chapterDao.reattachStaleDownloadLinks(bookDir.name, source.name)
         var freed = 0L
         var unverified = false
-        val rows = chapterDao.getChapters(bookDir.name, source.name)
+        // A MUTABLE snapshot (minor 1): every re-link updates it, so a later
+        // file of the same unit is judged by post-re-link state - with the
+        // C1-era legacy copies (c1.mp3..cN.mp3) the first verified file
+        // re-links all rows and the N-1 remaining copies are recognised as
+        // unreferenced duplicates and deleted without a second verification.
+        val rows = chapterDao.getChapters(bookDir.name, source.name).toMutableList()
         var fresh: BookDetails? = null
         var freshFailed = false
 
         suspend fun freshDetails(): BookDetails? {
             if (fresh != null) return fresh
             if (freshFailed) return null
-            return try {
-                bookRepository.getBookDetails(bookDir.name, source).also { fresh = it }
-            } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                freshFailed = true
-                null
-            }
+            // catching {} (rule 0.2): a plain failure is captured, the
+            // caller's cancellation is rethrown (A14).
+            catching { bookRepository.getBookDetails(bookDir.name, source) }
+                .onSuccess { details -> fresh = details }
+                .onFailure { freshFailed = true }
+            return fresh
         }
 
         for (file in bookDir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }) {
@@ -158,6 +162,16 @@ class DownloadReconcilerWorker @AssistedInject constructor(
             }
             // Already linked: some flagged row points at THIS file.
             if (rows.any { it.isDownloaded && it.localPath == file.absolutePath }) continue
+            if (row.isStale) {
+                // The stem row is HIDDEN (kept by the re-cache only when
+                // downloaded). An unflagged stale row can never own the file
+                // again and nothing visible can re-link to it: treat the file
+                // like a no-row file (minor 4) instead of keeping it forever
+                // with retries.
+                freed += file.length()
+                file.delete()
+                continue
+            }
             val unitRows = rows.filter { it.audioUrl == row.audioUrl }
             if (unitRows.isNotEmpty() && unitRows.all { it.isDownloaded }) {
                 // Every row of the unit is flagged to another file: this one
@@ -166,10 +180,19 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 file.delete()
                 continue
             }
-            val freshChapter = freshDetails()?.chapters?.firstOrNull { it.id == stem }
+            val details = freshDetails()
+            if (details == null || details.fromCache) {
+                // M2: the router answers ANY online failure with cached
+                // details flagged fromCache - the stored URL inside them is
+                // NOT freshly resolved, so a size check against it could
+                // delete a good file. Verification cannot run: keep (A14).
+                unverified = true
+                continue
+            }
+            val freshChapter = details.chapters.firstOrNull { it.id == stem }
             if (freshChapter == null) {
-                // Stale row (the chapter left the listing): no fresh URL to
-                // verify against. Keep the file.
+                // The chapter left the listing: no fresh URL to verify
+                // against. Keep the file.
                 unverified = true
                 continue
             }
@@ -181,7 +204,8 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 continue
             }
             if (total == file.length()) {
-                // Definite match: re-link the unit's unflagged rows.
+                // Definite match: re-link the unit's unflagged rows, in the
+                // database AND in the snapshot (minor 1).
                 val now = System.currentTimeMillis()
                 unitRows.filter { !it.isDownloaded }.forEach { linked ->
                     chapterDao.updateDownloadStatus(
@@ -190,6 +214,14 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                         localPath = file.absolutePath,
                         timestamp = now,
                     )
+                    val index = rows.indexOfFirst { it.id == linked.id }
+                    if (index >= 0) {
+                        rows[index] = rows[index].copy(
+                            isDownloaded = true,
+                            localPath = file.absolutePath,
+                            downloadedAt = now,
+                        )
+                    }
                 }
             } else {
                 // Definite mismatch: the file is not what the server serves.

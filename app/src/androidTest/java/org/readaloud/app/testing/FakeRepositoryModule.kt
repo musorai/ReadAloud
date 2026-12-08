@@ -324,6 +324,7 @@ object FakeHolder {
             pinnedBooks.clear()
             workStates.value = emptyList()
             retriedUnits.clear()
+            retriedChains.clear()
         }
     }
 }

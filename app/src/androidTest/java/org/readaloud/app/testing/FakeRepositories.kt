@@ -370,6 +370,9 @@ class FakeDownloadRepository : DownloadRepository {
     /** F4.3: units the Retry affordance re-enqueued, "SOURCE:bookId:unitKey". */
     val retriedUnits = mutableListOf<String>()
 
+    /** F4.3: the chain shape each retry carried (minor 2), aligned with [retriedUnits]. */
+    val retriedChains = mutableListOf<Boolean>()
+
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) { /* no-op in tests */ }
 
     override suspend fun downloadChapter(chapter: Chapter) { /* no-op in tests */ }
@@ -378,8 +381,9 @@ class FakeDownloadRepository : DownloadRepository {
 
     override fun observeActiveDownloadWork(): Flow<List<DownloadWorkUi>> = workStates
 
-    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String) {
+    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
         retriedUnits.add("$source:$bookId:$unitKey")
+        retriedChains.add(chain)
     }
 
     override suspend fun cancelBook(bookId: String, source: BookSource) {

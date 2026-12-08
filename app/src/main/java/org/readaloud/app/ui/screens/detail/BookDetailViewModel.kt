@@ -265,11 +265,12 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
-    /** F4.3: Retry on a failed download chain - re-enqueues the failed unit. */
+    /** F4.3: Retry on a failed download chain - re-enqueues the failed unit
+     *  with the chain shape the failure carried (minor 2). */
     fun onRetryDownload() {
         val work = _uiState.value.downloadWork ?: return
         val unitKey = work.failedUnitKey ?: return
-        viewModelScope.launch { downloadRepository.retryUnit(bookId, source, unitKey) }
+        viewModelScope.launch { downloadRepository.retryUnit(bookId, source, unitKey, work.failedChain) }
     }
 
     /** F4.3: Cancel on an in-flight or failed download chain. */

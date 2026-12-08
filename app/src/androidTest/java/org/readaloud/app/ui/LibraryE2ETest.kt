@@ -342,7 +342,7 @@ class LibraryE2ETest {
         FakeHolder.downloadRepository.workStates.value = listOf(
             org.readaloud.app.domain.model.DownloadWorkUi(
                 bookId = book1.id, source = book1.source, book = book1,
-                progressPercent = 42, failed = false, failedUnitKey = null,
+                progressPercent = 42, failed = false, failedUnitKey = null, failedChain = false,
             ),
         )
         goToLibrary()
@@ -363,7 +363,7 @@ class LibraryE2ETest {
         FakeHolder.downloadRepository.workStates.value = listOf(
             org.readaloud.app.domain.model.DownloadWorkUi(
                 bookId = book1.id, source = book1.source, book = book1,
-                progressPercent = null, failed = true, failedUnitKey = "book1-ch0",
+                progressPercent = null, failed = true, failedUnitKey = "book1-ch0", failedChain = false,
             ),
         )
         goToLibrary()
@@ -374,7 +374,8 @@ class LibraryE2ETest {
         ).assertExists()
         composeRule.onNodeWithTag("${DownloadsTags.RETRY}.book1", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.downloadRepository.retriedUnits == listOf("LIBRIVOX:book1:book1-ch0")
+            FakeHolder.downloadRepository.retriedUnits == listOf("LIBRIVOX:book1:book1-ch0") &&
+                FakeHolder.downloadRepository.retriedChains == listOf(false)
         }
         composeRule.onNodeWithTag("${DownloadsTags.CANCEL}.book1", useUnmergedTree = true).performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -389,7 +390,7 @@ class LibraryE2ETest {
         FakeHolder.downloadRepository.workStates.value = listOf(
             org.readaloud.app.domain.model.DownloadWorkUi(
                 bookId = book1.id, source = book1.source, book = book1,
-                progressPercent = null, failed = false, failedUnitKey = null,
+                progressPercent = null, failed = false, failedUnitKey = null, failedChain = false,
             ),
         )
         goToLibrary()

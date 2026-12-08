@@ -15,6 +15,9 @@ import org.readaloud.app.di.DownloadModule
  * worker runs with the RESTRICTED-LAUNCH fallback (F4.2) - the foreground
  * never starts and the worker must keep downloading as a plain worker. That
  * is exactly the production fallback path, exercised by every worker test.
+ * The REAL starter's catch of `ForegroundServiceStartNotAllowedException` is
+ * exercised separately, through [RestrictedForegroundUpdater] and
+ * [androidx.work.testing.TestListenableWorkerBuilder] (worker tests).
  */
 @TestInstallIn(
     components = [SingletonComponent::class],

@@ -4,9 +4,12 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.CoroutineWorker
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -36,6 +39,7 @@ import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.RestrictedForegroundUpdater
 import org.readaloud.app.testing.WorkManagerTestRule
 import org.readaloud.app.testing.awaitFinishedWork
 import java.io.File
@@ -45,11 +49,13 @@ import java.util.UUID
  * The F4.1/F4.2 worker contract (review remediation plan, findings C4/H13/M19/
  * M23 + F4.11): one UNIT per work item (chapters sharing one audio file), the
  * stable unit key never the URL, `.part` writes with an atomic rename, Range
- * resume only from the `.part` file, captive-portal HTML rejected, the H14
- * 416 recovery probe, H13's chain flag, the CONNECTED constraint, and the
- * foreground fallback (the test graph binds the restricted starter - every
- * test here runs WITHOUT the foreground). MockWebServer plays the audio
- * server; the F0.3 WorkManager test rule drives the real worker through Hilt.
+ * resume only from the `.part` file, captive-portal HTML rejected on 200/206
+ * only, the H14 416 recovery probe, H13's chain flag, the CONNECTED
+ * constraint, and the foreground fallback (the test graph binds the restricted
+ * starter; the REAL starter's catch of `ForegroundServiceStartNotAllowedException`
+ * is exercised through [RestrictedForegroundUpdater] in its own test below).
+ * MockWebServer plays the audio server; the F0.3 WorkManager test rule drives
+ * the real worker through Hilt.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -80,17 +86,25 @@ class ChapterDownloadWorkerTest {
         server = MockWebServer()
         server.start()
         workManager = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
-        // Each test starts with an empty downloads directory: leftover unit
-        // files from another test would trigger the H14 recovery probe and
-        // consume this test's enqueued responses.
-        File(context.filesDir, "downloads").deleteRecursively()
+        // Each test starts with THIS class's own book directories empty:
+        // leftover unit files would trigger the H14 recovery probe and consume
+        // this test's enqueued responses (minor 5: no global wipe - other
+        // classes' directories stay untouched).
+        cleanOwnBookDirs()
         seedBook()
     }
 
     @After
     fun tearDown() {
         server.shutdown()
-        File(context.filesDir, "downloads").deleteRecursively()
+        cleanOwnBookDirs()
+    }
+
+    /** The book directories THIS class creates (minor 5). */
+    private fun cleanOwnBookDirs() {
+        File(context.filesDir, "downloads/LIBRIVOX/$bookId").deleteRecursively()
+        File(context.filesDir, "downloads/AKNINGA/$bookId").deleteRecursively()
+        File(context.filesDir, "downloads/KNIGAVUHE/kvbook").deleteRecursively()
     }
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -171,6 +185,7 @@ class ChapterDownloadWorkerTest {
         database.bookDao(),
         FakeHolder.settingsRepository,
         PlaybackSessionHolder(),
+        DownloadLocks(),
         context,
     )
 
@@ -323,6 +338,92 @@ class ChapterDownloadWorkerTest {
         assertNull("no fourth request: the worker must not loop on 416", server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS))
         runBlocking {
             assertTrue("the chapter stays unflagged", !chapterDao.getChapter("c1")!!.isDownloaded)
+        }
+        // Minor 2: the failure output carries the chain shape for Retry.
+        assertFalse(info.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, true))
+        assertEquals("c1", info.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY))
+    }
+
+    // --- M1: the HTML rejection applies to 200/206 only ---
+
+    @Test
+    fun a416WithHtmlContentTypeOnACompletePartFinishesTheUnit() {
+        // nginx/archive.org answer a 416 for an already-complete file with an
+        // HTML error page: the body is NOT the file, but the 416 still says
+        // "you have the whole thing" - the unit must finish, not retry forever.
+        val part = File(bookDir(), "c1.part")
+        part.parentFile!!.mkdirs()
+        part.writeBytes(ByteArray(10) { 1 })
+        seedChapters(chapterRow("c1", 1, server.url("/audio/c1.mp3").toString()))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(416)
+                .setHeader("Content-Type", "text/html; charset=utf-8")
+                .setHeader("Content-Range", "bytes */10")
+                .setBody("<html>Range Not Satisfiable</html>"),
+        )
+
+        val id = enqueueUnit("c1")
+        val info = workManager.awaitFinishedWork(id)
+        assertEquals("the 416 completes the unit despite the HTML error page", WorkInfo.State.SUCCEEDED, info.state)
+
+        val target = targetFile("c1")
+        assertEquals(10, target.length())
+        assertFalse(part.exists())
+        runBlocking {
+            val row = chapterDao.getChapter("c1")!!
+            assertTrue(row.isDownloaded)
+            assertEquals(target.absolutePath, row.localPath)
+        }
+    }
+
+    @Test
+    fun anHtmlErrorPageFromAnExpiredKnigavuheUrlTriggersTheRotationRefresh() {
+        val kvSource = BookSource.KNIGAVUHE.name
+        seedBook(sourceName = kvSource, bookIdValue = "kvbook", sourceUrl = server.url("/book/kvbook/").toString())
+        val chapter = ChapterEntity(
+            id = "kvbook-tr1", bookId = "kvbook", bookSource = kvSource, position = 1,
+            title = "Track 1", audioUrl = server.url("/audio/expired1.mp3").toString(), durationMs = 60_000L,
+        )
+        runBlocking { chapterDao.cacheChapters("kvbook", kvSource, listOf(chapter)) }
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                // The expired CDN URL answers with an HTML error page (M1):
+                // this is a 4xx, not a portal - the rotation refresh must run.
+                request.path!!.startsWith("/audio/expired1.mp3") ->
+                    MockResponse()
+                        .setResponseCode(403)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                        .setBody("<html><body>403 Forbidden</body></html>")
+                request.path!!.startsWith("/book/kvbook/") -> MockResponse().setResponseCode(200).setBody(
+                    """
+                    <html><head><title>kv</title></head><body>
+                    <script>new BookPlayer(1, [{"id":1,"title":"Track 1","url":"${server.url("/audio/fresh1.mp3")}","error":0,"duration":10,"duration_float":10.0}]);</script>
+                    </body></html>
+                    """.trimIndent(),
+                )
+                request.path!!.startsWith("/audio/fresh1.mp3") -> bytesResponse(ByteArray(20) { 7 })
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val id = enqueueUnit("kvbook-tr1", sourceName = kvSource, bookIdValue = "kvbook")
+        val info = workManager.awaitFinishedWork(id)
+        assertEquals("the HTML error page reached the rotation path, not the portal path", WorkInfo.State.SUCCEEDED, info.state)
+
+        val first = server.takeRequest()
+        assertTrue(first.path!!.startsWith("/audio/expired1.mp3"))
+        val page = server.takeRequest()
+        assertTrue(page.path!!.startsWith("/book/kvbook/"))
+        val third = server.takeRequest()
+        assertTrue(third.path!!.startsWith("/audio/fresh1.mp3"))
+        val target = File(File(context.filesDir, "downloads/$kvSource/kvbook"), "kvbook-tr1.mp3")
+        assertEquals(20, target.length())
+        runBlocking {
+            val row = chapterDao.getChapter("kvbook-tr1")!!
+            assertTrue(row.isDownloaded)
+            assertEquals(target.absolutePath, row.localPath)
         }
     }
 
@@ -573,6 +674,30 @@ class ChapterDownloadWorkerTest {
         assertEquals("the fallback path completes the download", WorkInfo.State.SUCCEEDED, info.state)
         assertEquals(String(body), String(targetFile("c1").readBytes()))
         runBlocking { assertTrue(chapterDao.getChapter("c1")!!.isDownloaded) }
+    }
+
+    /** A minimal CoroutineWorker the [androidx.work.testing.TestListenableWorkerBuilder] can build
+     *  reflectively: public in bytecode (internal would still hide it from WorkerFactory). */
+    class StubCoroutineWorker(appContext: Context, params: WorkerParameters) :
+        CoroutineWorker(appContext, params) {
+        override suspend fun doWork(): Result = Result.success()
+    }
+
+    @Test
+    fun theRealStarterCatchesTheRestrictedForegroundLaunch() = runBlocking {
+        // Minor 6: the REAL starter's catch - setForeground fails with
+        // ForegroundServiceStartNotAllowedException (API 31+) / ISE below,
+        // through the restricted updater of a real built worker.
+        val worker = androidx.work.testing.TestListenableWorkerBuilder<StubCoroutineWorker>(context)
+            .setForegroundUpdater(RestrictedForegroundUpdater())
+            .build()
+        val notificationInfo = ForegroundInfo(
+            4242,
+            android.app.Notification(),
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+        val started = RealDownloadForegroundStarter().start(worker, notificationInfo)
+        assertFalse("the restricted launch is reported as not started", started)
     }
 
     /** Polls until the work has come back as ENQUEUED with a retry counted. */

@@ -20,6 +20,8 @@ import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -27,7 +29,6 @@ import okhttp3.Request
 import okhttp3.Response
 import org.readaloud.app.R
 import org.readaloud.app.data.local.db.dao.ChapterDao
-import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -86,6 +87,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
     private val downloadRepository: DownloadRepository,
+    private val downloadLocks: DownloadLocks,
     private val foregroundStarter: DownloadForegroundStarter,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -106,15 +108,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private var lastProgressAt = 0L
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val bookId = inputData.getString(KEY_BOOK_ID) ?: return@withContext failure(null, "no book id")
-        val source = inputData.getString(KEY_SOURCE) ?: return@withContext failure(null, "no source")
-        val unitKey = inputData.getString(KEY_UNIT_KEY) ?: return@withContext failure(null, "no unit key")
+        val bookId = inputData.getString(KEY_BOOK_ID) ?: return@withContext failure(null, chain = false, message = "no book id")
+        val source = inputData.getString(KEY_SOURCE) ?: return@withContext failure(null, chain = false, message = "no source")
+        val unitKey = inputData.getString(KEY_UNIT_KEY) ?: return@withContext failure(null, chain = false, message = "no unit key")
         val chain = inputData.getBoolean(KEY_CHAIN, false)
         if (isStopped) return@withContext Result.success()
 
-        // Long units (an akniga book is one multi-hour file) hold the dataSync
-        // foreground; a restricted background launch falls back to a normal
-        // worker and keeps downloading (F4.2).
+        // Every unit asks for the dataSync foreground (F4.2): the size is
+        // unknown before the response headers arrive, and an akniga unit is
+        // one multi-hour file that looks like any other URL - so the ask is
+        // unconditional and cheap when refused (the restricted-launch
+        // fallback below keeps the download running as a plain worker).
         foregroundStarter.start(this@ChapterDownloadWorker, foregroundInfo())
 
         // A re-scan may have hidden downloaded rows behind stale markers (F2):
@@ -131,23 +135,27 @@ class ChapterDownloadWorker @AssistedInject constructor(
         val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }
             ?: return@withContext Result.success()
         val unitRows = unit.chapters.mapNotNull { rowById[it.id] }
+        val bookLock = downloadLocks.forBook(bookId, source)
 
         // Already downloaded: every visible row of the unit flagged with a
         // file that is still on disk (rows of one unit may still point at
-        // legacy copies).
+        // legacy copies). Under the book lock: the chain enqueue must not
+        // slip past a delete that is cancelling the book's work.
         val allDone = unitRows.isNotEmpty() && unitRows.all { row ->
             row.isDownloaded && row.localPath?.let { path ->
                 File(path).exists() && File(path).length() > 0
             } == true
         }
         if (allDone) {
-            downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-            return@withContext chainNext(bookId, source, unit.key, chain)
+            return@withContext bookLock.withLock {
+                downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
+                chainNext(bookId, source, unit.key, chain)
+            }
         }
 
         val dir = File(applicationContext.filesDir, "downloads/$source/$bookId")
         if (isStopped) return@withContext Result.success()
-        if (!dir.exists() && !dir.mkdirs()) return@withContext retryOrFail(unit.key)
+        if (!dir.exists() && !dir.mkdirs()) return@withContext retryOrFail(unit.key, chain)
 
         val part = File(dir, "${unit.key}.part")
 
@@ -161,9 +169,16 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (!part.exists()) {
             val recovery = recoveryCandidate(dir, unit, unit.audioUrl)
             if (recovery != null && probeRecoveryComplete(recovery, unit.audioUrl)) {
-                markUnitDownloaded(unitRows, recovery)
-                downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-                return@withContext chainNext(bookId, source, unit.key, chain)
+                return@withContext bookLock.withLock {
+                    // H15: under the book lock the isStopped check is sound -
+                    // deleteDownload cancels BEFORE taking the lock, so a
+                    // worker that reaches this point after a delete sees the
+                    // stop and writes nothing.
+                    if (isStopped) return@withLock Result.success()
+                    chapterDao.markUnitDownloaded(unitRows.map { it.id }, recovery.absolutePath, System.currentTimeMillis())
+                    downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
+                    chainNext(bookId, source, unit.key, chain)
+                }
             }
         }
 
@@ -171,8 +186,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (outcome.result != FetchResult.DOWNLOADED) {
             return@withContext when (outcome.result) {
                 FetchResult.STOPPED -> Result.success()
-                FetchResult.RETRY -> retryOrFail(unit.key)
-                else -> failure(unit.key, "deterministic download failure")
+                FetchResult.RETRY -> retryOrFail(unit.key, chain)
+                else -> failure(unit.key, chain, "deterministic download failure")
             }
         }
 
@@ -181,36 +196,47 @@ class ChapterDownloadWorker @AssistedInject constructor(
         // to the response Content-Type when the URL carries none.
         val finalUrl = chapterDao.getChapter(unit.chapters.first().id)?.audioUrl ?: unit.audioUrl
         val final = unitFile(dir, unit.key, finalUrl, outcome.contentType)
-        if (isStopped) return@withContext Result.success()
-        if (final.exists()) final.delete()
-        if (!part.renameTo(final)) return@withContext retryOrFail(unit.key)
-
-        reportProgress(1, 1, unit.key)
-        markUnitDownloaded(unitRows, final)
-        downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
-        chainNext(bookId, source, unit.key, chain)
+        return@withContext bookLock.withLock {
+            // The FINALIZE section (H15/M3): isStopped check, rename and the
+            // one-transaction row marking happen under the same per-book lock
+            // deleteDownload and eviction hold, so a worker can never mark
+            // rows back after a delete cleared them. The cancel that precedes
+            // the deleter's lock makes isStopped true here.
+            if (isStopped) return@withLock Result.success()
+            if (final.exists()) final.delete()
+            if (!part.renameTo(final)) return@withLock retryOrFail(unit.key, chain)
+            reportProgress(1, 1, unit.key)
+            chapterDao.markUnitDownloaded(unitRows.map { it.id }, final.absolutePath, System.currentTimeMillis())
+            downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
+            chainNext(bookId, source, unit.key, chain)
+        }
     }
 
-    private fun retryOrFail(unitKey: String?): Result =
-        if (runAttemptCount < MAX_RETRIES) Result.retry() else failure(unitKey, "retries exhausted")
+    private fun retryOrFail(unitKey: String?, chain: Boolean): Result =
+        if (runAttemptCount < MAX_RETRIES) Result.retry() else failure(unitKey, chain, "retries exhausted")
 
-    private fun failure(unitKey: String?, message: String): Result = Result.failure(
-        if (unitKey == null) {
-            workDataOf(KEY_ERROR to message)
-        } else {
-            workDataOf(KEY_UNIT_KEY to unitKey, KEY_ERROR to message)
+    /** The failure output names the unit AND the chain flag (minor 2): Retry must
+     *  re-enqueue a single-chapter failure as single, a book chain as a chain. */
+    private fun failure(unitKey: String?, chain: Boolean, message: String): Result = Result.failure(
+        when (unitKey) {
+            null -> workDataOf(KEY_ERROR to message, KEY_CHAIN to chain)
+            else -> workDataOf(KEY_UNIT_KEY to unitKey, KEY_ERROR to message, KEY_CHAIN to chain)
         },
     )
 
     /**
      * The unit's surviving file from before the units change: the current-name
-     * file or a legacy `<chapterId>.mp3` copy. Only consulted when no `.part`
-     * exists (a `.part` means resume, not recovery).
+     * file or a legacy per-chapter copy under one of the known extensions
+     * (the pre-F4 worker wrote `.mp3`; the units worker writes the URL's real
+     * extension). Only consulted when no `.part` exists (a `.part` means
+     * resume, not recovery).
      */
     private fun recoveryCandidate(dir: File, unit: DownloadUnit, audioUrl: String): File? {
         val candidates = sequence {
             yield(unitFile(dir, unit.key, audioUrl, contentType = null))
-            unit.chapters.forEach { chapter -> yield(File(dir, "${chapter.id}.mp3")) }
+            unit.chapters.forEach { chapter ->
+                LEGACY_EXTENSIONS.forEach { ext -> yield(File(dir, "${chapter.id}.$ext")) }
+            }
         }
         return candidates.firstOrNull { it.exists() && it.length() > 0 }
     }
@@ -250,7 +276,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         var url = audioUrl
         var rangeStart: Long? = if (part.exists()) part.length() else null
         var reRequestedWithoutRange = false
-        var rotationRefreshed = inputData.getBoolean(KEY_ROTATION_REFRESHED, false)
+        var rotationRefreshed = false
         while (true) {
             if (isStopped) return FetchOutcome(FetchResult.STOPPED, null)
             val request = buildRequest(url, rangeStart)
@@ -268,15 +294,20 @@ class ChapterDownloadWorker @AssistedInject constructor(
             try {
                 response.use { resp ->
                     val contentType = resp.header("Content-Type")
-                    // Captive portals answer every request with an HTML sign-in
-                    // page: reject it before the body is read and treat it as
-                    // transient (the portal may clear on the next attempt).
-                    if (contentType?.contains("text/html", ignoreCase = true) == true) {
-                        outcome = FetchOutcome(FetchResult.RETRY, null)
-                        return@use
-                    }
                     when {
                         resp.code == 206 && (rangeStart ?: 0L) > 0 -> {
+                            // An HTML answer to a RESUMED range request is a
+                            // captive portal (M1): real 206 bodies are audio.
+                            // The check lives here, not before the status
+                            // dispatch: servers like nginx and archive.org
+                            // also answer 416s and 403/404/410s with HTML
+                            // error pages, and treating those as portals
+                            // would retry forever and never reach the
+                            // rotation refresh.
+                            if (contentType?.contains("text/html", ignoreCase = true) == true) {
+                                outcome = FetchOutcome(FetchResult.RETRY, null)
+                                return@use
+                            }
                             val start = contentRangeStart(resp.header("Content-Range"))
                             if (start == rangeStart) {
                                 appendWithProgress(part, resp, rangeStart!!, unit.key)
@@ -295,6 +326,12 @@ class ChapterDownloadWorker @AssistedInject constructor(
                             }
                         }
                         resp.code == 200 -> {
+                            // The only other answer where HTML means "this is
+                            // not the file" (M1): a captive portal page.
+                            if (contentType?.contains("text/html", ignoreCase = true) == true) {
+                                outcome = FetchOutcome(FetchResult.RETRY, null)
+                                return@use
+                            }
                             downloadWithProgress(part, resp, unit.key)
                             outcome = FetchOutcome(FetchResult.DOWNLOADED, contentType)
                         }
@@ -304,7 +341,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
                             if (total != null && total > 0 && part.length() == total) {
                                 // The .part file is already complete (the H14
                                 // recovery path against the resume target).
-                                outcome = FetchOutcome(FetchResult.DOWNLOADED, contentType)
+                                // The extension stays the one chosen when the
+                                // download started (the URL's), never the
+                                // 416's Content-Type (usually absent or HTML).
+                                outcome = FetchOutcome(FetchResult.DOWNLOADED, contentType = null)
                             } else if (!reRequestedWithoutRange) {
                                 // Wrong total or no header: start over, plain GET,
                                 // inside this same doWork.
@@ -313,15 +353,16 @@ class ChapterDownloadWorker @AssistedInject constructor(
                                 reRequestedWithoutRange = true
                                 loop = true
                             } else {
-                                outcome = FetchOutcome(FetchResult.FAIL, contentType)
+                                outcome = FetchOutcome(FetchResult.FAIL, contentType = null)
                             }
                         }
                         resp.code in 400..499 -> {
                             // Rotated CDN URL (Knigavuhe provider design 5,
-                            // review finding 17): refresh the chapter URLs
-                            // once and CONTINUE with the fresh URL in this
-                            // same run; the .part name follows the unit key,
-                            // never the URL, so the resume keeps working.
+                            // review finding 17): an expired URL answers 403/404
+                            // (often with an HTML error page) - refresh the
+                            // chapter URLs once and CONTINUE with the fresh URL
+                            // in this same run; the .part name follows the unit
+                            // key, never the URL, so the resume keeps working.
                             if (source == BookSource.KNIGAVUHE.name && !rotationRefreshed) {
                                 rotationRefreshed = true
                                 val fresh = refreshAndReadUnitUrl(bookId, source, unit.key)
@@ -332,7 +373,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                             }
                             if (!loop) {
                                 // Client errors will not fix themselves on retry
-                                outcome = FetchOutcome(FetchResult.FAIL, contentType)
+                                outcome = FetchOutcome(FetchResult.FAIL, contentType = null)
                             }
                         }
                         else -> outcome = FetchOutcome(FetchResult.RETRY, contentType)
@@ -438,24 +479,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
         )
     }
 
-    /**
-     * Marks every row of the unit downloaded with the SHARED local path (the
-     * unit invariant, F4.1). Refuses to write when the worker is stopped: a
-     * cancelled worker must not resurrect download state that
-     * [DownloadRepository.deleteDownload] just cleared (H15).
-     */
-    private suspend fun markUnitDownloaded(unitRows: List<ChapterEntity>, file: File) {
-        if (isStopped) return
-        val now = System.currentTimeMillis()
-        unitRows.forEach { row ->
-            chapterDao.updateDownloadStatus(
-                chapterId = row.id,
-                downloaded = true,
-                localPath = file.absolutePath,
-                timestamp = now,
-            )
-        }
-    }
+    /** Legacy per-chapter file extensions the recovery probe recognises. */
+    private val LEGACY_EXTENSIONS = listOf("mp3", "m4a", "aac", "ogg", "flac", "wav")
 
     /**
      * Enqueues the next UNDOWNLOADED unit after the completed one, walking
@@ -508,10 +533,9 @@ class ChapterDownloadWorker @AssistedInject constructor(
         const val KEY_SOURCE = "source"
         /** The STABLE unit key (lowest chapter id of the shared-file group). Never the URL. */
         const val KEY_UNIT_KEY = "unit_key"
-        /** H13: true only for work enqueued by downloadBook; a single chapter does not chain. */
+        /** H13: true only for work enqueued by downloadBook; a single chapter does not chain.
+         *  Carried in the failure output too, so Retry re-enqueues with the same shape. */
         const val KEY_CHAIN = "chain"
-        /** One rotation refresh per download chain (bounded, never loops). */
-        const val KEY_ROTATION_REFRESHED = "rotation_refreshed"
         const val KEY_PROGRESS = "progress_percent"
         const val KEY_ERROR = "error"
         private const val MAX_RETRIES = 3

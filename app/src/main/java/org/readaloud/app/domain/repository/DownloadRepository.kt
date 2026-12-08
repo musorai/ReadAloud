@@ -26,8 +26,9 @@ interface DownloadRepository {
      */
     fun observeActiveDownloadWork(): Flow<List<DownloadWorkUi>>
 
-    /** Re-enqueue the failed unit [unitKey] and continue the chain from it (F4.3 Retry). */
-    suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String)
+    /** Re-enqueue the failed unit [unitKey] with the shape the failure carried
+     *  ([chain]): a single-chapter failure stays single, a book chain continues. */
+    suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean)
 
     /**
      * Cancel all in-flight work for a book, under BOTH tags: the source-scoped

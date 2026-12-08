@@ -135,10 +135,13 @@ class DownloadsViewModel @Inject constructor(
         viewModelScope.launch { downloadRepository.cancelBook(book.id, book.source) }
     }
 
-    /** F4.3: retry the failed download unit. */
+    /** F4.3: retry the failed download unit with the failure's chain shape. */
     fun onRetryDownload(row: DownloadRow) {
-        val unitKey = row.work?.failedUnitKey ?: return
-        viewModelScope.launch { downloadRepository.retryUnit(row.book.id, row.book.source, unitKey) }
+        val work = row.work ?: return
+        val unitKey = work.failedUnitKey ?: return
+        viewModelScope.launch {
+            downloadRepository.retryUnit(row.book.id, row.book.source, unitKey, work.failedChain)
+        }
     }
 
     /** F4.6: the screen has shown the reconciler's freed-space report. */

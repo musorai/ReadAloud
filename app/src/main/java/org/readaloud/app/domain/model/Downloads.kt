@@ -30,6 +30,8 @@ data class DownloadWorkUi(
     val progressPercent: Int?,
     val failed: Boolean,
     val failedUnitKey: String?,
+    /** The chain shape the failure carried (minor 2): Retry re-enqueues like for like. */
+    val failedChain: Boolean,
 )
 
 data class CacheStats(

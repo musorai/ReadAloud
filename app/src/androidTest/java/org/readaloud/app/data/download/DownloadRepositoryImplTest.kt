@@ -14,6 +14,8 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,13 +36,14 @@ import java.io.File
 /**
  * The F1.6 delete contract (review remediation plan, finding A29, review
  * round 2) and the F4.4/F4.5 additions (findings H15/A13): deleting a download
- * cancels the book's work under BOTH tags, waits for the specific work ids,
- * removes the whole downloads directory INCLUDING files orphaned by the C1
- * bug, clears the download flags but KEEPS the chapter rows (cached metadata
- * backs Continue Listening and offline details), and keeps the book row and
- * its bookmark. Eviction skips pinned, session-held, active-work and trigger
- * books, orders by last-played then downloaded, and accounts DISTINCT paths
- * (an akniga book's shared file counts once, finding C4).
+ * cancels the book's work under BOTH tags, clears rows and files under the
+ * per-book lock the worker's finalize section shares (M3), removes the whole
+ * downloads directory INCLUDING files orphaned by the C1 bug, clears the
+ * download flags but KEEPS the chapter rows (cached metadata backs Continue
+ * Listening and offline details), and keeps the book row and its bookmark.
+ * Eviction skips pinned, session-held, active-work and trigger books, orders
+ * by last-played then downloaded, and accounts DISTINCT paths (an akniga
+ * book's shared file counts once, finding C4).
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -55,6 +58,7 @@ class DownloadRepositoryImplTest {
     @Inject
     lateinit var database: ReadAloudDatabase
 
+    private lateinit var server: MockWebServer
     private lateinit var repository: DownloadRepositoryImpl
     private lateinit var sessionHolder: PlaybackSessionHolder
 
@@ -63,26 +67,39 @@ class DownloadRepositoryImplTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
+    /** Book directories THIS class creates (minor 5). */
+    private val ownBookIds = listOf(
+        "db1", "pinned", "oldest", "held", "other", "active", "trigger",
+        "huge", "played-new", "played-old", "never-played", "single",
+    )
+
+    private fun cleanOwnBookDirs() {
+        ownBookIds.forEach { id -> File(context.filesDir, "downloads/${source.name}/$id").deleteRecursively() }
+        File(context.filesDir, "downloads/AKNINGA/akniga").deleteRecursively()
+    }
+
     @Before
     fun setUp() {
         hiltRule.inject()
         FakeHolder.reset()
+        server = MockWebServer()
+        server.start()
         sessionHolder = PlaybackSessionHolder()
         repository = DownloadRepositoryImpl(
             database.chapterDao(),
             database.bookDao(),
             FakeHolder.settingsRepository,
             sessionHolder,
+            DownloadLocks(),
             context,
         )
-        // Each test starts with an empty downloads directory (isolation from
-        // other test classes in the same process).
-        File(context.filesDir, "downloads").deleteRecursively()
+        cleanOwnBookDirs()
     }
 
     @After
     fun tearDown() {
-        File(context.filesDir, "downloads").deleteRecursively()
+        server.shutdown()
+        cleanOwnBookDirs()
     }
 
     private fun bookDir(sourceName: String = source.name, bookIdValue: String = bookId): File =
@@ -171,12 +188,18 @@ class DownloadRepositoryImplTest {
 
         repository.deleteDownload(bookId, source)
 
-        val infos = workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get()
-        assertTrue("work exists under the book tag", infos.isNotEmpty())
-        assertTrue(
-            "every work item under the tag is finished: ${infos.map { it.state }}",
-            infos.all { it.state.isFinished },
-        )
+        // Cancel + prune (minor 3) remove the work records entirely; whatever
+        // remains under the tag must be finished either way.
+        listOf(
+            ChapterDownloadWorker.workTag(bookId, source.name),
+            ChapterDownloadWorker.bookTag(bookId),
+        ).forEach { tag ->
+            val infos = workManager.getWorkInfosByTag(tag).get()
+            assertTrue(
+                "no active work survives the delete under $tag: ${infos.map { it.state }}",
+                infos.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
+            )
+        }
         assertFalse(bookDir().exists())
         val row = database.chapterDao().getChapter("c2")!!
         assertTrue(!row.isDownloaded)
@@ -187,7 +210,8 @@ class DownloadRepositoryImplTest {
     fun deleteDownloadCancelsWorkUnderBothTags() = runBlocking {
         seedBookAndChapters()
         // The F4.3 per-book tag (source included) carries the chain work; the
-        // legacy `book:<id>` tag carries the pre-F4 items. Cancel hits both.
+        // legacy `book:<id>` tag carries the pre-F4 items. Cancel hits both;
+        // the prune (minor 3) removes the finished records.
         val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -216,12 +240,155 @@ class DownloadRepositoryImplTest {
         (listOf(ChapterDownloadWorker.workTag(bookId, source.name)) +
             listOf(ChapterDownloadWorker.bookTag(bookId))).forEach { tag ->
             val infos = workManager.getWorkInfosByTag(tag).get()
-            assertTrue("work exists under $tag", infos.isNotEmpty())
             assertTrue(
-                "cancel reached $tag: ${infos.map { it.state }}",
-                infos.all { it.state.isFinished },
+                "no active work survives the cancel under $tag: ${infos.map { it.state }}",
+                infos.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
             )
         }
+    }
+
+    // --- M3: the delete vs. mid-write worker race ---
+
+    /** Polls until the work [id] reports RUNNING. */
+    private fun awaitRunning(id: java.util.UUID) {
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val info = workManager.getWorkInfoById(id).get()
+            if (info != null && info.state == WorkInfo.State.RUNNING) return
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("work $id never started; last ${info?.state}")
+            }
+            Thread.sleep(20)
+        }
+    }
+
+    /** Polls until no worker is RUNNING (a stopped worker may still be writing). */
+    private fun awaitNoRunningWork() {
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val running = workManager.getWorkInfos(
+                androidx.work.WorkQuery.Builder.fromStates(listOf(WorkInfo.State.RUNNING)).build(),
+            ).get()
+            if (running.isEmpty()) return
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("a worker is still RUNNING: ${running.map { it.id }}")
+            }
+            Thread.sleep(20)
+        }
+    }
+
+    @Test
+    fun deleteWhileAUnitIsStreamingLeavesNothingBehind() = runBlocking {
+        seedBookAndChapters()
+        // The doomed unit streams from MockWebServer (the seeded rows carry
+        // fake URLs, so point c2 at the server): the delete lands while the
+        // worker is mid-body. The per-book lock (M3) plus the
+        // cancel-before-lock order must leave NO row marked and NO file
+        // behind.
+        database.chapterDao().updateAudioUrl(
+            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                // 16 KB throttled to 512 bytes per 100 ms: the delete lands
+                // well inside the streaming.
+                .setBody(String(CharArray(16 * 1024) { 'a' }))
+                .throttleBody(512, 100, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+        val workManager = WorkManager.getInstance(context)
+        val streaming = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
+            )
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
+            ExistingWorkPolicy.KEEP,
+            streaming,
+        )
+        WorkManagerTestInitHelper.getTestDriver(context)?.setAllConstraintsMet(streaming.id)
+        awaitRunning(streaming.id)
+
+        repository.deleteDownload(bookId, source)
+
+        // Let the stopped worker reach (and decline) its finalize section.
+        awaitNoRunningWork()
+
+        val rows = database.chapterDao().getChapters(bookId, source.name)
+        assertTrue(
+            "no row was marked back after the delete: ${rows.filter { it.isDownloaded }}",
+            rows.none { it.isDownloaded },
+        )
+        assertFalse("no file was recreated after the delete", bookDir().exists())
+    }
+
+    // --- minor 3: cancel removes the failed row's Retry/Cancel offer ---
+
+    @Test
+    fun cancelBookPrunesTheFailedChainFromTheVisibleState() = runBlocking {
+        seedBookAndChapters()
+        // A unit that fails deterministically (the server 404s it), observed
+        // through the F4.3 work state... the seeded rows carry fake URLs, so
+        // point c2 at the server first.
+        database.chapterDao().updateAudioUrl(
+            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+        )
+        server.enqueue(MockResponse().setResponseCode(404))
+        val workManager = WorkManager.getInstance(context)
+        val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
+            ExistingWorkPolicy.KEEP,
+            doomed,
+        )
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val info = workManager.getWorkInfoById(doomed.id).get()
+            if (info != null && info.state == WorkInfo.State.FAILED) break
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the unit never failed; last ${info?.state}")
+            }
+            Thread.sleep(20)
+        }
+        val failedBefore = repository.observeActiveDownloadWork().first()
+        assertTrue(
+            "the failure is visible before the cancel",
+            failedBefore.any { it.bookId == bookId && it.failed },
+        )
+
+        repository.cancelBook(bookId, source)
+
+        val after = repository.observeActiveDownloadWork().first()
+        assertTrue(
+            "the cancelled failure is pruned: $after",
+            after.none { it.bookId == bookId },
+        )
     }
 
     // --- F4.5 eviction ---

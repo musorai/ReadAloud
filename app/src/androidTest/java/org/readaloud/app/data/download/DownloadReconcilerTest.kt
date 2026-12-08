@@ -16,6 +16,8 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -71,15 +73,17 @@ class DownloadReconcilerTest {
         FakeHolder.reset()
         server = MockWebServer()
         server.start()
-        // Each test starts with an empty downloads directory (isolation from
-        // other test classes in the same process).
-        File(context.filesDir, "downloads").deleteRecursively()
+        // Each test starts with THIS class's own book directories empty
+        // (minor 5: no global wipe - other classes' directories stay).
+        File(context.filesDir, "downloads/${source.name}/$bookId").deleteRecursively()
+        File(context.filesDir, "downloads/ABS_SERVER/absbook").deleteRecursively()
     }
 
     @After
     fun tearDown() {
         server.shutdown()
-        File(context.filesDir, "downloads").deleteRecursively()
+        File(context.filesDir, "downloads/${source.name}/$bookId").deleteRecursively()
+        File(context.filesDir, "downloads/ABS_SERVER/absbook").deleteRecursively()
     }
 
     private fun bookDir(sourceName: String = source.name, bookIdValue: String = bookId): File =
@@ -184,6 +188,106 @@ class DownloadReconcilerTest {
             assertEquals(file.absolutePath, row.localPath)
         }
         assertTrue("the file stays", file.exists())
+    }
+
+    // --- M2: cached details are NOT a fresh resolution ---
+
+    @Test
+    fun cachedDetailsNeverVerifyNeverDelete() {
+        seedBook()
+        seedChapters(chapterRow("c1", 1, "https://stored.example/c1.mp3"))
+        val file = File(bookDir(), "c1.mp3")
+        file.parentFile!!.mkdirs()
+        // The file's size differs from what the server would serve: if the
+        // reconciler mistook the router's cached details for a fresh
+        // resolution, a mismatch would DELETE a good file (breaks D2).
+        file.writeBytes(ByteArray(99) { 1 })
+        FakeHolder.bookRepository.detailsToReturn = detailsFor(
+            freshChapter("c1", 1, "https://stored.example/c1.mp3"),
+        ).copy(fromCache = true)
+
+        val info = runReconcilerFirstAttempt()
+        assertEquals("the run is retried for a later verification", WorkInfo.State.ENQUEUED, info.state)
+        assertEquals(1, info.runAttemptCount)
+
+        assertTrue("cached details cannot verify: the file is kept (A14)", file.exists())
+        runBlocking {
+            assertTrue(
+                "no re-link on cached details",
+                !database.chapterDao().getChapter("c1")!!.isDownloaded,
+            )
+        }
+        assertNull(
+            "no server request was made against a cached URL",
+            server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS),
+        )
+    }
+
+    // --- minor 1: the snapshot follows the re-links ---
+
+    @Test
+    fun legacyCopiesAreReLinkedOnceAndTheDuplicatesGo() {
+        seedBook()
+        val freshUrl = server.url("/audio/fresh.mp3").toString()
+        // C1-era leftovers: TWO rows share one audio URL and each downloaded
+        // its own full copy of the same file.
+        seedChapters(
+            chapterRow("c1", 1, "https://stored.example/c1.mp3"),
+            chapterRow("c2", 2, "https://stored.example/c1.mp3"),
+        )
+        val first = File(bookDir(), "c1.mp3")
+        val second = File(bookDir(), "c2.mp3")
+        first.parentFile!!.mkdirs()
+        first.writeBytes(ByteArray(10) { 1 })
+        second.writeBytes(ByteArray(10) { 1 })
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .setHeader("Content-Range", "bytes 0-0/10"),
+        )
+        FakeHolder.bookRepository.detailsToReturn = detailsFor(freshChapter("c1", 1, freshUrl))
+
+        val info = runReconcilerFirstAttempt()
+        assertEquals(WorkInfo.State.SUCCEEDED, info.state)
+
+        runBlocking {
+            listOf("c1", "c2").forEach { id ->
+                val row = database.chapterDao().getChapter(id)!!
+                assertTrue("$id is re-linked", row.isDownloaded)
+                assertEquals("both rows share the first verified file", first.absolutePath, row.localPath)
+            }
+        }
+        assertTrue("the verified file stays", first.exists())
+        assertFalse(
+            "the second copy is an unreferenced duplicate once the snapshot followed the re-link",
+            second.exists(),
+        )
+        assertNotNull("exactly one verification happened", server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS))
+        assertNull("no second verification: the duplicate needed none", server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    // --- minor 4: a stale unflagged row's file is a no-row file ---
+
+    @Test
+    fun aFileOfAStaleUnflaggedRowIsDeletedNotKeptForever() {
+        seedBook()
+        // The listing renamed the chapter AND changed its title: the stale
+        // row old1 matches nothing (no re-attach) and stays unflagged - the
+        // file can never be owned again.
+        seedChapters(
+            chapterRow("new1", 1, "https://stored.example/new1.mp3", title = "Renamed Chapter"),
+            chapterRow("old1", 1, "https://stored.example/old1.mp3", title = "Chapter One", stale = true),
+        )
+        markStale(listOf("old1"))
+        val file = File(bookDir(), "old1.mp3")
+        file.parentFile!!.mkdirs()
+        file.writeBytes(ByteArray(12) { 1 })
+
+        val info = runReconcilerFirstAttempt()
+        assertEquals(WorkInfo.State.SUCCEEDED, info.state)
+
+        assertFalse("a file nothing can ever reference goes", file.exists())
+        assertEquals(12L, reporter.freedBytes.value)
     }
 
     @Test

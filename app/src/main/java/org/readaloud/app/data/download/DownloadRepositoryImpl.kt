@@ -8,8 +8,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -55,6 +56,7 @@ class DownloadRepositoryImpl @Inject constructor(
     private val bookDao: BookDao,
     private val settingsRepository: SettingsRepository,
     private val playbackSessionHolder: PlaybackSessionHolder,
+    private val downloadLocks: DownloadLocks,
     @ApplicationContext private val context: Context,
 ) : DownloadRepository {
 
@@ -158,6 +160,7 @@ class DownloadRepositoryImpl @Inject constructor(
                     .takeIf { it >= 0 },
                 failed = false,
                 failedUnitKey = null,
+                failedChain = false,
             )
             queued != null -> DownloadWorkUi(
                 bookId = key.bookId,
@@ -166,6 +169,7 @@ class DownloadRepositoryImpl @Inject constructor(
                 progressPercent = null,
                 failed = false,
                 failedUnitKey = null,
+                failedChain = false,
             )
             failed != null -> DownloadWorkUi(
                 bookId = key.bookId,
@@ -174,13 +178,15 @@ class DownloadRepositoryImpl @Inject constructor(
                 progressPercent = null,
                 failed = true,
                 failedUnitKey = failed.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY),
+                failedChain = failed.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, false),
             )
             else -> null
         }
     }
 
-    /** F4.3 Retry: re-enqueue the failed unit and continue the chain from it. */
-    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String) {
+    /** F4.3 Retry: re-enqueue the failed unit with the shape the failure carried
+     *  (minor 2): a single-chapter failure stays single, a book chain continues. */
+    override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
         val rows = chapterDao.getVisibleChapters(bookId, source.name)
         val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }
             ?: return
@@ -189,7 +195,7 @@ class DownloadRepositoryImpl @Inject constructor(
             bookId,
             source.name,
             unit.key,
-            chain = true,
+            chain = chain,
             replace = true,
         )
     }
@@ -199,14 +205,21 @@ class DownloadRepositoryImpl @Inject constructor(
         // `book:<id>` tag the pre-F4 chain used (F4.3/F4.4).
         catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.workTag(bookId, source.name)).await() }
         catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId)).await() }
+        // A FAILED unique work stays queryable forever; without the prune the
+        // failed row would keep offering Retry/Cancel after the user cancelled
+        // or deleted (minor 3). Finished work carries no state the app reads
+        // back (the reconciler reports through the in-memory reporter).
+        catching { workManager.pruneWork().await() }
     }
 
     /**
-     * F4.4 (finding H15): cancel, then wait on the SPECIFIC work ids of both
-     * tags (bounded) - WorkManager marks a worker CANCELLED before stopping
-     * it, so a tag-level RUNNING check cannot see one that is mid-write; the
-     * worker's own `isStopped` guards cover that window. Files go only after
-     * no row references them.
+     * F4.4 (finding H15): cancel, then clear the rows and remove the files
+     * under the per-book [DownloadLocks] lock (M3). Cancelling sets isStopped
+     * for a RUNNING worker BEFORE the lock is taken, and the worker's finalize
+     * section (isStopped check, rename, one-transaction row marking) holds the
+     * same lock - so a worker that was mid-write can never mark rows back
+     * after this cleared them. A tag-level wait cannot provide that: WorkManager
+     * marks a cancelled worker CANCELLED (a finished state) before stopping it.
      */
     override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
         val chapters = chapterDao.getChapters(bookId, source.name)
@@ -216,53 +229,22 @@ class DownloadRepositoryImpl @Inject constructor(
             .mapNotNull { it.localPath }
             .distinct()
         cancelBook(bookId, source)
-        awaitBookWorkFinished(bookId, source.name)
-
-        // The rows survive with their download state cleared: the cached
-        // chapter metadata backs Continue Listening progress and offline
-        // detail views. Only the flags and files are gone.
-        chapterDao.clearDownloadState(bookId, source.name)
-
-        // After clearDownloadState no row references any path. The whole book
-        // directory goes: this also clears files orphaned by the C1 bug (rows
-        // gone, files left), which the reconciler otherwise re-verifies.
-        catching {
-            File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
-                .deleteRecursively()
-        }
-        paths.forEach { path -> catching { File(path).delete() } }
-        // Book row intentionally kept so bookmarks survive download deletion
-    }
-
-    /**
-     * Waits (bounded) until no work under either tag is ENQUEUED or RUNNING:
-     * the SPECIFIC work ids are polled to a terminal state, re-polling for
-     * chain members a running worker enqueued meanwhile. WorkManager marks a
-     * cancelled worker CANCELLED (a finished state) before stopping it, so the
-     * tag-level states alone cannot see one that is mid-write - that blind
-     * spot is covered by the worker's own isStopped guards (F4.4).
-     */
-    private suspend fun awaitBookWorkFinished(bookId: String, source: String) {
-        val deadline = android.os.SystemClock.elapsedRealtime() + RUNNING_WAIT_MS
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            val unfinished = catching {
-                (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source)).get() +
-                    workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
-                    .filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
-                    .map { it.id }
-            }.getOrDefault(emptyList())
-            if (unfinished.isEmpty()) return
-            unfinished.forEach { id ->
-                // Bounded wait per id: ENQUEUED work ends at once (cancel
-                // flips it to CANCELLED); a RUNNING worker reaches its next
-                // isStopped check and reports a terminal state.
-                while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                    val info = catching { workManager.getWorkInfoById(id).get() }.getOrNull()
-                    if (info == null || info.state.isFinished) break
-                    delay(20)
-                }
+        downloadLocks.forBook(bookId, source.name).withLock {
+            // The rows survive with their download state cleared: the cached
+            // chapter metadata backs Continue Listening progress and offline
+            // detail views. Only the flags and files are gone.
+            chapterDao.clearDownloadState(bookId, source.name)
+            // After clearDownloadState no row references any path. The whole
+            // book directory goes: this also clears files orphaned by the C1
+            // bug (rows gone, files left), which the reconciler otherwise
+            // re-verifies.
+            catching {
+                File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
+                    .deleteRecursively()
             }
+            paths.forEach { path -> catching { File(path).delete() } }
         }
+        // Book row intentionally kept so bookmarks survive download deletion
     }
 
     override suspend fun setPinned(bookId: String, source: BookSource, pinned: Boolean) {
@@ -320,11 +302,15 @@ class DownloadRepositoryImpl @Inject constructor(
                     if (hasActiveWork(candidate.bookId, candidate.source)) return@forEach
 
                     // Eviction is an automatic deleteDownload (F1.6 semantics):
-                    // the flags go, the rows stay, the book's files go.
-                    chapterDao.clearDownloadState(candidate.bookId, candidate.source)
-                    catching {
-                        File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
-                            .deleteRecursively()
+                    // the flags go, the rows stay, the book's files go - under
+                    // the per-book lock, paired with the worker's finalize
+                    // section (M3), so a mid-write worker cannot mark back.
+                    downloadLocks.forBook(candidate.bookId, candidate.source).withLock {
+                        chapterDao.clearDownloadState(candidate.bookId, candidate.source)
+                        catching {
+                            File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
+                                .deleteRecursively()
+                        }
                     }
                     total -= candidate.sizeBytes
                 }
@@ -357,9 +343,4 @@ class DownloadRepositoryImpl @Inject constructor(
 
     private fun fileLength(path: String): Long =
         catching { File(path).length() }.getOrDefault(0L)
-
-    private companion object {
-        /** Bounded wait for cancelled-but-running workers to notice their stop. */
-        const val RUNNING_WAIT_MS = 5_000L
-    }
 }

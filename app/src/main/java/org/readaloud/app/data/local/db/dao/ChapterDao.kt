@@ -190,6 +190,24 @@ interface ChapterDao {
     @Query("SELECT * FROM chapters WHERE is_downloaded = 1")
     suspend fun getDownloadedRows(): List<ChapterEntity>
 
+    /**
+     * Marks the whole unit downloaded in ONE transaction (F4.1/F4.4): all rows
+     * of a unit share local_path, and a delete racing the worker must never
+     * observe a half-marked unit. Runs under the per-book [DownloadLocks] lock
+     * together with the worker's isStopped check and the rename.
+     */
+    @Transaction
+    suspend fun markUnitDownloaded(ids: List<String>, localPath: String, timestamp: Long) {
+        ids.forEach { id ->
+            updateDownloadStatus(
+                chapterId = id,
+                downloaded = true,
+                localPath = localPath,
+                timestamp = timestamp,
+            )
+        }
+    }
+
     @Query(
         """
         UPDATE chapters
