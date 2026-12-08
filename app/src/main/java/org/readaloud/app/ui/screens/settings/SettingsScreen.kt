@@ -540,9 +540,14 @@ private fun UpdateNotificationsSection(
                         ) {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        // Granted (or pre-13): any earlier hint is stale.
+                        // Granted (or the request answered): any earlier hint
+                        // is stale.
                         NotificationPermissionAction.NONE -> permissionDenied = false
-                        NotificationPermissionAction.OFFER_SETTINGS -> Unit
+                        // Android 10-12 with notifications blocked in system
+                        // settings: there is nothing to request, so the hint
+                        // shows right here - matching what the next ON_RESUME
+                        // re-check would say.
+                        NotificationPermissionAction.OFFER_SETTINGS -> permissionDenied = true
                     }
                 } else {
                     permissionDenied = false

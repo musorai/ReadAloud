@@ -103,15 +103,19 @@ object FakeRepositoryModule {
 
     /**
      * The digest scheduler's scope is the test graph's own (see
-     * [FakeHolder.digestSchedulerScope]): [FakeHolder.reset] cancelled and
-     * joined the previous one before this component was created, so every
-     * test starts with an empty scheduler scope.
+     * [FakeHolder.digestSchedulerScopeView]): the binding is ONE pinned view
+     * whose context resolves [FakeHolder.digestSchedulerScope]'s CURRENT
+     * value at every launch, so a scheduler created under this component
+     * (Hilt builds one per test method, and `hiltRule.inject()` in a
+     * `@Before` can precede that test's [FakeHolder.reset]) keeps working
+     * after [FakeHolder.reset] swaps in the fresh scope - and every test
+     * still starts with an empty scheduler scope.
      */
     @Provides
     @Singleton
     @org.readaloud.app.di.DigestSchedulerScope
     fun provideDigestSchedulerScope(): kotlinx.coroutines.CoroutineScope =
-        FakeHolder.digestSchedulerScope
+        FakeHolder.digestSchedulerScopeView
 
     @Provides
     @Singleton
@@ -260,6 +264,23 @@ object FakeHolder {
             kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
         )
         private set
+
+    /**
+     * What the test graph INJECTS under the digest-scheduler-scope qualifier
+     * ([org.readaloud.app.di.DigestSchedulerScope]): one stable scope view
+     * whose context resolves [digestSchedulerScope]'s CURRENT value at every
+     * launch. A scheduler (or any other consumer) created under an earlier
+     * test's component - `hiltRule.inject()` can precede that test's
+     * [reset] - therefore keeps launching onto the live scope after [reset]
+     * swaps it, instead of holding the cancelled one. (The swap itself stays
+     * visible to code that reads [digestSchedulerScope] directly, like
+     * [reset] and the scheduler tests.)
+     */
+    val digestSchedulerScopeView: kotlinx.coroutines.CoroutineScope =
+        object : kotlinx.coroutines.CoroutineScope {
+            override val coroutineContext: kotlin.coroutines.CoroutineContext
+                get() = digestSchedulerScope.coroutineContext
+        }
 
     /**
      * The ONE settings DataStore of the test graph, in memory; [reset] restores

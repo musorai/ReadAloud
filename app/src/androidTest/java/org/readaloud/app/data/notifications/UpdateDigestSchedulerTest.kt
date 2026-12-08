@@ -49,7 +49,27 @@ class UpdateDigestSchedulerTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * Review follow-up (a): the fakes reset BEFORE the WorkManager rule
+     * installs its fresh instance. Rules run their statements outermost
+     * first (lowest order first), and `@Before` runs inside them all - so a
+     * plain `@Before` reset ran AFTER the install and left a millisecond
+     * window in which a reschedule coroutine left over from an earlier class
+     * could land in this test's fresh WorkManager. This rule cancels and
+     * joins that scope first; nothing stale can survive into the install.
+     */
     @get:Rule(order = 1)
+    val resetBeforeWorkManager: org.junit.rules.TestRule =
+        org.junit.rules.TestRule { base, _ ->
+            object : org.junit.runners.model.Statement() {
+                override fun evaluate() {
+                    FakeHolder.reset()
+                    base.evaluate()
+                }
+            }
+        }
+
+    @get:Rule(order = 2)
     val workManagerRule = WorkManagerTestRule()
 
     @Inject
@@ -63,7 +83,6 @@ class UpdateDigestSchedulerTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        FakeHolder.reset()
         workManager = WorkManager.getInstance(context)
     }
 

@@ -5,8 +5,9 @@ import org.junit.Test
 
 /**
  * Merged series listings (Knigavuhe provider design 4, K3): verified
- * workKey dedupe, label interleave when both sides carry labels, provider
- * sections otherwise, and never an invented order.
+ * workKey dedupe; a side with ANY label sorts by it (unlabelled entries
+ * last), sides interleave only when both carry labels; provider sections
+ * otherwise; never an invented order.
  */
 class SeriesMergeTest {
 
@@ -121,5 +122,44 @@ class SeriesMergeTest {
         )
         val merged = SeriesMerge.merge(own, emptyList())
         assertEquals(listOf("a1", "a2", "a3"), merged.map { it.id })
+    }
+
+    /**
+     * The section rule is "ANY label sorts the side" (the code and this
+     * suite's wording agree): a PARTLY labelled section sorts its labelled
+     * entries by label and sends the unlabelled ones to the end, in their
+     * original order.
+     */
+    @Test
+    fun partlyLabelledSectionSortsLabelledFirstUnlabelledLast() {
+        val own = listOf(
+            book("a-x", BookSource.KNIGAVUHE),
+            book("a2", BookSource.KNIGAVUHE, "2."),
+            book("a-y", BookSource.KNIGAVUHE),
+            book("a1", BookSource.KNIGAVUHE, "1."),
+        )
+        val merged = SeriesMerge.merge(own, emptyList())
+        assertEquals(listOf("a1", "a2", "a-x", "a-y"), merged.map { it.id })
+    }
+
+    /**
+     * An out-of-order labelled own side next to an UNLABELLED partner side:
+     * the own section is put in label order, the partner keeps its own order
+     * behind it, and the sides never interleave (one side cannot
+     * participate).
+     */
+    @Test
+    fun labelledSideOutOfOrderNextToUnlabelledSideGroupsByProvider() {
+        val own = listOf(
+            book("a3", BookSource.KNIGAVUHE, "3."),
+            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a2", BookSource.KNIGAVUHE, "2."),
+        )
+        val partner = listOf(
+            book("b2", BookSource.AKNINGA),
+            book("b1", BookSource.AKNINGA),
+        )
+        val merged = SeriesMerge.merge(own, partner)
+        assertEquals(listOf("a1", "a2", "a3", "b2", "b1"), merged.map { it.id })
     }
 }

@@ -779,6 +779,45 @@ class SearchViewModelTest {
         assertFalse(viewModel.uiState.value.showPrivateScopeConfirm)
     }
 
+    /**
+     * Switching back to AVAILABLE while the expansion is still in flight
+     * cancels expansionJob (the one-action return, design 5.4): the parked
+     * run ends cancelled, nothing lands, and the loading flag clears. Pre-fix
+     * the branch left the expansion running under a mode the user had
+     * already left.
+     */
+    @Test
+    fun availableModeSelectionCancelsTheInFlightExpansion() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles
+
+        // The page-0 run for the query lands; its expansion parks on a
+        // closed gate, in flight.
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("b1"))))
+        viewModel.onQueryChanged("q1")
+        testScheduler.advanceUntilIdle()
+        expandedDiscoveryRepository.works = listOf(work("OL1"))
+        expandedDiscoveryRepository.gate = MutableStateFlow(false)
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.EXPANDED, viewModel.uiState.value.discoveryMode)
+        assertEquals(1, expandedDiscoveryRepository.calls.size)
+        assertTrue(viewModel.uiState.value.expandedLoading)
+
+        // Back to AVAILABLE: the in-flight expansion is cancelled at once.
+        viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoveryMode.AVAILABLE, viewModel.uiState.value.discoveryMode)
+        assertFalse("expandedLoading reset after cancellation", viewModel.uiState.value.expandedLoading)
+        assertTrue(viewModel.uiState.value.expandedWorks.isEmpty())
+        assertFalse(viewModel.uiState.value.expandedFailed)
+        assertEquals(
+            "the parked run ended cancelled, not completed",
+            1,
+            expandedDiscoveryRepository.cancelledCalls.size,
+        )
+    }
+
     // --- F7.11: stale results dropped; the browse sort across pages ---
 
     /**
