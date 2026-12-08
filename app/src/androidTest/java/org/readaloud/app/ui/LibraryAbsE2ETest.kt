@@ -16,6 +16,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.CopyStatus
 import org.readaloud.app.domain.model.ServerCopy
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.WorkManagerTestRule
 import org.readaloud.app.testing.fakeBooks
 import org.readaloud.app.ui.screens.library.LibraryTags
 
@@ -31,18 +32,22 @@ class LibraryAbsE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * F0.3 isolation: the WorkManager comes from the shared test rule, which
+     * tears it down again after every test. The previous on-demand manual
+     * initialization here left the instance installed for the whole process,
+     * and [org.readaloud.app.testing.WorkManagerTestRuleIsolationTest] then
+     * failed whenever it ran after this class.
+     */
     @get:Rule(order = 1)
+    val workManagerRule = WorkManagerTestRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before
     fun setup() {
         FakeHolder.reset()
-        runCatching {
-            androidx.work.WorkManager.initialize(
-                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
-                androidx.work.Configuration.Builder().build(),
-            )
-        }
     }
 
     @Test
