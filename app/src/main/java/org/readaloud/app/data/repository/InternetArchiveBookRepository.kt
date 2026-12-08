@@ -13,6 +13,7 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.BookCache
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveApi
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveQuery
 import org.readaloud.app.data.remote.internetarchive.toBook
@@ -25,8 +26,10 @@ import org.readaloud.app.domain.model.EligibilityManifest
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.data.remote.internetarchive.dto.IADoc
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.util.catching
 
 class InternetArchiveBookNotfoundException(bookId: String) : Exception("Internet Archive item not found: $bookId")
 
@@ -42,16 +45,34 @@ class InternetArchiveBookNotfoundException(bookId: String) : Exception("Internet
  * permission.
  */
 @Singleton
-class InternetArchiveBookRepository @Inject constructor(
+class InternetArchiveBookRepository internal constructor(
     private val api: InternetArchiveApi,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     private val bookCache: BookCache,
-    private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor,
+    private val networkMonitor: NetworkMonitor,
     private val settingsRepository: SettingsRepository,
-    @ApplicationContext private val context: Context,
     private val json: Json,
+    /** Null in production: the manifest comes from the context's assets. */
+    private val context: Context?,
+    /** JVM-test seam: the manifest JSON itself (the asset's exact content). */
+    private val manifestText: String?,
 ) : BookRepository {
+
+    @Inject
+    constructor(
+        api: InternetArchiveApi,
+        bookDao: BookDao,
+        chapterDao: ChapterDao,
+        bookCache: BookCache,
+        networkMonitor: NetworkMonitor,
+        settingsRepository: SettingsRepository,
+        json: Json,
+        @ApplicationContext context: Context,
+    ) : this(
+        api, bookDao, chapterDao, bookCache, networkMonitor, settingsRepository, json,
+        context, null,
+    )
 
     private val manifest: EligibilityManifest by lazy { loadManifest() }
 
@@ -62,18 +83,33 @@ class InternetArchiveBookRepository @Inject constructor(
     /** (term|language) -> tagged hit count for the audiobooks-first merge. */
     private var taggedCountCache: Pair<String, Int>? = null
 
-    private fun loadManifest(): EligibilityManifest = org.readaloud.app.util.catching {
-        context.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
-            json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
+    private fun loadManifest(): EligibilityManifest {
+        if (manifestText != null) {
+            return json.decodeFromString(EligibilityManifest.serializer(), manifestText)
         }
-    }.getOrDefault(EligibilityManifest())
+        return catching {
+            context!!.assets.open(MANIFEST_ASSET).bufferedReader().use { stream ->
+                json.decodeFromString(EligibilityManifest.serializer(), stream.readText())
+            }
+        }.getOrDefault(EligibilityManifest())
+    }
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.INTERNET_ARCHIVE) {
             "InternetArchiveBookRepository cannot search " + query.source
         }
         val collections = approvedCollections
-        if (collections.isEmpty() || !networkMonitor.isCurrentlyOnline()) return emptyList()
+        if (!networkMonitor.isCurrentlyOnline()) {
+            // Review remediation F5.0: no cached search pages exist for this
+            // source, so offline means an offline ERROR, never an empty page.
+            throw org.readaloud.app.domain.model.OfflineException()
+        }
+        if (collections.isEmpty()) {
+            // Documented rights stance: an empty manifest approves nothing,
+            // and unknown rights never imply permission - this is a REAL
+            // empty page, not a failure.
+            return SourcePage(books = emptyList())
+        }
         // Language facet: the query override wins over the stored preference
         // (null override = settings default; empty override = all languages).
         val langOverride = query.languageOverride
@@ -82,19 +118,23 @@ class InternetArchiveBookRepository @Inject constructor(
         val term = query.query.trim().ifEmpty { null }
         val baseSort = if (query.query.isBlank()) listOf("publicdate desc") else emptyList()
         return when (query.audioType) {
-            IaAudioType.ALL ->
-                fetchDocs(
+            IaAudioType.ALL -> {
+                val (docs, numFound) = fetchDocsResult(
                     InternetArchiveQuery.build(collections, term, langClause),
                     query.page, query.pageSize, baseSort,
-                ).map { it.toBook() }
+                )
+                pageFrom(docs, numFound, query)
+            }
 
-            IaAudioType.PODCASTS ->
-                fetchDocs(
+            IaAudioType.PODCASTS -> {
+                val (docs, numFound) = fetchDocsResult(
                     InternetArchiveQuery.buildWithExtras(
                         collections, term, langClause, listOf(InternetArchiveQuery.podcastClause()),
                     ),
                     query.page, query.pageSize, baseSort,
-                ).map { it.toBook() }
+                )
+                pageFrom(docs, numFound, query)
+            }
 
             // Tagged audiobooks first, untagged audio after (owner decision
             // 2026-12-06): the tagged/rest split is an exact set difference,
@@ -104,20 +144,31 @@ class InternetArchiveBookRepository @Inject constructor(
         }
     }
 
-    /** One page fetch; IA advancedsearch is 1-based. */
-    private suspend fun fetchDocs(
+    /** [SourcePage] from one fetched window: fullPage when the index holds more. */
+    private fun pageFrom(docs: List<IADoc>, numFound: Int, query: SearchQuery): SourcePage {
+        val books = docs.map { it.toBook() }
+        val fullPage = numFound > query.page * query.pageSize + docs.size
+        return SourcePage(
+            books = books,
+            fullPage = fullPage,
+            nextCursor = if (fullPage) (query.page + 1).toString() else null,
+        )
+    }
+
+    /** One page fetch with the index total; IA advancedsearch is 1-based. */
+    private suspend fun fetchDocsResult(
         q: String,
         page: Int,
         rows: Int,
         sort: List<String>,
-    ): List<IADoc> =
+    ): Pair<List<IADoc>, Int> =
         api.advancedSearch(
             query = q,
             fields = SEARCH_FIELDS,
             rows = rows,
             page = page + 1,
             sort = sort,
-        ).response.docs
+        ).response.let { it.docs to it.numFound }
 
     /**
      * Merged "audiobooks first" pagination. The concatenated list is
@@ -125,7 +176,8 @@ class InternetArchiveBookRepository @Inject constructor(
      * served by at most two fetches: the aligned tagged page (trimmed at T)
      * and the rest page at its own constant misalignment (trimmed at the
      * front). T is fetched once per term+language and cached; a failed count
-     * degrades to rest-only rather than duplicating tagged items.
+     * degrades to rest-only rather than duplicating tagged items. fullPage is
+     * the merged index's fullness (review remediation F5.0).
      */
     private suspend fun searchAudiobooksFirst(
         collections: List<String>,
@@ -133,11 +185,14 @@ class InternetArchiveBookRepository @Inject constructor(
         langClause: String?,
         page: Int,
         pageSize: Int,
-    ): List<Book> {
+    ): SourcePage {
         val offset = page * pageSize
         val cacheKey = term.orEmpty() + "|" + langClause
         val taggedClause = listOf(InternetArchiveQuery.audiobookTaggedClause())
-        val taggedTotal = org.readaloud.app.util.catching {
+        // F5 review fix 18: a failed tagged-count probe no longer silently
+        // drops the page to rest-only - the page reports itself PARTIAL.
+        var taggedCountFailed = false
+        val taggedTotal = catching {
             val cached = taggedCountCache?.takeIf { it.first == cacheKey }?.second
             if (cached != null) {
                 cached
@@ -151,18 +206,21 @@ class InternetArchiveBookRepository @Inject constructor(
                     page = 1,
                 ).response.numFound.also { taggedCountCache = cacheKey to it }
             }
-        }.getOrDefault(0)
+        }.getOrElse {
+            taggedCountFailed = true
+            0
+        }
 
         val taggedTo = minOf(offset + pageSize, taggedTotal)
         val taggedBooks = if (taggedTo > offset) {
-            org.readaloud.app.util.catching {
-                fetchDocs(
-                    InternetArchiveQuery.buildWithExtras(
-                        collections, term, langClause, taggedClause,
-                    ),
-                    page, pageSize, emptyList(),
-                )
-            }.getOrDefault(emptyList())
+            // Failures propagate (review remediation F5.0): a broken fetch is
+            // a failed page, never a silently shorter one.
+            fetchDocsResult(
+                InternetArchiveQuery.buildWithExtras(
+                    collections, term, langClause, taggedClause,
+                ),
+                page, pageSize, emptyList(),
+            ).first
                 .take(taggedTo - offset)
                 .map { it.toBook() }
         } else {
@@ -170,53 +228,117 @@ class InternetArchiveBookRepository @Inject constructor(
         }
 
         val need = pageSize - taggedBooks.size
-        if (need <= 0) return taggedBooks
+        if (need <= 0) {
+            // The tagged index alone overflows this window: full when the
+            // tagged index holds more than the window consumes.
+            val fullPage = taggedTotal > offset + taggedBooks.size
+            return SourcePage(
+                books = taggedBooks,
+                fullPage = fullPage && !taggedCountFailed,
+                partial = taggedCountFailed,
+                nextCursor = if (fullPage && !taggedCountFailed) (page + 1).toString() else null,
+            )
+        }
 
         val restOffset = maxOf(0, offset - taggedTotal)
         val slack = restOffset % pageSize
-        val restBooks = org.readaloud.app.util.catching {
-            fetchDocs(
-                InternetArchiveQuery.buildWithExtras(
-                    collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
-                ),
-                restOffset / pageSize,
-                need + slack,
+        // H29 (F6.1): every fetch uses rows = pageSize. When the requested
+        // slice spans the boundary between two source pages (constant
+        // misalignment of the rest index against the merged window), page k
+        // AND page k+1 are fetched and the window sliced out - never rows
+        // beyond the page size. Failures propagate (F5.0).
+        val restQuery = InternetArchiveQuery.buildWithExtras(
+            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
+        )
+        val (firstDocs, restTotal) = fetchDocsResult(
+            restQuery,
+            restOffset / pageSize,
+            pageSize,
+            emptyList(),
+        )
+        val restDocs = if (slack + need > pageSize && firstDocs.size >= pageSize) {
+            // The window crosses into the next source page (a short page
+            // means the index is exhausted - nothing to fetch).
+            fetchDocsResult(
+                restQuery,
+                restOffset / pageSize + 1,
+                pageSize,
                 emptyList(),
-            )
-        }.getOrDefault(emptyList())
+            ).first
+        } else {
+            emptyList()
+        }
+        val restBooks = (firstDocs + restDocs)
             .drop(slack)
             .take(need)
             .map { it.toBook() }
-        return taggedBooks + restBooks
+        val mergedTotal = taggedTotal + restTotal
+        val fullPage = mergedTotal > offset + taggedBooks.size + restBooks.size
+        return SourcePage(
+            books = taggedBooks + restBooks,
+            fullPage = fullPage && !taggedCountFailed,
+            partial = taggedCountFailed,
+            nextCursor = if (fullPage && !taggedCountFailed) (page + 1).toString() else null,
+        )
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
         require(source == BookSource.INTERNET_ARCHIVE) { "InternetArchiveBookRepository cannot load $source" }
+        // M8: a blank identifier can never resolve to an item - a not-found
+        // error, not a network round-trip with an empty path segment.
+        if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
 
         // No offline fallback here (review remediation plan F2.2, A28): the
-        // router owns the single fallback. Cache and return the persisted rows
-        // (F1.3): user-owned fields, download state and local paths survive.
-        val details = api.metadata(bookId).toBookDetails()
+        // router owns the single fallback (an IOException with nothing cached
+        // propagates as THAT IOException - review round 3, m2; OfflineException
+        // is the router's offline short-circuit). F6's rules stay in the
+        // repository: a metadata 404 is a definite miss and maps to
+        // InternetArchiveBookNotfoundException; every other error propagates.
+        // Cache the successful fetch and return the persisted rows (F1.3):
+        // user-owned fields, download state and local paths survive.
+        val details = api.metadata(bookId).toBookDetails(bookId)
         return bookCache.cache(details.book, details.chapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.INTERNET_ARCHIVE) { "InternetArchiveBookRepository cannot list $source releases" }
+        if (!networkMonitor.isCurrentlyOnline()) {
+            // Review remediation F5.0: offline without a cache is an offline
+            // error, never an empty page.
+            throw org.readaloud.app.domain.model.OfflineException()
+        }
         val collections = approvedCollections
-        if (collections.isEmpty() || !networkMonitor.isCurrentlyOnline()) return emptyList()
+        if (collections.isEmpty()) {
+            // Documented rights stance (empty manifest approves nothing).
+            return SourcePage(books = emptyList())
+        }
+        // Review round 2, major 4 (H30): browse honours the language override
+        // exactly like search - null = stored preference, empty = all.
+        val langs = languageOverride
+            ?: settingsRepository.settings.first().preferredLanguages
         val q = InternetArchiveQuery.build(
             collections,
             null,
-            settingsRepository.settings.first().preferredLanguages,
+            langs,
         )
-        val response = api.advancedSearch(
+        val (docs, numFound) = api.advancedSearch(
             query = q,
             fields = SEARCH_FIELDS,
             rows = PAGE_SIZE,
             page = page + 1,
             sort = listOf("publicdate desc"),
+        ).response.let { it.docs to it.numFound }
+        val books = docs.map { it.toBook() }
+        val fullPage = numFound > page * PAGE_SIZE + books.size
+        return SourcePage(
+            books = books,
+            fullPage = fullPage,
+            nextCursor = if (fullPage) (page + 1).toString() else null,
         )
-        return response.response.docs.map { it.toBook() }
     }
 
     // --- Bookmarks and cache live in the shared Room tables (source-agnostic). ---
@@ -242,6 +364,8 @@ class InternetArchiveBookRepository @Inject constructor(
     private companion object {
         const val MANIFEST_ASSET = "eligibility-manifest.json"
         const val PAGE_SIZE = 20
-        val SEARCH_FIELDS = listOf("identifier", "title", "creator", "language", "year")
+        // publicdate drives Book.addedAt (F6.7) and F8.4's updates scanning:
+        // without it advancedsearch never returns the field.
+        val SEARCH_FIELDS = listOf("identifier", "title", "creator", "language", "year", "publicdate")
     }
 }

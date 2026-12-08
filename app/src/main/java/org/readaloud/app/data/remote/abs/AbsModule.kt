@@ -20,15 +20,21 @@ object AbsModule {
     @Provides
     @Singleton
     @AbsQualified
-    fun provideAbsOkHttp(tokenHolder: AbsTokenHolder, hostHolder: AbsHostHolder): OkHttpClient =
-        OkHttpClient.Builder()
-            // No RetryInterceptor here: retries would re-send whole uploads and
-            // pointlessly retry 403/500-already-exists responses.
-            .addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder))
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.MINUTES)
-            .build()
+    fun provideAbsOkHttp(
+        base: OkHttpClient,
+        tokenHolder: AbsTokenHolder,
+        hostHolder: AbsHostHolder,
+    ): OkHttpClient = base.newBuilder()
+        // No RetryInterceptor here: retries would re-send whole uploads and
+        // pointlessly retry 403/500-already-exists responses. Auth only -
+        // the explicit interceptor set of the ABS client (F6.6). Derived from
+        // the bare base client, so pool and dispatcher are shared without
+        // inheriting any other client's interceptors.
+        .addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder))
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.MINUTES)
+        .build()
 
     @Provides
     @Singleton

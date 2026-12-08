@@ -51,7 +51,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val chapterDao: ChapterDao,
-    private val okHttpClient: OkHttpClient,
+    @org.readaloud.app.di.DownloadQualified private val okHttpClient: OkHttpClient,
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
     private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,

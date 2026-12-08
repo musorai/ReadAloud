@@ -108,12 +108,7 @@ class ContinueSeriesE2ETest {
                 client, manager, FakeHolder.settingsRepository,
                 // The Knigavuhe branch never fires in these ABS tests; the
                 // handler exists only to satisfy the dispatch constructor.
-                org.readaloud.app.data.repository.KnigavuheEntityHandler(
-                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
-                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
-                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
-                    ),
-                ),
+                org.readaloud.app.testing.KnigavuheTestStack.handler(),
                 // The akniga series scraper: never invoked in these ABS tests
                 // (the dispatch is explicit), constructed to satisfy the
                 // per-source dispatch constructor.
@@ -121,6 +116,7 @@ class ContinueSeriesE2ETest {
                     org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                         org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                        okhttp3.OkHttpClient(),
                     ),
                     kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                 ),

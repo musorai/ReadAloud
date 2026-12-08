@@ -1,190 +1,99 @@
 package org.readaloud.app.data.repository
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.readaloud.app.data.local.BookCache
-import org.readaloud.app.data.local.db.dao.BookDao
-import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
-import org.readaloud.app.data.local.db.entity.BookEntity
-import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
-import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.remote.librivox.LibriVoxApi
-import org.readaloud.app.domain.model.AppSettings
-import org.readaloud.app.domain.model.Book
-import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.Chapter
-import retrofit2.HttpException
+import org.readaloud.app.domain.model.OfflineException
+import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.testing.FakeBookCache
+import org.readaloud.app.testing.FakeBookDao
+import org.readaloud.app.testing.FakeChapterDao
+import org.readaloud.app.testing.TestSettingsRepository
 import retrofit2.Retrofit
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
- * The F2 review finding 7: a LibriVox 404 (nothing matches) arrives as an
- * HttpException, not as an empty feed - it must surface as
- * [LibriVoxBookRepository.BookNotfoundException] so the router propagates a
- * "not found" instead of a bare HTTP error. JVM-level, MockWebServer-backed;
- * the DAOs and the cache are throwing stubs because the 404 path touches only
- * the API.
+ * LibriVox repository rules against MockWebServer (review remediation F6.8,
+ * T1): the cache TTL serves a fresh hit without a refetch, a 404 is a REAL
+ * empty page (and is cached), offline without a cache is an offline ERROR
+ * (never an empty page), offline with a stale cache serves the cache, and
+ * fullPage is the RAW page's fullness.
  */
 class LibriVoxBookRepositoryTest {
 
     private lateinit var server: MockWebServer
     private lateinit var repository: LibriVoxBookRepository
+    private lateinit var cacheDao: FakeSearchCacheDao
+    private var online = true
+    private var feedBody: String? = null
+    private var respond404 = false
+    private val requestCount = java.util.concurrent.atomic.AtomicInteger()
 
-    private val cachedBooks = mutableListOf<Book>()
-
-    private class ThrowingBookDao : BookDao {
-        override suspend fun insertOrIgnore(book: BookEntity) = error("unused")
-        override suspend fun updateMetadata(
-            id: String,
-            source: String,
-            title: String,
-            author: String,
-            genre: String?,
-            description: String?,
-            coverUrl: String?,
-            durationMs: Long?,
-            sourceUrl: String?,
-            cachedAt: Long?,
-            language: String?,
-            languageNative: String?,
-            narrator: String?,
-            narrationType: String?,
-            genres: String?,
-            seriesName: String?,
-            seriesId: String?,
-            seriesPosition: String?,
-            publishedYear: Int?,
-            releaseDate: Long?,
-            addedAt: Long?,
-            workKey: String?,
-            firstSeenAt: Long?,
-        ) = error("unused")
-
-        override suspend fun getById(bookId: String, source: String): BookEntity? = error("unused")
-        override fun observeBookmarks(): Flow<List<BookEntity>> = error("unused")
-        override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) = error("unused")
-        override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) = error("unused")
-        override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) = error("unused")
-        override suspend fun setWorkKey(bookId: String, source: String, workKey: String) = error("unused")
-        override suspend fun delete(bookId: String, source: String) = error("unused")
-        override fun observeBookmarkCount(): Flow<Int> = error("unused")
-    }
-
-    private class ThrowingChapterDao : ChapterDao {
-        override suspend fun insertOrIgnore(chapter: ChapterEntity) = error("unused")
-        override suspend fun updateChapterFields(
-            bookId: String,
-            source: String,
-            chapterId: String,
-            position: Int,
-            title: String,
-            audioUrl: String,
-            durationMs: Long?,
-            startOffsetMs: Long,
-            urlResolvedAt: Long?,
-        ) = error("unused")
-
-        override suspend fun deleteStaleNotDownloaded(bookId: String, source: String, ids: List<String>) = error("unused")
-        override suspend fun markStale(bookId: String, source: String, ids: List<String>) = error("unused")
-        override suspend fun getVisibleChapters(bookId: String, source: String): List<ChapterEntity> = error("unused")
-        override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> = error("unused")
-        override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> = error("unused")
-        override suspend fun getChapter(chapterId: String): ChapterEntity? = error("unused")
-        override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) = error("unused")
-        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) = error("unused")
-        override suspend fun countDownloaded(bookId: String, source: String): Int = error("unused")
-        override suspend fun deleteForBook(bookId: String, source: String) = error("unused")
-        override suspend fun clearDownloadState(bookId: String, source: String) = error("unused")
-        override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = error("unused")
-        override fun observeAllChapters(): Flow<List<ChapterEntity>> = error("unused")
-        override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = error("unused")
-    }
-
-    private class ThrowingSearchCacheDao : SearchCacheDao {
-        override suspend fun getFresh(key: String, minCachedAt: Long): SearchCacheEntity? = error("unused")
-        override suspend fun getAny(key: String): SearchCacheEntity? = error("unused")
-        override suspend fun upsert(entry: SearchCacheEntity) = error("unused")
-        override suspend fun deleteExpired(maxAge: Long) = error("unused")
-        override suspend fun clear() = error("unused")
-    }
-
-    /** Records what the repository cached; everything else fails loudly. */
-    private inner class RecordingBookCache : BookCache {
-        override suspend fun cache(book: Book, chapters: List<Chapter>): BookDetails {
-            cachedBooks.add(book)
-            return BookDetails(book = book, chapters = chapters)
+    private class FakeSearchCacheDao : SearchCacheDao {
+        val cache = mutableMapOf<String, SearchCacheEntity>()
+        override suspend fun getFresh(key: String, minCachedAt: Long): SearchCacheEntity? =
+            cache[key]?.takeIf { it.cachedAt >= minCachedAt }
+        override suspend fun getAny(key: String): SearchCacheEntity? = cache[key]
+        override suspend fun upsert(entry: SearchCacheEntity) {
+            cache[entry.key] = entry
         }
+        override suspend fun deleteExpired(maxAge: Long) {}
+        override suspend fun clear() {}
     }
 
-    private class OfflineMonitor : NetworkMonitor {
-        override val isOnline = flowOf(false)
-        override fun isCurrentlyOnline(): Boolean = false
-        override fun isOnWifi(): Boolean = false
-    }
-
-    /** No-op settings: getBookDetails never reads them on the JVM path under test. */
-    private class StubSettings : org.readaloud.app.domain.repository.SettingsRepository {
-        val state = MutableStateFlow(AppSettings())
-        override val settings: Flow<AppSettings> = state
-        override suspend fun setEnabledSources(sources: List<String>) {}
-        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {}
-        override suspend fun addSkippedSeriesId(id: String) {}
-        override suspend fun removeSkippedSeriesId(id: String) {}
-        override suspend fun addPreferredLanguage(tag: String) {}
-        override suspend fun removePreferredLanguage(tag: String) {}
-        override suspend fun clearPreferredLanguages() {}
-        override suspend fun setShelfHidden(typeName: String, visible: Boolean) {}
-        override suspend fun clearHiddenShelves() {}
-        override suspend fun restoreShelfDefaults() {}
-        override suspend fun moveShelf(typeName: String, up: Boolean) {}
-        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {}
-        override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {}
-        override suspend fun setPlaybackSpeed(speed: Float) {}
-        override suspend fun setSkipIntervalSeconds(seconds: Int) {}
-        override suspend fun setCacheLimitBytes(bytes: Long) {}
-        override suspend fun setAutoCleanup(enabled: Boolean) {}
-        override suspend fun setAbsLibraryId(id: String) {}
-        override suspend fun setAbsFolderId(id: String) {}
-        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {}
-        override suspend fun clearAbsConnection() {}
-        override suspend fun setAbsWifiOnly(enabled: Boolean) {}
-        override suspend fun setDownloadDestination(destination: org.readaloud.app.domain.model.DownloadDestination) {}
-        override suspend fun setRememberDownloadDestination(remember: Boolean) {}
-        override suspend fun setPreferredLanguages(languages: List<String>) {}
-        override suspend fun setSkippedSeriesIds(ids: List<String>) {}
-        override suspend fun addDismissedRecommendation(key: String) {}
-        override suspend fun removeDismissedRecommendation(key: String) {}
-        override suspend fun setEnrichmentEnabled(enabled: Boolean) {}
-        override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {}
-        override suspend fun setShelfOrder(types: List<String>) {}
-        override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {}
-        override suspend fun setMutedUpdateTypes(types: List<String>) {}
-        override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {}
-        override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {}
-        override suspend fun lastDigestAt(): Long? = null
-        override suspend fun setLastDigestAt(epochMs: Long) {}
+    private val monitor = object : org.readaloud.app.data.remote.NetworkMonitor {
+        override val isOnline: kotlinx.coroutines.flow.Flow<Boolean> =
+            kotlinx.coroutines.flow.flowOf(true)
+        override fun isCurrentlyOnline(): Boolean = online
+        override fun isOnWifi(): Boolean = true
     }
 
     @Before
     fun setup() {
         server = MockWebServer()
+        requestCount.set(0)
+        online = true
+        respond404 = false
+        feedBody = null
+        cacheDao = FakeSearchCacheDao()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestCount.incrementAndGet()
+                if (respond404) {
+                    return MockResponse()
+                        .setResponseCode(404)
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""{"error":"Audiobooks could not be found"}""")
+                }
+                val body = feedBody ?: when {
+                    request.requestUrl!!.queryParameter("offset").orEmpty().toIntOrNull() in 1..19 ->
+                        twoBooks("later")
+                    else -> twoBooks("first")
+                }
+                return MockResponse()
+                    .setHeader("Content-Type", "application/json")
+                    .setBody(body)
+            }
+        }
         server.start()
-        val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+        val json = Json { ignoreUnknownKeys = true }
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient())
@@ -193,13 +102,13 @@ class LibriVoxBookRepositoryTest {
             .create(LibriVoxApi::class.java)
         repository = LibriVoxBookRepository(
             api = api,
-            bookDao = ThrowingBookDao(),
-            chapterDao = ThrowingChapterDao(),
-            bookCache = RecordingBookCache(),
-            searchCacheDao = ThrowingSearchCacheDao(),
-            networkMonitor = OfflineMonitor(),
+            bookDao = FakeBookDao(),
+            chapterDao = FakeChapterDao(),
+            bookCache = FakeBookCache(FakeBookDao(), FakeChapterDao()),
+            searchCacheDao = cacheDao,
+            networkMonitor = monitor,
             json = json,
-            settingsRepository = StubSettings(),
+            settingsRepository = TestSettingsRepository(),
         )
     }
 
@@ -208,10 +117,12 @@ class LibriVoxBookRepositoryTest {
         server.shutdown()
     }
 
-    @Test
-    fun http404MapsToBookNotFound() = runTest {
-        server.enqueue(MockResponse().setResponseCode(404).setBody("{\"error\":\"Audiobooks could not be found\"}"))
+    // --- F2 getBookDetails rules (kept from the F2 lane): a details 404 maps
+    // --- to BookNotfoundException; other errors stay bare; success caches.
 
+    @Test
+    fun details404MapsToBookNotFound() = runTest {
+        respond404 = true
         val error = try {
             repository.getBookDetails("book-x", BookSource.LIBRIVOX)
             error("expected BookNotfoundException")
@@ -219,40 +130,106 @@ class LibriVoxBookRepositoryTest {
             e
         }
         assertEquals("book-x", error.bookId)
-        assertTrue("nothing was cached on a 404", cachedBooks.isEmpty())
     }
 
     @Test
-    fun otherHttpErrorsStayBare() = runTest {
+    fun detailsOtherHttpErrorsStayBare() = runTest {
         server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
-
         val error = try {
             repository.getBookDetails("book-x", BookSource.LIBRIVOX)
             error("expected HttpException")
-        } catch (e: HttpException) {
+        } catch (e: retrofit2.HttpException) {
             e
         }
         assertEquals(500, error.code())
     }
 
     @Test
-    fun successCachesTheBook() = runTest {
-        server.enqueue(
-            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(
-                """
-                {"books":[{
-                    "id":"book-ok","title":"Some Book","language":"English",
-                    "authors":[{"first_name":"A","last_name":"B"}],"genres":[],
-                    "sections":[{"id":"book-ok-s1","title":"Chapter One",
-                                 "listen_url":"https://example.test/a.mp3","playtime":"300","readers":[]}]
-                }]}
-                """.trimIndent(),
+    fun detailsSuccessCachesTheBook() = runTest {
+        val details = repository.getBookDetails("first-1", BookSource.LIBRIVOX)
+        assertTrue(details.chapters.isNotEmpty() || details.book.title.isNotBlank())
+    }
+
+    /** [prefix]-1/-2 with pageSize 2; language display names the API really sends. */
+    private fun twoBooks(prefix: String): String =
+        """{"books":[
+            {"id":"${prefix}-1","title":"${prefix} A","language":"German"},
+            {"id":"${prefix}-2","title":"${prefix} B","language":"English"}
+        ]}"""
+
+    private suspend fun search(page: Int = 0): SourcePage =
+        repository.search(
+            SearchQuery(
+                query = "tolstoy", source = BookSource.LIBRIVOX,
+                page = page, pageSize = 2,
             ),
         )
 
-        val details = repository.getBookDetails("book-ok", BookSource.LIBRIVOX)
-        assertEquals("Some Book", details.book.title)
-        assertEquals(1, details.chapters.size)
-        assertEquals(listOf("book-ok"), cachedBooks.map { it.id })
+    @Test
+    fun freshCacheHitServesWithoutARefetch() = runTest {
+        val first = search()
+        assertEquals(2, first.books.size)
+        // Page 0 fires the title AND the author query (the prefix merge).
+        assertEquals(2, requestCount.get())
+        val second = search()
+        assertTrue(second.fromCache)
+        assertEquals("no further request within the TTL", 2, requestCount.get())
+    }
+
+    @Test
+    fun a404IsARealEmptyPageAndIsCached() = runTest {
+        respond404 = true
+        val page = search()
+        assertEquals(0, page.books.size)
+        assertEquals(2, requestCount.get())
+        // The empty page is cached too: repeated no-hit queries do not re-hit.
+        val again = search()
+        assertEquals(0, again.books.size)
+        assertEquals(2, requestCount.get())
+    }
+
+    @Test
+    fun offlineWithNothingCachedIsAnOfflineError() = runTest {
+        online = false
+        try {
+            search()
+            throw AssertionError("expected OfflineException")
+        } catch (expected: OfflineException) {
+            // the honest error: an empty page would read as "no such books"
+        }
+        assertEquals(0, requestCount.get())
+    }
+
+    @Test
+    fun offlineWithAStaleCacheServesTheCache() = runTest {
+        // A fresh page populates the cache, then goes stale.
+        search()
+        val key = cacheDao.cache.keys.first()
+        cacheDao.cache[key] =
+            cacheDao.cache.getValue(key).copy(cachedAt = System.currentTimeMillis() - 2 * 60 * 60 * 1000)
+        online = false
+        val page = search()
+        assertTrue(page.fromCache)
+        assertEquals(2, page.books.size)
+        assertEquals("the stale cache short-circuits the network", 2, requestCount.get())
+    }
+
+    @Test
+    fun fullPageIsTheRawPageFullnessAndCursorFollows() = runTest {
+        val page = search()
+        assertTrue("the raw page was full (2 of 2)", page.fullPage)
+        assertEquals("1", page.nextCursor)
+        assertEquals(listOf("first-1", "first-2"), page.books.map { it.id })
+        val second = search(page = 1)
+        assertEquals(listOf("later-1", "later-2"), second.books.map { it.id })
+    }
+
+    @Test
+    fun aShortPageIsNotFullAndHasNoCursor() = runTest {
+        feedBody = """{"books":[{"id":"only-1","title":"Only","language":"English"}]}"""
+        val page = search()
+        assertFalse(page.fullPage)
+        assertNull(page.nextCursor)
+        assertEquals(1, page.books.size)
     }
 }

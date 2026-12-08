@@ -22,6 +22,7 @@ import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.UpdateDigest
 import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.FakeHolderResetRule
 import org.readaloud.app.testing.WorkManagerTestRule
 
 /**
@@ -49,7 +50,14 @@ class UpdateDigestSchedulerTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * Review follow-up (a): the fakes reset BEFORE the WorkManager rule
+     * installs its fresh instance - see [FakeHolderResetRule].
+     */
     @get:Rule(order = 1)
+    val resetBeforeWorkManager = FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val workManagerRule = WorkManagerTestRule()
 
     @Inject
@@ -63,7 +71,6 @@ class UpdateDigestSchedulerTest {
     @Before
     fun setUp() {
         hiltRule.inject()
-        FakeHolder.reset()
         workManager = WorkManager.getInstance(context)
     }
 

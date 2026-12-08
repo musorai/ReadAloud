@@ -114,7 +114,7 @@ class UpdateNotificationRulesTest {
     // --- M49: the POST_NOTIFICATIONS permission decision ---
 
     @Test
-    fun enablingRequestsThePermissionOnlyOn33PlusWhenUngranted() {
+    fun enablingRequestsThePermissionOn33PlusAndOffersSettingsWhenPre13Blocked() {
         assertEquals(
             NotificationPermissionAction.REQUEST,
             UpdateNotificationRules.permissionActionOnEnable(sdkInt = 33, granted = false),
@@ -124,10 +124,16 @@ class UpdateNotificationRulesTest {
             NotificationPermissionAction.NONE,
             UpdateNotificationRules.permissionActionOnEnable(sdkInt = 33, granted = true),
         )
-        // Pre-13 installs hold the permission at install time.
+        // Pre-13 there is no runtime request: blocked notifications mean the
+        // system-settings switch is off, so the hint shows immediately (the
+        // same state the ON_RESUME re-check reports).
+        assertEquals(
+            NotificationPermissionAction.OFFER_SETTINGS,
+            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 29, granted = false),
+        )
         assertEquals(
             NotificationPermissionAction.NONE,
-            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 29, granted = false),
+            UpdateNotificationRules.permissionActionOnEnable(sdkInt = 30, granted = true),
         )
     }
 

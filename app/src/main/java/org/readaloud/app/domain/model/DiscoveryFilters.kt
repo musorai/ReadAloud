@@ -6,14 +6,21 @@ package org.readaloud.app.domain.model
  * Language: an empty [preferredLanguages] means all languages (no filtering). When
  * set, books in a preferred language are kept; books whose language is unknown are
  * also kept rather than hidden, because a missing language is not evidence a book
- * is in an unwanted one, and hiding it could drop relevant content. Equivalence is
- * never inferred from title.
+ * is in an unwanted one, and hiding it could drop relevant content. Tags compare
+ * by PRIMARY subtag ("en-US" satisfies "en"; review remediation F6.3). Equivalence
+ * is never inferred from title.
  *
  * Narration: HUMAN_ONLY hides SYNTHETIC recordings but keeps UNKNOWN (with its
  * label elsewhere); UNKNOWN is never silently treated as human. ANY keeps all.
  */
 object DiscoveryFilters {
 
+    /**
+     * Language matching compares PRIMARY subtags (review remediation F6.3):
+     * "en-US" satisfies an "en" preference. An unknown book language is kept -
+     * absence of data never filters a recording out. An empty preference keeps
+     * everything.
+     */
     fun applyBooks(
         books: List<Book>,
         preferredLanguages: List<String>,
@@ -24,8 +31,12 @@ object DiscoveryFilters {
             result = result.filter { it.narrationType != NarrationType.SYNTHETIC }
         }
         if (preferredLanguages.isNotEmpty()) {
-            val wanted = preferredLanguages.toSet()
-            result = result.filter { it.language == null || it.language in wanted }
+            val wanted = preferredLanguages
+                .mapNotNull { LanguageTags.primarySubtag(it) }
+                .toSet()
+            result = result.filter {
+                it.language == null || LanguageTags.primarySubtag(it.language) in wanted
+            }
         }
         return result
     }

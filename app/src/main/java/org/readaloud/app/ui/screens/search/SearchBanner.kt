@@ -56,11 +56,15 @@ internal fun FederatedBanner(
     val failures = state.outcomes.filter {
         it.status == SourceStatus.FAILED ||
             it.status == SourceStatus.TIMED_OUT ||
-            it.status == SourceStatus.OFFLINE
+            it.status == SourceStatus.OFFLINE ||
+            it.status == SourceStatus.RATE_LIMITED
+    }
+    val rateLimited = state.outcomes.filter {
+        it.status == SourceStatus.RATE_LIMITED
     }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
     if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
-        !state.resultsCached
+        !state.resultsCached && !state.resultsFromCache && !state.partialSources
     ) return
     Column(
         modifier = Modifier
@@ -91,6 +95,35 @@ internal fun FederatedBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag(SearchTags.CACHE_NOTE),
+            )
+        }
+        if (state.resultsFromCache && !state.resultsCached) {
+            // F5 review fix 2: cache hits while ONLINE are their own note -
+            // the cached flag claimed the device was offline.
+            Text(
+                text = stringResource(R.string.discover_from_cache_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.CACHE_NOTE}.online"),
+            )
+        }
+        if (state.partialSources) {
+            // F5 review fix 8: a source's partial page says so.
+            Text(
+                text = stringResource(R.string.discover_partial_sources),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.partial"),
+            )
+        }
+        if (rateLimited.isNotEmpty()) {
+            // Review round 2, major 3: rate-limited sources are named with the
+            // dedicated string (the banner's labels list them too).
+            Text(
+                text = stringResource(R.string.search_error_rate_limited),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.ratelimited"),
             )
         }
         if (failures.isNotEmpty()) {

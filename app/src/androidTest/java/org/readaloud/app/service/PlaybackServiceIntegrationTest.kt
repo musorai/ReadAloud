@@ -21,6 +21,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -46,14 +48,13 @@ import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.service.PlaybackErrorHolder.Kind
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.PlaybackServiceTearDown
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.serialization.json.Json
 import retrofit2.Retrofit
 import okhttp3.MediaType.Companion.toMediaType
 import javax.inject.Inject
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Integration test of the REAL playback pipeline (plan Phase 7, system rows;
@@ -218,12 +219,12 @@ class PlaybackServiceIntegrationTest {
      * test controls instead of racing that countdown.
      */
     private fun playFromTheStart() {
-        onMain {
+        PlaybackServiceTearDown.onMain {
             controller.seekTo(0, 0)
             controller.prepare()
             controller.play()
         }
-        waitUntil { controller.isPlaying }
+        PlaybackServiceTearDown.waitUntil { controller.isPlaying }
     }
 
     /**
@@ -240,10 +241,10 @@ class PlaybackServiceIntegrationTest {
      * only listens and so shows exactly what the session last sent.
      */
     private fun pauseAndConfirmOnTheSession() {
-        waitUntil { controller.playWhenReady && controller.isPlaying }
-        onMain { controller.pause() }
-        val listener = listener ?: connectController(context).also { listener = it }
-        waitUntil { !listener.playWhenReady && !listener.isPlaying }
+        PlaybackServiceTearDown.waitUntil { controller.playWhenReady && controller.isPlaying }
+        PlaybackServiceTearDown.onMain { controller.pause() }
+        val listener = listener ?: PlaybackServiceTearDown.connectController(context).also { listener = it }
+        PlaybackServiceTearDown.waitUntil { !listener.playWhenReady && !listener.isPlaying }
     }
 
     /** Waits until the service has classified and published an error (F2.3). */
@@ -256,14 +257,14 @@ class PlaybackServiceIntegrationTest {
     fun queueLoadedFromRepository() {
         startQueue()
         try {
-            assertEquals(2, onMain { controller.mediaItemCount })
+            assertEquals(2, PlaybackServiceTearDown.onMain { controller.mediaItemCount })
             // Read the queue, not the current item: the service is already
             // playing it, so the current item depends on how long the
             // controller took to connect.
-            assertEquals("playbook-ch1", onMain { controller.getMediaItemAt(0).mediaId })
+            assertEquals("playbook-ch1", PlaybackServiceTearDown.onMain { controller.getMediaItemAt(0).mediaId })
             assertEquals(
                 "Chapter One",
-                onMain { controller.getMediaItemAt(0).mediaMetadata.title?.toString() },
+                PlaybackServiceTearDown.onMain { controller.getMediaItemAt(0).mediaMetadata.title?.toString() },
             )
         } finally {
             releaseController()
@@ -278,13 +279,13 @@ class PlaybackServiceIntegrationTest {
 
             pauseAndConfirmOnTheSession()
 
-            onMain { controller.setPlaybackSpeed(2f) }
-            assertEquals(2f, onMain { controller.playbackParameters.speed }, 0.01f)
+            PlaybackServiceTearDown.onMain { controller.setPlaybackSpeed(2f) }
+            assertEquals(2f, PlaybackServiceTearDown.onMain { controller.playbackParameters.speed }, 0.01f)
         } finally {
             // Put the player back to 1x even on failure: the service outlives
             // this test and would keep 2x for every test after it. (startQueue
             // also resets the speed; this is the test owning its own change.)
-            runCatching { onMain { controller.setPlaybackSpeed(1f) } }
+            runCatching { PlaybackServiceTearDown.onMain { controller.setPlaybackSpeed(1f) } }
             releaseController()
         }
     }
@@ -296,15 +297,15 @@ class PlaybackServiceIntegrationTest {
             playFromTheStart()
 
             // 3-second track: wait for natural end and auto-advance
-            waitUntil(timeoutMs = 25_000) {
+            PlaybackServiceTearDown.waitUntil(timeoutMs = 25_000) {
                 controller.currentMediaItem?.mediaId == "playbook-ch2"
             }
-            assertEquals("playbook-ch2", onMain { controller.currentMediaItem?.mediaId })
+            assertEquals("playbook-ch2", PlaybackServiceTearDown.onMain { controller.currentMediaItem?.mediaId })
 
             // Position saving follows the transition: the save is for the
             // chapter playback moved INTO. (seekTo(0) above may have produced
             // an earlier save for chapter 1, so "any save" would prove little.)
-            waitUntil(timeoutMs = 3000) { hasSaveForChapter("playbook-ch2") }
+            PlaybackServiceTearDown.waitUntil(timeoutMs = 3000) { hasSaveForChapter("playbook-ch2") }
         } finally {
             releaseController()
         }
@@ -339,18 +340,18 @@ class PlaybackServiceIntegrationTest {
         )
         startQueue(bookId = "akbook", source = BookSource.AKNINGA, firstChapterId = "akbook-ch1")
         try {
-            assertEquals(2, onMain { controller.mediaItemCount })
+            assertEquals(2, PlaybackServiceTearDown.onMain { controller.mediaItemCount })
             playFromTheStart()
 
             // ch1's clip ends at 2s of the 3s file: auto-advance must fire there
-            waitUntil(timeoutMs = 10_000) {
+            PlaybackServiceTearDown.waitUntil(timeoutMs = 10_000) {
                 controller.currentMediaItem?.mediaId == "akbook-ch2"
             }
-            assertEquals("akbook-ch2", onMain { controller.currentMediaItem?.mediaId })
+            assertEquals("akbook-ch2", PlaybackServiceTearDown.onMain { controller.currentMediaItem?.mediaId })
 
             // Duration reflects the clipped chapter range (~2000ms), not the whole
             // file (3000ms). ExoPlayer rounds by ~1ms in the ms/us conversion.
-            val duration = onMain { controller.duration }
+            val duration = PlaybackServiceTearDown.onMain { controller.duration }
             assertTrue(
                 "expected clipped duration ~2000ms, was $duration",
                 duration in 1990L..2010L,
@@ -372,18 +373,18 @@ class PlaybackServiceIntegrationTest {
             // position reaches 1000ms by itself within a second: a wait for it
             // proves nothing, and a fixed sleep read too early or too late.
             pauseAndConfirmOnTheSession()
-            val pausedAt = onMain { controller.currentPosition }
+            val pausedAt = PlaybackServiceTearDown.onMain { controller.currentPosition }
             assertTrue("precondition: paused before the 1000ms target, was $pausedAt", pausedAt < 1000)
 
-            onMain { controller.seekTo(1000) }
-            waitUntil { controller.currentPosition >= 1000 }
-            val position = onMain { controller.currentPosition }
+            PlaybackServiceTearDown.onMain { controller.seekTo(1000) }
+            PlaybackServiceTearDown.waitUntil { controller.currentPosition >= 1000 }
+            val position = PlaybackServiceTearDown.onMain { controller.currentPosition }
             assertTrue("expected position >= 1000ms, was $position", position >= 1000)
 
             // The seek took in the player, not only in the reported position:
             // playback resumes at the target and goes on from there.
-            onMain { controller.play() }
-            waitUntil {
+            PlaybackServiceTearDown.onMain { controller.play() }
+            PlaybackServiceTearDown.waitUntil {
                 controller.currentMediaItem?.mediaId == "playbook-ch1" &&
                     controller.currentPosition >= 1200
             }
@@ -417,7 +418,7 @@ class PlaybackServiceIntegrationTest {
         try {
             // The restore fired once the queue was set up: the book is out of
             // the trash with its position intact.
-            waitUntil(timeoutMs = 10_000) {
+            PlaybackServiceTearDown.waitUntil(timeoutMs = 10_000) {
                 runBlocking { repo.getPosition("playbook", BookSource.LIBRIVOX)?.removedAt } == null
             }
             assertTrue(repo.restoreCalls.contains("LIBRIVOX:playbook"))
@@ -1538,14 +1539,17 @@ class PlaybackServiceIntegrationTest {
 
     /** A delegate that always fails: the router's non-LibriVox branches in the offline test. */
     private open class ThrowingBookRepository : org.readaloud.app.domain.repository.BookRepository {
-        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): List<Book> =
+        override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): org.readaloud.app.domain.model.SourcePage =
             throw java.io.IOException("unused in this test")
 
         override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
             throw java.io.IOException("unused in this test")
 
-        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> =
-            throw java.io.IOException("unused in this test")
+        override suspend fun getNewReleases(
+            source: BookSource,
+            page: Int,
+            languageOverride: List<String>?,
+        ): org.readaloud.app.domain.model.SourcePage = throw java.io.IOException("unused in this test")
 
         override fun getBookmarks(): kotlinx.coroutines.flow.Flow<List<Book>> =
             kotlinx.coroutines.flow.flowOf(emptyList())
@@ -1573,8 +1577,8 @@ class PlaybackServiceIntegrationTest {
      * [tearDownClass].
      */
     private fun releaseController() {
-        runCatching { onMain { controller.release() } }
-        listener?.let { runCatching { onMain { it.release() } } }
+        runCatching { PlaybackServiceTearDown.onMain { controller.release() } }
+        listener?.let { runCatching { PlaybackServiceTearDown.onMain { it.release() } } }
         listener = null
     }
 

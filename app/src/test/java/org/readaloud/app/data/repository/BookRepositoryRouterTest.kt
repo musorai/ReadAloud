@@ -37,7 +37,8 @@ class BookRepositoryRouterTest {
     ) : BookRepository {
         var detailsCalled = 0
 
-        override suspend fun search(query: SearchQuery): List<Book> = emptyList()
+        override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage =
+            org.readaloud.app.domain.model.SourcePage(books = emptyList())
 
         override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
             detailsCalled++
@@ -45,7 +46,11 @@ class BookRepositoryRouterTest {
             return details ?: throw IllegalStateException("no details configured")
         }
 
-        override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> = emptyList()
+        override suspend fun getNewReleases(
+            source: BookSource,
+            page: Int,
+            languageOverride: List<String>?,
+        ): org.readaloud.app.domain.model.SourcePage = org.readaloud.app.domain.model.SourcePage(books = emptyList())
 
         override fun getBookmarks(): Flow<List<Book>> = flowOf(emptyList())
 

@@ -5,21 +5,37 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 
 interface BookRepository {
-    /** Search a source. Implementations serve cached results within TTL and when offline. */
-    suspend fun search(query: SearchQuery): List<Book>
+    /**
+     * Search a source and return ONE page (review remediation F5.0). A failed
+     * fetch throws; an offline short-circuit returns the cached page with
+     * `fromCache = true` or throws - never an empty page. Implementations
+     * serve fresh cached results within their TTL.
+     */
+    suspend fun search(query: SearchQuery): SourcePage
+
+    /**
+     * The browse/idle feed for [source]: newest releases first, per source.
+     * [page] paginates the browse feed (LibriVox: newest-first window of 500,
+     * curated to books with cover art; akniga: pages of /updated/).
+     * Continuation follows [SourcePage.nextCursor] and [SourcePage.fullPage];
+     * a failed fetch throws (review remediation F5.0).
+     *
+     * [languageOverride] (review round 2, major 4, H30): null = the source's
+     * stored preference default, empty = ALL languages, non-empty = these
+     * normalised tags - the same contract as [SearchQuery.languageOverride].
+     * IA enforces natively (639-2 clause); LibriVox post-filters locally.
+     */
+    suspend fun getNewReleases(
+        source: BookSource,
+        page: Int = 0,
+        languageOverride: List<String>? = null,
+    ): SourcePage
 
     /** Full details including chapters. Caches to Room on success. */
     suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
-
-    /**
-     * Browse content for the idle search state: newest releases first, per source.
-     * [page] paginates the browse feed (LibriVox: newest-first window of 500,
-     * curated to books with cover art; akniga: pages of /updated/). Callers append
-     * pages while the result is non-empty.
-     */
-    suspend fun getNewReleases(source: BookSource, page: Int = 0): List<Book>
 
     fun getBookmarks(): Flow<List<Book>>
 

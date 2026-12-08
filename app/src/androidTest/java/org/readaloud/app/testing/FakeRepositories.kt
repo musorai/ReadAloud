@@ -16,6 +16,7 @@ import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -128,7 +129,7 @@ class FakeBookRepository : BookRepository {
         searchEmptyFromPage = null
     }
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         if (query.source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.search(query) }
         }
@@ -143,12 +144,19 @@ class FakeBookRepository : BookRepository {
             throw java.io.IOException("source failed on page ${query.page}")
         }
         val emptyFrom = searchEmptyFromPage
-        if (emptyFrom != null && query.page >= emptyFrom) return emptyList()
-        perSourceSearch?.let { return it[query.source] ?: emptyList() }
+        if (emptyFrom != null && query.page >= emptyFrom) {
+            // Feed exhaustion is a REAL empty page: full, not partial.
+            return SourcePage(books = emptyList())
+        }
+        perSourceSearch?.let {
+            val books = it[query.source] ?: emptyList()
+            return SourcePage(books = books, fullPage = books.size >= query.pageSize)
+        }
         throwOnSearch?.let { throw it }
-        return if (query.query.isBlank()) books else books.filter {
+        val books = if (query.query.isBlank()) books else books.filter {
             it.title.contains(query.query, ignoreCase = true) || it.author.contains(query.query, ignoreCase = true)
         }.ifEmpty { books }
+        return SourcePage(books = books, fullPage = books.size >= query.pageSize)
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -167,16 +175,29 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getNewReleases(source, page) }
         }
         if (source == BookSource.INTERNET_ARCHIVE) {
             iaDelegate?.let { return it.getNewReleases(source, page) }
         }
-        perSourceBrowse?.let { return it[source] ?: emptyList() }
+        perSourceBrowse?.let {
+            val books = it[source] ?: emptyList()
+            return SourcePage(books = books)
+        }
         // Simulate feed exhaustion: page 0 has content, later pages are empty
-        return if (page == 0) books else emptyList()
+        // (a real empty page: fullPage = true tells the federation the source
+        // is DONE, not that the page was clipped).
+        return if (page == 0) {
+            SourcePage(books = books, fullPage = true)
+        } else {
+            SourcePage(books = emptyList(), fullPage = true)
+        }
     }
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks
@@ -208,7 +229,13 @@ class FakePlaybackRepository : PlaybackRepository {
      */
     private val positionsState = MutableStateFlow<Map<String, PlaybackPosition>>(emptyMap())
 
-    val saveCalls = mutableListOf<PlaybackPosition>()
+    /** Recorded for the restore-on-play assertions (R1). Thread-safe: the service appends from the main thread. */
+    val restoreCalls: MutableList<String> =
+        java.util.concurrent.CopyOnWriteArrayList()
+
+    /** Position saves the service made. Thread-safe: appended from the main thread, read by index from tests. */
+    val saveCalls: MutableList<PlaybackPosition> =
+        java.util.concurrent.CopyOnWriteArrayList()
 
     /**
      * Whether the SESSION HOLDER was still set at each savePosition call, in
@@ -282,9 +309,6 @@ class FakePlaybackRepository : PlaybackRepository {
 
     // --- Continue-listing removal & trash (R0 compile split; behavior lives
     // in the state below - seeds carry removedAt through positionsState). ---
-
-    /** Recorded for the restore-on-play assertions (R1). */
-    val restoreCalls = mutableListOf<String>()
 
     override suspend fun removeFromContinue(bookId: String, source: BookSource) {
         val removedAt = System.currentTimeMillis()
@@ -729,12 +753,13 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
 
     override suspend fun booksFor(
         target: org.readaloud.app.domain.model.EntityRefTarget,
-    ): List<Book> {
+    ): org.readaloud.app.domain.model.EntityBooksPage {
         if (target.source == BookSource.KNIGAVUHE && knigavuheHandler != null) {
             return knigavuheHandler!!.booksFor(target)
         }
-        seriesBooks?.let { return it(target) }
-        return delegate?.booksFor(target) ?: emptyList()
+        seriesBooks?.let { return org.readaloud.app.domain.model.EntityBooksPage(books = it(target)) }
+        return delegate?.booksFor(target)
+            ?: org.readaloud.app.domain.model.EntityBooksPage()
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> =
@@ -950,5 +975,26 @@ class FakeTrackedWorkRepository :
 
     fun resetAll() {
         works.value = emptyList()
+    }
+}
+
+/**
+ * The notification-permission seam (F8.1 review): the test graph binds
+ * [org.readaloud.app.data.notifications.NotificationPermission] to ONE
+ * pinned instance of this class, so a test flips the digest delivery's
+ * permission decision directly instead of revoking the device's runtime
+ * permission (which kills the app process - and the instrumentation inside
+ * it). Default true, like a freshly granted install.
+ */
+class FakeNotificationPermission :
+    org.readaloud.app.data.notifications.NotificationPermission {
+
+    /** What [canPost] answers; tests set it for the deny path. */
+    var allowed: Boolean = true
+
+    override fun canPost(): Boolean = allowed
+
+    fun reset() {
+        allowed = true
     }
 }

@@ -18,6 +18,7 @@ import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.repository.UpdateRepository
+import org.readaloud.app.util.catching
 
 /**
  * Scans the enabled sources for new items matching the listener's follows and
@@ -64,7 +65,10 @@ class UpdateScanner @Inject constructor(
         if (follows.isNotEmpty()) {
             val books = mutableListOf<Book>()
             for (source in enabledSources()) {
-                org.readaloud.app.util.catching { books += bookRepository.getNewReleases(source, page = 0) }
+                // Review remediation F5.0: a failed source page throws; the
+                // scan skips the source and continues with the rest. The page
+                // itself carries the books (SourcePage).
+                catching { books += bookRepository.getNewReleases(source, page = 0).books }
             }
             for (book in books) {
                 val match = matchReason(book, follows) ?: continue
@@ -104,7 +108,7 @@ class UpdateScanner @Inject constructor(
             .take(MAX_TRACKED_RECHECK_PER_SCAN)
         var created = 0
         for (work in works) {
-            val results = org.readaloud.app.util.catching {
+            val results = catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = work.title),
                 )
