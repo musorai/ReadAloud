@@ -215,6 +215,15 @@ object FakeHolder {
     val trackedWorkRepository = FakeTrackedWorkRepository()
 
     /**
+     * The notification-permission seam (F8.1 review), pinned like the other
+     * fakes: tests drive the digest delivery's permission decision with this
+     * instead of the device's runtime permission - revoking a granted
+     * permission kills the app process, which takes the in-process
+     * instrumentation down with it. [reset] restores the postable default.
+     */
+    val notificationPermission = FakeNotificationPermission()
+
+    /**
      * The session holder is pinned to ONE process-wide instance for the test
      * graph: Hilt creates a test component per test method, while
      * PlaybackService outlives a single test and was injected under the
@@ -331,6 +340,7 @@ object FakeHolder {
         enrichmentRepository.resetAll()
         expandedDiscoveryRepository.resetAll()
         trackedWorkRepository.resetAll()
+        notificationPermission.reset()
         bookRepository.run {
             resetFederation()
             books.clear()

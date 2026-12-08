@@ -43,4 +43,10 @@ object UpdatesModule {
     @DigestSchedulerScope
     fun provideDigestSchedulerScope(): CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Provides
+    @Singleton
+    fun provideNotificationPermission(
+        impl: org.readaloud.app.data.notifications.AndroidNotificationPermission,
+    ): org.readaloud.app.data.notifications.NotificationPermission = impl
 }

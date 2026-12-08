@@ -821,3 +821,24 @@ class FakeTrackedWorkRepository :
         works.value = emptyList()
     }
 }
+
+/**
+ * The notification-permission seam (F8.1 review): the test graph binds
+ * [org.readaloud.app.data.notifications.NotificationPermission] to ONE
+ * pinned instance of this class, so a test flips the digest delivery's
+ * permission decision directly instead of revoking the device's runtime
+ * permission (which kills the app process - and the instrumentation inside
+ * it). Default true, like a freshly granted install.
+ */
+class FakeNotificationPermission :
+    org.readaloud.app.data.notifications.NotificationPermission {
+
+    /** What [canPost] answers; tests set it for the deny path. */
+    var allowed: Boolean = true
+
+    override fun canPost(): Boolean = allowed
+
+    fun reset() {
+        allowed = true
+    }
+}
