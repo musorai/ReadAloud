@@ -700,6 +700,27 @@ class ChapterDownloadWorkerTest {
         assertFalse("the restricted launch is reported as not started", started)
     }
 
+    @Test
+    fun aChainFailureCarriesTheChainFlagForRetry() {
+        // Minor 2: the failure output names the unit AND the chain flag - a
+        // book chain's failure must retry as a chain (the false case is
+        // covered by second416OnThePlainGetFailsWithoutLooping).
+        seedChapters(
+            chapterRow("c1", 1, server.url("/audio/c1.mp3").toString()),
+            chapterRow("c2", 2, server.url("/audio/c2.mp3").toString()),
+        )
+        server.enqueue(MockResponse().setResponseCode(404))
+
+        val id = enqueueUnit("c1", chain = true)
+        val info = workManager.awaitFinishedWork(id)
+        assertEquals(WorkInfo.State.FAILED, info.state)
+        assertTrue(
+            "the failure output carries KEY_CHAIN = true",
+            info.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, false),
+        )
+        assertEquals("c1", info.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY))
+    }
+
     /** Polls until the work has come back as ENQUEUED with a retry counted. */
     private fun awaitRetried(id: java.util.UUID): WorkInfo {
         val deadline = android.os.SystemClock.elapsedRealtime() + 20_000

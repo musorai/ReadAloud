@@ -16,6 +16,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -139,8 +140,12 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
         // Already downloaded: every visible row of the unit flagged with a
         // file that is still on disk (rows of one unit may still point at
-        // legacy copies). Under the book lock: the chain enqueue must not
-        // slip past a delete that is cancelling the book's work.
+        // legacy copies). Under the book lock: the finalize section and its
+        // chain enqueue run to completion inside it, and the deleter's SECOND
+        // cancel (submitted inside its own lock section, after this one
+        // releases) is serialized AFTER the awaited enqueue by WorkManager -
+        // so a chain member that passed the isStopped check cannot escape a
+        // delete or an eviction.
         val allDone = unitRows.isNotEmpty() && unitRows.all { row ->
             row.isDownloaded && row.localPath?.let { path ->
                 File(path).exists() && File(path).length() > 0
@@ -486,7 +491,11 @@ class ChapterDownloadWorker @AssistedInject constructor(
      * Enqueues the next UNDOWNLOADED unit after the completed one, walking
      * forward past finished units. Only runs when [chain] is true (H13) and
      * the worker was not stopped. Units come from the VISIBLE rows, with
-     * stale links re-attached first, like [doWork].
+     * stale links re-attached first, like [doWork]. The enqueue is AWAITED:
+     * the operation is submitted before the finalize section releases the
+     * book lock, so the deleter's second cancel (submitted inside its own
+     * lock section) is serialized after it and a chain member cannot escape
+     * a delete.
      */
     private suspend fun chainNext(
         bookId: String,
@@ -505,7 +514,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             val next = units[index]
             val nextRows = next.chapters.mapNotNull { rowById[it.id] }
             if (nextRows.isNotEmpty() && nextRows.all { it.isDownloaded }) continue
-            enqueueUnit(applicationContext, bookId, source, next.key, chain = true)
+            enqueueUnit(applicationContext, bookId, source, next.key, chain = true).await()
             return Result.success()
         }
         return Result.success()
@@ -561,7 +570,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
         /**
          * Enqueues one unit download (F4.1). KEEP policy prevents duplicate
          * work. M19: the CONNECTED constraint keeps downloads off dead
-         * networks; nothing here runs without one.
+         * networks; nothing here runs without one. Returns the [Operation]
+         * so a chain enqueue can be awaited inside the finalize section.
          */
         fun enqueueUnit(
             context: Context,
@@ -570,7 +580,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             unitKey: String,
             chain: Boolean,
             replace: Boolean = false,
-        ) {
+        ): androidx.work.Operation {
             val request = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
                 .setInputData(
                     workDataOf(
@@ -588,7 +598,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 .addTag(workTag(bookId, source))
                 .addTag(bookTag(bookId))
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
+            return WorkManager.getInstance(context).enqueueUniqueWork(
                 workName(bookId, source, unitKey),
                 if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
                 request,

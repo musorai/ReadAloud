@@ -1,6 +1,8 @@
 package org.readaloud.app.data.download
 
 import android.content.Context
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
@@ -205,21 +207,46 @@ class DownloadRepositoryImpl @Inject constructor(
         // `book:<id>` tag the pre-F4 chain used (F4.3/F4.4).
         catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.workTag(bookId, source.name)).await() }
         catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId)).await() }
-        // A FAILED unique work stays queryable forever; without the prune the
-        // failed row would keep offering Retry/Cancel after the user cancelled
-        // or deleted (minor 3). Finished work carries no state the app reads
-        // back (the reconciler reports through the in-memory reporter).
-        catching { workManager.pruneWork().await() }
+        // Minor 1 (review on 2fe45e0): the prune is SCOPED to this book. A
+        // global pruneWork() would wipe every other book's finished records -
+        // cancelling book A must not remove book B's "Download failed" row
+        // and its Retry. APPEND_OR_REPLACE with a no-op request deletes the
+        // failed unique chain outright.
+        pruneBookWork(bookId, source)
     }
 
     /**
-     * F4.4 (finding H15): cancel, then clear the rows and remove the files
-     * under the per-book [DownloadLocks] lock (M3). Cancelling sets isStopped
-     * for a RUNNING worker BEFORE the lock is taken, and the worker's finalize
-     * section (isStopped check, rename, one-transaction row marking) holds the
-     * same lock - so a worker that was mid-write can never mark rows back
-     * after this cleared them. A tag-level wait cannot provide that: WorkManager
-     * marks a cancelled worker CANCELLED (a finished state) before stopping it.
+     * Deletes the FAILED unique-work records of ONE book: each failed unit's
+     * chain is replaced by a no-op [DownloadPruneWorker] request (no download
+     * tags - invisible to the visible-state query). Non-failed records stay.
+     */
+    private suspend fun pruneBookWork(bookId: String, source: BookSource) {
+        catching {
+            (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source.name)).get() +
+                workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+                .filter { it.state == WorkInfo.State.FAILED }
+                .forEach { info ->
+                    val unitKey = info.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY)
+                        ?: return@forEach
+                    workManager.enqueueUniqueWork(
+                        ChapterDownloadWorker.workName(bookId, source.name, unitKey),
+                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                        OneTimeWorkRequestBuilder<DownloadPruneWorker>().build(),
+                    )
+                }
+        }
+    }
+
+    /**
+     * F4.4 (finding H15) + Major-1 (review on 2fe45e0): cancel, then clear
+     * the rows and remove the files under the per-book [DownloadLocks] lock,
+     * with a SECOND awaited cancel INSIDE the lock. WorkManager serializes
+     * its operations, so this second cancel lands after any chain member the
+     * worker's finalize section enqueued while holding this lock (its enqueue
+     * is awaited) - an escaping enqueue cannot survive the delete and start
+     * downloading into the removed book. Cancelling also sets isStopped for a
+     * RUNNING worker BEFORE the lock is taken, so the finalize section that
+     * acquires the lock afterwards declines to write.
      */
     override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
         val chapters = chapterDao.getChapters(bookId, source.name)
@@ -230,6 +257,9 @@ class DownloadRepositoryImpl @Inject constructor(
             .distinct()
         cancelBook(bookId, source)
         downloadLocks.forBook(bookId, source.name).withLock {
+            // The second cancel, under the lock (Major-1): ordered after the
+            // worker's awaited chain enqueue by WorkManager's operation queue.
+            cancelBook(bookId, source)
             // The rows survive with their download state cleared: the cached
             // chapter metadata backs Continue Listening progress and offline
             // detail views. Only the flags and files are gone.
@@ -304,8 +334,11 @@ class DownloadRepositoryImpl @Inject constructor(
                     // Eviction is an automatic deleteDownload (F1.6 semantics):
                     // the flags go, the rows stay, the book's files go - under
                     // the per-book lock, paired with the worker's finalize
-                    // section (M3), so a mid-write worker cannot mark back.
+                    // section (M3), with the same second awaited cancel inside
+                    // the lock (Major-1) so an escaping chain enqueue cannot
+                    // survive the eviction.
                     downloadLocks.forBook(candidate.bookId, candidate.source).withLock {
+                        cancelBook(candidate.bookId, BookSource.fromStored(candidate.source))
                         chapterDao.clearDownloadState(candidate.bookId, candidate.source)
                         catching {
                             File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
@@ -321,12 +354,13 @@ class DownloadRepositoryImpl @Inject constructor(
         return book.isPinned
     }
 
-    /** Books with queued or running download work are never evicted (A13). */
+    /** Books with queued or running download work are never evicted (A13).
+     *  Defaults to TRUE on a query error: eviction must fail safe and skip. */
     private fun hasActiveWork(bookId: String, source: String): Boolean = catching {
         (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source)).get() +
             workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
             .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
-    }.getOrDefault(false)
+    }.getOrDefault(true)
 
     override fun getCacheStats(): Flow<CacheStats> =
         combine(

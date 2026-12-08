@@ -12,6 +12,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -31,6 +32,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
+import org.readaloud.app.util.catching
 import java.io.File
 
 /**
@@ -69,7 +71,7 @@ class DownloadRepositoryImplTest {
 
     /** Book directories THIS class creates (minor 5). */
     private val ownBookIds = listOf(
-        "db1", "pinned", "oldest", "held", "other", "active", "trigger",
+        "db1", "db2", "pinned", "oldest", "held", "other", "active", "trigger",
         "huge", "played-new", "played-old", "never-played", "single",
     )
 
@@ -104,6 +106,9 @@ class DownloadRepositoryImplTest {
 
     private fun bookDir(sourceName: String = source.name, bookIdValue: String = bookId): File =
         File(File(context.filesDir, "downloads"), "$sourceName/$bookIdValue")
+
+    private fun bytesResponse(body: ByteArray): MockResponse =
+        MockResponse().setResponseCode(200).setBody(okio.Buffer().write(body))
 
     private fun seedBookAndChapters(sourceName: String = source.name, bookIdValue: String = bookId) = runBlocking {
         database.bookDao().cacheMetadata(
@@ -336,7 +341,250 @@ class DownloadRepositoryImplTest {
         assertFalse("no file was recreated after the delete", bookDir().exists())
     }
 
-    // --- minor 3: cancel removes the failed row's Retry/Cancel offer ---
+    /** Polls until no ENQUEUED or RUNNING work remains under the book's tags. */
+    private suspend fun awaitNoActiveWork(bookId: String, source: BookSource) {
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val active = catching {
+                (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source.name)).get() +
+                    workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+                    .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+            }.getOrDefault(true)
+            if (!active) return
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("work for $bookId never settled")
+            }
+            delay(20)
+        }
+    }
+
+    // --- Major-1 (review on 2fe45e0): the chain enqueue cannot escape a delete ---
+
+    @Test
+    fun aChainMemberPostedAfterTheFirstCancelIsRemovedByTheDelete() = runBlocking {
+        seedBookAndChapters()
+        database.chapterDao().updateAudioUrl(
+            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+        )
+        val workManager = WorkManager.getInstance(context)
+        // The escape in slow motion: the delete's FIRST cancel has completed,
+        // and THEN a chain member is posted (exactly what an escaping
+        // finalize's awaited enqueue would do).
+        repository.cancelBook(bookId, source)
+        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, "c2", chain = true)
+        awaitTagHasEnqueuedWork(workManager, bookId, source.name)
+
+        // The SECOND cancel, submitted inside the per-book lock, is serialized
+        // after that enqueue by WorkManager: it must remove the member.
+        repository.deleteDownload(bookId, source)
+        awaitNoActiveWork(bookId, source)
+
+        val rows = database.chapterDao().getChapters(bookId, source.name)
+        assertTrue("no row is flagged after the delete: ${rows.filter { it.isDownloaded }}", rows.none { it.isDownloaded })
+        assertFalse("no file was recreated after the delete", bookDir().exists())
+    }
+
+    /** Polls until some work under the book's source tag is ENQUEUED. */
+    private suspend fun awaitTagHasEnqueuedWork(
+        workManager: WorkManager,
+        bookId: String,
+        sourceName: String,
+    ) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val enqueued = catching {
+                workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, sourceName)).get()
+                    .any { it.state == WorkInfo.State.ENQUEUED }
+            }.getOrDefault(false)
+            if (enqueued) return
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the escaped chain member never appeared under the tag")
+            }
+            delay(20)
+        }
+    }
+
+    // --- minor 1 (review on 2fe45e0): the prune is scoped to ONE book ---
+
+    @Test
+    fun cancellingOneBookKeepsTheOtherBooksFailedRow() = runBlocking {
+        seedBookAndChapters()
+        val bookB = "db2"
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = bookB, source = source.name, title = "Book B", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        database.chapterDao().cacheChapters(
+            bookB, source.name,
+            listOf(
+                ChapterEntity(
+                    id = "b-c1", bookId = bookB, bookSource = source.name, position = 1,
+                    title = "Chapter One", audioUrl = server.url("/audio/b-c1.mp3").toString(),
+                    durationMs = 1000L,
+                ),
+            ),
+        )
+        // Both books' units fail deterministically against the server.
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(404))
+        // The seeded rows carry fake URLs: point the doomed units at the
+        // server so a fetch never leaves the test (a real-network answer to
+        // the fake URL would make the unit succeed or retry nondeterministically).
+        database.chapterDao().updateAudioUrl(
+            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+        )
+        val workManager = WorkManager.getInstance(context)
+        val doomedA = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c2",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .build()
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookId, source.name, "c2"),
+            ExistingWorkPolicy.KEEP,
+            doomedA,
+        )
+        database.chapterDao().updateAudioUrl(
+            "b-c1", server.url("/audio/b-c1.mp3").toString(), System.currentTimeMillis(),
+        )
+        val doomedB = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookB,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "b-c1",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
+            .addTag(ChapterDownloadWorker.workTag(bookB, source.name))
+            .addTag(ChapterDownloadWorker.bookTag(bookB))
+            .build()
+        workManager.enqueueUniqueWork(
+            ChapterDownloadWorker.workName(bookB, source.name, "b-c1"),
+            ExistingWorkPolicy.KEEP,
+            doomedB,
+        )
+        awaitFailed(workManager, doomedA.id)
+        awaitFailed(workManager, doomedB.id)
+        val before = repository.observeActiveDownloadWork().first()
+        assertTrue("both failures are visible", before.count { it.failed } == 2)
+
+        repository.cancelBook(bookId, source)
+
+        val after = repository.observeActiveDownloadWork().first()
+        assertTrue(
+            "book A's cancelled failure is pruned: $after",
+            after.none { it.bookId == bookId },
+        )
+        assertTrue(
+            "book B's failure and its Retry survive: $after",
+            after.any { it.bookId == bookB && it.failed && it.failedUnitKey == "b-c1" },
+        )
+    }
+
+    /** Polls until the work [id] reports FAILED. */
+    private suspend fun awaitFailed(workManager: WorkManager, id: java.util.UUID) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val info = workManager.getWorkInfoById(id).get()
+            if (info != null && info.state == WorkInfo.State.FAILED) return
+            if (info != null && info.state.isFinished) {
+                throw AssertionError("the unit finished as ${info.state}; FAILED was expected")
+            }
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the unit never failed; last ${info?.state}")
+            }
+            delay(20)
+        }
+    }
+
+    // --- minor 2 (review on 2fe45e0): the retry carries the failure's chain shape ---
+
+    @Test
+    fun retryUnitPassesTheChainFlagThroughBothWays() = runBlocking {
+        // Two books, two units each (distinct URLs). The retry's chain flag
+        // is observable by its EFFECT: chain = true chains into the next
+        // unit, chain = false stays single (WorkInfo carries no input data).
+        seedBookAndChapters()
+        val bookB = "db2"
+        database.bookDao().cacheMetadata(
+            BookEntity(
+                id = bookB, source = source.name, title = "Book B", author = "Author",
+                genre = null, description = null, coverUrl = null, durationMs = null,
+            ),
+        )
+        val rowsB = listOf(
+            ChapterEntity(
+                id = "b-1", bookId = bookB, bookSource = source.name, position = 1,
+                title = "B One", audioUrl = server.url("/audio/b-1.mp3").toString(), durationMs = 1000L,
+            ),
+            ChapterEntity(
+                id = "b-2", bookId = bookB, bookSource = source.name, position = 2,
+                title = "B Two", audioUrl = server.url("/audio/b-2.mp3").toString(), durationMs = 1000L,
+            ),
+        )
+        database.chapterDao().cacheChapters(bookB, source.name, rowsB)
+        database.chapterDao().updateAudioUrl("c1", server.url("/audio/c1.mp3").toString(), System.currentTimeMillis())
+        database.chapterDao().updateAudioUrl("c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis())
+
+        // Book A retried as a chain: c1 succeeds, the chained c2 unit runs.
+        server.enqueue(bytesResponse(ByteArray(10) { 1 }))
+        server.enqueue(bytesResponse(ByteArray(10) { 2 }))
+        repository.retryUnit(bookId, source, "c1", chain = true)
+        awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c1"))
+        awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c2"))
+        runBlocking {
+            assertTrue(database.chapterDao().getChapter("c1")!!.isDownloaded)
+            assertTrue("chain = true chains into the next unit", database.chapterDao().getChapter("c2")!!.isDownloaded)
+        }
+
+        // Book B retried single: b1 succeeds, b2 is never enqueued.
+        server.enqueue(bytesResponse(ByteArray(10) { 3 }))
+        repository.retryUnit(bookB, source, "b-1", chain = false)
+        awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookB, source.name, "b-1"))
+        runBlocking {
+            assertTrue(database.chapterDao().getChapter("b-1")!!.isDownloaded)
+            assertTrue(
+                "chain = false stays single",
+                !database.chapterDao().getChapter("b-2")!!.isDownloaded,
+            )
+        }
+        val workManager = WorkManager.getInstance(context)
+        val b2Infos = workManager
+            .getWorkInfosForUniqueWork(ChapterDownloadWorker.workName(bookB, source.name, "b-2")).get()
+        assertTrue("no work was enqueued for the single retry's next unit", b2Infos.isEmpty())
+    }
+
+    /** Polls the unique work until it is finished, meeting the CONNECTED constraint (M19) en route. */
+    private suspend fun awaitUniqueFinished(workName: String) {
+        val workManager = WorkManager.getInstance(context)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+        while (true) {
+            val info = workManager.getWorkInfosForUniqueWork(workName).get().firstOrNull()
+            if (info != null) {
+                WorkManagerTestInitHelper.getTestDriver(context)?.let { driver ->
+                    if (!info.state.isFinished) driver.setAllConstraintsMet(info.id)
+                }
+                if (info.state.isFinished) return
+            }
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("unique work $workName did not finish; last ${info?.state}")
+            }
+            delay(20)
+        }
+    }
 
     @Test
     fun cancelBookPrunesTheFailedChainFromTheVisibleState() = runBlocking {
