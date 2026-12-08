@@ -170,7 +170,11 @@ class KnigavuheHttpClient internal constructor(
                         launch {
                             semaphore.withPermit {
                                 try {
-                                    results[url] = fetchHtml(url)
+                                    // Review round 4, item 2: the call joins
+                                    // THIS batch's cancellable set - without
+                                    // it the set stays empty and the challenge
+                                    // cancels nothing.
+                                    results[url] = fetchHtml(url, batchCalls = batchCalls)
                                 } catch (e: KnigavuheChallengeException) {
                                     // A protection answer cancels the WHOLE
                                     // batch (review fix 14). Coroutine

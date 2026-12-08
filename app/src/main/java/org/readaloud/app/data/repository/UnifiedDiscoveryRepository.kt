@@ -503,7 +503,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
         /** Review remediation M13: Knigavuhe's page includes candidate
          *  validation with ONE budget shared across the query's genres. */
-        const val KNIGAVUHE_TIMEOUT_MS = 20_000L
+        const val KNIGAVUHE_TIMEOUT_MS = 15_000L
 
         /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L

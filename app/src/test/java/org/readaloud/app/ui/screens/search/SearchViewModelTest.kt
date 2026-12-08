@@ -261,6 +261,110 @@ class SearchViewModelTest {
         expandedDiscoveryRepository = expandedDiscoveryRepository,
     )
 
+    // --- Review round 4: items 1, 3, 5 (F7.2 paging) ---
+
+    @Test
+    fun loadMoreCarriesPageZeroContinuationsToTheRepository() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // Page 0 lands results whose sources name their next pages.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "5"),
+            ),
+        )
+        viewModel.onQueryChanged("kafka")
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertEquals(
+            "page 0 runs without cursors",
+            emptyMap<BookSource, String>(),
+            discoveryRepository.searchCalls.last().cursors,
+        )
+
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        // Review round 4, item 1: the query that reached the repository
+        // carries page 0's continuations (SearchSession used to wipe them
+        // with an emptyMap default - every load-more read page 0).
+        val second = discoveryRepository.searchCalls.last()
+        assertEquals(1, second.page)
+        assertEquals(mapOf(BookSource.LIBRIVOX to "5"), second.cursors)
+    }
+
+    @Test
+    fun midSessionFailureKeepsTheFailedSourcePreviousCursor() = runTest {
+        viewModel = createViewModel()
+        // Two sources so the merge rule is observable per source.
+        settingsRepository.state.update {
+            it.copy(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE"))
+        }
+        testScheduler.advanceUntilIdle()
+        // Page 0: both sources continue at their page 2.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b1")),
+                hasMore = true,
+                continuations = mapOf(
+                    BookSource.LIBRIVOX to "2",
+                    BookSource.INTERNET_ARCHIVE to "2",
+                ),
+            ),
+        )
+        viewModel.onQueryChanged("both")
+        testScheduler.advanceUntilIdle()
+        // Page 1: INTERNET_ARCHIVE fails (no continuation), LIBRIVOX continues.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(
+                books = listOf(book("b2")),
+                hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Review round 4, item 3: the failed source keeps its PREVIOUS
+        // cursor (retry its own next page), it never restarts at page 0.
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        val third = discoveryRepository.searchCalls.last()
+        assertEquals(2, third.page)
+        assertEquals(
+            mapOf(BookSource.LIBRIVOX to "3", BookSource.INTERNET_ARCHIVE to "2"),
+            third.cursors,
+        )
+    }
+
+    @Test
+    fun loadMoreInsideTheDebounceDoesNotAppendTheNewQuery() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // The LANDED query with a pagination offer.
+        discoveryRepository.textPages.addLast(
+            DiscoveryResults(books = listOf(book("l1")), hasMore = true),
+        )
+        viewModel.onQueryChanged("landed")
+        testScheduler.advanceUntilIdle()
+        assertEquals("landed", discoveryRepository.searchCalls.last().text)
+
+        // The user types NEW text: the debounce is pending, so there is no
+        // landed pagination to continue (review round 4, item 5).
+        viewModel.onQueryChanged("typing more")
+        assertFalse("the pagination offer is retired during the debounce", viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // Only the debounce's fresh page-0 run fired - no append anywhere.
+        assertEquals("typing more", discoveryRepository.searchCalls.last().text)
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertTrue(
+            "no page-1 append for the new text",
+            discoveryRepository.searchCalls.none { it.page == 1 },
+        )
+    }
+
     // --- H16/F7.11: a cancelled search never writes Error ---
 
     @Test

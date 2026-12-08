@@ -130,6 +130,20 @@ fun SeriesDetailScreen(
 
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (state.incomplete) {
+                        // Review round 4, item 8: the listing omitted
+                        // unvalidated candidates - the series page says so.
+                        item(key = "incomplete") {
+                            Text(
+                                text = stringResource(R.string.entity_incomplete_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .testTag("seriesDetail.incomplete"),
+                            )
+                        }
+                    }
                     // K3 (provider design 4): a merged listing labels every
                     // row with its provider; a single-provider list keeps its
                     // existing look.

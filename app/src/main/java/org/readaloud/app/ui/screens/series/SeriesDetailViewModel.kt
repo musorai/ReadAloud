@@ -41,6 +41,8 @@ data class SeriesDetailUiState(
     val unsupported: Boolean = false,
     /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
     val loadFailed: Boolean = false,
+    /** Review round 4, item 8: the listing omitted unvalidated candidates. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -92,9 +94,10 @@ class SeriesDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(loading = false, loadFailed = true) }
                     return@launch
                 }
-                var fetched = primary.getOrDefault(
+                var fetchedPage = primary.getOrDefault(
                     org.readaloud.app.domain.model.EntityBooksPage(),
-                ).books
+                )
+                var fetched = fetchedPage.books
                 // K3 (provider design 4): a verified cross-provider partner
                 // merges into the listing - provider-grouped or label-ordered
                 // per SeriesMerge, with workKey-verified dedupe. Resolution
@@ -118,6 +121,7 @@ class SeriesDetailViewModel @Inject constructor(
                         fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
                     }
                 }
+                _uiState.update { it.copy(incomplete = fetchedPage.incomplete) }
                 booksFlow.value = fetched
             }
         }

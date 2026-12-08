@@ -304,9 +304,14 @@ class HomeViewModel @Inject constructor(
         recomputeShelves()
         val candidates = follows.mapNotNull { follow ->
             catching {
-                val ownBooks = entitySearchRepository.booksFor(
+                val ownPage = entitySearchRepository.booksFor(
                     EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
-                ).books
+                )
+                // Review round 4, item 8: an INCOMPLETE page is unknown
+                // ground truth - a next volume planned from it could name a
+                // book the validation never verified. No suggestion from it.
+                if (ownPage.incomplete) return@catching null
+                val ownBooks = ownPage.books
                 // K3 (provider design 4): the verified cross-provider partner
                 // merges into the candidate listing; the planner then finds
                 // the next eligible instalment across sources. Uncertain

@@ -39,7 +39,12 @@ class KnigavuheHttpClientTest {
 
     @After
     fun teardown() {
-        server.shutdown()
+        try {
+            server.shutdown()
+        } catch (_: java.io.IOException) {
+            // a deliberately stalled response's queue can outlive the
+            // shutdown budget; the client side has already moved on
+        }
     }
 
     @Test
@@ -56,10 +61,9 @@ class KnigavuheHttpClientTest {
                                 "<body>checking your browser before accessing</body></html>",
                         )
                         .setHeader("Content-Type", "text/html; charset=utf-8")
-                    // The other candidates stall past the challenge (the
-                    // server-side delay leaves an undrained queue, so the
-                    // stall stays short).
-                    else -> MockResponse().setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                    // The other candidates stall well past the challenge:
+                    // if the batch waited them out the 3s limit would fail.
+                    else -> MockResponse().setBodyDelay(8, java.util.concurrent.TimeUnit.SECONDS)
                         .setBody("<html><body>slow</body></html>")
                 }
             }
@@ -77,7 +81,7 @@ class KnigavuheHttpClientTest {
         }
         assertTrue(
             "the batch ended at the challenge (${elapsed}ms), not after the stalled fetches",
-            elapsed < 5_000,
+            elapsed < 3_000,
         )
     }
 
@@ -103,6 +107,7 @@ class KnigavuheHttpClientTest {
                             .setHeader("Content-Type", "text/html; charset=utf-8")
                             .setBodyDelay(1, java.util.concurrent.TimeUnit.SECONDS)
                     }
+                    // The batch's own calls stall well past every limit.
                     else -> MockResponse().setBodyDelay(8, java.util.concurrent.TimeUnit.SECONDS)
                         .setBody("<html><body>batch-slow</body></html>")
                 }
@@ -113,13 +118,18 @@ class KnigavuheHttpClientTest {
         }
         // Let the outside call reach the server (its body lands ~1s in).
         delay(300)
-        try {
-            client.fetchHtmlBatch(listOf("$base/book/challenge-one/", "$base/book/batch-slow/"))
-            throw AssertionError("expected KnigavuheChallengeException")
-        } catch (expected: KnigavuheHttpClient.KnigavuheChallengeException) {
+        val batchElapsed = measureTimeMillis {
+            try {
+                client.fetchHtmlBatch(listOf("$base/book/challenge-one/", "$base/book/batch-slow/"))
+                throw AssertionError("expected KnigavuheChallengeException")
+            } catch (expected: KnigavuheHttpClient.KnigavuheChallengeException) {
+            }
         }
+        // Review round 4, item 2: with the batch's calls actually registered,
+        // the challenge ends THIS batch at once (an 8s stall would blow it).
+        assertTrue("batch ended at ${batchElapsed}ms", batchElapsed < 3_000)
         // The outside call survived the batch's challenge.
-        withTimeout(10_000) { assertTrue(outsideDone.await().contains("outside ok")) }
+        withTimeout(5_000) { assertTrue(outsideDone.await().contains("outside ok")) }
         outside.cancel()
     }
 
