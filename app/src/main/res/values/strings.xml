@@ -252,6 +252,8 @@
     <string name="settings_digest_daily">Daily</string>
     <string name="settings_digest_weekly">Weekly</string>
     <string name="settings_digest">Digest</string>
+    <string name="settings_notifications_permission_hint">Notifications are turned off for this app in system settings. Allow them there to hear about new updates.</string>
+    <string name="settings_notifications_open_settings">Open system settings</string>
     <plurals name="notification_updates_count">
         <item quantity="one">%1$d new update</item>
         <item quantity="other">%1$d new updates</item>

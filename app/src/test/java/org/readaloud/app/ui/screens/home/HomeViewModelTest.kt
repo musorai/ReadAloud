@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -150,6 +151,8 @@ class HomeViewModelTest {
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = Unit
         override suspend fun setMutedUpdateTypes(types: List<String>) = Unit
         override suspend fun setUpdateDigest(digest: UpdateDigest) = Unit
+        override suspend fun lastDigestAt(): Long? = null
+        override suspend fun setLastDigestAt(epochMs: Long) = Unit
     }
 
     private class StubSavedSearchRepository : SavedSearchRepository {
@@ -335,5 +338,35 @@ class HomeViewModelTest {
         assertEquals(betaRowBefore.books, betaAfter.books)
         assertFalse(betaAfter.loading)
         assertFalse(betaAfter.error)
+    }
+
+    /**
+     * Review (F7 re-check b, the field hoisting): with an EAGER main
+     * dispatcher the init-time collectors run DURING construction, exactly
+     * like the app's `Dispatchers.Main.immediate`. The first feed load has
+     * filled the change markers (`lastFeedSources` and friends), so an
+     * unrelated settings emission must NOT reload the feed. If the marker
+     * fields dropped back below `init`, their initializers would erase them
+     * after the collectors ran and the feed would reload on every emission -
+     * this test pins that regression.
+     */
+    @Test
+    fun unrelatedSettingsChangeDoesNotReloadTheFeed() {
+        val main = UnconfinedTestDispatcher()
+        runTest(main) {
+            Dispatchers.setMain(main)
+            val viewModel = createViewModel()
+            val loadsAfterInit = discoveryRepository.searchCalls.size
+            assertTrue("the initial feed load must have run eagerly", loadsAfterInit >= 1)
+
+            // A settings write the feed does not depend on: no reload.
+            settingsRepository.state.value = settingsRepository.state.value.copy(playbackSpeed = 1.5f)
+            testScheduler.advanceUntilIdle()
+            assertEquals(
+                "the feed reloaded although nothing it depends on changed",
+                loadsAfterInit,
+                discoveryRepository.searchCalls.size,
+            )
+        }
     }
 }

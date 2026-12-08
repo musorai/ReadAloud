@@ -101,6 +101,18 @@ object FakeRepositoryModule {
     @Singleton
     fun provideSettingsRepository(): SettingsRepository = FakeHolder.settingsRepository
 
+    /**
+     * The digest scheduler's scope is the test graph's own (see
+     * [FakeHolder.digestSchedulerScope]): [FakeHolder.reset] cancelled and
+     * joined the previous one before this component was created, so every
+     * test starts with an empty scheduler scope.
+     */
+    @Provides
+    @Singleton
+    @org.readaloud.app.di.DigestSchedulerScope
+    fun provideDigestSchedulerScope(): kotlinx.coroutines.CoroutineScope =
+        FakeHolder.digestSchedulerScope
+
     @Provides
     @Singleton
     fun provideServerCopyRepository(): org.readaloud.app.domain.repository.ServerCopyRepository =
@@ -237,6 +249,19 @@ object FakeHolder {
     val updatesDataStore = InMemoryPreferencesDataStore()
 
     /**
+     * The ONE digest-scheduler scope of the test graph (H22 review): the
+     * injected [@DigestSchedulerScope] CoroutineScope. [reset] cancels and
+     * JOINS it, so a reschedule coroutine launched for one test can never
+     * land inside the next test's fresh WorkManager database; every later
+     * test component receives the fresh scope.
+     */
+    var digestSchedulerScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        private set
+
+    /**
      * The ONE settings DataStore of the test graph, in memory; [reset] restores
      * it to empty. Pinned for the same reason as [playbackSessionHolder] and
      * the database: Hilt builds a component per test method, while code that
@@ -253,6 +278,21 @@ object FakeHolder {
     val secretsDataStore = InMemoryPreferencesDataStore()
 
     fun reset() {
+        // The digest scheduler's scope goes first: cancel and JOIN it, so no
+        // reschedule coroutine of an earlier test survives into this test
+        // (it would read the just-reset settings and touch this test's fresh
+        // WorkManager). Blocking .get()s of WorkManager futures resolve at
+        // once under the test rule's synchronous executor, so the join is
+        // bounded in practice.
+        kotlinx.coroutines.runBlocking {
+            val job = digestSchedulerScope.coroutineContext[kotlinx.coroutines.Job]
+                as kotlinx.coroutines.CompletableJob
+            job.cancel()
+            job.join()
+        }
+        digestSchedulerScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
         // Persistence: both stores exist for the whole process, so each test
         // starts from empty tables and preferences. A test that never reached
         // the database never created it; reset() must not be the first to.
@@ -287,6 +327,7 @@ object FakeHolder {
         }
         playbackSessionHolder.clear()
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
+        settingsRepository.lastDigestAt = null
         serverCopyRepository.resetAll()
         playbackRepository.resetAll()
         downloadRepository.run {
