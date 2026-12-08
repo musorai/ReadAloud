@@ -287,13 +287,21 @@ data class AbsProgress(
     val currentTime: Double = 0.0,
     val duration: Double = 0.0,
     val isFinished: Boolean = false,
+    /** Epoch ms (recorded live in progress_get.json) — DESIGN's merge stamp. */
+    val lastUpdate: Long? = null,
 )
 
 @Serializable
 data class AbsProgressUpdate(
     val libraryItemId: String,
     val currentTime: Double,
-    val duration: Double,
+    /**
+     * MINOR-4: the BOOK duration when known; null = unknown. The payload is
+     * serialized with `explicitNulls = false` (AbsClient.reportProgress), so
+     * an unknown duration is OMITTED and never overwrites the server's stored
+     * duration with 0.
+     */
+    val duration: Double? = null,
 )
 
 @Serializable

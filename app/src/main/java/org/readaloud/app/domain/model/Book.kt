@@ -83,9 +83,12 @@ data class Book(
 )
 
 /**
- * [startOffsetMs] is non-zero for sources that pack multiple chapters into one audio
- * file (akniga delivers one MP3 per book with time-offset chapters). Players must seek
- * or clip to this offset when starting the chapter.
+ * [startOffsetMs] is the chapter's BOOK-ABSOLUTE start within the book
+ * (0 for one-file-per-chapter sources; non-zero when chapters share one audio
+ * file — ABS tracks, akniga's offset chapters). Players seek/clip to this
+ * offset when starting the chapter. A 0 offset on a NON-FIRST chapter means
+ * UNKNOWN (no known durations before it — ABS mapper/reporter convention,
+ * F3.7); a duration past it is unknown too.
  */
 data class Chapter(
     val id: String,

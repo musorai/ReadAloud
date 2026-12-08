@@ -36,11 +36,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.readaloud.app.MainActivity
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsQualified
-import org.readaloud.app.data.remote.abs.mergeStartPosition
+import org.readaloud.app.data.remote.abs.isResumeRequest
+import org.readaloud.app.data.remote.abs.isUsableMappedStart
+import org.readaloud.app.data.remote.abs.mapBookPositionToChapter
+import org.readaloud.app.data.remote.abs.resolveStartIndex
+import org.readaloud.app.data.remote.abs.serverResumePositionMs
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -155,6 +160,9 @@ class PlaybackService : MediaSessionService() {
 
         private const val POSITION_SAVE_INTERVAL_MS = 5_000L
         private const val MAX_CONSECUTIVE_ERRORS = 3
+
+        /** F3.7 (review MAJOR-3): the server progress fetch must not delay a resume. */
+        private const val PROGRESS_FETCH_TIMEOUT_MS = 2_500L
 
         /** Playback must run this far past the recovery point before the error state resets (finding 2). */
         private const val RECOVERY_PROGRESS_MS = 10_000L
@@ -373,17 +381,43 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
 
-                // Server-side resume: seed from the server when the caller did
-                // not pass an explicit position (merge rule: server value when
-                // newer, ties and missing timestamps prefer the server).
+                // Server-side resume (F3.7): a request that replays the SAVED
+                // local position (no chapterId, or chapterId+position equal to
+                // the saved row) is a RESUME — the server's newer progress may
+                // still win (DESIGN's rule). A request that DIFFERS from the
+                // saved row is an explicit pick — the server never overrides
+                // it. The fetch is ONE item's record with a short bound: a
+                // hanging server must not delay playback past the bound (the
+                // local value starts playback).
                 var startPosition = startPositionMs
-                if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
-                    val server = catching {
-                        absClient.progressAll().firstOrNull {
-                            it.libraryItemId == bookId && it.episodeId == null
-                        }
+                var serverResumeIndex: Int? = null
+                if (source == BookSource.ABS_SERVER) {
+                    val local = catching {
+                        playbackRepository.getPosition(bookId, source)
                     }.getOrNull()
-                    startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
+                    if (isResumeRequest(chapterId, startPositionMs, local)) {
+                        val server = catching {
+                            withTimeoutOrNull(PROGRESS_FETCH_TIMEOUT_MS) { absClient.progress(bookId) }
+                        }.getOrNull()
+                        val serverPositionMs = serverResumePositionMs(local?.updatedAt, server)
+                        if (serverPositionMs != null) {
+                            val (index, offsetMs) = mapBookPositionToChapter(details.chapters, serverPositionMs)
+                            // Review MINOR-A: a target chapter with an UNKNOWN
+                            // duration (not the book's last) could receive an
+                            // offset past its real end — Media3 would end the
+                            // item and start chapter k+1 at 0:00. Such a start
+                            // is rejected: the local position stays.
+                            if (isUsableMappedStart(details.chapters, index)) {
+                                startPosition = offsetMs
+                                // Review MAJOR-R1: the server-resumed chapter
+                                // overrides the replayed local chapter — a
+                                // newer server position 2min into chapter 3
+                                // must start chapter 3, not chapter 1 at
+                                // 2min.
+                                serverResumeIndex = index
+                            }
+                        }
+                    }
                 }
 
                 // The requested chapter may be MISSING from the list (the
@@ -395,8 +429,12 @@ class PlaybackService : MediaSessionService() {
                 val requestedIndex = chapterId?.let { id ->
                     details.chapters.indexOfFirst { it.id == id }
                 } ?: -1
-                val startIndex = if (requestedIndex >= 0) requestedIndex else 0
-                val safePosition = if (requestedIndex >= 0) startPosition else 0L
+                val startIndex = resolveStartIndex(requestedIndex, serverResumeIndex)
+                val safePosition = if (requestedIndex >= 0 || serverResumeIndex != null) {
+                    startPosition
+                } else {
+                    0L
+                }
 
                 // M14: the user's default speed applies to every freshly built
                 // queue. Read BEFORE setMediaItems: a cancellation at this
@@ -873,10 +911,17 @@ class PlaybackService : MediaSessionService() {
 
     private suspend fun persistSnapshot(snapshot: PositionSnapshot) {
         if (snapshot.isAbs) {
-            // The ABS push runs through the reporter seam (F2.5, A17) so F3.7
-            // can add the server coordinate mapping without touching the
-            // service again.
-            catching { progressReporter.report(snapshot.bookId, snapshot.positionMs, snapshot.durationMs) }
+            // The ABS push runs through the reporter seam (F2.5, A17); F3.7's
+            // coordinate mapping (chapter start offset + position, book
+            // duration) lives behind it.
+            catching {
+                progressReporter.report(
+                    snapshot.bookId,
+                    snapshot.chapterId,
+                    snapshot.positionMs,
+                    snapshot.durationMs,
+                )
+            }
         }
         catching {
             playbackRepository.savePosition(

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -303,20 +304,37 @@ class AbsClient @Inject constructor(
         api.progressAll(base + "api/me/progress")
     }
 
+    /**
+     * F3.7: ONE item's progress record (GET /api/me/progress/{itemId}; the
+     * recorded `progress_get.json` shape). A missing record (404) surfaces as
+     * HttpException — the caller's `catching` turns it into "no server
+     * progress", which keeps the local position.
+     */
+    suspend fun progress(itemId: String): AbsProgress = withAuthRetry { base ->
+        api.progress(base + "api/me/progress/$itemId")
+    }
+
     /** currentTimeMs/durationMs are milliseconds; the API stores seconds. */
-    suspend fun reportProgress(itemId: String, currentTimeMs: Long, durationMs: Long) {
+    suspend fun reportProgress(itemId: String, currentTimeMs: Long, durationMs: Long?) {
+        // MINOR-4: an UNKNOWN duration must be OMITTED, not sent as 0 (0
+        // would overwrite the server's stored duration). The payload is
+        // serialized with explicitNulls = false for exactly that.
+        val payloadJson = Json(json) { explicitNulls = false }
+        val batch = AbsProgressBatch(
+            mediaProgress = listOf(
+                AbsProgressUpdate(
+                    libraryItemId = itemId,
+                    currentTime = currentTimeMs / 1000.0,
+                    duration = durationMs?.takeIf { it > 0 }?.let { it / 1000.0 },
+                ),
+            ),
+        )
+        val body = payloadJson.encodeToString(AbsProgressBatch.serializer(), batch)
+            .toRequestBody("application/json".toMediaType())
         val response = withAuthRetry { base ->
             api.progressUpdate(
                 base + "api/me/progress/batch/update",
-                AbsProgressBatch(
-                    mediaProgress = listOf(
-                        AbsProgressUpdate(
-                            libraryItemId = itemId,
-                            currentTime = currentTimeMs / 1000.0,
-                            duration = durationMs / 1000.0,
-                        ),
-                    ),
-                ),
+                body,
             )
         }
         // A failed progress write is a real failure, not silence (M27/M28).
