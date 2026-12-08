@@ -123,7 +123,11 @@ class RoomPlaybackRepository @Inject constructor(
      */
     private fun ContinueRow.toContinueItem(): ContinueItem {
         val chapterIndex = ((currentChapterPosition ?: 1) - 1).coerceAtLeast(0)
-        val isLastChapter = currentChapterPosition != null && currentChapterPosition == chapterCount
+        // "Last chapter" compares POSITIONS (MAX over the rows), not the row
+        // count: stale downloaded rows left by a re-scan would push the count
+        // past every real position and the book would never finish (finding 6).
+        val isLastChapter = currentChapterPosition != null &&
+            currentChapterPosition == lastChapterPosition
         val endMs = currentChapterDurationMs ?: book.durationMs
         val isFinished = isLastChapter && endMs != null &&
             position.positionMs >= endMs - FINISHED_THRESHOLD_MS

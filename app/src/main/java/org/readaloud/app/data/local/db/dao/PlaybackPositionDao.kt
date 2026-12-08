@@ -122,6 +122,8 @@ interface PlaybackPositionDao {
                 WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS chapter_count,
             cur.position AS cur_position,
             cur.duration_ms AS cur_duration_ms,
+            (SELECT MAX(c.position) FROM chapters c
+                WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS last_position,
             (SELECT SUM(c.duration_ms) FROM chapters c
                 WHERE c.book_id = p.book_id AND c.book_source = p.book_source) AS total_duration_ms,
             (SELECT SUM(c.duration_ms) FROM chapters c
@@ -149,6 +151,13 @@ data class ContinueRow(
     /** 1-based order of the saved chapter within the book; null when the chapter row is gone. */
     @androidx.room.ColumnInfo(name = "cur_position") val currentChapterPosition: Int?,
     @androidx.room.ColumnInfo(name = "cur_duration_ms") val currentChapterDurationMs: Long?,
+    /**
+     * The 1-based position of the LAST chapter - MAX over the rows, not the
+     * row COUNT: the F1 review fixes keep stale downloaded rows (an id the
+     * source's listing replaced) in the table, so COUNT(*) overshoots and the
+     * book would never count as finished (F2 review finding 6).
+     */
+    @androidx.room.ColumnInfo(name = "last_position") val lastChapterPosition: Int?,
     @androidx.room.ColumnInfo(name = "total_duration_ms") val totalDurationMs: Long?,
     @androidx.room.ColumnInfo(name = "before_duration_ms") val beforeDurationMs: Long?,
 )

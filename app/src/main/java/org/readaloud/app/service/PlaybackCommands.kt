@@ -8,7 +8,6 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.guava.await
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.util.catching
 
 /**
  * The app-to-service control channel (review remediation plan F2.4, findings
@@ -19,8 +18,10 @@ import org.readaloud.app.util.catching
  * and Bluetooth keep the default commands.
  *
  * Senders with a controller use the [sendPlayBook]/[sendStop] extensions.
- * [sendOneShotPlayBook]/[sendOneShotStop] connect a temporary controller for
- * callers that hold none (tests, teardown scripts).
+ * There is deliberately NO one-shot connection helper (F2 review finding 13):
+ * a temporary controller released right after the send was the only binder
+ * sometimes, killing the service mid-load. Callers without a live connection
+ * await their own controller instead.
  */
 object PlaybackCommands {
 
@@ -73,43 +74,3 @@ suspend fun MediaController.sendStop() {
     ).await()
 }
 
-/**
- * One-shot send for callers that hold no controller: connects a temporary
- * controller, sends, releases. The command resolves only after the service
- * handled it, so releasing afterwards is safe. Failures (no session, service
- * not startable) return null instead of throwing.
- */
-suspend fun sendOneShotPlayBook(
-    context: Context,
-    bookId: String,
-    source: BookSource,
-    chapterId: String? = null,
-    positionMs: Long = -1L,
-    playWhenReady: Boolean = true,
-) {
-    catching {
-        val controller = connectCommandController(context)
-        try {
-            controller.sendPlayBook(bookId, source, chapterId, positionMs, playWhenReady)
-        } finally {
-            controller.release()
-        }
-    }
-}
-
-/** One-shot `STOP`; see [sendOneShotPlayBook]. */
-suspend fun sendOneShotStop(context: Context) {
-    catching {
-        val controller = connectCommandController(context)
-        try {
-            controller.sendStop()
-        } finally {
-            controller.release()
-        }
-    }
-}
-
-private suspend fun connectCommandController(context: Context): MediaController {
-    val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-    return MediaController.Builder(context, token).buildAsync().await()
-}

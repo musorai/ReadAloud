@@ -210,6 +210,15 @@ class FakePlaybackRepository : PlaybackRepository {
 
     val saveCalls = mutableListOf<PlaybackPosition>()
 
+    /**
+     * Whether the SESSION HOLDER was still set at each savePosition call, in
+     * order (F2 review finding 17): the exit test asserts the exit save ran
+     * BEFORE the holder cleared, observed at save time - not afterwards.
+     * Wired to the pinned holder in [FakeHolder].
+     */
+    val holderSetAtSave = mutableListOf<Boolean>()
+    var holderStillSet: (() -> Boolean)? = null
+
     /** Seeded by tests that exercise the Home continue-listening list. */
     val continueItems = MutableStateFlow<List<ContinueItem>>(emptyList())
 
@@ -220,6 +229,7 @@ class FakePlaybackRepository : PlaybackRepository {
     fun resetAll() {
         positionsState.value = emptyMap()
         saveCalls.clear()
+        holderSetAtSave.clear()
         continueItems.value = emptyList()
         restoreCalls.clear()
     }
@@ -235,6 +245,7 @@ class FakePlaybackRepository : PlaybackRepository {
 
     override suspend fun savePosition(position: PlaybackPosition) {
         saveCalls.add(position)
+        holderSetAtSave.add(holderStillSet?.invoke() ?: true)
         // Behavioral modeling of the R0 preservation upsert: merge the position
         // fields into the existing entry and PRESERVE removedAt when the incoming
         // value is null (position saves never write the mark). Without this an

@@ -39,7 +39,6 @@ import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.R
 import org.readaloud.app.service.PlaybackService
-import org.readaloud.app.service.sendOneShotPlayBook
 import org.readaloud.app.service.sendPlayBook
 import org.readaloud.app.util.catching
 import java.util.Locale
@@ -129,6 +128,9 @@ class HomeViewModel @Inject constructor(
     private var shelfOrder: List<String> = emptyList()
 
     private var controller: MediaController? = null
+
+    /** Completes when the connection resolves (null on failure) - finding 13. */
+    private val controllerDeferred = kotlinx.coroutines.CompletableDeferred<MediaController?>()
     private var pollJob: Job? = null
 
     init {
@@ -440,11 +442,14 @@ class HomeViewModel @Inject constructor(
 
     private fun connectController() {
         viewModelScope.launch {
-            runCatching {
+            val c = org.readaloud.app.util.catching {
                 val token = SessionToken(context, android.content.ComponentName(context, PlaybackService::class.java))
                 MediaController.Builder(context, token).buildAsync().await()
-            }.onSuccess { c ->
-                controller = c
+            }.getOrNull()
+            controller = c
+            // Completes with null on failure so awaiters never hang (finding 13).
+            controllerDeferred.complete(c)
+            if (c != null) {
                 _uiState.update { it.copy(connected = true) }
                 startPositionPolling()
             }
@@ -755,12 +760,12 @@ class HomeViewModel @Inject constructor(
     fun onPlayPause() {
         val state = _uiState.value
         val book = state.heroBook ?: return
-        val c = controller
-        if (c == null || c.mediaItemCount == 0) {
-            val pos = state.heroPosition
-            // F2.4: the request travels as the PLAY_BOOK session command
-            // through our own controller; without a connection yet, one-shot.
-            viewModelScope.launch {
+        // The send awaits OUR connection (finding 13): no one-shot connection
+        // whose release could kill the service mid-load.
+        viewModelScope.launch {
+            val c = controller ?: controllerDeferred.await()
+            if (c == null || c.mediaItemCount == 0) {
+                val pos = state.heroPosition
                 if (c != null) {
                     catching {
                         c.sendPlayBook(
@@ -770,19 +775,11 @@ class HomeViewModel @Inject constructor(
                             positionMs = pos?.positionMs ?: -1L,
                         )
                     }
-                } else {
-                    sendOneShotPlayBook(
-                        context = context,
-                        bookId = book.id,
-                        source = book.source,
-                        chapterId = pos?.chapterId,
-                        positionMs = pos?.positionMs ?: -1L,
-                    )
                 }
+                return@launch
             }
-            return
+            if (c.isPlaying) c.pause() else c.play()
         }
-        if (c.isPlaying) c.pause() else c.play()
     }
 
     fun onSeek(positionMs: Long) {

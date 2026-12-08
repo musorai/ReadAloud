@@ -123,11 +123,17 @@ class LibriVoxBookRepository @Inject constructor(
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot load $source books" }
 
         // No offline fallback here (review remediation plan F2.2, A28): the
-        // router owns the single fallback. A 404 (empty feed) maps to
-        // BookNotfoundException, which the router propagates when nothing is
-        // cached. Cache the successful fetch and return the persisted rows
-        // (F1.3): user-owned fields, download state and local paths survive.
-        val feed = api.getBooks(id = bookId)
+        // router owns the single fallback. A 404 (nothing matches) arrives as
+        // an HttpException, not as an empty feed - map it to
+        // BookNotfoundException so the router propagates a "not found" instead
+        // of a bare HTTP error. Cache the successful fetch and return the
+        // persisted rows (F1.3): user-owned fields, download state and local
+        // paths survive.
+        val feed = try {
+            api.getBooks(id = bookId)
+        } catch (e: HttpException) {
+            if (e.code() == 404) throw BookNotfoundException(bookId) else throw e
+        }
         val dto = feed.books.firstOrNull()
             ?: throw BookNotfoundException(bookId)
         val details = dto.toBookDetails()
@@ -203,7 +209,7 @@ class LibriVoxBookRepository @Inject constructor(
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"
 
-    class BookNotfoundException(bookId: String) :
+    class BookNotfoundException(val bookId: String) :
         IllegalStateException("Book $bookId not found")
 
     private companion object {

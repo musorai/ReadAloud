@@ -51,6 +51,7 @@ import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -106,6 +107,22 @@ class PlaybackService : MediaSessionService() {
     /** The pending transition comes from an error-driven skip: it saves nothing. */
     private var errorSkipInProgress = false
 
+    /**
+     * The position playback recovered to after an error-driven recovery
+     * (finding 2): counters reset only once the 5s tick sees playback
+     * ~10 s PAST this point, or an AUTO chapter transition fires - not at
+     * READY, where a CDN that 403s a later range request would loop
+     * rebuild -> READY -> 403 forever.
+     */
+    private var recoveryPositionMs: Long = C.TIME_UNSET
+
+    /** A user PLAY_BOOK is loading (finding 3): the rebuild stands down. */
+    @Volatile
+    private var userLoadInFlight = false
+
+    /** The exit teardown (save + holder clear) has started (finding 11). */
+    private var exitStarted = false
+
     companion object {
         // Keys inside MediaMetadata extras identifying the playing book/chapter
         const val EXTRA_TAG_BOOK_ID = "tag_book_id"
@@ -124,6 +141,9 @@ class PlaybackService : MediaSessionService() {
 
         private const val POSITION_SAVE_INTERVAL_MS = 5_000L
         private const val MAX_CONSECUTIVE_ERRORS = 3
+
+        /** Playback must run this far past the recovery point before the error state resets (finding 2). */
+        private const val RECOVERY_PROGRESS_MS = 10_000L
 
         /** HTTP statuses whose URLs are stale rather than the network being down (D7). */
         private val REBUILD_HTTP_CODES = setOf(401, 403, 404, 410)
@@ -180,32 +200,36 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun defaultPlayerCommands() = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
 
+    @VisibleForTesting
+    internal fun connectionResultFor(
+        controller: MediaSession.ControllerInfo,
+    ): MediaSession.ConnectionResult {
+        // Media3 1.11's `super.onConnect` result carries EMPTY command sets
+        // (a deprecated default; the real defaults apply only when the
+        // callback is NOT overridden), so the sets are built here explicitly:
+        // system UI and Bluetooth keep the DEFAULT commands; this app's own
+        // controllers additionally get PLAY_BOOK and STOP (F2.4, A4).
+        if (!grantsAppCommands(controller.packageName)) {
+            return MediaSession.ConnectionResult.accept(
+                defaultSessionCommands().build(),
+                defaultPlayerCommands(),
+            )
+        }
+        return MediaSession.ConnectionResult.accept(
+            defaultSessionCommands()
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_STOP))
+                .build(),
+            defaultPlayerCommands(),
+        )
+    }
+
     private val sessionCallback = object : MediaSession.Callback {
 
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-            // Media3 1.11's `super.onConnect` result carries EMPTY command sets
-            // (a deprecated default; the real defaults apply only when the
-            // callback is NOT overridden), so the sets are built here
-            // explicitly: system UI and Bluetooth keep the DEFAULT commands;
-            // this app's own controllers additionally get PLAY_BOOK and STOP
-            // (F2.4, A4).
-            if (!grantsAppCommands(controller.packageName)) {
-                return MediaSession.ConnectionResult.accept(
-                    defaultSessionCommands().build(),
-                    defaultPlayerCommands(),
-                )
-            }
-            return MediaSession.ConnectionResult.accept(
-                defaultSessionCommands()
-                    .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK))
-                    .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_STOP))
-                    .build(),
-                defaultPlayerCommands(),
-            )
-        }
+        ): MediaSession.ConnectionResult = connectionResultFor(controller)
 
         override fun onCustomCommand(
             session: MediaSession,
@@ -268,82 +292,113 @@ class PlaybackService : MediaSessionService() {
         playWhenReady: Boolean,
     ) {
         val player = mediaSession?.player ?: return
+        // A new user request clears the previous load's error banner and its
+        // fresh-URL state (F2 review findings 5 and 12).
+        playbackErrorHolder.clear()
+        retriedCurrentItem = false
+        consecutiveErrors = 0
+        recoveryPositionMs = C.TIME_UNSET
         // One load at a time (H5): a new request cancels the previous one.
         loadJob?.cancel()
+        userLoadInFlight = true
         loadJob = serviceScope.launch {
-            // Save the OUTGOING book's position before the queue is replaced
-            // (F2.5). For the same book this refreshes its row - harmless.
-            saveCurrentPosition(player, force = true)
+            try {
+                // Save the OUTGOING book's position before the queue is replaced
+                // (F2.5). For the same book this refreshes its row - harmless.
+                saveCurrentPosition(player, force = true)
 
-            val details = catching { bookRepository.getBookDetails(bookId, source) }.getOrNull()
-            val items = details?.let { queueItems(it, source) }
-            if (details == null) {
-                // The queue could not be loaded (offline, 404, source down).
-                // Never blank out another queue that is loaded (F2.4): stop
-                // only when nothing would remain.
-                if (player.mediaItemCount == 0) {
-                    stopSelf()
-                } else {
+                // The exception is kept (finding 4): an IOException (offline,
+                // BookUnavailableOfflineException included) maps to NETWORK.
+                val fetched = catching { bookRepository.getBookDetails(bookId, source) }
+                val details = fetched.getOrNull()
+                val items = details?.let { queueItems(it, source) }
+                if (details == null) {
+                    // The queue could not be loaded (offline, 404, source
+                    // down). ALWAYS publish before stopping: the exit save and
+                    // the holder clear happen without any error surfacing
+                    // otherwise (F2 review finding 4). Never blank out another
+                    // queue that is loaded (F2.4): stop only when nothing
+                    // would remain.
+                    val kind = if (fetched.exceptionOrNull() is IOException) {
+                        PlaybackErrorHolder.Kind.NETWORK
+                    } else {
+                        PlaybackErrorHolder.Kind.GENERIC
+                    }
                     playbackErrorHolder.publish(
                         PlaybackErrorHolder.PlaybackError(
-                            bookId, source, PlaybackErrorHolder.Kind.GENERIC,
-                            canRetry = true, at = System.currentTimeMillis(),
+                            bookId, source, kind, canRetry = true,
+                            at = System.currentTimeMillis(),
                         ),
                     )
-                }
-                return@launch
-            }
-            if (items == null) {
-                // Empty chapters (continue-listing plan R1.2): pressing play
-                // changes nothing - nothing restored, no session held. Stop
-                // only when the service was started for this book alone.
-                if (player.mediaItemCount == 0) {
-                    stopSelf()
-                }
-                return@launch
-            }
-
-            // Server-side resume: seed from the server when the caller did not
-            // pass an explicit position (merge rule: server value when newer,
-            // ties and missing timestamps prefer the server).
-            var startPosition = startPositionMs
-            if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
-                val server = catching {
-                    absClient.progressAll().firstOrNull {
-                        it.libraryItemId == bookId && it.episodeId == null
+                    if (player.mediaItemCount == 0) {
+                        stopSelf()
                     }
-                }.getOrNull()
-                startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
+                    return@launch
+                }
+                if (items == null) {
+                    // Empty chapters (continue-listing plan R1.2): pressing
+                    // play changes nothing - nothing restored, no session
+                    // held. Stop only when the service was started for this
+                    // book alone.
+                    if (player.mediaItemCount == 0) {
+                        stopSelf()
+                    }
+                    return@launch
+                }
+
+                // Server-side resume: seed from the server when the caller did
+                // not pass an explicit position (merge rule: server value when
+                // newer, ties and missing timestamps prefer the server).
+                var startPosition = startPositionMs
+                if (source == BookSource.ABS_SERVER && startPositionMs < 0) {
+                    val server = catching {
+                        absClient.progressAll().firstOrNull {
+                            it.libraryItemId == bookId && it.episodeId == null
+                        }
+                    }.getOrNull()
+                    startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
+                }
+
+                val startIndex = if (chapterId != null) {
+                    details.chapters.indexOfFirst { it.id == chapterId }.coerceAtLeast(0)
+                } else {
+                    0
+                }
+
+                // M14: the user's default speed applies to every freshly built
+                // queue. Read BEFORE setMediaItems: a cancellation at this
+                // suspension point must not leave a half-built queue in the
+                // player (F2 review finding 3).
+                val speed = settingsRepository.settings.first().playbackSpeed
+
+                // ONE call: items, start index and start position together, so
+                // no transition save can write the incoming book at 0:00
+                // (F2.5, H3).
+                player.setMediaItems(items, startIndex, if (startPosition >= 0) startPosition else 0L)
+                player.setPlaybackSpeed(speed)
+                player.prepare()
+                player.playWhenReady = playWhenReady
+
+                // Continue-listing removal design 4.4/4.5, wired at the single
+                // play-start choke point so playback from ANY surface (search,
+                // library, trash detail) restores. The bookkeeping runs
+                // NonCancellable: a fast error-driven rebuild cancelling THIS
+                // job must not leave a restored book un-restored or the
+                // session holder unset (F2 review finding 3). The error-driven
+                // rebuild NEVER reaches this block, so a book the listener
+                // removed stays removed there (F2.3).
+                withContext(NonCancellable) {
+                    playbackSessionHolder.set(bookId, source)
+                    playbackRepository.restoreFromContinue(bookId, source)
+                    // Play-start stamp (F2.5), only for a real play start - a
+                    // PAUSED cold-open restore is not a play (finding 14).
+                    if (playWhenReady) {
+                        playbackRepository.touchLastPlayed(bookId, source)
+                    }
+                }
+            } finally {
+                userLoadInFlight = false
             }
-
-            val startIndex = if (chapterId != null) {
-                details.chapters.indexOfFirst { it.id == chapterId }.coerceAtLeast(0)
-            } else {
-                0
-            }
-
-            // ONE call: items, start index and start position together, so no
-            // transition save can write the incoming book at 0:00 (F2.5, H3).
-            player.setMediaItems(items, startIndex, if (startPosition >= 0) startPosition else 0L)
-
-            // M14: the user's default speed applies to every freshly built queue.
-            val speed = settingsRepository.settings.first().playbackSpeed
-            player.setPlaybackSpeed(speed)
-
-            player.prepare()
-            player.playWhenReady = playWhenReady
-
-            // Continue-listing removal design 4.4/4.5, wired at the single
-            // play-start choke point so playback from ANY surface (search,
-            // library, trash detail) restores. Both hooks fire only AFTER
-            // the queue is successfully set up: a book with empty chapters
-            // or a failed queue build restores nothing and holds no session.
-            // The error-driven rebuild NEVER reaches this block, so a book the
-            // listener removed stays removed (F2.3).
-            playbackSessionHolder.set(bookId, source)
-            playbackRepository.restoreFromContinue(bookId, source)
-            // Play-start stamp (F2.5), always through the repository.
-            playbackRepository.touchLastPlayed(bookId, source)
         }
     }
 
@@ -365,9 +420,13 @@ class PlaybackService : MediaSessionService() {
     /**
      * Save, then holder.clear(), in ONE NonCancellable job on the application
      * scope (F2.5). The final ABS push runs in the same job, before the row
-     * is released by the holder clear.
+     * is released by the holder clear. Runs ONCE: a STOP with no bound
+     * controllers also destroys the service right away, and both paths funnel
+     * here (finding 11).
      */
     private fun finishPlayback(player: Player?) {
+        if (exitStarted) return
+        exitStarted = true
         val snapshot = player?.let { positionSnapshot(it) }
         appScope.launch {
             withContext(NonCancellable) {
@@ -439,25 +498,36 @@ class PlaybackService : MediaSessionService() {
                 // book at 0:00.
                 return
             }
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                // A healthy auto-advance is genuine progress: reset the error
+                // state here as well as in the tick (finding 2 - READY alone
+                // proves nothing; a CDN can 403 a later range request).
+                resetRecoveryState()
+            }
             saveCurrentPosition(mediaSession?.player, force = true)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
-                mediaSession?.player?.let { saveCurrentPosition(it, force = true) }
+                // An error-driven skip delivers IDLE/ENDED transitions after
+                // seekToNext(): those saves are suppressed like the transition
+                // ones (finding 8).
+                if (!errorSkipInProgress) {
+                    mediaSession?.player?.let { saveCurrentPosition(it, force = true) }
+                }
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying) {
-                // Reset the counters only after playback is really progressing
-                // again (F2.3); the published error is stale at this point.
-                consecutiveErrors = 0
-                retriedCurrentItem = false
-                playbackErrorHolder.clear()
-            } else {
+            if (!isPlaying) {
+                // (finding 8) same suppression as above.
+                if (errorSkipInProgress) return
                 saveCurrentPosition(mediaSession?.player, force = true)
             }
+            // isPlaying == true is NOT a reset point (finding 2): READY fires
+            // on every recovery attempt, so a source that 403s a later range
+            // request would loop rebuild -> READY -> 403. The tick and AUTO
+            // transitions reset.
         }
     }
 
@@ -492,16 +562,20 @@ class PlaybackService : MediaSessionService() {
             )
             return
         }
+        val resumeWhenReady = player.playWhenReady
         errorSkipInProgress = true
         player.seekToNext()
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = resumeWhenReady
+        // The recovery gate (finding 2): the counters reset only when the tick
+        // sees ~10 s of playback past this point (or an AUTO transition).
+        recoveryPositionMs = player.currentPosition.coerceAtLeast(0)
     }
 
     /**
      * 401/403/404/410: re-resolve the details once (fresh URLs; ABS's own
      * `withAuthRetry` handles a 401 on `item()` upstream) and rebuild the
-     * queue at the CURRENT index and position. The rebuild path deliberately
+     * queue at the CURRENT chapter and position. The rebuild path deliberately
      * does NOT call restoreFromContinue or re-set the session holder, so a
      * book the listener removed stays removed (F2.3).
      */
@@ -517,11 +591,20 @@ class PlaybackService : MediaSessionService() {
             pauseAndReport(kind)
             return
         }
+        if (userLoadInFlight) {
+            // A user PLAY_BOOK is loading and will replace this queue with
+            // fresh details anyway (finding 3): cancelling it here stranded a
+            // fast 403 between cancel and the bookkeeping - the book played
+            // while still trashed, and a listener's brand-new request could
+            // be dropped.
+            return
+        }
         retriedCurrentItem = true
-        val index = player.currentMediaItemIndex
+        val currentIndex = player.currentMediaItemIndex
+        val currentChapterId = player.currentMediaItem?.mediaId
         val positionMs = player.currentPosition.coerceAtLeast(0)
-        loadJob?.cancel()
-        loadJob = serviceScope.launch {
+        val resumeWhenReady = player.playWhenReady
+        serviceScope.launch {
             val details = catching { bookRepository.getBookDetails(bookId, source) }.getOrNull()
             val items = details?.let { queueItems(it, source) }
             if (items == null) {
@@ -534,10 +617,28 @@ class PlaybackService : MediaSessionService() {
                 )
                 return@launch
             }
+            // The fresh list may have SHRUNK: the old index can point past its
+            // end (IllegalSeekPositionException). Look the chapter up by id
+            // and clamp (finding 9).
+            val byId = currentChapterId?.let { id ->
+                details.chapters.indexOfFirst { it.id == id }
+            } ?: -1
+            val index = if (byId >= 0) byId else currentIndex.coerceAtMost(items.size - 1)
             player.setMediaItems(items, index, positionMs)
             player.prepare()
-            player.playWhenReady = true
+            player.playWhenReady = resumeWhenReady
+            // The recovery gate (finding 2): counters reset only after ~10 s
+            // of playback past this point in the 5s tick.
+            recoveryPositionMs = positionMs
         }
+    }
+
+    /** The genuine-progress reset (finding 2): counters and the stale banner. */
+    private fun resetRecoveryState() {
+        consecutiveErrors = 0
+        retriedCurrentItem = false
+        recoveryPositionMs = C.TIME_UNSET
+        playbackErrorHolder.clear()
     }
 
     private fun currentIdentity(): Pair<String, BookSource>? {
@@ -613,8 +714,24 @@ class PlaybackService : MediaSessionService() {
         positionSaveJob = serviceScope.launch {
             while (isActive) {
                 delay(POSITION_SAVE_INTERVAL_MS)
+                checkRecoveryProgress(player)
                 saveCurrentPosition(player)
             }
+        }
+    }
+
+    /**
+     * The recovery gate (finding 2): counters and the stale error banner
+     * reset once playback has really progressed ~10 s PAST the recovery
+     * point. READY alone proves nothing - a CDN that 403s a later range
+     * request reaches READY on every loop.
+     */
+    private fun checkRecoveryProgress(player: Player) {
+        if (recoveryPositionMs == C.TIME_UNSET) return
+        if (player.isPlaying &&
+            player.currentPosition >= recoveryPositionMs + RECOVERY_PROGRESS_MS
+        ) {
+            resetRecoveryState()
         }
     }
 

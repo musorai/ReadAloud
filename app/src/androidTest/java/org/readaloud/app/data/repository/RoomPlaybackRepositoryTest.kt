@@ -325,6 +325,37 @@ class RoomPlaybackRepositoryTest {
     }
 
     @Test
+    fun staleDownloadedRowDoesNotBreakTheFinishedRule() = runTest {
+        // F2 review finding 6: a425704 keeps a stale DOWNLOADED row whose id
+        // left the listing. With COUNT(*) as the last chapter, the row count
+        // overshoots every real position and the book never counts as
+        // finished; MAX(position) is immune to the duplicate.
+        seedTwoChapterBook(lastChapterDurationMs = 200_000)
+        database.chapterDao().insertOrIgnore(
+            ChapterEntity(
+                id = "b3-stale-c2",
+                bookId = "b3",
+                bookSource = "LIBRIVOX",
+                position = 2,
+                title = "Old Chapter Two",
+                audioUrl = "https://old.example.test/c2.mp3",
+                durationMs = 200_000,
+                isDownloaded = true,
+                localPath = "/old/path/c2.mp3",
+            ),
+        )
+        // In the (fresh) LAST chapter, near its end.
+        repository.savePosition(position(bookId = "b3", chapterId = "b3-c2", positionMs = 195_000))
+
+        val withFinished = repository.observeContinueListening(includeFinished = true)
+            .first { items -> items.any { it.book.id == "b3" } }
+        assertTrue(
+            "a stale downloaded row must not stop the last chapter from matching",
+            withFinished.first { it.book.id == "b3" }.isFinished,
+        )
+    }
+
+    @Test
     fun missingBookRowDropsOutOfTheLists() = runTest {
         // A position whose book row is gone (cache cleared) leaves the JOIN -
         // the same shape the previous repository-level join produced.

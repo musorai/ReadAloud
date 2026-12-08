@@ -214,22 +214,42 @@ class PlayerViewModel @Inject constructor(
         if (c.isPlaying) c.pause() else c.play()
     }
 
-    /** Retry (F2.3): the position survived the pause; resume it. */
+    /**
+     * Retry (F2.3 banner action; F2 review finding 5): dispatched on the
+     * error's KIND and book. NETWORK/SERVER keep the paused queue (the
+     * position survived) and re-prepare it; AUTH re-resolves with PLAY_BOOK;
+     * a bookId that differs from the playing item always sends PLAY_BOOK for
+     * the errored book at its saved position. The holder is cleared HERE so a
+     * failed retry can re-publish.
+     */
     fun onRetryClick() {
         val c = controller ?: return
+        val error = playbackErrorHolder.error.value
+        playbackErrorHolder.clear()
         _uiState.update { it.copy(errorKind = null) }
         viewModelScope.launch {
-            if (c.mediaItemCount > 0) {
-                // The player kept its queue and position: prepare and play.
+            val currentBookId = c.currentMediaItem?.mediaMetadata?.extras
+                ?.getString(PlaybackService.EXTRA_TAG_BOOK_ID)
+            val needsFreshResolve = error != null &&
+                (error.kind == PlaybackErrorHolder.Kind.AUTH ||
+                    (error.bookId != null && error.bookId != currentBookId))
+            if (needsFreshResolve) {
+                val bookId = error?.bookId ?: return@launch
+                val source = error.source ?: return@launch
+                val saved = playbackRepository.getPosition(bookId, source)
+                catching {
+                    c.sendPlayBook(
+                        bookId = bookId,
+                        source = source,
+                        chapterId = saved?.chapterId,
+                        positionMs = saved?.positionMs ?: -1L,
+                    )
+                }
+            } else if (c.mediaItemCount > 0) {
+                // The position survived the pause: prepare and play.
                 catching {
                     c.prepare()
                     c.play()
-                }
-            } else {
-                // Nothing loaded: restart from the saved position.
-                val last = playbackRepository.getMostRecentActivePosition() ?: return@launch
-                catching {
-                    c.sendPlayBook(last.bookId, last.bookSource, last.chapterId, last.positionMs)
                 }
             }
         }

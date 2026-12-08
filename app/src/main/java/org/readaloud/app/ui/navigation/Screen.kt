@@ -24,6 +24,12 @@ sealed class Screen(val route: String) {
      * with optional chapter id and position. Routes WITHOUT `play=true` only
      * SHOW the live session (mini-player open) and restore the last book on a
      * cold open - paused.
+     *
+     * The chapter id is percent-encoded with '+' escaped to %20: URLEncoder's
+     * space-as-'+' is a FORM convention - Navigation's query decoding turns
+     * %20 into a space but leaves a literal '+' alone, so an Internet Archive
+     * chapter id with spaces would miss and Resume would play chapter 1 at
+     * chapter N's position (F2 review finding 1).
      */
     data object Player : Screen("player/{bookId}/{source}?chapterId={chapterId}&positionMs={positionMs}&play={play}") {
         fun createRoute(
@@ -35,7 +41,9 @@ sealed class Screen(val route: String) {
         ): String {
             val base = "player/$bookId/$source"
             if (!play && chapterId == null && positionMs < 0) return base
-            val encodedChapterId = chapterId?.let { java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+            val encodedChapterId = chapterId
+                ?.let { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                .orEmpty()
             return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play"
         }
     }

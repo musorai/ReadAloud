@@ -197,4 +197,96 @@ class BookRepositoryRouterTest {
         assertEquals(4, details.chapters.size)
         assertEquals("the LIBRIVOX delegate served", 1, librivox.detailsCalled)
     }
+
+    @Test
+    fun onlineSuccessWithoutChaptersFallsBackToCachedChapters() = runTest {
+        // F1 review a425704 made a non-playable Knigavuhe page a SUCCESS with
+        // an EMPTY chapter list - a downloaded book could not play online. The
+        // router falls back to cached details that have chapters (gap b).
+        val cached = chapters(count = 3)
+        val knigavuhe = StubRepository(details = BookDetails(book = book(), chapters = emptyList()))
+        val router = BookRepositoryRouter(
+            // The LIBRIVOX slot serves the cached read (shared tables).
+            StubRepository(details = cached),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            knigavuhe,
+            FakeNetworkMonitor(online = true),
+        )
+
+        val details = router.getBookDetails("b1", BookSource.KNIGAVUHE)
+
+        assertEquals(3, details.chapters.size)
+        assertTrue("the fallback is a cached read", details.fromCache)
+    }
+
+    @Test
+    fun onlineEmptySuccessWithoutCacheStaysEmpty() = runTest {
+        // Never cached: the empty success must not turn into an error.
+        val knigavuhe = StubRepository(details = BookDetails(book = book(), chapters = emptyList()))
+        val router = BookRepositoryRouter(
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            knigavuhe,
+            FakeNetworkMonitor(online = true),
+        )
+
+        val details = router.getBookDetails("ghost", BookSource.KNIGAVUHE)
+        assertTrue(details.chapters.isEmpty())
+        assertFalse(details.fromCache)
+    }
+
+    @Test
+    fun offlineCachedReadDropsStaleDuplicateRows() = runTest {
+        // Gap (a): the re-cache keeps stale DOWNLOADED rows (their ids left
+        // the listing). The cached read mirrors the BookCache filter - one
+        // row per position - so offline queues cannot carry a duplicate
+        // chapter. The FRESH (not-downloaded) row wins the duplicate.
+        val cachedWithStale = BookDetails(
+            book = book(),
+            chapters = listOf(
+                Chapter("b1-ch1", "b1", BookSource.LIBRIVOX, 1, "Chapter One", "https://example.test/1.mp3"),
+                Chapter("b1-ch2", "b1", BookSource.LIBRIVOX, 2, "Chapter Two", "https://example.test/2.mp3"),
+                // The stale leftover: old id, downloaded, same position as ch2.
+                Chapter(
+                    "b1-old-ch2", "b1", BookSource.LIBRIVOX, 2, "Old Chapter Two",
+                    "https://old.example.test/2.mp3", localPath = "/old/2.mp3",
+                ),
+            ),
+        )
+        val librivox = StubRepository(details = cachedWithStale)
+        val router = router(librivox, FakeNetworkMonitor(online = false))
+
+        val details = router.getBookDetails("b1", BookSource.LIBRIVOX)
+
+        assertEquals("one row per position", listOf(1, 2), details.chapters.map { it.position })
+        assertEquals("the fresh row survives, the stale one is dropped", "b1-ch2", details.chapters[1].id)
+    }
+
+    @Test
+    fun offlineKeepsADownloadedRowWithoutAFreshDuplicate() = runTest {
+        // A stale downloaded row whose position has NO fresh duplicate stays:
+        // it carries the only playable local file for that chapter (the F4.6
+        // reconciler owns its fate).
+        val cachedWithStale = BookDetails(
+            book = book(),
+            chapters = listOf(
+                Chapter("b1-ch1", "b1", BookSource.LIBRIVOX, 1, "Chapter One", "https://example.test/1.mp3"),
+                Chapter(
+                    "b1-old-ch2", "b1", BookSource.LIBRIVOX, 2, "Old Chapter Two",
+                    "https://old.example.test/2.mp3", localPath = "/old/2.mp3",
+                ),
+            ),
+        )
+        val librivox = StubRepository(details = cachedWithStale)
+        val router = router(librivox, FakeNetworkMonitor(online = false))
+
+        val details = router.getBookDetails("b1", BookSource.LIBRIVOX)
+
+        assertEquals(2, details.chapters.size)
+        assertEquals("b1-old-ch2", details.chapters[1].id)
+    }
 }

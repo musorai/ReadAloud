@@ -457,10 +457,13 @@ class PlaybackServiceIntegrationTest {
 
     /**
      * F2.3 (D7): a network-class error pauses WITHOUT moving the position and
-     * publishes a retryable NETWORK error. No automatic skipping. The chapter
-     * URL points at a CLOSED port (the server is stopped first): a real
-     * connection failure. (A half-open socket produces PARSING failures from
-     * the container sniffer, which is the decoder/format class, not network.)
+     * publishes a retryable NETWORK error. No automatic skipping. Playback
+     * starts from a WORKING file:// chapter at 1s and the NEXT item is dead:
+     * the connection failure hits the advance into chapter two, and the
+     * position must stay at that advance point (finding 18). The dead URL
+     * points at a CLOSED port - a real connection failure (a half-open socket
+     * produces PARSING failures from the container sniffer, which is the
+     * decoder/format class, not network).
      */
     @Test
     fun networkErrorPausesAndKeepsPosition() {
@@ -471,22 +474,28 @@ class PlaybackServiceIntegrationTest {
             FakeHolder.bookRepository.detailsToReturn = BookDetails(
                 book = Book(id = "playbook", source = BookSource.LIBRIVOX, title = "Playback Test", author = "Tester"),
                 chapters = listOf(
-                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "${deadBase}a.mp3", 3000),
+                    Chapter("playbook-ch1", "playbook", BookSource.LIBRIVOX, 1, "Chapter One", "file://${audioDirFile("test-a.mp3")}", 3000),
                     Chapter("playbook-ch2", "playbook", BookSource.LIBRIVOX, 2, "Chapter Two", "${deadBase}b.mp3", 3000),
+                    Chapter("playbook-ch3", "playbook", BookSource.LIBRIVOX, 3, "Chapter Three", "file://${audioDirFile("test-b.mp3")}", 3000),
                 ),
             )
             FakeHolder.playbackErrorHolder.clear()
             try {
                 startQueue()
-                // The load itself fails to buffer; the service must pause and
-                // publish, not skip.
+                playFromTheStart()
+                waitUntil(timeoutMs = 15_000) { controller.currentPosition >= 1000 }
+
+                // The advance into the dead chapter fails at connection level.
                 val error = awaitPublishedError()
                 assertEquals(Kind.NETWORK, error.kind)
                 assertTrue("network errors must stay retryable", error.canRetry)
                 waitUntil { !controller.playWhenReady && !controller.isPlaying }
-                assertEquals("no skipping on network errors", "playbook-ch1", onMain { controller.currentMediaItem?.mediaId })
+                assertEquals("no skipping on network errors", "playbook-ch2", onMain { controller.currentMediaItem?.mediaId })
                 val position = onMain { controller.currentPosition }
-                assertTrue("the position must not move: was $position", position == 0L)
+                assertTrue(
+                    "the position must not move past the failed advance: was $position",
+                    position < 200L,
+                )
             } finally {
                 releaseController()
             }
@@ -783,6 +792,12 @@ class PlaybackServiceIntegrationTest {
                 "the exit save must carry the paused position ($pausedPosition), was ${exitSave.positionMs}",
                 exitSave.positionMs >= pausedPosition - 200,
             )
+            // Observed AT save time (finding 17): the holder was still set
+            // when the exit save ran, and only cleared afterwards.
+            assertTrue(
+                "the exit save must land while the holder is still set",
+                repo.holderSetAtSave.last(),
+            )
         } finally {
             releaseController()
         }
@@ -790,11 +805,12 @@ class PlaybackServiceIntegrationTest {
 
     /**
      * F2.4 (S4/A4): PLAY_BOOK is granted only to THIS app's own controllers.
-     * A single-process instrumented controller always connects as the app's
-     * own package, so the foreign case is asserted against the service's
-     * grant rule directly; the own-package case is additionally proven on the
-     * real wire (every other test here sends PLAY_BOOK over a controller, and
-     * the granted command set is checked below).
+     * The grant decision itself is tested with Media3's test-only
+     * ControllerInfo (F2 review finding 15): a foreign package gets the
+     * DEFAULT session commands (no PLAY_BOOK/STOP) and the default transport
+     * player commands (play/pause/seek stay usable for system UI and
+     * Bluetooth); the app's own package gets the custom commands. The
+     * own-package wire case is additionally proven by every other test here.
      */
     @Test
     fun foreignPackageControllerCannotSendPlayBook() {
@@ -802,19 +818,50 @@ class PlaybackServiceIntegrationTest {
         try {
             val service = PlaybackService.latestInstance
             assertNotNull("a service instance must be running", service)
-            assertTrue(service!!.grantsAppCommands(context.packageName))
-            assertFalse(service.grantsAppCommands("com.example.foreign"))
+
+            val foreign = testControllerInfo("com.example.foreign")
+            val foreignResult = onMain { service!!.connectionResultFor(foreign) }
+            assertFalse(
+                "a foreign controller must NOT hold PLAY_BOOK",
+                foreignResult.availableSessionCommands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK, Bundle.EMPTY),
+                ),
+            )
+            assertFalse(
+                "a foreign controller must NOT hold STOP",
+                foreignResult.availableSessionCommands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_STOP, Bundle.EMPTY),
+                ),
+            )
+            assertTrue(
+                "system UI transport must keep play/pause",
+                foreignResult.availablePlayerCommands.contains(androidx.media3.common.Player.COMMAND_PLAY_PAUSE),
+            )
+            assertTrue(
+                "system UI transport must keep seeking",
+                foreignResult.availablePlayerCommands.contains(androidx.media3.common.Player.COMMAND_SEEK_TO_MEDIA_ITEM),
+            )
+
+            val own = testControllerInfo(context.packageName)
+            val ownResult = onMain { service!!.connectionResultFor(own) }
+            assertTrue(
+                "the app's own controller holds PLAY_BOOK",
+                ownResult.availableSessionCommands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK, Bundle.EMPTY),
+                ),
+            )
+            assertTrue(
+                "the app's own controller holds STOP",
+                ownResult.availableSessionCommands.contains(
+                    SessionCommand(PlaybackCommands.COMMAND_STOP, Bundle.EMPTY),
+                ),
+            )
 
             // The own-package controller really holds the custom commands.
             val commands = onMain { controller.availableSessionCommands }
             assertTrue(
                 commands.contains(
                     SessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK, Bundle.EMPTY),
-                ),
-            )
-            assertTrue(
-                commands.contains(
-                    SessionCommand(PlaybackCommands.COMMAND_STOP, Bundle.EMPTY),
                 ),
             )
         } finally {
@@ -1008,6 +1055,23 @@ class PlaybackServiceIntegrationTest {
         private var appContextForTearDown: Context? = null
         private val mainHandler = Handler(Looper.getMainLooper())
         private var lastController: MediaController? = null
+
+        /**
+         * A test-only ControllerInfo (media3 1.11's 8-arg factory, with the
+         * trusted flag set - a real controller of a signed app IS trusted).
+         */
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        private fun testControllerInfo(packageName: String): androidx.media3.session.MediaSession.ControllerInfo =
+            androidx.media3.session.MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                packageName,
+                android.os.Process.myUid(),
+                3,
+                3,
+                1,
+                true,
+                Bundle.EMPTY,
+                false,
+            )
 
         /** Non-blocking send scope: launches on main, never parks the looper. */
         private val sendScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

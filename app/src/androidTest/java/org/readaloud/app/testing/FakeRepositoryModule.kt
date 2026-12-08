@@ -307,6 +307,8 @@ object FakeHolder {
         }
         playbackSessionHolder.clear()
         playbackErrorHolder.clear()
+        // The exit-save probe observes the holder AT save time (finding 17).
+        playbackRepository.holderStillSet = { playbackSessionHolder.current.value != null }
         settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings()
         serverCopyRepository.resetAll()
         playbackRepository.resetAll()

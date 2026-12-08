@@ -59,12 +59,15 @@ class PlayerE2ETest {
         android.Manifest.permission.POST_NOTIFICATIONS
     )
 
+    private val context: android.content.Context by lazy {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext()
+    }
+
     @Before
     fun setup() {
         FakeHolder.reset()
         val instrumentationContext =
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().context
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val audioDir = File(context.filesDir, "test-audio")
         audioDir.mkdirs()
         instrumentationContext.assets.open("test-a.mp3").use { input ->
@@ -103,6 +106,13 @@ class PlayerE2ETest {
             .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo)
             ?.current
 
+    /**
+     * H1: the slider keeps a LOCAL drag value and seeks in
+     * onValueChangeFinished. The truth is read from a CONNECTED CONTROLLER
+     * (F2 review finding 16), not from the slider's own semantics: seek to a
+     * known 0 first, tap ~80% of the bar, and the controller position must
+     * land near 80% of the 3000ms track (~2400ms).
+     */
     @Test
     fun draggingTheSliderSeeksToTheDraggedPosition() {
         openPlayer()
@@ -112,17 +122,65 @@ class PlayerE2ETest {
         composeRule.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
         composeRule.waitForIdle()
 
-        // H1: a tap on the track is a drag to that position; the seek happens
-        // in onValueChangeFinished. Tap the CENTER: ~1500ms of the 3000ms bar.
-        composeRule.onNodeWithTag(PlayerTags.SEEK_BAR).performTouchInput { click(center) }
-        // The 500ms position poll refreshes the slider from the controller.
+        // Baseline: position 0, set through a controller.
+        val controller = connectController()
+        readOnController(controller) { it.seekTo(0) }
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            val value = sliderValue()
-            value != null && value >= 1200f && value <= 1800f
+            readOnController(controller) { it.currentPosition } == 0L
         }
-        val value = sliderValue()
-        assertNotNull(value)
-        assertTrue("expected the seek to land near the middle, was $value", value!! in 1200f..1800f)
+
+        // H1: a tap on the track is a drag to that position; the seek happens
+        // in onValueChangeFinished. Tap ~80% of the bar.
+        composeRule.onNodeWithTag(PlayerTags.SEEK_BAR)
+            .performTouchInput { click(center.copy(x = width * 0.8f)) }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            readOnController(controller) { it.currentPosition } in 2_000L..2_700L
+        }
+        val position = readOnController(controller) { it.currentPosition }
+        assertTrue("expected the seek to land near 80% (~2400ms), was $position", position in 2_000L..2_700L)
+        readOnController(controller) { it.release() }
+    }
+
+    /** The test's own controller connection (created and touched on main). */
+    private fun connectController(): androidx.media3.session.MediaController {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val holder = arrayOfNulls<androidx.media3.session.MediaController>(1)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        handler.post {
+            try {
+                val token = androidx.media3.session.SessionToken(
+                    context,
+                    android.content.ComponentName(context, org.readaloud.app.service.PlaybackService::class.java),
+                )
+                val future = androidx.media3.session.MediaController.Builder(context, token).buildAsync()
+                future.addListener(
+                    {
+                        holder[0] = runCatching { future.get() }.getOrNull()
+                        latch.countDown()
+                    },
+                    { it.run() },
+                )
+            } catch (t: Throwable) {
+                latch.countDown()
+            }
+        }
+        check(latch.await(20, java.util.concurrent.TimeUnit.SECONDS)) { "controller connection timed out" }
+        return holder[0] ?: error("controller is null")
+    }
+
+    /** Runs [block] on the controller's thread and returns its value. */
+    private fun <T> readOnController(
+        controller: androidx.media3.session.MediaController,
+        block: (androidx.media3.session.MediaController) -> T,
+    ): T {
+        var result: Result<T>? = null
+        val done = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            result = runCatching { block(controller) }
+            done.countDown()
+        }
+        check(done.await(15, java.util.concurrent.TimeUnit.SECONDS)) { "controller read timed out" }
+        return result!!.getOrThrow()
     }
 
     @Test
