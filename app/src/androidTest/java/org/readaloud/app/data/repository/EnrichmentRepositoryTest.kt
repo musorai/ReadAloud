@@ -67,11 +67,11 @@ class EnrichmentRepositoryTest {
     @After
     fun teardown() = server.shutdown()
 
-    private fun book(id: String = "secret-id-123") = Book(
+    private fun book(id: String = "secret-id-123", author: String = "Franz Kafka") = Book(
         id = id,
         source = BookSource.LIBRIVOX,
         title = "Metamorphosis",
-        author = "Franz Kafka",
+        author = author,
     )
 
     private fun enableEnrichment() {
@@ -223,5 +223,18 @@ class EnrichmentRepositoryTest {
         val path = request!!.path.orEmpty()
         assertTrue(path.contains("title=Metamorphosis"))
         assertFalse("the placeholder never becomes an author query", path.contains("author="))
+    }
+
+    @Test
+    fun aTitleOnlyMatchStaysUnlinked() = runTest {
+        // Review round 2, item 10: with no real author in the query, a title
+        // match is weak evidence - AMBIGUOUS, never EXACT (nothing links on
+        // it, so nothing dedupes on a guess).
+        val titleOnly = repo(ttlMillis = Long.MAX_VALUE)
+        server.enqueue(MockResponse().setBody(exactResponse).setHeader("Content-Type", "application/json"))
+        enableEnrichment()
+        val record = titleOnly.lookup(book(author = "Unknown"))
+        assertEquals(EnrichmentConfidence.AMBIGUOUS, record?.confidence)
+        assertNull("a title-only match never links", record?.workKey)
     }
 }

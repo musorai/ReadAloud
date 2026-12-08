@@ -68,7 +68,7 @@ class KnigavuheEntityHandler @Inject constructor(
         )
     }
 
-    suspend fun booksFor(target: EntityRefTarget): List<Book> {
+    suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage {
         val cards = when (target.kind) {
             EntityPageKind.AUTHOR -> scraper.listing("/author/${target.id}/", page = 0)
             EntityPageKind.NARRATOR -> scraper.listing("/reader/${target.id}/", page = 0)
@@ -76,10 +76,14 @@ class KnigavuheEntityHandler @Inject constructor(
             EntityPageKind.SERIES -> scraper.seriesCards(target.id)
         }
         // F5.4: the search path's rule - prefilter plus validation; unverified
-        // rows are omitted, never mapped to books.
-        return repository.validatedEntityEntries(cards).map { (card, page) ->
-            card.toBook(page, target)
-        }
+        // rows are omitted, never mapped to books. The page's INCOMPLETE
+        // verdict travels up (review round 3, m3): an unverified book is
+        // omitted AND the omission is reported.
+        val validated = repository.validatedEntityEntries(cards)
+        return org.readaloud.app.domain.model.EntityBooksPage(
+            books = validated.entries.map { (card, page) -> card.toBook(page, target) },
+            incomplete = validated.incomplete,
+        )
     }
 
     /**

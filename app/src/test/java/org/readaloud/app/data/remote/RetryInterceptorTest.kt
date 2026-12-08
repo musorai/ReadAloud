@@ -269,4 +269,85 @@ class RetryInterceptorTest {
         assertEquals(404, response.code)
         assertEquals(1, chain.proceeded.size)
     }
+
+    // --- review round 2, items 6 and 7 ---
+
+    @Test
+    fun `an IOException on a POST is final`() {
+        val request = Request.Builder()
+            .url("https://example.org/ajax")
+            .post(RequestBody.create("text/plain".toMediaType(), "x"))
+            .build()
+        val call = FakeCall(request)
+        val chain = FakeChain(
+            call, request,
+            mutableListOf(
+                FakeChain.Answer.Fail(IOException("dropped")),
+                FakeChain.Answer.Respond(200),
+            ),
+        )
+        val interceptor = RetryInterceptor(maxAttempts = 3, baseDelayMillis = 1)
+        try {
+            interceptor.intercept(chain)
+            fail("expected the POST failure to surface without a retry")
+        } catch (e: IOException) {
+            assertEquals("dropped", e.message)
+        }
+        assertEquals("no second attempt for a POST", 1, chain.proceeded.size)
+    }
+
+    @Test
+    fun `a Retry-After wait replaces the next backoff, never stacks`() {
+        val call = FakeCall(get())
+        val chain = FakeChain(
+            call, get(),
+            mutableListOf(
+                FakeChain.Answer.Respond(429, retryAfter = "2"),
+                FakeChain.Answer.Respond(200),
+            ),
+        )
+        val waits = mutableListOf<Long>()
+        val interceptor = RetryInterceptor(
+            maxAttempts = 3, baseDelayMillis = 1000, sleeper = { waits.add(it) },
+        )
+        interceptor.intercept(chain)
+        assertEquals("one wait only: the Retry-After", listOf(2000L), waits)
+        assertEquals(2, chain.proceeded.size)
+    }
+
+    @Test
+    fun `a missing Retry-After waits the base delay and it is not doubled`() {
+        val call = FakeCall(get())
+        val chain = FakeChain(
+            call, get(),
+            mutableListOf(
+                FakeChain.Answer.Respond(429),
+                FakeChain.Answer.Respond(200),
+            ),
+        )
+        val waits = mutableListOf<Long>()
+        val interceptor = RetryInterceptor(
+            maxAttempts = 3, baseDelayMillis = 1000, sleeper = { waits.add(it) },
+        )
+        interceptor.intercept(chain)
+        assertEquals("the 429 fall-back wait only", listOf(1000L), waits)
+    }
+
+    @Test
+    fun `a 5xx failure still waits exponential backoff`() {
+        val call = FakeCall(get())
+        val chain = FakeChain(
+            call, get(),
+            mutableListOf(
+                FakeChain.Answer.Respond(503),
+                FakeChain.Answer.Respond(200),
+            ),
+        )
+        val waits = mutableListOf<Long>()
+        val interceptor = RetryInterceptor(
+            maxAttempts = 3, baseDelayMillis = 1000, sleeper = { waits.add(it) },
+        )
+        interceptor.intercept(chain)
+        assertEquals(listOf(1000L), waits)
+    }
 }

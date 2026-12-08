@@ -278,8 +278,12 @@ class KnigavuheBookRepository @Inject constructor(
         deadline: Long,
         candidates_cap: Int,
     ): Validation {
-        val candidates = cards.filter { !it.paid && it.hasStatsBlock }.take(candidates_cap)
-        if (candidates.isEmpty()) return Validation(emptyList(), incomplete = false, allFailed = false)
+        val prefiltered = cards.filter { !it.paid && it.hasStatsBlock }
+        val candidates = prefiltered.take(candidates_cap)
+        // Review round 2, item 13: cards beyond the per-call cap are
+        // UNVALIDATED, and the page is honest about the gap.
+        val droppedByCap = prefiltered.size - candidates.size
+        if (candidates.isEmpty()) return Validation(emptyList(), incomplete = droppedByCap > 0, allFailed = false)
         val remaining = deadline - System.currentTimeMillis()
         if (remaining <= 0) {
             // Budget already gone: nothing validated in this batch - a PARTIAL
@@ -323,7 +327,7 @@ class KnigavuheBookRepository @Inject constructor(
             playablePageMemo.put(card.bookId, page)
             entries.add(card to page)
         }
-        val incomplete = failures > 0 || missing > 0
+        val incomplete = failures > 0 || missing > 0 || droppedByCap > 0
         // allFailed only when EVERY candidate was attempted and none
         // validated - a genuine dead edge, not a budget cut.
         val allFailed = missing == 0 && toFetch.isNotEmpty() && failures == toFetch.size &&
@@ -410,7 +414,11 @@ class KnigavuheBookRepository @Inject constructor(
      * author unknown). A failed feed fetch throws (review remediation F5.0,
      * F8.2 support) - never a cached empty page.
      */
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.KNIGAVUHE) { "KnigavuheBookRepository cannot list $source releases" }
         if (page > 0) return SourcePage(books = emptyList())
         val cacheKey = "${BookSource.KNIGAVUHE.name}:rss:$page"
@@ -468,16 +476,24 @@ class KnigavuheBookRepository @Inject constructor(
      * validated are OMITTED (never shown, never planned as a next volume);
      * [KnigavuheUnavailableException] when nothing validates. Returns the
      * validated (card, page) pairs so the caller keeps the card-level fields
-     * (e.g. the verbatim series position label) alongside the verified page.
+     * (e.g. the verbatim series position label) alongside the verified page,
+     * AND the incomplete verdict (review round 2, item 13): candidates beyond
+     * the per-call cap (or lost to the budget) are unvalidated, and the page
+     * is honest about it.
      */
+    class ValidatedEntityEntries(
+        val entries: List<Pair<KnigavuheSearchResult, KnigavuheBookPage>>,
+        val incomplete: Boolean,
+    )
+
     suspend fun validatedEntityEntries(
         cards: List<KnigavuheSearchResult>,
-    ): List<Pair<KnigavuheSearchResult, KnigavuheBookPage>> {
+    ): ValidatedEntityEntries {
         val validation = validateAndMap(cards, System.currentTimeMillis() + VALIDATION_BUDGET_MS)
         if (validation.allFailed) {
             throw KnigavuheUnavailableException("Knigavuhe validation failed for every candidate")
         }
-        return validation.entries
+        return ValidatedEntityEntries(validation.entries, validation.incomplete)
     }
 
     // --- Mappings ---

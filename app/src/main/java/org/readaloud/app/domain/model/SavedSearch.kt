@@ -55,6 +55,14 @@ data class SavedSearchQuery(
     val languagesAll: Boolean = false,
     /** DiscoverySort name; null keeps relevance (the query default). */
     val discoverySort: String? = null,
+    /**
+     * Result focus stored with the search (F7.7); null keeps ALL. The focus
+     * is view-only, so the restore never re-queries - it only picks the
+     * groups shown.
+     */
+    val focus: DiscoveryFocus? = null,
+    /** IA audio-type preference stored with the search; null keeps ALL. */
+    val iaAudioType: IaAudioType? = null,
 )
 
 /**

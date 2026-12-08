@@ -175,7 +175,11 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getNewReleases(source, page) }
         }
@@ -625,12 +629,13 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
 
     override suspend fun booksFor(
         target: org.readaloud.app.domain.model.EntityRefTarget,
-    ): List<Book> {
+    ): org.readaloud.app.domain.model.EntityBooksPage {
         if (target.source == BookSource.KNIGAVUHE && knigavuheHandler != null) {
             return knigavuheHandler!!.booksFor(target)
         }
-        seriesBooks?.let { return it(target) }
-        return delegate?.booksFor(target) ?: emptyList()
+        seriesBooks?.let { return org.readaloud.app.domain.model.EntityBooksPage(books = it(target)) }
+        return delegate?.booksFor(target)
+            ?: org.readaloud.app.domain.model.EntityBooksPage()
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> =

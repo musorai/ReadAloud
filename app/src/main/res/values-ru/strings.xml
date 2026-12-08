@@ -195,6 +195,7 @@
     <string name="entity_empty">Книги не найдены</string>
     <string name="entity_unsupported">Этот источник не поддерживает страницы сущностей</string>
     <string name="entity_load_failed">Не удалось загрузить страницу. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="entity_incomplete_note">Некоторые записи ещё не проверены, поэтому список может быть неполным.</string>
     <string name="series_load_failed">Не удалось загрузить список серии. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="series_missing_header">Пропущенные части</string>
     <string name="series_missing_volume">Часть %1$d отсутствует в каталоге</string>
@@ -321,6 +322,7 @@
     <string name="discover_mode_available">Доступные аудиокниги</string>
     <string name="discover_mode_expanded">Расширенный поиск</string>
     <string name="discover_expand_action">Расширить поиск</string>
+    <string name="discover_load_more">Загрузить ещё</string>
     <string name="discover_expanded_section">Другие результаты - только метаданные</string>
     <string name="discover_expanded_failed">Сервис метаданных недоступен - показаны только доступные записи.</string>
     <string name="discover_expanded_work_none">В включённых источниках запись не найдена</string>

@@ -217,7 +217,11 @@ class AknigaBookRepository @Inject constructor(
         return BookDetails(book = book, chapters = chapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.AKNINGA) { "AknigaBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.AKNINGA.name}:updated:$page"
         val cached = searchCacheDao.getAny(cacheKey)

@@ -43,6 +43,8 @@ class InternetArchiveBookRepositoryTest {
     private var online = true
     private val requestCount = intArrayOf(0)
     private val rowsSeen = mutableSetOf<Int>()
+    private val rawQueries = mutableListOf<String>()
+    private var failTaggedCount = false
 
     private val monitor = object : org.readaloud.app.data.remote.NetworkMonitor {
         override val isOnline: kotlinx.coroutines.flow.Flow<Boolean> =
@@ -82,7 +84,11 @@ class InternetArchiveBookRepositoryTest {
                 val q = url.queryParameter("q").orEmpty()
                 val rows = url.queryParameter("rows")!!.toInt()
                 rowsSeen.add(rows)
+                rawQueries.add(request.path.orEmpty())
                 val page = url.queryParameter("page")!!.toInt()
+                if (failTaggedCount && rows == 1 && q.contains("subject:(audiobooks")) {
+                    return MockResponse().setResponseCode(500)
+                }
                 val body = when {
                     // The tagged-count probe (rows=1): an empty docs array; the
                     // common envelope below carries numFound.
@@ -208,5 +214,45 @@ class InternetArchiveBookRepositoryTest {
         } catch (expected: InternetArchiveBookNotfoundException) {
         }
         assertEquals(0, requestCount[0])
+    }
+
+    // --- Review round 2: majors 2, items 11, 18 ---
+
+    @Test
+    fun searchRequestsThePublicdateFieldForAddedAt() = runTest {
+        // Major 2: publicdate drives addedAt (F6.7) and F8.4's updates scan -
+        // without it in fl[] advancedsearch never returns the field.
+        repository.search(SearchQuery(query = "verne", source = BookSource.INTERNET_ARCHIVE))
+        val raw = rawQueries.single()
+        for (field in listOf("identifier", "title", "creator", "language", "year", "publicdate")) {
+            assertTrue(
+                "fl[] carried $field in $raw",
+                raw.contains("fl%5B%5D=$field"),
+            )
+        }
+    }
+
+    @Test
+    fun aFailedTaggedCountMarksThePagePartial() = runTest {
+        // Item 18: the tagged-count probe failing no longer silently drops
+        // the page to rest-only - the page reports PARTIAL (honest gap).
+        failTaggedCount = true
+        val page = repository.search(audiobooks(0))
+        assertTrue(page.partial)
+        assertFalse(page.fullPage)
+        assertNull(page.nextCursor)
+        assertTrue(page.books.isNotEmpty()) // the rest index still delivered
+    }
+
+    @Test
+    fun offlineDetailsWithNoCacheThrowOfflineNeverNotFound() = runTest {
+        // Item 11: an offline load with nothing cached is the F5.0 offline
+        // error - "not found" is reserved for a definite 404.
+        online = false
+        try {
+            repository.getBookDetails("ia-offline", BookSource.INTERNET_ARCHIVE)
+            throw AssertionError("expected OfflineException")
+        } catch (expected: OfflineException) {
+        }
     }
 }

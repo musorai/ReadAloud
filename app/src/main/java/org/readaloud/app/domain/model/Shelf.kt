@@ -27,13 +27,15 @@ enum class ShelfState { LOADING, SUCCESS, EMPTY, ERROR }
  * One card in a shelf. A [Book] plus optional shelf-specific decoration:
  * progress (Continue Listening), an explicit resume flag, a recommendation
  * reason, or a series sequence label. Decorations are additive; the base card
- * is shared with non-personal shelves.
+ * is shared with non-personal shelves. The recommendation reason arrives as
+ * a string-resource id (F7.10 review): the domain stays context-free and the
+ * UI resolves the localized label.
  */
 data class ShelfItem(
     val book: Book,
     val progressFraction: Float? = null,
     val isResume: Boolean = false,
-    val reasonLabel: String? = null,
+    val reasonLabelRes: Int? = null,
     val seriesLabel: String? = null,
     /** Provider-scoped series identity for lanes that act per series (skip). */
     val seriesId: String? = null,

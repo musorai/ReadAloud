@@ -48,11 +48,13 @@ class AknigaHttpClient internal constructor(
     private val json: Json,
     internal val baseUrl: String,
     base: OkHttpClient,
+    /** Test seam: the per-call timeout (the helper's configured value). */
+    private val callTimeoutMs: Long = CALL_TIMEOUT_MS,
 ) {
 
     @Inject
     constructor(crypto: AknigaCrypto, json: Json, base: OkHttpClient) :
-        this(crypto, json, BASE_URL, base)
+        this(crypto, json, BASE_URL, base, CALL_TIMEOUT_MS)
 
     private val cookieJar = ScraperCookieJar()
 
@@ -77,7 +79,7 @@ class AknigaHttpClient internal constructor(
      */
     private fun newCall(request: Request): okhttp3.Call =
         client.newCall(request).apply {
-            timeout().timeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            timeout().timeout(callTimeoutMs, TimeUnit.MILLISECONDS)
         }
 
     private val mutex = Mutex()

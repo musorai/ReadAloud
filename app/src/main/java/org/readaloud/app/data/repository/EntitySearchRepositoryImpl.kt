@@ -65,7 +65,9 @@ class EntitySearchRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun booksFor(target: EntityRefTarget): List<Book> {
+    override suspend fun booksFor(
+        target: EntityRefTarget,
+    ): org.readaloud.app.domain.model.EntityBooksPage {
         // K3: akniga SERIES listings are gated separately (review finding 7's
         // posture: akniga's supportsEntitySearch stays false - flipping it
         // would enable the entity fan-out K3 does not implement, and the
@@ -73,9 +75,9 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // F5 review fix 4: failures THROW - the old swallowing turned a dead
         // page into "no books", which reads as an empty series.
         if (target.source == BookSource.AKNINGA && target.kind == EntityPageKind.SERIES) {
-            return aknigaSeriesBooks(target)
+            return org.readaloud.app.domain.model.EntityBooksPage(books = aknigaSeriesBooks(target))
         }
-        if (!supports(target.source)) return emptyList()
+        if (!supports(target.source)) return org.readaloud.app.domain.model.EntityBooksPage()
         if (target.source == BookSource.KNIGAVUHE) {
             return knigavuheHandler.booksFor(target)
         }
@@ -92,25 +94,27 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // Series membership orders by the server's CAST(sequence) ordering;
         // everything else lists by recency.
         val sort = if (target.kind == EntityPageKind.SERIES) "sequence" else "addedAt"
-        return client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
-            .results
-            .map { item ->
-                val meta = item.media?.metadata ?: item.mediaMetadata
-                // For series pages the membership label matters: carry the
-                // book's own series link verbatim (fractional/unknown stay
-                // as the provider gives them; nothing is coerced).
-                val seriesLink = meta?.series?.firstOrNull()
-                Book(
-                    id = item.id,
-                    source = target.source,
-                    title = meta?.title ?: item.id,
-                    author = meta?.authorName.orEmpty(),
-                    coverUrl = client.coverUrl(item.id),
-                    seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
-                    seriesId = seriesLink?.id,
-                    seriesPosition = seriesLink?.sequence,
-                )
-            }
+        return org.readaloud.app.domain.model.EntityBooksPage(
+            books = client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
+                .results
+                .map { item ->
+                    val meta = item.media?.metadata ?: item.mediaMetadata
+                    // For series pages the membership label matters: carry the
+                    // book's own series link verbatim (fractional/unknown stay
+                    // as the provider gives them; nothing is coerced).
+                    val seriesLink = meta?.series?.firstOrNull()
+                    Book(
+                        id = item.id,
+                        source = target.source,
+                        title = meta?.title ?: item.id,
+                        author = meta?.authorName.orEmpty(),
+                        coverUrl = client.coverUrl(item.id),
+                        seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
+                        seriesId = seriesLink?.id,
+                        seriesPosition = seriesLink?.sequence,
+                    )
+                },
+        )
     }
 
     override suspend fun genreSuggestions(source: BookSource): List<String> = when (source) {

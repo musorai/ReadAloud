@@ -114,9 +114,9 @@ class LanguageFilterParamTest {
                     .setHeader("Content-Type", "application/json")
                     .setBody(
                         """{"books":[
-                            {"id":"1","title":"Deutsches Buch","language":"German"},
-                            {"id":"2","title":"Deutsches Buch Zwei","language":"German"},
-                            {"id":"3","title":"An English Book","language":"English"}
+                            {"id":"1","title":"Deutsches Buch","language":"German","coverart_thumbnail":"https://ex.org/1.jpg"},
+                            {"id":"2","title":"Deutsches Buch Zwei","language":"German","coverart_thumbnail":"https://ex.org/2.jpg"},
+                            {"id":"3","title":"An English Book","language":"English","coverart_thumbnail":"https://ex.org/3.jpg"}
                         ]}""",
                     )
             }
@@ -208,5 +208,53 @@ class LanguageFilterParamTest {
         val repo = librivoxRepository(AppSettings(preferredLanguages = listOf("de")))
         val page = repo.search(SearchQuery(query = "buch", source = BookSource.LIBRIVOX))
         assertTrue(page.books.all { it.language == "de" })
+    }
+
+    // --- Review round 2, major 4: browse honours the override too ---
+
+    @Test
+    fun iaBrowseWithoutOverrideUsesTheSettingsLanguages() = runTest {
+        val repo = iaRepository(AppSettings(preferredLanguages = listOf("ru")))
+        repo.getNewReleases(BookSource.INTERNET_ARCHIVE, page = 0)
+        val q = requestedQueries.single()
+        assertTrue("clause in $q", q.contains("language:rus"))
+    }
+
+    @Test
+    fun iaBrowseOverrideReplacesTheSettings() = runTest {
+        val repo = iaRepository(AppSettings(preferredLanguages = listOf("ru")))
+        repo.getNewReleases(BookSource.INTERNET_ARCHIVE, page = 0, languageOverride = listOf("de"))
+        val q = requestedQueries.single()
+        assertTrue("clause in $q", q.contains("language:ger"))
+        assertTrue("no Russian in $q", !q.contains("rus"))
+    }
+
+    @Test
+    fun iaBrowseEmptyOverrideMeansAllLanguages() = runTest {
+        val repo = iaRepository(AppSettings(preferredLanguages = listOf("de")))
+        repo.getNewReleases(BookSource.INTERNET_ARCHIVE, page = 0, languageOverride = emptyList())
+        val q = requestedQueries.single()
+        assertTrue("no language clause in $q", !q.contains("language:"))
+    }
+
+    @Test
+    fun librivoxBrowseWithoutOverrideFiltersBySettings() = runTest {
+        val repo = librivoxRepository(AppSettings(preferredLanguages = listOf("de")))
+        val page = repo.getNewReleases(BookSource.LIBRIVOX, page = 0)
+        assertEquals(listOf("1", "2"), page.books.map { it.id })
+    }
+
+    @Test
+    fun librivoxBrowseOverrideReplacesTheSettings() = runTest {
+        val repo = librivoxRepository(AppSettings(preferredLanguages = listOf("de")))
+        val page = repo.getNewReleases(BookSource.LIBRIVOX, page = 0, languageOverride = listOf("en"))
+        assertEquals(listOf("3"), page.books.map { it.id })
+    }
+
+    @Test
+    fun librivoxBrowseEmptyOverrideShowsAllLanguages() = runTest {
+        val repo = librivoxRepository(AppSettings(preferredLanguages = listOf("de")))
+        val page = repo.getNewReleases(BookSource.LIBRIVOX, page = 0, languageOverride = emptyList())
+        assertEquals(listOf("1", "2", "3"), page.books.map { it.id })
     }
 }

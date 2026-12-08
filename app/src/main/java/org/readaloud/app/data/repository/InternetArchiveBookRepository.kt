@@ -288,14 +288,18 @@ class InternetArchiveBookRepository internal constructor(
         // M8: a blank identifier can never resolve to an item - a not-found
         // error, not a network round-trip with an empty path segment.
         if (bookId.isBlank()) throw InternetArchiveBookNotfoundException(bookId)
-        if (networkMonitor.isCurrentlyOnline()) {
+        val attemptedNetwork = networkMonitor.isCurrentlyOnline()
+        var networkFailure: IOException? = null
+        if (attemptedNetwork) {
             try {
                 val details = api.metadata(bookId).toBookDetails(bookId)
                 // Cache and return the persisted rows (F1.3): user-owned
                 // fields and download state survive the re-cache.
                 return bookCache.cache(details.book, details.chapters)
             } catch (e: IOException) {
-                // fall through to cache
+                // fall through to cache; the failure itself is rethrown when
+                // there is nothing cached (review round 3, m2).
+                networkFailure = e
             } catch (e: retrofit2.HttpException) {
                 // A metadata 404 is a definite miss: the item does not exist
                 // (or was removed). Anything else is a real failure.
@@ -304,12 +308,22 @@ class InternetArchiveBookRepository internal constructor(
             }
         }
         val cachedBook = bookDao.getById(bookId, source.name)?.toDomain()
-            ?: throw InternetArchiveBookNotfoundException(bookId)
+            // Review round 3, m2: a network failure (a timeout, a
+            // RateLimitException, a dropped socket) with nothing cached is
+            // THAT failure - never a not-found. Only the offline short-
+            // circuit (never attempted) reports the offline error.
+            ?: networkFailure?.let { throw it }
+            ?: if (!attemptedNetwork) throw org.readaloud.app.domain.model.OfflineException()
+            else throw InternetArchiveBookNotfoundException(bookId)
         val cachedChapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.INTERNET_ARCHIVE) { "InternetArchiveBookRepository cannot list $source releases" }
         if (!networkMonitor.isCurrentlyOnline()) {
             // Review remediation F5.0: offline without a cache is an offline
@@ -321,10 +335,14 @@ class InternetArchiveBookRepository internal constructor(
             // Documented rights stance (empty manifest approves nothing).
             return SourcePage(books = emptyList())
         }
+        // Review round 2, major 4 (H30): browse honours the language override
+        // exactly like search - null = stored preference, empty = all.
+        val langs = languageOverride
+            ?: settingsRepository.settings.first().preferredLanguages
         val q = InternetArchiveQuery.build(
             collections,
             null,
-            settingsRepository.settings.first().preferredLanguages,
+            langs,
         )
         val (docs, numFound) = api.advancedSearch(
             query = q,
@@ -365,6 +383,8 @@ class InternetArchiveBookRepository internal constructor(
     private companion object {
         const val MANIFEST_ASSET = "eligibility-manifest.json"
         const val PAGE_SIZE = 20
-        val SEARCH_FIELDS = listOf("identifier", "title", "creator", "language", "year")
+        // publicdate drives Book.addedAt (F6.7) and F8.4's updates scanning:
+        // without it advancedsearch never returns the field.
+        val SEARCH_FIELDS = listOf("identifier", "title", "creator", "language", "year", "publicdate")
     }
 }

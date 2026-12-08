@@ -99,7 +99,12 @@ class EnrichmentRepositoryImpl internal constructor(
             return null
         }
 
-        val exact = docs.firstOrNull { normalize(it.title) == normalize(book.title) }
+        // A title match without a real author query is WEAK evidence (review
+        // round 2, item 10): the author filter is what disambiguates same-name
+        // works, so a title-only hit stays UNLINKED (ambiguous).
+        val exact = docs.firstOrNull { doc ->
+            hasRealAuthor(book.author) && normalize(doc.title) == normalize(book.title)
+        }
         val record = if (exact != null) {
             EnrichmentRecord(
                 bookKey = bookKey,

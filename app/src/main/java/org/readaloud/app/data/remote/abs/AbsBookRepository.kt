@@ -88,7 +88,11 @@ class AbsBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         val response = client.items(
             effectiveLibraryId(), page = page, limit = PAGE_SIZE, sort = "addedAt", sortDesc = true,
         )

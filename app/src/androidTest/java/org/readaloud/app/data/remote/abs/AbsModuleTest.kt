@@ -50,6 +50,9 @@ class AbsModuleTest {
         @ApiQualified
         fun apiClient(): OkHttpClient
 
+        @ApiQualified
+        fun apiCallFactory(): okhttp3.Call.Factory
+
         @DownloadQualified
         fun downloadClient(): OkHttpClient
 
@@ -93,7 +96,7 @@ class AbsModuleTest {
     }
 
     @Test
-    fun apiClientHasRetryUserAgentDebugLoggingAndPerCallTimeout() {
+    fun apiClientHasRetryUserAgentDebugLoggingAndTheCallFactoryTimeout() {
         val api = entryPoint().apiClient()
         assertNotSame("derived from the base, not equal to it", entryPoint().baseClient(), api)
         assertTrue(
@@ -104,10 +107,9 @@ class AbsModuleTest {
             "API client carries the ReadAloud User-Agent interceptor",
             api.interceptors.any { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
         )
-        assertTrue(
-            "API client carries the per-call timeout interceptor",
-            api.interceptors.any { it is org.readaloud.app.di.NetworkModule.ApiCallTimeout },
-        )
+        // Review round 2, major 1: NO timeout interceptor (it could never
+        // fire - OkHttp schedules the call timeout before the chain runs);
+        // the timeout lives on the call factory instead.
         assertEquals(
             "the call timeout lives on the CALL, not the client",
             0,
@@ -121,6 +123,46 @@ class AbsModuleTest {
             1,
             api.interceptors.count { it is RetryInterceptor },
         )
+        // The BEHAVIOUR, from the graph's own call factory: a stalled call
+        // through it fails at the configured call timeout (the configured
+        // value is the API constant; the mechanism is proven at a test-sized
+        // timeout because waiting 30s in a test proves nothing but patience).
+        val graphFactory = entryPoint().apiCallFactory()
+        assertTrue(
+            "the graph factory is the API call factory",
+            graphFactory is org.readaloud.app.di.NetworkModule.ApiCallFactory,
+        )
+        assertEquals(
+            30_000L,
+            (graphFactory as org.readaloud.app.di.NetworkModule.ApiCallFactory).timeoutMillis,
+        )
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.enqueue(
+            okhttp3.mockwebserver.MockResponse()
+                .setBody("slow")
+                .setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS),
+        )
+        server.start()
+        try {
+            val fast = org.readaloud.app.di.NetworkModule.ApiCallFactory(api, timeoutMillis = 500)
+            val started = android.os.SystemClock.elapsedRealtime()
+            try {
+                val response = fast.newCall(
+                    okhttp3.Request.Builder().url(server.url("/")).build(),
+                ).execute()
+                response.body?.string() // the timeout fires during the body read
+                throw AssertionError("expected the stalled call to time out")
+            } catch (e: java.io.IOException) {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - started
+                assertTrue("the call timeout fired (${elapsed}ms)", elapsed < 5_000)
+            }
+        } finally {
+            try {
+                server.shutdown()
+            } catch (_: java.io.IOException) {
+                // the stalled response's queue may outlive the shutdown budget
+            }
+        }
     }
 
     @Test

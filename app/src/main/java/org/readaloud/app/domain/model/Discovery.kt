@@ -99,6 +99,8 @@ enum class SourceStatus {
     OFFLINE,
     TIMED_OUT,
     UNSUPPORTED,
+    /** The source answered HTTP 429 (RetryInterceptor's typed error, review round 2, major 3). */
+    RATE_LIMITED,
     ;
 }
 
@@ -172,6 +174,23 @@ data class DiscoveryQuery(
     val pageSize: Int = 20,
     /** IA-only audio-type preference (owner decision 2026-12-06). */
     val iaAudioType: IaAudioType = IaAudioType.ALL,
+    /**
+     * F7.2 per-source cursors (review round 3, major 5): the continuation
+     * each source named on its PREVIOUS page, carried by the CALLER (the
+     * ViewModel) - the repository keeps no session state. Values: a numeric
+     * string is the source's next page; "" means the source is exhausted
+     * (skipped without a request); an ABSENT source (it failed or timed out,
+     * or this is a fresh query) starts at its page 0.
+     */
+    val cursors: Map<BookSource, String> = emptyMap(),
+    /**
+     * Entity groups ride the query only for callers that show them (F7.10
+     * review): the Discover screen always requests them; the Home pinned
+     * lanes and the work-page availability check never do, so they skip the
+     * fan-out entirely. The stored [focus] is view-only and no longer gates
+     * the fetch.
+     */
+    val includeEntities: Boolean = true,
 )
 
 /**
@@ -196,6 +215,13 @@ data class DiscoveryResults(
     /** F5 review fix 8: at least one source's PAGE reported itself partial
      *  (distinct from the computed [partial], which judges whole sources). */
     val partialPages: Boolean = false,
+    /**
+     * F7.2 per-source continuations (review round 3, major 5): the cursor
+     * each fetched source continues at - a numeric string (its next page),
+     * or "" when its index ended. A source that FAILED or TIMED OUT is
+     * ABSENT: the caller's next load-more gives it its page 0 again.
+     */
+    val continuations: Map<BookSource, String> = emptyMap(),
     /** Set when the requested scope intersected to nothing (disabled sources). */
     val scopeNote: String? = null,
     /** Coverage note when a facet cannot be enforced everywhere (design 5.3). */

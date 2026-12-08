@@ -45,16 +45,37 @@ class DiscoveryFederationTest {
         var partialSources: Set<BookSource> = emptySet()
         /** F5 review fix 11: sources whose fetch throws the offline error. */
         var offlineSources: Set<BookSource> = emptySet()
+        /** Review round 2, major 3: sources whose fetch throws the rate-limit error. */
+        var rateLimitedSources: Set<BookSource> = emptySet()
+        /** F5 review fix 16: sources whose BROWSE page reports a cache hit. */
+        var fromCacheSources: Set<BookSource> = emptySet()
+        /** Review round 2, major 4: the language override each browse call received. */
+        val browseOverrides = mutableMapOf<BookSource, List<String>?>()
+
+        private val searchCallIndex = mutableMapOf<BookSource, Int>()
+        /** Review round 2, major 5: scripted per-source pages consumed in call order. */
+        var searchScript: Map<BookSource, List<org.readaloud.app.domain.model.SourcePage>> = emptyMap()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
+            if (query.source in rateLimitedSources) {
+                throw org.readaloud.app.data.remote.RateLimitException(retryAfterSeconds = 12)
+            }
+            val script = searchScript[query.source]
+            if (script != null) {
+                val index = searchCallIndex.getOrDefault(query.source, 0)
+                searchCallIndex[query.source] = index + 1
+                searchCalls.add(query)
+                return script[index]
+            }
             searchCalls.add(query)
             val books = searchResults[query.source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
                 fullPage = query.source in fullPageSources,
                 partial = query.source in partialSources,
+                fromCache = query.source in fromCacheSources,
             )
         }
 
@@ -64,13 +85,17 @@ class DiscoveryFederationTest {
         override suspend fun getNewReleases(
             source: BookSource,
             page: Int,
+            languageOverride: List<String>?,
         ): org.readaloud.app.domain.model.SourcePage {
             if (source in throwOnSources) throw java.io.IOException("boom")
+            if (source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             browseCalls.add(source)
+            browseOverrides[source] = languageOverride
             val books = browseResults[source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
                 fullPage = source in fullPageSources,
+                fromCache = source in fromCacheSources,
             )
         }
 
@@ -87,8 +112,8 @@ class DiscoveryFederationTest {
 
         override fun supports(source: BookSource): Boolean = source in supported
         override suspend fun search(query: String, source: BookSource): EntitySearchResults = results
-        override suspend fun booksFor(target: org.readaloud.app.domain.model.EntityRefTarget): List<Book> =
-            emptyList()
+        override suspend fun booksFor(target: org.readaloud.app.domain.model.EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage =
+            org.readaloud.app.domain.model.EntityBooksPage()
 
         override suspend fun genreSuggestions(source: BookSource): List<String> =
             vocabulary[source] ?: emptyList()
@@ -170,6 +195,20 @@ class DiscoveryFederationTest {
         return unified to books
     }
 
+    /** The entity stub too, for tests that route through genre vocabulary. */
+    private fun newRepoWithEntities(
+        books: StubBookRepository = StubBookRepository(),
+        entities: StubEntityRepository = StubEntityRepository(),
+        settings: AppSettings = AppSettings(),
+        playback: StubPlaybackRepository = StubPlaybackRepository(),
+    ): Triple<UnifiedDiscoveryRepository, StubBookRepository, StubEntityRepository> {
+        val unified = UnifiedDiscoveryRepository(
+            books, entities, SettingsRepositoryImpl(newDataStore(settings)),
+            onlineMonitor, playback,
+        )
+        return Triple(unified, books, entities)
+    }
+
     private fun newDataStore(settings: AppSettings):
         androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
         val state = MutableStateFlow(buildInitial(settings))
@@ -232,6 +271,192 @@ class DiscoveryFederationTest {
         assertEquals("partial", lv.detail)
         assertTrue(results.partialPages)
         assertEquals(listOf("a"), results.books.map { it.id })
+    }
+
+    // --- Review round 2: majors 3 and 5, items 8 and 16 ---
+
+    @Test
+    fun aRateLimitedSourceGetsItsOwnOutcome() = runTest {
+        // Major 3: the typed rate-limit error is a per-source outcome the UI
+        // names with the dedicated string - not a generic FAILED.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+        books.rateLimitedSources = setOf(BookSource.INTERNET_ARCHIVE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val ia = results.outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }
+        assertEquals(SourceStatus.RATE_LIMITED, ia.status)
+        assertEquals("rate limited", ia.detail)
+        assertTrue(results.books.isNotEmpty())
+    }
+
+    @Test
+    fun loadMoreCarriesEachSourceOwnCursor() = runTest {
+        // Review round 3, major 5 (F7.2): the CALLER carries per-source
+        // cursors; a load-more hands each source the cursor its LAST page
+        // returned (Knigavuhe's over-fetch consumes raw card pages) - never
+        // query.page, which would re-read consumed pages.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                // Page 0: an over-fetched 30-book window (pageSize 20), the
+                // cursor names raw source page 2.
+                org.readaloud.app.domain.model.SourcePage(
+                    books = (0 until 30).map { book("kv$it", BookSource.KNIGAVUHE) },
+                    fullPage = true,
+                    nextCursor = "2",
+                ),
+                // The continuation starts at the cursor and ends the index.
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv-next", BookSource.KNIGAVUHE)),
+                    fullPage = false,
+                    nextCursor = null,
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(text = "t", sources = listOf(BookSource.KNIGAVUHE))
+        val first = discovery.search(query)
+        assertEquals(30, first.books.size)
+        // The repository is STATELESS: page 0's continuation travels in the
+        // results, and the caller passes it back.
+        assertEquals(mapOf(BookSource.KNIGAVUHE to "2"), first.continuations)
+        val second = discovery.search(query.copy(page = 1, cursors = first.continuations))
+        val continuationCall = books.searchCalls.last()
+        assertEquals(
+            "load-more read the source's cursor (2), not query.page (1)",
+            2,
+            continuationCall.page,
+        )
+        // The exhausted continuation page reports the source as done.
+        assertEquals(
+            "an exhausted source carries the empty continuation",
+            "",
+            second.continuations[BookSource.KNIGAVUHE],
+        )
+        // A further load-more with the empty cursor skips the source entirely.
+        discovery.search(query.copy(page = 2, cursors = second.continuations))
+        assertEquals("the exhausted source is not fetched again", 2, books.searchCalls.size)
+    }
+
+    @Test
+    fun aSourceMissingFromTheCursorsStartsAtItsPageZero() = runTest {
+        // Review round 3, m4: a source that FAILED or TIMED OUT has no
+        // continuation - the next load-more gives it its page 0 again
+        // (it is retried from its start, never skipped to page 1).
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "7",
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(text = "t", sources = listOf(BookSource.KNIGAVUHE))
+        val first = discovery.search(query)
+        assertEquals(0, books.searchCalls.last().page)
+        assertEquals(
+            "the source's own cursor continues it",
+            "7",
+            first.continuations[BookSource.KNIGAVUHE],
+        )
+        // The source's own continuation is honoured on load-more...
+        discovery.search(query.copy(page = 1, cursors = first.continuations))
+        assertEquals("the caller's cursor names the source page", 7, books.searchCalls.last().page)
+        // ...while a source WITHOUT a recorded continuation (failed/timed out)
+        // starts at its page 0 again.
+        discovery.search(query.copy(page = 2, cursors = emptyMap()))
+        assertEquals("absent cursor = page 0 again", 0, books.searchCalls.last().page)
+    }
+
+    @Test
+    fun twoSourcesKeepTheirOwnCursorsAcrossLoadMore() = runTest {
+        // Review round 3, major 5: per-source cursors travel PER SOURCE - one
+        // source's cursor never becomes another's page.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE", "LIBRIVOX")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "5",
+                ),
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv2", BookSource.KNIGAVUHE)),
+                    fullPage = false,
+                    nextCursor = null,
+                ),
+            ),
+            BookSource.LIBRIVOX to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("lv1", BookSource.LIBRIVOX)),
+                    fullPage = true,
+                    nextCursor = null, // page semantics: full but cursor-less
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(
+            text = "t",
+            sources = listOf(BookSource.KNIGAVUHE, BookSource.LIBRIVOX),
+        )
+        val first = discovery.search(query)
+        assertEquals(
+            mapOf(BookSource.KNIGAVUHE to "5", BookSource.LIBRIVOX to "1"),
+            first.continuations,
+        )
+        discovery.search(query.copy(page = 1, cursors = first.continuations))
+        // The fan-out is parallel: compare per source, not per arrival order.
+        val pagesBySource = books.searchCalls
+            .groupBy({ it.source }, { it.page })
+        assertEquals(setOf(0, 5), pagesBySource[BookSource.KNIGAVUHE]?.toSet())
+        assertEquals(setOf(0, 1), pagesBySource[BookSource.LIBRIVOX]?.toSet())
+    }
+
+    @Test
+    fun aPageZeroRunNeverLeaksCursorsIntoAnotherQuery() = runTest {
+        // Review round 3, major 5: the repository is STATELESS - Home's
+        // page-0 query (no cursors) reads page 0 no matter what Search's
+        // session carried; cursors live only in the query the caller sends.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "9",
+                ),
+            ),
+        )
+        // Search's session: load-more with the cursor.
+        val searchQuery = DiscoveryQuery(text = "search term", sources = listOf(BookSource.KNIGAVUHE))
+        discovery.search(searchQuery)
+        discovery.search(searchQuery.copy(page = 1, cursors = mapOf(BookSource.KNIGAVUHE to "9")))
+        assertEquals(9, books.searchCalls.last().page)
+        // Home's page-0 query: no cursors - page 0, unaffected by the above.
+        discovery.search(DiscoveryQuery(text = "home feed", sources = listOf(BookSource.KNIGAVUHE)))
+        assertEquals("Home's page 0 is untouched by Search's cursors", 0, books.searchCalls.last().page)
+    }
+
+    @Test
+    fun genreModeOrsThePagesFromCacheFlags() = runTest {
+        // F5 review fix 16: genre pages' cache flags OR together instead of
+        // the hard-coded fromCache = false.
+        val (discovery, books, entities) = newRepoWithEntities()
+        entities.vocabulary = mapOf(BookSource.LIBRIVOX to listOf("Drama"))
+        books.fromCacheSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(
+            DiscoveryQuery(genres = listOf("Drama"), sources = listOf(BookSource.LIBRIVOX)),
+        )
+        assertTrue("the genre page's cache hit surfaces", results.fromCache)
+        assertFalse(results.cached) // the device is ONLINE - no offline claim
     }
 
     @Test
