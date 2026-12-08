@@ -347,6 +347,12 @@ decision, 7 December 2026).
    ABS catch is bypassed by `AbsUnreachableException`; LibriVox/IA skip
    `HttpException`). A LibriVox 404 maps to `BookNotfoundException`. The
    router takes its repositories by interface so JVM tests can build it.
+   Follow-ups from the F1 re-check: the cached (offline) details still
+   include stale downloaded rows next to their replacements, which
+   Continue Listening counts; filter them the way the online read-back
+   does, or mark them. A Knigavuhe page that is no longer playable returns
+   no chapters, so a book the user already downloaded must fall back to its
+   downloaded chapters instead of stopping playback.
 3. **Error policy (C3, D7, A5, A17).** Rewrite `onPlayerError`:
    - classify by `PlaybackException.errorCode`; for
      `ERROR_CODE_IO_BAD_HTTP_STATUS` read `InvalidResponseCodeException.responseCode`;
@@ -514,7 +520,12 @@ decision, 7 December 2026).
    Retry, Cancel. Cancellation targets both the new tag and the legacy
    `book:<id>` tag.
 4. **Delete and cancel (H15).** Builds on F1.6 with the new tags and unit
-   paths.
+   paths. F1's bounded wait cannot see a cancelled worker that is still
+   running (WorkManager marks it CANCELLED before stopping it), so a
+   worker mid-write can recreate the book directory; wait on the work ids
+   until they finish, or make the worker check `isStopped` before creating
+   files. Fix the `DownloadRepositoryImpl` KDoc that still says
+   deleteDownload removes chapter rows.
 5. **Cache limit (H15, A13).** `enforceCacheLimit()` runs after each
    completed unit and once at app start. It skips pinned books, the book
    `PlaybackSessionHolder` holds, books with queued or running work, and the
