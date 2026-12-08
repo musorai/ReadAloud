@@ -125,6 +125,14 @@ class InternetArchiveQueryTest {
     }
 
     @Test
+    fun primarySubtagTagsResolveToTheirVariants() {
+        // Review round 2, item 8: "en-US" resolves by PRIMARY subtag - the old
+        // exact map lookup filtered nothing for regional tags.
+        assertEquals("(language:eng)", InternetArchiveQuery.languageClause(listOf("en-US")))
+        assertEquals("(language:ger OR language:deu)", InternetArchiveQuery.languageClause(listOf("de-AT")))
+    }
+
+    @Test
     fun podcastClauseIsTheSubjectMarker() {
         val q = InternetArchiveQuery.buildWithExtras(
             listOf("librivoxaudio", "*"), "hobbit", null,

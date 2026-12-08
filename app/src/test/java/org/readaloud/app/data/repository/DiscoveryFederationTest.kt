@@ -45,16 +45,37 @@ class DiscoveryFederationTest {
         var partialSources: Set<BookSource> = emptySet()
         /** F5 review fix 11: sources whose fetch throws the offline error. */
         var offlineSources: Set<BookSource> = emptySet()
+        /** Review round 2, major 3: sources whose fetch throws the rate-limit error. */
+        var rateLimitedSources: Set<BookSource> = emptySet()
+        /** F5 review fix 16: sources whose BROWSE page reports a cache hit. */
+        var fromCacheSources: Set<BookSource> = emptySet()
+        /** Review round 2, major 4: the language override each browse call received. */
+        val browseOverrides = mutableMapOf<BookSource, List<String>?>()
+
+        private val searchCallIndex = mutableMapOf<BookSource, Int>()
+        /** Review round 2, major 5: scripted per-source pages consumed in call order. */
+        var searchScript: Map<BookSource, List<org.readaloud.app.domain.model.SourcePage>> = emptyMap()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
+            if (query.source in rateLimitedSources) {
+                throw org.readaloud.app.data.remote.RateLimitException(retryAfterSeconds = 12)
+            }
+            val script = searchScript[query.source]
+            if (script != null) {
+                val index = searchCallIndex.getOrDefault(query.source, 0)
+                searchCallIndex[query.source] = index + 1
+                searchCalls.add(query)
+                return script[index]
+            }
             searchCalls.add(query)
             val books = searchResults[query.source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
                 fullPage = query.source in fullPageSources,
                 partial = query.source in partialSources,
+                fromCache = query.source in fromCacheSources,
             )
         }
 
@@ -64,13 +85,17 @@ class DiscoveryFederationTest {
         override suspend fun getNewReleases(
             source: BookSource,
             page: Int,
+            languageOverride: List<String>?,
         ): org.readaloud.app.domain.model.SourcePage {
             if (source in throwOnSources) throw java.io.IOException("boom")
+            if (source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
             browseCalls.add(source)
+            browseOverrides[source] = languageOverride
             val books = browseResults[source] ?: emptyList()
             return org.readaloud.app.domain.model.SourcePage(
                 books = books,
                 fullPage = source in fullPageSources,
+                fromCache = source in fromCacheSources,
             )
         }
 
@@ -170,6 +195,20 @@ class DiscoveryFederationTest {
         return unified to books
     }
 
+    /** The entity stub too, for tests that route through genre vocabulary. */
+    private fun newRepoWithEntities(
+        books: StubBookRepository = StubBookRepository(),
+        entities: StubEntityRepository = StubEntityRepository(),
+        settings: AppSettings = AppSettings(),
+        playback: StubPlaybackRepository = StubPlaybackRepository(),
+    ): Triple<UnifiedDiscoveryRepository, StubBookRepository, StubEntityRepository> {
+        val unified = UnifiedDiscoveryRepository(
+            books, entities, SettingsRepositoryImpl(newDataStore(settings)),
+            onlineMonitor, playback,
+        )
+        return Triple(unified, books, entities)
+    }
+
     private fun newDataStore(settings: AppSettings):
         androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences> {
         val state = MutableStateFlow(buildInitial(settings))
@@ -232,6 +271,102 @@ class DiscoveryFederationTest {
         assertEquals("partial", lv.detail)
         assertTrue(results.partialPages)
         assertEquals(listOf("a"), results.books.map { it.id })
+    }
+
+    // --- Review round 2: majors 3 and 5, items 8 and 16 ---
+
+    @Test
+    fun aRateLimitedSourceGetsItsOwnOutcome() = runTest {
+        // Major 3: the typed rate-limit error is a per-source outcome the UI
+        // names with the dedicated string - not a generic FAILED.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+        books.rateLimitedSources = setOf(BookSource.INTERNET_ARCHIVE)
+        val results = discovery.search(DiscoveryQuery(text = "t"))
+        val ia = results.outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }
+        assertEquals(SourceStatus.RATE_LIMITED, ia.status)
+        assertEquals("rate limited", ia.detail)
+        assertTrue(results.books.isNotEmpty())
+    }
+
+    @Test
+    fun loadMorePassesEachSourceItsOwnCursor() = runTest {
+        // Major 5: a load-more page hands the source the cursor its LAST page
+        // returned (Knigavuhe's over-fetch consumes raw card pages) - never
+        // query.page, which would re-read consumed pages.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                // Page 0: an over-fetched 30-book window (pageSize 20), the
+                // cursor names raw source page 2.
+                org.readaloud.app.domain.model.SourcePage(
+                    books = (0 until 30).map { book("kv$it", BookSource.KNIGAVUHE) },
+                    fullPage = true,
+                    nextCursor = "2",
+                ),
+                // The continuation starts at the cursor and ends the index.
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv-next", BookSource.KNIGAVUHE)),
+                    fullPage = false,
+                    nextCursor = null,
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(text = "t", sources = listOf(BookSource.KNIGAVUHE))
+        val first = discovery.search(query)
+        assertEquals(30, first.books.size)
+        discovery.search(query.copy(page = 1))
+        val continuation = books.searchCalls.last()
+        assertEquals(
+            "load-more read the source's cursor (2), not query.page (1)",
+            2,
+            continuation.page,
+        )
+        // After the exhausted continuation page, a further load-more skips
+        // the source entirely.
+        discovery.search(query.copy(page = 2))
+        assertEquals("the exhausted source is not fetched again", 2, books.searchCalls.size)
+    }
+
+    @Test
+    fun aFreshQueryReopensTheCursorSession() = runTest {
+        // Major 5: page 0 always reads its own page (a new session); the
+        // previous session's cursors do not leak into it.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("KNIGAVUHE")),
+        )
+        books.searchScript = mapOf(
+            BookSource.KNIGAVUHE to listOf(
+                org.readaloud.app.domain.model.SourcePage(
+                    books = listOf(book("kv1", BookSource.KNIGAVUHE)),
+                    fullPage = true,
+                    nextCursor = "3",
+                ),
+            ),
+        )
+        val query = DiscoveryQuery(text = "fresh", sources = listOf(BookSource.KNIGAVUHE))
+        discovery.search(query)
+        discovery.search(query.copy(page = 1))
+        assertEquals(3, books.searchCalls.last().page)
+        // A NEW query (page 0) starts from page 0 again.
+        discovery.search(query.copy(text = "other"))
+        assertEquals(0, books.searchCalls.last().page)
+    }
+
+    @Test
+    fun genreModeOrsThePagesFromCacheFlags() = runTest {
+        // F5 review fix 16: genre pages' cache flags OR together instead of
+        // the hard-coded fromCache = false.
+        val (discovery, books, entities) = newRepoWithEntities()
+        entities.vocabulary = mapOf(BookSource.LIBRIVOX to listOf("Drama"))
+        books.fromCacheSources = setOf(BookSource.LIBRIVOX)
+        val results = discovery.search(
+            DiscoveryQuery(genres = listOf("Drama"), sources = listOf(BookSource.LIBRIVOX)),
+        )
+        assertTrue("the genre page's cache hit surfaces", results.fromCache)
+        assertFalse(results.cached) // the device is ONLINE - no offline claim
     }
 
     @Test

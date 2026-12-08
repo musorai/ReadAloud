@@ -16,17 +16,26 @@ interface BookRepository {
      */
     suspend fun search(query: SearchQuery): SourcePage
 
-    /** Full details including chapters. Caches to Room on success. */
-    suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
-
     /**
-     * Browse content for the idle search state: newest releases first, per
-     * source. [page] paginates the browse feed (LibriVox: newest-first window
-     * of 500, curated to books with cover art; akniga: pages of /updated/).
+     * The browse/idle feed for [source]: newest releases first, per source.
+     * [page] paginates the browse feed (LibriVox: newest-first window of 500,
+     * curated to books with cover art; akniga: pages of /updated/).
      * Continuation follows [SourcePage.nextCursor] and [SourcePage.fullPage];
      * a failed fetch throws (review remediation F5.0).
+     *
+     * [languageOverride] (review round 2, major 4, H30): null = the source's
+     * stored preference default, empty = ALL languages, non-empty = these
+     * normalised tags - the same contract as [SearchQuery.languageOverride].
+     * IA enforces natively (639-2 clause); LibriVox post-filters locally.
      */
-    suspend fun getNewReleases(source: BookSource, page: Int = 0): SourcePage
+    suspend fun getNewReleases(
+        source: BookSource,
+        page: Int = 0,
+        languageOverride: List<String>? = null,
+    ): SourcePage
+
+    /** Full details including chapters. Caches to Room on success. */
+    suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
 
     fun getBookmarks(): Flow<List<Book>>
 

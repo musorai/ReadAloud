@@ -12,6 +12,7 @@ import org.readaloud.app.data.remote.internetarchive.dto.IAMetadata
 import org.readaloud.app.data.remote.internetarchive.dto.IAMetadataResponse
 import org.readaloud.app.data.remote.internetarchive.dto.IASearchResponse
 import org.readaloud.app.data.remote.internetarchive.dto.iaJoined
+import org.readaloud.app.data.remote.internetarchive.dto.trackInt
 import org.readaloud.app.domain.model.BookSource
 
 /**
@@ -166,5 +167,20 @@ class InternetArchiveMapperTest {
     fun `an unparseable publicdate leaves addedAt null`() {
         assertNull(parseIaDate("not a date"))
         assertNull(parseIaDate(""))
+    }
+
+    @Test
+    fun `track reads the position before a slash (M12)`() {
+        // Review round 2, item 12: IA writes "3/12" (3 of 12) - the position
+        // is the part BEFORE the slash; a plain toIntOrNull would fail.
+        assertEquals(3, org.readaloud.app.data.remote.internetarchive.dto.IAFile(
+            name = "x.mp3", format = "64Kbps MP3", track = "3/12",
+        ).trackInt())
+        assertEquals(7, org.readaloud.app.data.remote.internetarchive.dto.IAFile(
+            name = "x.mp3", format = "64Kbps MP3", track = "7",
+        ).trackInt())
+        assertNull(org.readaloud.app.data.remote.internetarchive.dto.IAFile(
+            name = "x.mp3", format = "64Kbps MP3", track = null,
+        ).trackInt())
     }
 }

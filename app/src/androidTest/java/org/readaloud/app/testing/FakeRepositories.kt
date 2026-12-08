@@ -162,7 +162,11 @@ class FakeBookRepository : BookRepository {
         )
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         if (source == BookSource.ABS_SERVER) {
             absDelegate?.let { return it.getNewReleases(source, page) }
         }

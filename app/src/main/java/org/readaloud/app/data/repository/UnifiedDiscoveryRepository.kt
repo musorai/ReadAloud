@@ -18,6 +18,7 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.ListeningFacet
+import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.SearchQuery
@@ -209,6 +210,9 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val fromCache: Boolean = false,
         /** F5 review fix 8: the page knew it was incomplete; the outcome reports it. */
         val partial: Boolean = false,
+        /** Review round 2, major 5: the NEXT SOURCE PAGE the page names (its
+         *  cursor as an int); null when the page names none. */
+        val nextSourcePage: Int? = null,
     )
 
     private suspend fun fetchSource(
@@ -223,28 +227,101 @@ class UnifiedDiscoveryRepository @Inject constructor(
         // Knigavuhe, whose page includes candidate validation (its budget is
         // shared across the query's genres, not multiplied per genre).
         val timeout = if (source == BookSource.KNIGAVUHE) KNIGAVUHE_TIMEOUT_MS else SOURCE_TIMEOUT_MS
-        val fetched = withTimeoutOrNull(timeout) {
-            catching { doFetch(source, query, settings) }
+        // Review round 2, major 5: a load-more page passes the source the
+        // cursor its LAST page returned; a source whose index is exhausted is
+        // skipped without a request.
+        val session = sessionFor(query)
+        val cursorState = session[source]
+        if (query.page > 0 && cursorState?.exhausted == true) {
+            return SourceFetch(
+                emptyList(), emptyList(), emptyList(),
+                SourceOutcome(source, SourceStatus.OK), false,
+            )
         }
-        return fetched?.fold(
+        val pageOverride = cursorState?.nextPage
+        val fetched = withTimeoutOrNull(timeout) {
+            catching { doFetch(source, query, settings, pageOverride) }
+        }
+        val result = fetched?.fold(
             onSuccess = { it },
             onFailure = { t ->
-                // F5 review fix 11: the device being offline is its own
-                // outcome, not a generic failure.
                 when (t) {
+                    // Review round 2, major 3: the typed rate-limit error gets
+                    // its own per-source outcome - the screen can name it.
+                    is org.readaloud.app.data.remote.RateLimitException ->
+                        failed(SourceStatus.RATE_LIMITED, "rate limited")
                     is org.readaloud.app.domain.model.OfflineException ->
                         failed(SourceStatus.OFFLINE, "offline")
                     else -> failed(SourceStatus.FAILED, t.message ?: "Search failed")
                 }
             },
         ) ?: failed(SourceStatus.TIMED_OUT, "timed out")
+        // Remember where THIS source continues (or ends) for the session.
+        rememberCursor(session, source, query, pageOverride, result)
+        return result
+    }
+
+    // --- Per-source cursor session (review round 2, major 5; F7.2's repository half) ---
+
+    private class CursorState(val nextPage: Int, val exhausted: Boolean)
+
+    private val sessions =
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.ConcurrentHashMap<BookSource, CursorState>>()
+
+    /** One query identity: everything that changes a page's results, page excluded. */
+    private fun sessionKey(query: DiscoveryQuery): String = listOf(
+        query.text.trim().lowercase(),
+        query.genres.sorted().joinToString(","),
+        query.languages.sorted().joinToString(","),
+        query.languagesAll,
+        query.narration,
+        query.duration,
+        query.listening,
+        query.sort,
+        query.pageSize,
+        query.sources.sorted().joinToString(","),
+    ).joinToString("|")
+
+    private fun sessionFor(query: DiscoveryQuery): java.util.concurrent.ConcurrentHashMap<BookSource, CursorState> {
+        val key = sessionKey(query)
+        if (query.page == 0) {
+            // A fresh search opens a new session; stale ones drop out.
+            sessions.entries.removeIf { it.key != key && it.value !== sessions[key] }
+            sessions[key] = java.util.concurrent.ConcurrentHashMap()
+        }
+        return sessions.getOrPut(key) { java.util.concurrent.ConcurrentHashMap() }
+    }
+
+    private fun rememberCursor(
+        session: java.util.concurrent.ConcurrentHashMap<BookSource, CursorState>,
+        source: BookSource,
+        query: DiscoveryQuery,
+        pageOverride: Int?,
+        result: SourceFetch,
+    ) {
+        if (result.outcome.status != SourceStatus.OK) return
+        val usedPage = pageOverride ?: query.page
+        val nextState = when {
+            // Cursor mode: the source names its own next page (Knigavuhe's
+            // over-fetch cursor, IA/LibriVox/akniga page cursors).
+            result.nextSourcePage != null -> CursorState(result.nextSourcePage, exhausted = false)
+            // Page semantics: no cursor but the raw page was full.
+            result.fullPage -> CursorState(usedPage + 1, exhausted = false)
+            // The source's index ended: skip it on later load-more pages.
+            else -> CursorState(usedPage, exhausted = true)
+        }
+        session[source] = nextState
     }
 
     private suspend fun doFetch(
         source: BookSource,
         query: DiscoveryQuery,
         settings: AppSettings,
+        pageOverride: Int?,
     ): SourceFetch {
+        // The page this source reads: the session's cursor when present,
+        // else the query's page (review round 2, major 5).
+        val usedPage = pageOverride ?: query.page
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
         if (query.genres.isNotEmpty() && query.text.isBlank()) {
@@ -273,13 +350,13 @@ class UnifiedDiscoveryRepository @Inject constructor(
             var anyGenreSucceeded = false
             var lastFailure: String? = null
             for (genre in enforced) {
-                val page = try {
+                val pageResult = try {
                     bookRepository.search(
                         SearchQuery(
                             query = "",
                             source = source,
                             genre = genre,
-                            page = query.page,
+                            page = usedPage,
                             pageSize = query.pageSize,
                             languageOverride = languageOverride(query),
                             deadlineAt = deadline,
@@ -297,10 +374,10 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     throw t
                 }
                 anyGenreSucceeded = true
-                fullPage = fullPage || page.fullPage
-                partial = partial || page.partial
-                fromCache = fromCache || page.fromCache
-                for (book in page.books) {
+                fullPage = fullPage || pageResult.fullPage
+                partial = partial || pageResult.partial
+                fromCache = fromCache || pageResult.fromCache
+                for (book in pageResult.books) {
                     if (seen.add("${book.source.name}:${book.id}")) books.add(book)
                 }
             }
@@ -322,14 +399,15 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
         val text = query.text.trim()
         val page = if (text.isEmpty()) {
-            // Idle browse: the merged feed, each source on its own cursor.
-            bookRepository.getNewReleases(source, page = query.page)
+            // Idle browse: the merged feed, each source on its own cursor;
+            // the language override rides along (review round 2, major 4).
+            bookRepository.getNewReleases(source, page = usedPage, languageOverride = languageOverride(query))
         } else {
             bookRepository.search(
                 SearchQuery(
                     query = text,
                     source = source,
-                    page = query.page,
+                    page = usedPage,
                     pageSize = query.pageSize,
                     audioType = if (source == BookSource.INTERNET_ARCHIVE) query.iaAudioType
                     else org.readaloud.app.domain.model.IaAudioType.ALL,
@@ -382,21 +460,25 @@ class UnifiedDiscoveryRepository @Inject constructor(
             fullPage = page.fullPage,
             fromCache = page.fromCache,
             partial = page.partial,
+            // Review round 2, major 5: the source's own continuation cursor.
+            nextSourcePage = page.nextCursor?.trim()?.toIntOrNull(),
         )
     }
 
     /**
      * Local language post-filter for sources without a native filter: matching
      * books stay, unknown-language books stay (explicit, never guessed), and
-     * known mismatches drop (design 5.3 "unknown explicit").
+     * known mismatches drop (design 5.3 "unknown explicit"). Tags compare by
+     * PRIMARY subtag (review round 2, item 8): "en-US" satisfies "en".
      */
     private fun postFilterLanguage(books: List<Book>, query: DiscoveryQuery): List<Book> {
         if (query.languagesAll) return books
         val override = query.languages
         if (override.isEmpty()) return books
+        val wanted = override.mapNotNull { LanguageTags.primarySubtag(it) }.toSet()
         return books.filter { book ->
             val language = book.language
-            language.isNullOrBlank() || language in override
+            language.isNullOrBlank() || LanguageTags.primarySubtag(language) in wanted
         }
     }
 

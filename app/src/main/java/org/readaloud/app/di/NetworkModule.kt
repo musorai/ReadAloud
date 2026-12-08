@@ -6,9 +6,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import org.readaloud.app.data.remote.RetryInterceptor
@@ -72,18 +74,28 @@ object NetworkModule {
     internal class UserAgentInterceptor : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request().newBuilder()
-                .header("User-Agent", USER_AGENT)
+            .header("User-Agent", USER_AGENT)
                 .build()
             return chain.proceed(request)
         }
     }
 
-    /** Sets the call timeout on EVERY request that passes through, per call. */
-    internal class ApiCallTimeout : Interceptor {
-        override fun intercept(chain: Interceptor.Chain): Response {
-            chain.call().timeout().timeout(API_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            return chain.proceed(chain.request())
-        }
+    /**
+     * The API call factory (review fix, F6.6/M2): sets the call timeout on
+     * every NEW call BEFORE it executes. An interceptor cannot do this -
+     * OkHttp schedules the call timeout in execute()/AsyncCall.run() before
+     * the interceptor chain runs, so a timeout set inside the chain never
+     * fires (verified against OkHttp 4.12: only the read timeout fired).
+     * Retrofit routes every API call through this factory.
+     */
+    internal class ApiCallFactory(
+        private val client: OkHttpClient,
+        val timeoutMillis: Long,
+    ) : okhttp3.Call.Factory {
+        override fun newCall(request: Request): Call =
+            client.newCall(request).apply {
+                timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
+            }
     }
 
     @Provides
@@ -100,10 +112,16 @@ object NetworkModule {
                 HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC },
             )
         }
-        return builder
-            .addInterceptor(ApiCallTimeout())
-            .build()
+        // NO client-wide callTimeout and NO timeout interceptor: the call
+        // timeout is per call, set by [ApiCallFactory] before execution.
+        return builder.build()
     }
+
+    @Provides
+    @Singleton
+    @ApiQualified
+    fun provideApiCallFactory(@ApiQualified client: OkHttpClient): okhttp3.Call.Factory =
+        ApiCallFactory(client, API_CALL_TIMEOUT_MS)
 
     @Provides
     @Singleton
@@ -115,31 +133,39 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideLibriVoxApi(@ApiQualified client: OkHttpClient, json: Json): LibriVoxApi =
+    fun provideLibriVoxApi(
+        @ApiQualified callFactory: okhttp3.Call.Factory,
+        json: Json,
+    ): LibriVoxApi =
         Retrofit.Builder()
             .baseUrl(LIBRIVOX_BASE_URL)
-            .client(client)
+            .callFactory(callFactory)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(LibriVoxApi::class.java)
 
     @Provides
     @Singleton
-    fun provideOpenLibraryApi(@ApiQualified client: OkHttpClient, json: Json):
-        org.readaloud.app.data.remote.enrichment.OpenLibraryApi =
+    fun provideOpenLibraryApi(
+        @ApiQualified callFactory: okhttp3.Call.Factory,
+        json: Json,
+    ): org.readaloud.app.data.remote.enrichment.OpenLibraryApi =
         Retrofit.Builder()
             .baseUrl(OPEN_LIBRARY_BASE_URL)
-            .client(client) // retry + User-Agent + per-call timeout + debug-only logging
+            .callFactory(callFactory) // retry + User-Agent client, per-call timeout factory
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(org.readaloud.app.data.remote.enrichment.OpenLibraryApi::class.java)
 
     @Provides
     @Singleton
-    fun provideInternetArchiveApi(@ApiQualified client: OkHttpClient, json: Json): InternetArchiveApi =
+    fun provideInternetArchiveApi(
+        @ApiQualified callFactory: okhttp3.Call.Factory,
+        json: Json,
+    ): InternetArchiveApi =
         Retrofit.Builder()
             .baseUrl(INTERNET_ARCHIVE_BASE_URL)
-            .client(client) // retry + User-Agent + per-call timeout + debug-only logging
+            .callFactory(callFactory) // retry + User-Agent client, per-call timeout factory
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(InternetArchiveApi::class.java)

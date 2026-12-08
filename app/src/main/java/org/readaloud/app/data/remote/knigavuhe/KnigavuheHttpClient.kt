@@ -43,6 +43,8 @@ import java.util.concurrent.TimeUnit
 class KnigavuheHttpClient internal constructor(
     internal val baseUrl: String,
     base: OkHttpClient,
+    /** Test seam: the per-call timeout the helper sets on every call. */
+    private val callTimeoutMs: Long = CALL_TIMEOUT_MS,
 ) {
 
     @Inject
@@ -68,15 +70,13 @@ class KnigavuheHttpClient internal constructor(
             var lastError: KnigavuheException? = null
             for (attempt in 0..MAX_RETRIES) {
                 if (attempt > 0) delay(RETRY_BACKOFF_MS * attempt)
+                val call = newCall(request(url, referer))
+                activeCalls.add(call)
                 try {
-                    val request = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept", "text/html,application/xhtml+xml")
-                        .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
-                        .header("Referer", referer)
-                        .build()
-                    newCall(request).await().use { response ->
+                    call.await().use { response ->
+                        // The body read is BLOCKING: only a cancelled call
+                        // (closed socket) unblocks it - see the batch's
+                        // challenge path (review round 2, item 14).
                         val body = response.body?.string() ?: ""
                         val code = response.code
                         if (code == 200) {
@@ -89,11 +89,13 @@ class KnigavuheHttpClient internal constructor(
                         }
                         if (code == 429 || code >= 500) {
                             lastError = KnigavuheException("HTTP $code at $url")
-                            return@use // continue the retry loop
+                            // continue the retry loop
                         }
                         // 403/404/etc: protection or a real miss - typed,
                         // reported, never retried (F5.6).
-                        throw KnigavuheProtectionException("HTTP $code at $url")
+                        else {
+                            throw KnigavuheProtectionException("HTTP $code at $url")
+                        }
                     }
                 } catch (e: KnigavuheChallengeException) {
                     throw e
@@ -103,15 +105,34 @@ class KnigavuheHttpClient internal constructor(
                     lastError = e
                 } catch (e: java.io.IOException) {
                     lastError = KnigavuheException("Network failure at $url: ${e.message}")
+                } finally {
+                    activeCalls.remove(call)
                 }
             }
             throw lastError ?: KnigavuheException("Request failed: $url")
         }
 
+    private fun request(url: String, referer: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml")
+            .header("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
+            .header("Referer", referer)
+            .build()
+
+    /**
+     * Every in-flight call this client created, so a batch hit by a challenge
+     * can close the sockets of the still-BLOCKING body reads (the dispatcher
+     * stopped tracking these calls when their headers arrived).
+     */
+    private val activeCalls: MutableSet<okhttp3.Call> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Per-call timeout (review remediation F5.2); no client-wide callTimeout. */
     private fun newCall(request: Request): okhttp3.Call =
         client.newCall(request).apply {
-            timeout().timeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            timeout().timeout(callTimeoutMs, TimeUnit.MILLISECONDS)
         }
 
     /**
@@ -143,8 +164,16 @@ class KnigavuheHttpClient internal constructor(
                                     results[url] = fetchHtml(url)
                                 } catch (e: KnigavuheChallengeException) {
                                     // A protection answer cancels the WHOLE
-                                    // batch (review fix 14): the exception
-                                    // escapes and tears the siblings down.
+                                    // batch (review fix 14). Coroutine
+                                    // cancellation cannot interrupt a sibling's
+                                    // BLOCKING body read, and the dispatcher
+                                    // stopped tracking these calls when their
+                                    // HEADERS arrived - so the client's own
+                                    // in-flight call set is cancelled here:
+                                    // cancel() closes the sockets, and the
+                                    // blocked reads fail at once.
+                                    activeCalls.forEach { it.cancel() }
+                                    activeCalls.clear()
                                     throw e
                                 } catch (_: KnigavuheException) {
                                     results[url] = "" // attempted, failed (ConcurrentHashMap allows no nulls)

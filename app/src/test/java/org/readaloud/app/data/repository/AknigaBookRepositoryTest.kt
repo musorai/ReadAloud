@@ -162,6 +162,43 @@ class AknigaBookRepositoryTest {
     }
 
     @Test
+    fun aCancellationNeverWipesTheAknigaSession() {
+        // Review round 2, item 13: the federation's outer timeout lands in the
+        // repository as a TimeoutCancellationException (captured by catching)
+        // - wiping the session on it would reset key and token for every 8s
+        // timeout. The session must survive: the next details flow reuses the
+        // cached key and token (no key-page fetch, no token post).
+        runBlocking { repository.getBookDetails("123", BookSource.AKNINGA) }
+        val keyAndTokenRequestsAfterFirst = requestedPaths.count {
+            it == "/" || it.startsWith("/book/") || it == "/ajax/player/token"
+        }
+        assertTrue("the session was established", keyAndTokenRequestsAfterFirst > 0)
+        val afterEstablished = requestedPaths.size
+        // A search whose budget dies mid-flight (the 2s throttle gap alone
+        // outlasts this timeout) - the caller's cancellation, not a failure.
+        val outcome = org.readaloud.app.util.catching {
+            runBlocking {
+                kotlinx.coroutines.withTimeout(200) {
+                    repository.search(SearchQuery(query = "timeout", source = BookSource.AKNINGA))
+                }
+            }
+        }
+        assertTrue("the timeout cancelled the search", outcome.isFailure)
+        runBlocking { repository.getBookDetails("123", BookSource.AKNINGA) }
+        // The second details flow re-fetched ONLY the book data: key page,
+        // token post and book page fetch counts did not grow.
+        val keyAndTokenAfterThird = requestedPaths.count {
+            it == "/" || it.startsWith("/book/") || it == "/ajax/player/token"
+        }
+        assertEquals(
+            "no key/token re-fetch after the cancellation",
+            keyAndTokenRequestsAfterFirst,
+            keyAndTokenAfterThird,
+        )
+        assertTrue(requestedPaths.size > afterEstablished)
+    }
+
+    @Test
     fun failedSearchThrowsAndCachesNothing() {
         // F5.0: a failed fetch throws (F5.3: and resets the session) - the
         // old `getOrDefault(emptyList())` turned outages into empty pages.

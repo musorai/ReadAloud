@@ -1,5 +1,7 @@
 package org.readaloud.app.data.remote.internetarchive
 
+import org.readaloud.app.domain.model.LanguageTags
+
 /**
  * Pure Solr query construction for Internet Archive advancedsearch, kept separate
  * from the repository so the language mapping, the escaping and the query shape
@@ -49,10 +51,13 @@ object InternetArchiveQuery {
 
     /**
      * `language:xxx` clause, ORed over every code variant of every preferred
-     * language (M7), or null when no preference maps to a code.
+     * language (M7), or null when no preference maps to a code. Tags resolve
+     * by PRIMARY subtag (review round 2, item 8): "en-US" maps to the "en"
+     * variants instead of filtering nothing.
      */
     fun languageClause(preferredLanguages: List<String>): String? {
         val codes = preferredLanguages
+            .mapNotNull { LanguageTags.primarySubtag(it) }
             .flatMap { TAG_TO_ISO6392[it.lowercase()] ?: emptyList() }
             .distinct()
         if (codes.isEmpty()) return null

@@ -1,12 +1,13 @@
 package org.readaloud.app.data.remote.akniga
 
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -43,6 +44,76 @@ class AknigaHttpClientTest {
     @After
     fun teardown() {
         server.shutdown()
+    }
+
+    // --- Review round 2, items 7, 12, 13 ---
+
+    @Test
+    fun `fetchHtml fails at the per-call timeout on a stalled answer`() = runBlocking {
+        // Item 7: fetchHtml goes through the newCall() helper, so the PER-CALL
+        // timeout applies (before the fix a stalled page hung until the 30s
+        // read timeout). A 300ms call timeout against a response that never
+        // comes must fail fast - proving the helper's timeout is set.
+        server.shutdown()
+        server = MockWebServer()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.start()
+        val base = server.url("/").toString().trimEnd('/')
+        val fastClient = AknigaHttpClient(
+            AknigaCrypto(), Json { ignoreUnknownKeys = true }, base,
+            OkHttpClient.Builder().readTimeout(60, TimeUnit.SECONDS).build(),
+            callTimeoutMs = 300,
+        )
+        val started = System.nanoTime()
+        try {
+            withTimeout(10_000) {
+                fastClient.fetchHtml(server.url("/page").toString())
+            }
+            throw AssertionError("expected the call timeout to fire")
+        } catch (e: org.readaloud.app.data.remote.akniga.AknigaHttpClient.AknigaHttpException) {
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("failed at the call timeout (${elapsedMs}ms)", elapsedMs < 5_000)
+        } catch (e: java.io.IOException) {
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            assertTrue("failed at the call timeout (${elapsedMs}ms)", elapsedMs < 5_000)
+        }
+    }
+
+    @Test
+    fun `a 403 that is a challenge page is typed as a challenge, not an http failure`() = runBlocking {
+        // Item 12: the body is read BEFORE classifying non-2xx answers.
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """<html><body id="__ddg2"></body><script>__ddg_="checking your browser";</script></html>""",
+            ).setHeader("Content-Type", "text/html"),
+        )
+        try {
+            client.fetchHtml(server.url("/page").toString())
+            throw AssertionError("expected AknigaChallengeException")
+        } catch (expected: AknigaHttpClient.AknigaChallengeException) {
+        }
+    }
+
+    @Test
+    fun `a challenge in the token flow is final, never retried`() = runBlocking {
+        // Item 12: the key page answers, but the token POST gets a challenge -
+        // final on the FIRST attempt (the old loop ran it twice).
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                "<html><script>var LIVESTREET_SECURITY_KEY = 'fef6c10df2ec1c3527051208f2be5f1a';</script></html>",
+            ).setHeader("Content-Type", "text/html"),
+        )
+        server.enqueue(MockResponse().setResponseCode(403).setBody("__ddg_ challenge"))
+        try {
+            client.getToken("123", server.url("/book").toString())
+            throw AssertionError("expected AknigaChallengeException")
+        } catch (expected: AknigaHttpClient.AknigaChallengeException) {
+        }
+        assertEquals(
+            "one key fetch + ONE token post (no retry)",
+            2,
+            server.requestCount,
+        )
     }
 
     @Test

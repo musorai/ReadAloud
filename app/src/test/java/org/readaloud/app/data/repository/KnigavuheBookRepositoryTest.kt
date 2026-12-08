@@ -24,6 +24,7 @@ import org.readaloud.app.testing.FakeBookCache
 import org.readaloud.app.testing.FakeBookDao
 import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
+import org.readaloud.app.data.remote.knigavuhe.KnigavuheSearchResult
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
@@ -305,6 +306,45 @@ class KnigavuheBookRepositoryTest {
     }
 
     // --- F5.4 honesty: validation failures, partial pages, the cache ---
+
+    @Test
+    fun entityValidationMarksCardsBeyondTheCapIncomplete() {
+        // Review round 2, item 13: candidates beyond the per-call cap are
+        // UNVALIDATED - the entity page carries the incomplete verdict
+        // instead of silently pretending the list is complete.
+        val playable = fixture("book_most_trolley.html")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requestedPaths.add(request.path.orEmpty())
+                return when {
+                    request.path.orEmpty().startsWith("/book/") -> MockResponse().setBody(playable)
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    else -> MockResponse().setBody(syntheticSearchPage(emptyList()))
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                }
+            }
+        }
+        val cards = (1..31).map { i ->
+            KnigavuheSearchResult(
+                bookId = "cap$i",
+                url = server.url("/book/cap$i/").toString(),
+                title = "Cap Book $i",
+                author = "Author",
+                genre = null,
+                narrator = null,
+                seriesId = null,
+                seriesName = null,
+                durationMs = null,
+                coverUrl = null,
+                description = null,
+                hasStatsBlock = true,
+                paid = false,
+            )
+        }
+        val entries = runBlocking { repository.validatedEntityEntries(cards) }
+        assertEquals("the cap bounds the fetches", 30, entries.entries.size)
+        assertTrue("the dropped card makes the page incomplete", entries.incomplete)
+    }
 
     @Test
     fun budgetExhaustionIsPartialNeverUnavailable() {

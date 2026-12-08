@@ -77,7 +77,7 @@ class KnigavuheEntityHandler @Inject constructor(
         }
         // F5.4: the search path's rule - prefilter plus validation; unverified
         // rows are omitted, never mapped to books.
-        return repository.validatedEntityEntries(cards).map { (card, page) ->
+        return repository.validatedEntityEntries(cards).entries.map { (card, page) ->
             card.toBook(page, target)
         }
     }

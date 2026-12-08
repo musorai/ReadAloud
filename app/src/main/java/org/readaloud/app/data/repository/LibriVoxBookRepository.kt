@@ -179,7 +179,11 @@ class LibriVoxBookRepository @Inject constructor(
         return BookDetails(book = cachedBook, chapters = cachedChapters)
     }
 
-    override suspend fun getNewReleases(source: BookSource, page: Int): SourcePage {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.LIBRIVOX) { "LibriVoxBookRepository cannot list $source releases" }
         val cacheKey = "${BookSource.LIBRIVOX.name}:newest-curated:$page"
         val cached = searchCacheDao.getAny(cacheKey)
@@ -187,7 +191,7 @@ class LibriVoxBookRepository @Inject constructor(
             // F5 review fix 3: the envelope keeps the cached page's flags.
             val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
             return SourcePage(
-                books = envelope.books.filtered(null),
+                books = envelope.books.filtered(languageOverride),
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
                 fromCache = true,
@@ -200,7 +204,7 @@ class LibriVoxBookRepository @Inject constructor(
                 org.readaloud.app.data.local.CachedPageEnvelope.decode(json, it.resultsJson)
             } ?: throw org.readaloud.app.domain.model.OfflineException()
             return SourcePage(
-                books = stale.books.filtered(null),
+                books = stale.books.filtered(languageOverride),
                 fullPage = stale.fullPage,
                 nextCursor = stale.nextCursor,
                 fromCache = true,
@@ -236,7 +240,7 @@ class LibriVoxBookRepository @Inject constructor(
             )
         )
         return SourcePage(
-            books = books.filtered(null),
+            books = books.filtered(languageOverride),
             fullPage = fullPage,
             nextCursor = if (fullPage) (page + 1).toString() else null,
         )

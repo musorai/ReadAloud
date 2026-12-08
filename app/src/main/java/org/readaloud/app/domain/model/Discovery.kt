@@ -99,6 +99,8 @@ enum class SourceStatus {
     OFFLINE,
     TIMED_OUT,
     UNSUPPORTED,
+    /** The source answered HTTP 429 (RetryInterceptor's typed error, review round 2, major 3). */
+    RATE_LIMITED,
     ;
 }
 

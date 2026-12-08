@@ -1091,7 +1091,11 @@ private fun FederatedBanner(
     val failures = state.outcomes.filter {
         it.status == org.readaloud.app.domain.model.SourceStatus.FAILED ||
             it.status == org.readaloud.app.domain.model.SourceStatus.TIMED_OUT ||
-            it.status == org.readaloud.app.domain.model.SourceStatus.OFFLINE
+            it.status == org.readaloud.app.domain.model.SourceStatus.OFFLINE ||
+            it.status == org.readaloud.app.domain.model.SourceStatus.RATE_LIMITED
+    }
+    val rateLimited = state.outcomes.filter {
+        it.status == org.readaloud.app.domain.model.SourceStatus.RATE_LIMITED
     }
     val genreCoverage = state.coverageNote == "genre-coverage" && failures.isEmpty()
     if (failures.isEmpty() && !genreCoverage && !state.localFacetCoverage &&
@@ -1145,6 +1149,16 @@ private fun FederatedBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.partial"),
+            )
+        }
+        if (rateLimited.isNotEmpty()) {
+            // Review round 2, major 3: rate-limited sources are named with the
+            // dedicated string (the banner's labels list them too).
+            Text(
+                text = stringResource(R.string.search_error_rate_limited),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${SearchTags.COVERAGE_NOTE}.ratelimited"),
             )
         }
         if (failures.isNotEmpty()) {

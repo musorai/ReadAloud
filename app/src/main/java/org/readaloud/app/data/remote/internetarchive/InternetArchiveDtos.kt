@@ -102,5 +102,7 @@ data class IAFile(
     val tracks: Int? = null,
 )
 
-/** The parsed [IAFile.track]; null when absent or not a number. */
-fun IAFile.trackInt(): Int? = track?.trim()?.toIntOrNull()
+/** The parsed [IAFile.track]; null when absent or not a number. IA writes
+ *  "3/12" (track 3 of 12) - the part BEFORE the slash is the position. */
+fun IAFile.trackInt(): Int? =
+    track?.trim()?.substringBefore('/')?.toIntOrNull()

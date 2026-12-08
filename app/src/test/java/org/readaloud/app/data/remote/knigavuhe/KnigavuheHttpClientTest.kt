@@ -40,6 +40,45 @@ class KnigavuheHttpClientTest {
     }
 
     @Test
+    fun batchFetchCancelsTheRestOnTheFirstChallenge() = runBlocking {
+        // Review round 2, item 14: a challenge answer cancels the WHOLE batch
+        // (the edge is blocking us - more requests invite a block), and the
+        // typed exception surfaces instead of a partial result map.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path.orEmpty().contains("challenge") -> MockResponse()
+                        .setBody(
+                            "<html><head><meta id=\"__ddg1__\"></head>" +
+                                "<body>checking your browser before accessing</body></html>",
+                        )
+                        .setHeader("Content-Type", "text/html; charset=utf-8")
+                    // The other candidates stall past the challenge (the
+                    // server-side delay leaves an undrained queue, so the
+                    // stall stays short).
+                    else -> MockResponse().setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS)
+                        .setBody("<html><body>slow</body></html>")
+                }
+            }
+        }
+        val urls = listOf(
+            "$base/book/slow-one/", "$base/book/challenge-one/", "$base/book/slow-two/",
+        )
+        val elapsed = measureTimeMillis {
+            try {
+                client.fetchHtmlBatch(urls)
+                throw AssertionError("expected KnigavuheChallengeException")
+            } catch (expected: KnigavuheHttpClient.KnigavuheChallengeException) {
+                // the challenge surfaced while the slow fetches were cancelled
+            }
+        }
+        assertTrue(
+            "the batch ended at the challenge (${elapsed}ms), not after the stalled fetches",
+            elapsed < 5_000,
+        )
+    }
+
+    @Test
     fun batchFetchRunsInParallelNotSerially() = runBlocking {
         // Finding 2: twenty serial fetches at the per-request latency would
         // blow the source budget; the capped batch must overlap them. Each
