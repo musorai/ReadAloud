@@ -273,7 +273,7 @@ class InternetArchiveBookRepository internal constructor(
         // AND page k+1 are fetched and the window sliced out - never rows
         // beyond the page size. Failures propagate (F5.0).
         val restQuery = InternetArchiveQuery.buildWithExtras(
-            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(),
+            collections, term, langClause, InternetArchiveQuery.audiobookRestExclusions(audioType),
         )
         val (firstDocs, restTotal) = fetchDocsResult(
             restQuery,

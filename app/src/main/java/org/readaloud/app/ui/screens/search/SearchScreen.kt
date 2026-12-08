@@ -450,7 +450,22 @@ fun SearchScreen(
                             .align(Alignment.Center)
                             .testTag(SearchTags.NO_SOURCES),
                     )
-                } else if (state.books.isEmpty() && state.status == SearchStatus.Success) {
+                } else if (state.books.isEmpty() && state.pendingSources.isNotEmpty()) {
+                    // Review B4: while sources are still searching and nothing
+                    // has landed, keep a spinner - never the empty state.
+                    Box(
+                        modifier = Modifier.align(Alignment.Center),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.testTag("search.pending"))
+                    }
+                } else if (state.books.isEmpty() && state.status == SearchStatus.Success &&
+                    state.pendingSources.isEmpty()
+                ) {
+                    // Review B4: the empty state (and the Expand prompt) only
+                    // when the page is COMPLETE - while sources are still
+                    // searching, the "Still searching" banner line carries the
+                    // state and the list area keeps a spinner.
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,

@@ -158,7 +158,9 @@ class InternetArchiveE2ETest {
             enabledSources = listOf("INTERNET_ARCHIVE"),
         )
         goToSearch()
-        composeRule.waitUntil(timeoutMillis = 8000) {
+        // Review nit: cold start after install - the first IA round trip can
+        // exceed 8s.
+        composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
@@ -231,8 +233,10 @@ class InternetArchiveE2ETest {
         }
         selectIaSource()
         searchFor("hobbit")
+        // Review item 1: ALL with a term now ranks tagged audiobooks first -
+        // the initial page is [tagged, rest...] (no ia_book_1 upload rows).
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.awaitTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS")

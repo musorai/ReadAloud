@@ -431,9 +431,10 @@ class DiscoveryFederationTest {
 
     @Test
     fun eachSourceRunsOnItsOwnBudgetWithVirtualTime() = runTest {
-        // Review A7: LibriVox answers at virtual 10s - INSIDE its 15s budget,
-        // while IA (default 8s budget) times out at the same moment. One
-        // global budget would have dropped LibriVox's answer.
+        // Review A7/B2: LibriVox answers at virtual 10s - INSIDE its
+        // streaming budget - while IA (default 8s budget) times out at the
+        // same moment. One global budget would have dropped LibriVox's
+        // answer.
         val (discovery, books) = newRepo(
             settings = AppSettings(enabledSources = listOf("LIBRIVOX", "INTERNET_ARCHIVE")),
         )
@@ -442,16 +443,18 @@ class DiscoveryFederationTest {
         )
         books.delaySources = mapOf(BookSource.LIBRIVOX to 10_000L)
         books.hangSources = setOf(BookSource.INTERNET_ARCHIVE)
-        val results = discovery.search(DiscoveryQuery(text = "t"))
+        // searchStream (the Discover screen): LibriVox's 30s budget admits the
+        // 10s answer; IA's default 8s budget times it out at the same moment.
+        val results = discovery.searchStream(DiscoveryQuery(text = "t")).toList()
         assertEquals(
             SourceStatus.TIMED_OUT,
-            results.outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }.status,
+            results.last().outcomes.first { it.source == BookSource.INTERNET_ARCHIVE }.status,
         )
         assertEquals(
             SourceStatus.OK,
-            results.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+            results.last().outcomes.first { it.source == BookSource.LIBRIVOX }.status,
         )
-        assertEquals(listOf("lv1"), results.books.map { it.id })
+        assertEquals(listOf("lv1"), results.last().books.map { it.id })
     }
 
     @Test
@@ -478,10 +481,53 @@ class DiscoveryFederationTest {
         // Snapshot 2: both done (scoped order: LibriVox first).
         assertEquals(listOf("lv1", "ia1"), emissions[1].books.map { it.id })
         assertTrue(emissions[1].pendingSources.isEmpty())
-        // Final == search().
-        val nonStream = discovery.search(query.copy(text = "other"))
-        assertEquals(nonStream.books.sortedBy { it.id }, emissions[2].books.sortedBy { it.id })
+        // Review B1: exactly ONE complete emission per stream - the FINAL
+        // one; intermediate snapshots are complete = false.
+        assertTrue(emissions[0].let { !it.complete })
+        assertTrue(emissions[1].let { !it.complete })
+        assertTrue(emissions[2].complete)
+        // Final emission == search() for the SAME query: outcomes,
+        // continuations, hasMore and the notes all match.
+        val nonStream = discovery.search(query)
+        assertEquals(nonStream.books, emissions[2].books)
+        assertEquals(
+            nonStream.outcomes,
+            emissions[2].outcomes,
+        )
+        assertEquals(nonStream.continuations, emissions[2].continuations)
+        assertEquals(nonStream.hasMore, emissions[2].hasMore)
+        assertEquals(
+            nonStream.outcomes.map { it.detail },
+            emissions[2].outcomes.map { it.detail },
+        )
         assertTrue(emissions[2].pendingSources.isEmpty())
+        assertTrue(emissions[2].complete)
+    }
+
+    @Test
+    fun searchKeepsTheShortLibriVoxBudgetWhileStreamingUsesTheLongOne() = runTest {
+        // Review B2: LibriVox answering at virtual 20s is TIMED_OUT under
+        // search()'s 8s budget, but its books arrive through the STREAM
+        // (30s budget).
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = listOf("LIBRIVOX")),
+        )
+        books.delaySources = mapOf(BookSource.LIBRIVOX to 20_000L)
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv-slow", BookSource.LIBRIVOX)),
+        )
+        val searchResults = discovery.search(DiscoveryQuery(text = "t"))
+        assertEquals(
+            SourceStatus.TIMED_OUT,
+            searchResults.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        val streamed = discovery.searchStream(DiscoveryQuery(text = "t")).toList()
+        val finalEmission = streamed.last()
+        assertEquals(
+            SourceStatus.OK,
+            finalEmission.outcomes.first { it.source == BookSource.LIBRIVOX }.status,
+        )
+        assertEquals(listOf("lv-slow"), finalEmission.books.map { it.id })
     }
 
     @Test

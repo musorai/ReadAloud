@@ -122,13 +122,20 @@ object InternetArchiveQuery {
 
     /**
      * Negative clauses: items NOT identified as audiobooks (Solr exclusions).
-     * Review A6: the AUDIOBOOKS mode's rest tail ALSO excludes podcasts -
-     * Audiobooks = tagged first, then untagged non-podcast audio. The "All
-     * audio" mode keeps everything untagged (podcasts included).
+     * Review A6 + B3: the exclusions are MODE-DEPENDENT - the AUDIOBOOKS
+     * mode's rest tail excludes podcasts too (Audiobooks = tagged first,
+     * then untagged non-podcast audio); the ALL mode keeps everything
+     * untagged, podcasts included.
      */
-    fun audiobookRestExclusions(): List<String> =
-        AUDIOBOOK_COLLECTIONS.map { "-collection:$it" } +
-            listOf("-subject:audiobooks", "-subject:audiobook", "-subject:podcast")
+    fun audiobookRestExclusions(audioType: org.readaloud.app.domain.model.IaAudioType): List<String> {
+        val base = AUDIOBOOK_COLLECTIONS.map { "-collection:$it" } +
+            listOf("-subject:audiobooks", "-subject:audiobook")
+        return if (audioType == org.readaloud.app.domain.model.IaAudioType.AUDIOBOOKS) {
+            base + listOf("-subject:podcast")
+        } else {
+            base
+        }
+    }
 
     /** Positive clause: items identified as podcasts. */
     fun podcastClause(): String = "subject:(podcast)"

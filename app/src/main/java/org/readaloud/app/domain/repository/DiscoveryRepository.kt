@@ -1,5 +1,7 @@
 package org.readaloud.app.domain.repository
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
@@ -9,9 +11,6 @@ import org.readaloud.app.domain.model.DiscoveryResults
  * search and browse compose the enabled sources with bounded concurrency
  * and deterministic merging. Provider boundaries stay behind it.
  */
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-
 interface DiscoveryRepository {
     suspend fun search(query: DiscoveryQuery): DiscoveryResults
 

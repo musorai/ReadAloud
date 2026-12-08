@@ -244,14 +244,17 @@ class SearchViewModelTest {
             kotlinx.coroutines.flow.flow {
                 if (streamScript.isNotEmpty()) {
                     while (streamScript.isNotEmpty()) {
-                        val gate = midStreamGate
-                        emit(streamScript.removeFirst())
-                        gate?.let { it.await() }
+                        val emission = streamScript.removeFirst()
+                        // B1: the LAST scripted emission is the complete one
+                        // (mirrors the real repository's exactly-one-complete
+                        // emission contract).
+                        emit(if (streamScript.isEmpty()) emission.copy(complete = true) else emission)
+                        midStreamGate?.let { it.await() }
                     }
                     return@flow
                 }
                 val result = search(query) // consumes the queue + hang/gate hooks
-                emit(result)
+                emit(result.copy(complete = true))
             }
     }
 
@@ -850,7 +853,8 @@ class SearchViewModelTest {
         viewModel.onQueryChanged("append")
         testScheduler.advanceUntilIdle()
         // Snapshot 1 of the append: a book already on screen (same workKey) +
-        // a new one; pending non-empty.
+        // a new one; pending non-empty. (Page 0 already settled above, so the
+        // script is consumed by the append's stream only.)
         discoveryRepository.streamScript.addLast(
             streamSnapshot(
                 books = listOf(
@@ -965,6 +969,56 @@ class SearchViewModelTest {
         testScheduler.advanceUntilIdle()
         assertEquals(SearchErrorKind.GENERIC, viewModel.uiState.value.errorKind)
         assertEquals(SearchStatus.Error, viewModel.uiState.value.status)
+    }
+
+    @Test
+    fun incompleteEmptySnapshotsNeverEnableLoadMoreUntilTheCompleteEmission() = runTest {
+        // Review B1: the repository emits pending-empty-but-INCOMPLETE
+        // snapshots (the last source's own snapshot precedes the entity
+        // fan-out), then exactly ONE complete emission. The ViewModel keys
+        // ALL final-only logic on `complete`: canLoadMore stays false and
+        // landed cursors are not set until it lands.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles first
+        viewModel.onQueryChanged("shape") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = listOf(book("s1")), pending = emptyList())
+                .copy(hasMore = true, complete = false),
+        )
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = listOf(book("s1")), pending = emptyList())
+                .copy(hasMore = true, complete = true),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertFalse("incomplete snapshot: no load-more offer", viewModel.uiState.value.canLoadMore)
+        discoveryRepository.releaseStream()
+        testScheduler.advanceUntilIdle()
+        assertTrue("the complete emission enables load-more", viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        // The load-more query carries the page (1) - cursors were landed by
+        // the COMPLETE emission only.
+        assertEquals(1, discoveryRepository.searchCalls.last().page)
+    }
+
+    @Test
+    fun anEmptyIncompleteSnapshotKeepsTheLoadingShape() = runTest {
+        // Review B4: an empty INCOMPLETE snapshot keeps the loading shape -
+        // no "No results", no load-more offer; the screen shows the spinner
+        // and the "Still searching" line carries the state.
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle() // the init browse feed settles first
+        viewModel.onQueryChanged("empty stream") // retires + cancels init; debounce queued
+        discoveryRepository.streamScript.addLast(
+            streamSnapshot(books = emptyList(), pending = listOf(BookSource.INTERNET_ARCHIVE))
+                .copy(complete = false),
+        )
+        discoveryRepository.holdAfterNextEmission()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.books.isEmpty())
+        assertTrue("still searching", viewModel.uiState.value.pendingSources.isNotEmpty())
+        assertFalse(viewModel.uiState.value.canLoadMore)
     }
 
     // --- H16/F7.11: a cancelled search never writes Error ---

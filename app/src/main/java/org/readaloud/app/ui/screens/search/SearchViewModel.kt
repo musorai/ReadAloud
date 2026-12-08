@@ -759,9 +759,14 @@ class SearchViewModel @Inject constructor(
             // bumps the generation and cancels this job - a stale emission
             // landing anyway is dropped.
             val generation = discoveryGeneration
+            println("RUN-DEBUG runDiscovery gen=$generation page=$page append=$append text=${query.text}")
             session.searchStream(queryWithCursors).collect { results ->
-                if (generation != discoveryGeneration) return@collect
-                val final = results.pendingSources.isEmpty()
+                if (generation != discoveryGeneration) { println("RUN-DEBUG stale gen"); return@collect }
+                println("RUN-DEBUG emission pending=${results.pendingSources} complete=${results.complete} books=${results.books.map { it.id }}")
+                // B1 (review): the repository marks EXACTLY one emission
+                // complete - intermediate snapshots are never final even when
+                // their pendingSources happen to be empty.
+                val final = results.complete
                 // B3: an append's snapshots merge against the CURRENT list -
                 // each snapshot carries a per-source slice, so the union
                 // accumulates (and the two-identity dedupe collapses the
@@ -881,17 +886,33 @@ class SearchViewModel @Inject constructor(
                     }
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // F7.0 review: cancellation must not leave lane flags stuck - a
-            // cancelled search never writes Error (F7.11 row).
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) {
+                // A timeout is a failure, not the caller's cancellation.
+                _uiState.update {
+                    it.copy(
+                        status = SearchStatus.Error,
+                        errorKind = errorKindOf(e),
+                        isLoadingMore = false,
+                        pendingSources = emptyList(),
+                    )
+                }
+                return
+            }
+            // Cancellation must not leave lane flags stuck - a cancelled
+            // search never writes Error (F7.0/F7.11 rows).
             _uiState.update { it.copy(isLoadingMore = false, expandedLoading = false) }
             throw e
-        } catch (e: IOException) {
+        } catch (t: Throwable) {
+            // Review B5: the broad catch is back - a Room SQLiteException in
+            // applyLocalFacets (or any infra failure) must not crash the app.
+            // pendingSources clears so the "Still searching" line cannot stick.
             _uiState.update {
                 it.copy(
                     status = SearchStatus.Error,
-                    errorKind = errorKindOf(e),
+                    errorKind = errorKindOf(t),
                     isLoadingMore = false,
+                    pendingSources = emptyList(),
                 )
             }
         }

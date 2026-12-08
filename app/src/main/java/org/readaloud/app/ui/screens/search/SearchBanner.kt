@@ -127,14 +127,13 @@ internal fun FederatedBanner(
             // Review A4: EVERY status carries its own wording (timeout,
             // unavailable, needs a connection, rate limiting) - one line per
             // failing source, no duplicate rate-limiting block.
+            // Review B7: every outcome renders through
+            // sourceOutcomeNoteRes - RATE_LIMITED sources carry their own
+            // wording WITH the source name, once per source.
             failures.forEach { failure ->
                 val label = stringResource(sourceLabelRes(failure.source))
                 Text(
-                    text = when (failure.status) {
-                        SourceStatus.RATE_LIMITED ->
-                            stringResource(R.string.search_error_rate_limited)
-                        else -> stringResource(sourceOutcomeNoteRes(failure.status), label)
-                    },
+                    text = stringResource(sourceOutcomeNoteRes(failure.status), label),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag(

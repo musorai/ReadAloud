@@ -8,6 +8,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.readaloud.app.data.remote.NetworkMonitor
@@ -66,9 +68,25 @@ class UnifiedDiscoveryRepository @Inject constructor(
         DiscoveryScope.enabledSources(settingsRepository.settings.first())
 
     override suspend fun search(query: DiscoveryQuery): DiscoveryResults =
-        // B3: search() IS the stream's final emission - the non-streaming API
-        // for Home, saved searches, ShelfList, the scanner and the work page.
-        searchStream(query).last()
+        // B2: the non-streaming API (Home feed, saved-search lanes, ShelfList,
+        // BookDetail recordings, work page, the scanner) keeps the SHORT
+        // per-source budgets - LibriVox 8s, Knigavuhe 15s, default 8s - so a
+        // slow LibriVox cannot park a lane for 30s.
+        searchOnce(query, streaming = false).last()
+
+    /**
+     * B2: per-source budgets depend on the CALLER. The Discover screen
+     * streams ([streaming] = true) and can afford LibriVox's 30s answers;
+     * the non-streaming [search] keeps 8s. The budget is passed into the
+     * source through SearchQuery.deadlineAt (B2: the two constants are no
+     * longer coupled across files - LibriVox derives its author budget from
+     * this deadline).
+     */
+    private fun sourceTimeoutMs(source: BookSource, streaming: Boolean): Long = when (source) {
+        BookSource.KNIGAVUHE -> KNIGAVUHE_TIMEOUT_MS
+        BookSource.LIBRIVOX -> if (streaming) LIBRIVOX_STREAM_TIMEOUT_MS else LIBRIVOX_TIMEOUT_MS
+        else -> SOURCE_TIMEOUT_MS
+    }
 
     /** Scoped sources for [query], with the design-7.1 explanations. */
     private fun scopedSources(
@@ -84,47 +102,72 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     SourceOutcome(it, SourceStatus.UNSUPPORTED, "disabled-or-unconfigured")
                 },
                 scopeNote = "disabled-or-unconfigured",
+                complete = true,
             )
             return Pair(emptyList(), explained)
         }
         if (scoped.isEmpty()) {
             // Zero enabled sources: the screen shows the manage-sources CTA.
-            return Pair(emptyList(), org.readaloud.app.domain.model.DiscoveryResults())
+            return Pair(emptyList(), org.readaloud.app.domain.model.DiscoveryResults(complete = true))
         }
         return Pair(scoped, null)
     }
 
     /**
      * B3 (owner decision): streams per-source snapshots. Every source runs in
-     * parallel with its own budget as in [search]; after EACH source completes
-     * (ok, partial, failed, timed out) one snapshot is emitted: the merge of
-     * all sources finished so far, their outcomes, and [DiscoveryResults.pendingSources]
-     * for the rest. The final emission has pendingSources empty and is
-     * identical to [search].
+     * parallel with its own budget; after EACH source completes (ok, partial,
+     * failed, timed out) one snapshot is emitted: the merge of all sources
+     * finished so far, their outcomes, and [DiscoveryResults.pendingSources]
+     * for the rest. Snapshots are built and sent under a [sendMutex] so two
+     * concurrent completions cannot send out of order; a slower source's copy
+     * of a work may replace a visible row (accepted: the COMPLETE emission
+     * must equal what search() returns).
      */
     override fun searchStream(query: DiscoveryQuery): Flow<DiscoveryResults> =
+        searchOnce(query, streaming = true)
+
+    /**
+     * The single streaming implementation. Exactly ONE complete emission per
+     * stream: sent after every source AND the entity fan-out finished. All
+     * intermediate snapshots carry complete = false.
+     */
+    private fun searchOnce(query: DiscoveryQuery, streaming: Boolean): Flow<DiscoveryResults> =
         kotlinx.coroutines.flow.channelFlow {
             val settings = settingsRepository.settings.first()
             val (scoped, early) = scopedSources(query, settings)
             if (early != null) {
-                send(early)
+                send(early) // explained / zero-source results are complete by definition
                 return@channelFlow
             }
             val done = java.util.concurrent.ConcurrentHashMap<BookSource, SourceFetch>()
             val entityDone = java.util.concurrent.atomic.AtomicReference<EntityFetch?>(null)
+            val entityFinished = java.util.concurrent.atomic.AtomicBoolean(
+                !(query.includeEntities && query.text.isNotBlank() && query.page == 0),
+            )
+            val sendMutex = kotlinx.coroutines.sync.Mutex()
             val snapshot: suspend (EntityFetch?) -> Unit = { entity ->
-                val fetches = scoped.mapNotNull { s -> done[s] }
-                val localActive = query.narration == NarrationType.HUMAN ||
-                    query.duration != DurationFacet.ANY ||
-                    query.listening != ListeningFacet.ANY
-                send(buildResults(fetches, entity, query, scoped.filter { s2 -> !done.containsKey(s2) }, localActive))
+                sendMutex.withLock {
+                    val fetches = scoped.mapNotNull { s -> done[s] }
+                    val localActive = query.narration == NarrationType.HUMAN ||
+                        query.duration != DurationFacet.ANY ||
+                        query.listening != ListeningFacet.ANY
+                    send(
+                        buildResults(
+                            fetches, entity, query,
+                            pendingSources = scoped.filter { s2 -> !done.containsKey(s2) },
+                            localActive = localActive,
+                            complete = false,
+                        ),
+                    )
+                }
             }
             coroutineScope {
                 // The entity fan-out completes like a source: its snapshot
                 // carries the entity refs once they are in.
-                val entityJob = if (query.includeEntities && query.text.isNotBlank() && query.page == 0) {
+                val entityJob = if (!entityFinished.get()) {
                     launch {
                         entityDone.set(fetchEntityGroups(query.text.trim(), scoped))
+                        entityFinished.set(true)
                         snapshot(entityDone.get())
                     }
                 } else {
@@ -132,16 +175,29 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 }
                 scoped.map { source ->
                     launch {
-                        val fetch = fetchSource(source, query, settings)
+                        val deadline = System.currentTimeMillis() +
+                            sourceTimeoutMs(source, streaming)
+                        val fetch = fetchSource(source, query, settings, deadline)
                         done[source] = fetch
                         snapshot(entityDone.get())
                     }
                 }
                 entityJob?.join()
             }
-            // Final emission: everything finished, pendingSources empty -
-            // identical to what search() returned before the split.
-            snapshot(entityDone.get())
+            // B1: the ONE complete emission - every source and the entity
+            // fan-out have finished.
+            send(
+                buildResults(
+                    scoped.mapNotNull { s -> done[s] },
+                    entityDone.get(),
+                    query,
+                    pendingSources = emptyList(),
+                    localActive = query.narration == NarrationType.HUMAN ||
+                        query.duration != DurationFacet.ANY ||
+                        query.listening != ListeningFacet.ANY,
+                    complete = true,
+                ),
+            )
         }
 
     private suspend fun buildResults(
@@ -150,6 +206,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         query: DiscoveryQuery,
         pendingSources: List<BookSource>,
         localActive: Boolean,
+        complete: Boolean,
     ): DiscoveryResults {
         // Round-robin interleave keeps every source's page visible early and
         // starves none; dedupe preserves the first (highest-ranked) copy.
@@ -211,6 +268,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
             coverageNote = coverageNote(bookFetches, query),
             localFacetCoverage = localActive,
             pendingSources = pendingSources,
+            complete = complete,
         )
     }
 
@@ -327,20 +385,14 @@ class UnifiedDiscoveryRepository @Inject constructor(
         source: BookSource,
         query: DiscoveryQuery,
         settings: AppSettings,
+        deadline: Long,
     ): SourceFetch {
         val failed: (SourceStatus, String) -> SourceFetch = { status, detail ->
             SourceFetch(emptyList(), SourceOutcome(source, status, detail), false)
         }
-        // Review remediation M13: the per-source timeout is raised for
-        // Knigavuhe (candidate validation with ONE shared budget) and for
-        // LibriVox, whose API has been observed at 13s+ per request - the
-        // default 8s turned the whole source into "unavailable" on every
-        // search (0.4.0 user report).
-        val timeout = when (source) {
-            BookSource.KNIGAVUHE -> KNIGAVUHE_TIMEOUT_MS
-            BookSource.LIBRIVOX -> LIBRIVOX_TIMEOUT_MS
-            else -> SOURCE_TIMEOUT_MS
-        }
+        // B2: the deadline comes from the CALLER (streaming vs non-streaming
+        // budgets); the source reads it through SearchQuery.deadlineAt.
+        val timeout = deadline - System.currentTimeMillis()
         // F7.2 (review round 3, major 5): the source's own cursor from the
         // caller-carried map. "" = exhausted (skipped without a request);
         // an ABSENT source starts at its page 0 - on a load-more that means
@@ -358,7 +410,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         }
         val usedPage = cursor?.toIntOrNull() ?: 0
         val fetched = withTimeoutOrNull(timeout) {
-            catching { doFetch(source, query, settings, usedPage) }
+            catching { doFetch(source, query, settings, usedPage, deadline) }
         }
         val result = fetched?.fold(
             onSuccess = { it },
@@ -371,7 +423,14 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     // F5 review fix 11: offline is its own outcome.
                     is org.readaloud.app.domain.model.OfflineException ->
                         failed(SourceStatus.OFFLINE, "offline")
-                    else -> failed(SourceStatus.FAILED, "unavailable")
+                    // Review B6: the throwable is logged before the detail is
+                    // replaced - the cause never disappears into the outcome.
+                    else -> {
+                        // println lands in logcat on device and stays JVM-test-
+                        // safe (android.util.Log is not mocked in unit tests).
+                        println("DiscoverySource: source $source failed: $t")
+                        failed(SourceStatus.FAILED, "unavailable")
+                    }
                 }
             },
         ) ?: failed(SourceStatus.TIMED_OUT, "did not respond in time")
@@ -392,6 +451,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         query: DiscoveryQuery,
         settings: AppSettings,
         usedPage: Int,
+        deadline: Long,
     ): SourceFetch {
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
@@ -482,6 +542,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     audioType = if (source == BookSource.INTERNET_ARCHIVE) query.iaAudioType
                     else org.readaloud.app.domain.model.IaAudioType.ALL,
                     languageOverride = languageOverride(query),
+                    deadlineAt = deadline,
                 ),
             )
         }
@@ -548,14 +609,18 @@ class UnifiedDiscoveryRepository @Inject constructor(
     private companion object {
         const val SOURCE_TIMEOUT_MS = 8_000L
 
+        /** B2: search()'s LibriVox budget (non-streaming callers). */
+        const val LIBRIVOX_TIMEOUT_MS = 8_000L
+
         /** Review remediation M13: Knigavuhe's page includes candidate
          *  validation with ONE budget shared across the query's genres. */
         const val KNIGAVUHE_TIMEOUT_MS = 15_000L
 
         /** Review round B2 (streaming): a slow source no longer holds the
-         *  others - the screen streams per source. LibriVox answers in
-         *  13-45s regularly; the raised budget only delays ITS snapshot. */
-        const val LIBRIVOX_TIMEOUT_MS = 30_000L
+         *  others - the Discover screen streams per source, so LibriVox's
+         *  13-45s answers only delay its own snapshot. The non-streaming
+         *  [LIBRIVOX_TIMEOUT_MS] (8s) serves search()'s short-budget callers. */
+        const val LIBRIVOX_STREAM_TIMEOUT_MS = 30_000L
 
         /** F5 review fix 1/16: the genre pages' shared validation deadline. */
         const val GENRE_VALIDATION_BUDGET_MS = 6_000L

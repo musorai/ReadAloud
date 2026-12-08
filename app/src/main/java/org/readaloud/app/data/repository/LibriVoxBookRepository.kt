@@ -160,7 +160,15 @@ class LibriVoxBookRepository internal constructor(
                 // PARTIAL (the title books still show - that is why the page
                 // keeps fullPage from the raw title page, F5.0).
                 val authorBooks = if (authorDeferred != null) {
-                    val remaining = searchStartedAt + authorEnrichmentBudgetMs -
+                    // B2: the budget derives from the CALLER's deadline (the
+                    // federation passes sourceTimeoutMs through
+                    // SearchQuery.deadlineAt - streaming 30s, search 8s), so
+                    // the title-only partial page is reachable under BOTH
+                    // budgets. Without a deadline (direct JVM tests) the
+                    // injected seam applies.
+                    val budgetDeadline = query.deadlineAt
+                        ?: (searchStartedAt + authorEnrichmentBudgetMs)
+                    val remaining = budgetDeadline -
                         System.currentTimeMillis() - AUTHOR_ENRICHMENT_MARGIN_MS
                     val landed = withTimeoutOrNull(remaining.coerceAtLeast(MIN_AUTHOR_WAIT_MS)) {
                         authorDeferred.await()
