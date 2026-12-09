@@ -1,0 +1,1 @@
+query MainShowcaseChildren($uuid:ID!){showcase(params:{uuid:$uuid contentFilter:[]notificationFilters:[]}){children{uuid name}}}

@@ -1,0 +1,644 @@
+[
+ {
+  "uuid": "Dtor4y3j",
+  "title": "Михаил Булгаков. Экранизации: Мастер и М",
+  "can_be_listened": true,
+  "tracks": 91,
+  "avail_histogram": {
+   "available": 7,
+   "partial-available": 1,
+   "unavailable": 83
+  },
+  "full_playable_tracks": 7,
+  "preview_enabled": true,
+  "preview_duration": 17342,
+  "book_duration": 173406,
+  "partial_tracks": [
+   [
+    8,
+    1757,
+    1360,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "ESw0cCQM",
+  "title": "Мастер и Маргарита",
+  "can_be_listened": true,
+  "tracks": 207,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 205
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 304,
+  "book_duration": 60779,
+  "partial_tracks": [
+   [
+    2,
+    301,
+    290,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "F8ZhuMCb",
+  "title": "Смешарики: цитаты, которые мы «случайно»",
+  "can_be_listened": true,
+  "tracks": 30,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 27
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 424,
+  "book_duration": 4238,
+  "partial_tracks": [
+   [
+    3,
+    144,
+    50,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "FPU4MshG",
+  "title": "Мастер и Маргарита",
+  "can_be_listened": true,
+  "tracks": 33,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 30
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 6298,
+  "book_duration": 62974,
+  "partial_tracks": [
+   [
+    3,
+    756,
+    480,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "IZ1uaQrH",
+  "title": "Мастер и Маргарита",
+  "can_be_listened": true,
+  "tracks": 205,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 203
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 304,
+  "book_duration": 59800,
+  "partial_tracks": [
+   [
+    2,
+    249,
+    50,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "J5kJ7VwN",
+  "title": "Лучшее из Булгакова: Мастер и Маргарита,",
+  "can_be_listened": true,
+  "tracks": 65,
+  "avail_histogram": {
+   "available": 5,
+   "partial-available": 1,
+   "unavailable": 59
+  },
+  "full_playable_tracks": 5,
+  "preview_enabled": true,
+  "preview_duration": 13466,
+  "book_duration": 134632,
+  "partial_tracks": [
+   [
+    6,
+    1507,
+    1150,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "NWh6hWGI",
+  "title": "Мастер и Маргарита",
+  "can_be_listened": true,
+  "tracks": 36,
+  "avail_histogram": {
+   "partial-available": 1,
+   "unavailable": 35
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 300,
+  "book_duration": 25779,
+  "partial_tracks": [
+   [
+    1,
+    1173,
+    300,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "O9CnXwQL",
+  "title": "Мастер и Маргарита",
+  "can_be_listened": true,
+  "tracks": 128,
+  "avail_histogram": {
+   "available": 12,
+   "partial-available": 1,
+   "unavailable": 115
+  },
+  "full_playable_tracks": 12,
+  "preview_enabled": true,
+  "preview_duration": 6943,
+  "book_duration": 69334,
+  "partial_tracks": [
+   [
+    13,
+    489,
+    60,
+    null
+   ]
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "UenFh4zh",
+  "title": "Точное будущее. Лучшая фантастика - 2024",
+  "can_be_listened": true,
+  "tracks": 15,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 13
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 3388,
+  "partial_tracks": [
+   {
+    "n": 2,
+    "sec": 2708,
+    "prev": 1950,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "p42mGzst",
+  "title": "Невидимые планеты. Новейшая китайская фа",
+  "can_be_listened": true,
+  "tracks": 15,
+  "avail_histogram": {
+   "available": 15
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": false,
+  "preview_duration": 4050,
+  "partial_tracks": [
+   {
+    "n": 2,
+    "sec": 3993,
+    "prev": 3350,
+    "size": 88537109
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "WgvUQSHl",
+  "title": "Новая фантастика 2024. Антология #8",
+  "can_be_listened": true,
+  "tracks": 17,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 14
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 3790,
+  "partial_tracks": [
+   {
+    "n": 3,
+    "sec": 3303,
+    "prev": 230,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "IxOrce70",
+  "title": "Испытательный срок. Лучшая фантастика — ",
+  "can_be_listened": true,
+  "tracks": 17,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 15
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 3734,
+  "partial_tracks": [
+   {
+    "n": 2,
+    "sec": 3331,
+    "prev": 1640,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "G4xV20v1",
+  "title": "Новая фантастика 2026",
+  "can_be_listened": true,
+  "tracks": 25,
+  "avail_histogram": {
+   "available": 3,
+   "partial-available": 1,
+   "unavailable": 21
+  },
+  "full_playable_tracks": 3,
+  "preview_enabled": true,
+  "preview_duration": 5116,
+  "partial_tracks": [
+   {
+    "n": 4,
+    "sec": 2955,
+    "prev": 60,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "EqOy6lzP",
+  "title": "Великие научно-фантастические рассказы, ",
+  "can_be_listened": true,
+  "tracks": 22,
+  "avail_histogram": {
+   "available": 3,
+   "partial-available": 1,
+   "unavailable": 18
+  },
+  "full_playable_tracks": 3,
+  "preview_enabled": true,
+  "preview_duration": 7715,
+  "partial_tracks": [
+   {
+    "n": 4,
+    "sec": 3630,
+    "prev": 2410,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "H33pfF7Z",
+  "title": "В круге света. Лучшая фантастика — 2026",
+  "can_be_listened": true,
+  "tracks": 15,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 13
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 3778,
+  "partial_tracks": [
+   {
+    "n": 2,
+    "sec": 3029,
+    "prev": 260,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "qqeHaa04",
+  "title": "Дозор навсегда. Лучшая фантастика — 2018",
+  "can_be_listened": true,
+  "tracks": 17,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 14
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 4459,
+  "partial_tracks": [
+   {
+    "n": 3,
+    "sec": 4172,
+    "prev": 2220,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "xghu5uzI",
+  "title": "Взгляд василиска. Серия \"Военная фантаст",
+  "can_be_listened": true,
+  "tracks": 34,
+  "avail_histogram": {
+   "available": 7,
+   "partial-available": 1,
+   "unavailable": 26
+  },
+  "full_playable_tracks": 7,
+  "preview_enabled": true,
+  "preview_duration": 5962,
+  "partial_tracks": [
+   {
+    "n": 8,
+    "sec": 2416,
+    "prev": 1220,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "uW0moFiK",
+  "title": "Мечты о Вселенной. Русская фантастика",
+  "can_be_listened": true,
+  "tracks": 20,
+  "avail_histogram": {
+   "available": 3,
+   "partial-available": 1,
+   "unavailable": 16
+  },
+  "full_playable_tracks": 3,
+  "preview_enabled": true,
+  "preview_duration": 5030,
+  "partial_tracks": [
+   {
+    "n": 4,
+    "sec": 2859,
+    "prev": 220,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "CSdLHVKY",
+  "title": "Фантастическая ночь",
+  "can_be_listened": true,
+  "tracks": 17,
+  "avail_histogram": {
+   "partial-available": 1,
+   "unavailable": 16
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 300,
+  "partial_tracks": [
+   {
+    "n": 1,
+    "sec": 622,
+    "prev": 300,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "WlJ7hCVb",
+  "title": "Великие научно-фантастические рассказы, ",
+  "can_be_listened": true,
+  "tracks": 32,
+  "avail_histogram": {
+   "available": 3,
+   "partial-available": 1,
+   "unavailable": 28
+  },
+  "full_playable_tracks": 3,
+  "preview_enabled": true,
+  "preview_duration": 4300,
+  "partial_tracks": [
+   {
+    "n": 4,
+    "sec": 1198,
+    "prev": 1180,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "KUuNeHrX",
+  "title": "Фантастическая Русь. От кикимор романтиз",
+  "can_be_listened": true,
+  "tracks": 18,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 15
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 4950,
+  "partial_tracks": [
+   {
+    "n": 3,
+    "sec": 2303,
+    "prev": 1140,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "FEGjvoeX",
+  "title": "Всё страньше и страньше. Как теория отно",
+  "can_be_listened": true,
+  "tracks": 17,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 14
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 3463,
+  "partial_tracks": [
+   {
+    "n": 3,
+    "sec": 2380,
+    "prev": 130,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "iPJRUvJh",
+  "title": "1.1 Беспокойство о будущем. Фантастика б",
+  "can_be_listened": true,
+  "tracks": 1,
+  "avail_histogram": {
+   "partial-available": 1
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 270,
+  "partial_tracks": [
+   {
+    "n": 1,
+    "sec": 2692,
+    "prev": 270,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "R8Ikv5yb",
+  "title": "Фантастические рассказы. Часть 1",
+  "can_be_listened": true,
+  "tracks": 68,
+  "avail_histogram": {
+   "available": 2,
+   "partial-available": 1,
+   "unavailable": 65
+  },
+  "full_playable_tracks": 2,
+  "preview_enabled": true,
+  "preview_duration": 310,
+  "partial_tracks": [
+   {
+    "n": 3,
+    "sec": 277,
+    "prev": 10,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "NmHr363u",
+  "title": "Полеты на Луну в эпоху короля-солнца: ко",
+  "can_be_listened": true,
+  "tracks": 1,
+  "avail_histogram": {
+   "partial-available": 1
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 360,
+  "partial_tracks": [
+   {
+    "n": 1,
+    "sec": 3600,
+    "prev": 360,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "DFfRDJL0",
+  "title": "Фантастическая ночь",
+  "can_be_listened": true,
+  "tracks": 6,
+  "avail_histogram": {
+   "partial-available": 1,
+   "unavailable": 5
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 1270,
+  "partial_tracks": [
+   {
+    "n": 1,
+    "sec": 2339,
+    "prev": 1270,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "AbR8DpHt",
+  "title": "Фантастические рассказы. Часть 2",
+  "can_be_listened": true,
+  "tracks": 41,
+  "avail_histogram": {
+   "partial-available": 1,
+   "unavailable": 40
+  },
+  "full_playable_tracks": 0,
+  "preview_enabled": true,
+  "preview_duration": 300,
+  "partial_tracks": [
+   {
+    "n": 1,
+    "sec": 429,
+    "prev": 300,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ },
+ {
+  "uuid": "kPsXNVNq",
+  "title": "Фантастические твари нашего подсознания.",
+  "can_be_listened": true,
+  "tracks": 10,
+  "avail_histogram": {
+   "available": 1,
+   "partial-available": 1,
+   "unavailable": 8
+  },
+  "full_playable_tracks": 1,
+  "preview_enabled": true,
+  "preview_duration": 2832,
+  "partial_tracks": [
+   {
+    "n": 2,
+    "sec": 2962,
+    "prev": 910,
+    "size": null
+   }
+  ],
+  "subscription_level": null
+ }
+]

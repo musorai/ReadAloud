@@ -249,12 +249,16 @@ the known gap - Knigavuhe finding 4):
 - `BookRepositoryRouter` - exhaustive `when`: new branch.
 - `SourceCapabilityRegistry` - exhaustive `when`:
   `supportsLanguageFilter=false` (ru-first catalogue),
-  `supportsSeries=true` (native position), `supportsAuthorBrowse=true`,
-  `supportsNarratorBrowse=true` (structured narrators + role endpoint),
-  `supportsGenreBrowse=true` (topics/showcases),
-  `supportsEntitySearch=true` (search returns persons/series/topics - needs a
-  `YandexEntityHandler` beside `KnigavuheEntityHandler`; if the handler slips,
-  flip the flag to false and ship search-only - declared honestly),
+  `supportsSeries=true` (native position),
+  `supportsAuthorBrowse=false` (the role endpoint returns text editions -
+  Y0.5), `supportsNarratorBrowse=false` (the narrator route returns empty -
+  Y0.5), `supportsGenreBrowse=false` for iteration 1 (showcase queries
+  unresolved - Y0 items 4/8; topics still map onto `Book.genres` for
+  display),
+  `supportsEntitySearch=false` for iteration 1 (search returns persons/
+  series/topics but entity pages lack audiobook listings - Y0.5/Y0.11; the
+  handler is deferred; when it lands, flip the flag in the same commit -
+  declared honestly),
   `supportsDownload=true` (entitled/boundary), `supportsCopyToServer=true`
   with the entitled-only runtime gate (decision 6.3, section 7 - the static
   flag alone enforces nothing),
@@ -321,21 +325,46 @@ the known gap - Knigavuhe finding 4):
    sends query text only; no catalogue data, history or progress leaves the
    device to Yandex beyond the query.
 
-## 12. Open questions (carried from the investigation; K0 items)
+## 12. Open questions (status after Y0, 2026-12-09)
 
-1. Entitled playback shape and `Auth-Token`-vs-cookie requirement; signed-URL
-   TTL and staleness response.
-2. `y0_` token lifetime/refresh; stale-session shape per endpoint (401 JSON
-   verified anonymously: `{"error":"not_authenticated",...}`).
-3. Search cursor semantics, page size, sort/order parameters.
-4. New-releases showcase uuid (or accept the empty-page fallback permanently).
-5. Live-verify `authors/{uuid}/books` by role and `popular_searches`.
-6. Free-window boundary semantics across a 20-book sample (full
-   `availability` enum).
-7. `api.bookmate.yandex.net` WAF/anti-bot behaviour under modest polling.
-8. Web player runtime check (DevTools): which endpoints the browser actually
-   uses for playback/progress - recovery reference for re-pinned queries.
-9. Reviews payload slimming (only if the reviews extension is ever wanted).
+1. **Entitled playback shape** - still open (needs one real Книги session;
+   Y0.3 not yet run). Blocks Y2 only. Sanitized fixtures to be captured then.
+2. **Auth durability** - still open for the same reason (401 JSON shape
+   verified anonymously; token lifetime not yet observable).
+3. **Search pagination** - ANSWERED: every observed response carries
+   `cursor: ""` and a synthetic cursor returns GraphQL INTERNAL_ERROR; search
+   ships single-page (page 0 truncated to `pageSize-1` so the federation's
+   `fullPage` heuristic never fabricates a page - plan R8).
+4. **New-releases/browse showcases** - UNRESOLVED this session: the SSR-
+   extracted showcase queries are REJECTED by the persisted-query whitelist
+   (the whitelisted text is the runtime printer's output of the Apollo AST in
+   the JS chunks; capturable only from a live browser network log - browser
+   pane was not attached during Y0). Consequence (pre-designed fallback):
+   `getNewReleases` ships the honest empty page; `supportsGenreBrowse=false`
+   for iteration 1. Follow-up: browser capture → fixtures → capability flip.
+5. **Person-books live check** - ANSWERED: `role=author` returns TEXT
+   editions (no audio uuids); `role=narrator` returns an empty list even for
+   a known narrator. `supportsAuthorBrowse=false`,
+   `supportsNarratorBrowse=false`; entity pages lack audiobook listings →
+   `supportsEntitySearch=false` for iteration 1 (search itself works and
+   remains the discovery mechanism).
+6. **Free-window boundary semantics** - ANSWERED (28-book corpus, see
+   `app/src/test/fixtures/yandex/README.md`): availability enum =
+   `available` / `partial-available` / `unavailable`; `available` tracks
+   serve FULL duration regardless of the `preview` field (the field is not
+   the playable-length oracle); `partial-available` tracks are
+   server-truncated to ≈preview + one HLS segment; **0 of 28 books are
+   locked-only** - the card-level default-preview rule (Branch B) is
+   corpus-justified; the dominant shape is N full + 1 partial + rest
+   unavailable.
+7. **WAF/anti-bot behaviour** - ANSWERED (low-rate): 10 requests @ 1/s all
+   200, no challenge. Budget inputs recorded for Y4.2: cold search = 1
+   request (0.62s), details = 2 requests (~1.3s), warm search = 0 network.
+8. **Web player runtime check** - NOT PERFORMED (browser pane unattached);
+   the SSR HTML fixture (`audiobooks_page.html`) is pinned as the recovery
+   source; the browser capture doubles as the showcase follow-up (item 4).
+9. **Reviews payload slimming** - N/A (reviews are a design non-goal;
+   recorded for the deferred extension).
 
 ## 13. Risks
 
