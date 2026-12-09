@@ -46,6 +46,23 @@ import org.readaloud.app.ui.screens.search.SearchTags
 @HiltAndroidTest
 @MediumTest
 class PlayerE2ETest {
+    companion object {
+        /**
+         * Tests in this class start the real PlaybackService; stop it after
+         * the class so its queue cannot keep playing into the next class and
+         * save positions into the shared fakes (a full-suite run saw a later
+         * class's recommendation lane suppress a book this queue was still
+         * playing).
+         */
+        @org.junit.AfterClass
+        @JvmStatic
+        fun stopPlaybackService() {
+            org.readaloud.app.testing.PlaybackServiceTearDown.stopAndSettle(
+                androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            )
+        }
+    }
+
 
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
