@@ -131,6 +131,11 @@ dependencies {
 
     // Playback
     implementation(libs.media3.exoplayer)
+    // Yandex Books (plan R9 addenda): some playlists expose only the HLS
+    // master playlist (no `offline` progressive URLs, verified 2026-12-08);
+    // DefaultMediaSourceFactory picks HLS up from the .m3u8 URI once the
+    // module is on the classpath. Progressive .m4a chapters keep the plain path.
+    implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)

@@ -62,13 +62,14 @@ class Migration2To3Test {
         )
         dbV1.close()
 
-        // 2. Migrate v1 -> v11 (the full path; real installs may be at v1),
-        //    validating against the exported 11.json (includes U6 tracked_works,
-        //    the K3 series-partner columns on follows, and the continue-listing
-        //    removal mark on playback_positions).
+        // 2. Migrate v1 -> v12 (the full path; real installs may be at v1),
+        //    validating against the exported 12.json (includes U6 tracked_works,
+        //    the K3 series-partner columns on follows, the continue-listing
+        //    removal mark on playback_positions, and the Yandex Books
+        //    entitlement-boundary columns on chapters - plan Y1 R2).
         helper.runMigrationsAndValidate(
             TEST_DB,
-            11,
+            12,
             true,
             DatabaseModule.MIGRATION_1_2,
             DatabaseModule.MIGRATION_2_3,
@@ -80,6 +81,7 @@ class Migration2To3Test {
             DatabaseModule.MIGRATION_8_9,
             DatabaseModule.MIGRATION_9_10,
             DatabaseModule.MIGRATION_10_11,
+            DatabaseModule.MIGRATION_11_12,
         )
 
         // 3. Open the migrated database and assert the data survived.

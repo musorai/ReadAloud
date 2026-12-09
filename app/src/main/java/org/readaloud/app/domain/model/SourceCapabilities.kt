@@ -95,6 +95,25 @@ object SourceCapabilityRegistry {
             licenseNote = "knigavuhe.org (Книга в Ухе); personal use, minimal " +
                 "request volume, no content redistribution.",
         )
+        BookSource.YANDEX_BOOKS -> SourceCapabilities(
+            source = source,
+            supportsLanguageFilter = false, // ru-first catalogue (Y0 corpus)
+            supportsSeries = true, // native series_list with position labels (strongest series data)
+            // Y0.5/Y0.11 evidence: the author route returns TEXT editions, the
+            // narrator route returns empty, series endpoints carry no item
+            // lists - declared honestly, never aspirationally (plan Y1.7).
+            supportsAuthorBrowse = false,
+            supportsNarratorBrowse = false,
+            supportsGenreBrowse = false, // showcase queries unresolved (Y0 items 4/8)
+            supportsEntitySearch = false, // entity pages lack audiobook listings (Y0.5/Y0.11)
+            // Fully-available chapters only for the current session; partial
+            // chapters are stream-only (plan R3), entitled = all chapters (Y2).
+            supportsDownload = true,
+            supportsCopyToServer = true, // entitled-only runtime gate (decision 6.3, design 7; Y2.4)
+            licenseNote = "Яндекс Книги (books.yandex.ru); the user's own " +
+                "account, entitlements respected, personal use, no content " +
+                "redistribution.",
+        )
         BookSource.INTERNET_ARCHIVE -> SourceCapabilities(
             source = source,
             // Server-side language filter (IA indexes ISO 639-2).

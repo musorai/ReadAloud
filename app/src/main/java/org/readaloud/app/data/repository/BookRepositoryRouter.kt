@@ -21,6 +21,7 @@ class BookRepositoryRouter @Inject constructor(
     private val audiobookshelf: org.readaloud.app.data.remote.abs.AbsBookRepository,
     private val internetArchive: InternetArchiveBookRepository,
     private val knigavuhe: KnigavuheBookRepository,
+    private val yandexBooks: YandexBookRepository,
 ) : BookRepository {
 
     private fun repo(source: BookSource): BookRepository = when (source) {
@@ -29,6 +30,7 @@ class BookRepositoryRouter @Inject constructor(
         BookSource.ABS_SERVER -> audiobookshelf
         BookSource.INTERNET_ARCHIVE -> internetArchive
         BookSource.KNIGAVUHE -> knigavuhe
+        BookSource.YANDEX_BOOKS -> yandexBooks
     }
 
     override suspend fun search(query: SearchQuery): List<Book> = repo(query.source).search(query)

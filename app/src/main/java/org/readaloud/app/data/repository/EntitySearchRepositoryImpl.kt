@@ -126,6 +126,11 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // query; routing stays string-exact (one token form everywhere).
         BookSource.KNIGAVUHE ->
             org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES.map { it.first }
+        // Yandex Books: no genre routing vocabulary for iteration 1 - the
+        // whitelisted showcase queries are unresolved (Y0 items 4/8), so the
+        // lane hides rather than inventing one. Explicit branch (plan Y1.1):
+        // the `else` below must never silently stand in for a decided case.
+        BookSource.YANDEX_BOOKS -> emptyList()
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
     }

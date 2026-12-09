@@ -146,6 +146,17 @@ fun SettingsScreen(
             toggleEnabled = true,
             onToggle = { viewModel.onSourceToggled(BookSource.KNIGAVUHE, it) },
         )
+        // Opt-in source (Yandex provider design 4, same pattern): never part
+        // of the empty-list default. The sign-in/account section arrives with
+        // Y2 (entitlement tier).
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_yandex_books),
+            tagSuffix = BookSource.YANDEX_BOOKS.name,
+            description = stringResource(R.string.settings_source_yandex_note),
+            enabled = DiscoveryScope.isEnabled(BookSource.YANDEX_BOOKS, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.YANDEX_BOOKS, it) },
+        )
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,

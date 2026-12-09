@@ -84,6 +84,8 @@ fun Chapter.toEntity(): ChapterEntity = ChapterEntity(
     audioUrl = audioUrl,
     durationMs = durationMs,
     startOffsetMs = startOffsetMs,
+    locked = locked,
+    fullDurationMs = fullDurationMs,
 )
 
 fun ChapterEntity.toDomain(): Chapter = Chapter(
@@ -95,4 +97,6 @@ fun ChapterEntity.toDomain(): Chapter = Chapter(
     audioUrl = audioUrl,
     durationMs = durationMs,
     startOffsetMs = startOffsetMs,
+    locked = locked,
+    fullDurationMs = fullDurationMs,
 )

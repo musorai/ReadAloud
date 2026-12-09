@@ -44,7 +44,7 @@ import org.readaloud.app.data.local.db.entity.TrackedWorkEntity
         EnrichmentEntity::class,
         TrackedWorkEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {

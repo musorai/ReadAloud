@@ -91,6 +91,7 @@ fun BookDetailScreen(
                             DetailErrorKind.NETWORK -> R.string.detail_error_network
                             DetailErrorKind.AKNINGA_UNAVAILABLE -> R.string.detail_error_akniga
                             DetailErrorKind.KNIGAVUHE_UNAVAILABLE -> R.string.detail_error_knigavuhe
+                            DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE -> R.string.detail_error_yandex
                             else -> R.string.detail_error_generic
                         }
                     ),

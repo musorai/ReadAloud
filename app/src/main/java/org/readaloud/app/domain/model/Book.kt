@@ -26,6 +26,13 @@ enum class BookSource {
     // empty-list default). Appended last: entry order drives firstEnabled,
     // fan-out order and the round-robin merge position.
     KNIGAVUHE,
+    // Яндекс Книги (books.yandex.ru, ex-Bookmate): Russian-language commercial
+    // subscription source, OPT-IN only (the KNIGAVUHE pattern). Tiered
+    // entitlement (Yandex provider design 2/3): anonymous discovery + the
+    // service's own free listening windows inline; full playback for
+    // entitled (signed-in) users. Appended after KNIGAVUHE: entry order
+    // drives firstEnabled, fan-out order and the round-robin merge position.
+    YANDEX_BOOKS,
     ;
 
     companion object {
@@ -96,6 +103,20 @@ data class Chapter(
     val audioUrl: String,
     val durationMs: Long? = null,
     val startOffsetMs: Long = 0,
+    /**
+     * Entitlement boundary (Yandex provider design 6/7, plan R2): a locked
+     * chapter exists in the source's track list but its audio is outside the
+     * current session's entitlement (anonymous free window exhausted). Locked
+     * rows render the lock affordance and are NEVER playable, enqueueable for
+     * download, or copy-eligible; the player queue stops before them.
+     */
+    val locked: Boolean = false,
+    /**
+     * The source's full track duration when [durationMs] is a capped preview
+     * (`partial-available` tracks): the lock/paywall UI shows the real length.
+     * Null when [durationMs] is already the full duration.
+     */
+    val fullDurationMs: Long? = null,
 )
 
 data class BookDetails(

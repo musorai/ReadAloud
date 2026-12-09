@@ -59,6 +59,9 @@
     <string name="search_source_knigavuhe">Книга в Ухе</string>
     <string name="settings_source_knigavuhe_note">Включается отдельно; по умолчанию выключен</string>
     <string name="detail_error_knigavuhe">knigavuhe.org временно недоступен.</string>
+    <string name="search_source_yandex_books">Яндекс Книги</string>
+    <string name="settings_source_yandex_note">Включается отдельно; по умолчанию выключен</string>
+    <string name="detail_error_yandex">Яндекс Книги временно недоступны.</string>
     <string name="detail_open_in_browser">Открыть на akniga.org</string>
     <string name="detail_chapter_fallback">Глава %1$d</string>
 

@@ -128,6 +128,42 @@ class SettingsE2ETest {
     }
 
     @Test
+    fun yandexBooksOptInRoundTrip() {
+        // Yandex provider design 4 (the Knigavuhe opt-in pattern, plan Y1.2):
+        // off by default; enabling persists an explicit list; disabling
+        // removes it from the list and the scope.
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "YANDEX_BOOKS" in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        assertTrue(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "YANDEX_BOOKS" !in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+    }
+
+    @Test
     fun languageSelectionPersists() {
         // Default is all languages (empty preferred set).
         assertTrue(FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty())

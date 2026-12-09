@@ -673,6 +673,7 @@ internal fun sourceLabelRes(source: BookSource): Int = when (source) {
     BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
     BookSource.LIBRIVOX -> R.string.search_source_librivox
     BookSource.KNIGAVUHE -> R.string.search_source_knigavuhe
+    BookSource.YANDEX_BOOKS -> R.string.search_source_yandex_books
 }
 
 /** Facet chips: source scope and language, visible and resettable (design 5.3). */

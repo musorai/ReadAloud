@@ -59,6 +59,9 @@
     <string name="search_source_knigavuhe">Книга в Ухе</string>
     <string name="settings_source_knigavuhe_note">Opt-in source; off by default</string>
     <string name="detail_error_knigavuhe">knigavuhe.org is unavailable right now.</string>
+    <string name="search_source_yandex_books">Yandex Books</string>
+    <string name="settings_source_yandex_note">Opt-in source; off by default</string>
+    <string name="detail_error_yandex">Yandex Books is unavailable right now.</string>
     <string name="detail_open_in_browser">Open on akniga.org</string>
     <string name="detail_chapter_fallback">Chapter %1$d</string>
 

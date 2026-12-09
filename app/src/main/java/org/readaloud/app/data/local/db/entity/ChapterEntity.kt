@@ -33,4 +33,9 @@ data class ChapterEntity(
     @ColumnInfo(name = "downloaded_at") val downloadedAt: Long? = null,
     /** When [audioUrl] was last resolved; used to detect stale URLs (Tasks 3.4/5.5). */
     @ColumnInfo(name = "url_resolved_at") val urlResolvedAt: Long? = null,
+    /** Entitlement boundary (Yandex plan R2): locked rows are never playable,
+     *  downloadable or copy-eligible; the player queue stops before them. */
+    @ColumnInfo(name = "locked") val locked: Boolean = false,
+    /** Full track duration when [durationMs] is a capped preview (Yandex partial chapters). */
+    @ColumnInfo(name = "full_duration_ms") val fullDurationMs: Long? = null,
 )

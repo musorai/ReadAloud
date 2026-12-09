@@ -10,15 +10,16 @@ package org.readaloud.app.domain.model
  * enabled provider (design 4.3). Audiobookshelf is discovery-eligible only
  * when a server is configured, on top of the list.
  *
- * Opt-in sources ([OPT_IN_SOURCES], currently Knigavuhe) NEVER join the
- * empty-list default: they are enabled exclusively when explicitly listed
- * (Knigavuhe provider design 2: "disabled until the user opts in"). The
- * ABS configured-gate and the Knigavuhe opt-in gate are the same pattern.
+ * Opt-in sources ([OPT_IN_SOURCES], currently Knigavuhe and Яндекс Книги)
+ * NEVER join the empty-list default: they are enabled exclusively when
+ * explicitly listed (Knigavuhe provider design 2: "disabled until the user
+ * opts in"). The ABS configured-gate and the Knigavuhe opt-in gate are the
+ * same pattern.
  */
 object DiscoveryScope {
 
     /** Sources that join discovery only when explicitly listed. */
-    val OPT_IN_SOURCES: Set<BookSource> = setOf(BookSource.KNIGAVUHE)
+    val OPT_IN_SOURCES: Set<BookSource> = setOf(BookSource.KNIGAVUHE, BookSource.YANDEX_BOOKS)
 
     val optInNames: Set<String> get() = OPT_IN_SOURCES.map { it.name }.toSet()
 

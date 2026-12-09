@@ -31,7 +31,7 @@ class DiscoveryScopeTest {
         // the opt-in Knigavuhe never joins the default (review finding 6).
         val sources = DiscoveryScope.enabledSources(settings())
         assertEquals(
-            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE).toSet(),
+            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).toSet(),
             sources.toSet(),
         )
     }
@@ -58,7 +58,7 @@ class DiscoveryScopeTest {
             settings(preferredSource = SourcePreference.AKNINGA, absUrl = "http://abs.example"),
         )
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE).toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).toSet(),
             sources.toSet(),
         )
     }
@@ -76,7 +76,7 @@ class DiscoveryScopeTest {
     fun eligibleNamesDriveTheToggleCollapse() {
         val eligible = DiscoveryScope.eligibleNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).map { it.name }.toSet(),
             eligible,
         )
         val withoutAbs = DiscoveryScope.eligibleNames(settings())
@@ -108,7 +108,7 @@ class DiscoveryScopeTest {
         // source is excluded.
         val defaults = DiscoveryScope.defaultEnabledNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).map { it.name }.toSet(),
             defaults,
         )
         val defaultsNoAbs = DiscoveryScope.defaultEnabledNames(settings())
