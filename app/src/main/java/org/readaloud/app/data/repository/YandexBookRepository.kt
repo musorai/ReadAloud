@@ -14,6 +14,7 @@ import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.data.remote.yandex.YandexAuthManager
 import org.readaloud.app.data.remote.yandex.YandexGraphQlClient
 import org.readaloud.app.data.remote.yandex.YandexHttpClient
 import org.readaloud.app.data.remote.yandex.dto.YandexAudiobook
@@ -60,6 +61,7 @@ import org.readaloud.app.domain.repository.BookRepository
 class YandexBookRepository @Inject constructor(
     private val httpClient: YandexHttpClient,
     private val graphQlClient: YandexGraphQlClient,
+    private val authManager: YandexAuthManager,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     private val searchCacheDao: SearchCacheDao,
@@ -70,17 +72,24 @@ class YandexBookRepository @Inject constructor(
         apiBase: String,
         httpClient: YandexHttpClient,
         graphQlClient: YandexGraphQlClient,
+        authManager: YandexAuthManager,
         bookDao: BookDao,
         chapterDao: ChapterDao,
         searchCacheDao: SearchCacheDao,
         json: Json,
-    ) : this(httpClient, graphQlClient, bookDao, chapterDao, searchCacheDao, json) {
+    ) : this(httpClient, graphQlClient, authManager, bookDao, chapterDao, searchCacheDao, json) {
         this.apiBase = apiBase
     }
 
     private var apiBase: String = API_BASE
 
     class YandexBooksUnavailableException(message: String) : java.io.IOException(message)
+
+    /**
+     * The session exists but the content answered 401: the ladder renders the
+     * session-expired row (re-login), never a generic error (design 3).
+     */
+    class YandexSessionExpiredException(message: String) : java.io.IOException(message)
 
     /**
      * Re-fetches metadata + playlist and upserts fresh chapter URLs (the
@@ -160,8 +169,14 @@ class YandexBookRepository @Inject constructor(
     }
 
     private suspend fun fetchPlaylist(bookId: String): YandexPlaylistResponse {
+        val credential = runCatching { authManager.credentialHeader() }.getOrNull()
         val raw = try {
-            httpClient.get("$apiBase/audiobooks/$bookId/playlists.json")
+            httpClient.get("$apiBase/audiobooks/$bookId/playlists.json", credentialHeader = credential)
+        } catch (e: YandexHttpClient.YandexUnauthorizedException) {
+            // The session exists but the service rejected it: flip the session
+            // state and raise the ladder's session-expired exception (design 3).
+            authManager.markExpired()
+            throw YandexSessionExpiredException("Yandex session expired for $bookId: ${e.message}")
         } catch (e: YandexHttpClient.YandexException) {
             throw YandexBooksUnavailableException("Yandex playlist failed for $bookId: ${e.message}")
         }

@@ -62,6 +62,19 @@
     <string name="search_source_yandex_books">Yandex Books</string>
     <string name="settings_source_yandex_note">Opt-in source; off by default</string>
     <string name="detail_error_yandex">Yandex Books is unavailable right now.</string>
+    <string name="detail_error_yandex_session_expired">Your Yandex Books session has expired.</string>
+    <string name="detail_yandex_sign_in">Sign in to Yandex</string>
+    <string name="detail_yandex_session_expired">Session expired - sign in again</string>
+    <string name="detail_yandex_open">Open in Yandex Books</string>
+    <string name="detail_yandex_auth_cancel">Cancel</string>
+    <string name="detail_yandex_locked">Locked - requires a Yandex Books session</string>
+    <string name="settings_yandex_title">Yandex Books account</string>
+    <string name="settings_yandex_signed_in">Signed in to Yandex Books</string>
+    <string name="settings_yandex_signed_out">Not signed in</string>
+    <string name="settings_yandex_expired">Session expired</string>
+    <string name="settings_yandex_sign_in">Sign in with Yandex</string>
+    <string name="settings_yandex_re_sign_in">Sign in again</string>
+    <string name="settings_yandex_sign_out">Sign out</string>
     <string name="detail_open_in_browser">Open on akniga.org</string>
     <string name="detail_chapter_fallback">Chapter %1$d</string>
 

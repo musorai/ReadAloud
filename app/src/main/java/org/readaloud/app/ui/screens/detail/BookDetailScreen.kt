@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -40,6 +42,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import org.readaloud.app.R
+import org.readaloud.app.ui.components.YandexAuthDialog
 import org.readaloud.app.domain.model.Chapter
 
 // Test tags follow the Phase 7 convention: screen.control
@@ -59,6 +62,8 @@ object BookDetailTags {
     const val SERIES = "detail.series"
     const val ENRICHMENT = "detail.enrichment"
     const val AVAILABLE_RECORDINGS = "detail.availableRecordings"
+    const val YANDEX_PAYWALL = "detail.yandexPaywall"
+    const val YANDEX_AUTH = "detail.yandexAuth"
     const val AVAILABLE_RECORDING_ROW = "detail.availableRecordingRow"
 }
 
@@ -92,6 +97,7 @@ fun BookDetailScreen(
                             DetailErrorKind.AKNINGA_UNAVAILABLE -> R.string.detail_error_akniga
                             DetailErrorKind.KNIGAVUHE_UNAVAILABLE -> R.string.detail_error_knigavuhe
                             DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE -> R.string.detail_error_yandex
+                            DetailErrorKind.YANDEX_SESSION_EXPIRED -> R.string.detail_error_yandex_session_expired
                             else -> R.string.detail_error_generic
                         }
                     ),
@@ -277,8 +283,11 @@ fun BookDetailScreen(
                             }
                             // Copy-to-server appears for any book not yet on the
                             // server (public sources and downloaded books).
+                            // Entitlement gate layer 1 (decision 6.3, plan Y2.4):
+                            // a non-entitled Yandex book never shows the affordance.
                             if (state.serverConfigured &&
                                 viewModel.source != org.readaloud.app.domain.model.BookSource.ABS_SERVER &&
+                                viewModel.yandexCopyAllowed() &&
                                 state.copyStatus != org.readaloud.app.domain.model.CopyStatus.COPIED
                             ) {
                                 OutlinedButton(
@@ -408,11 +417,40 @@ fun BookDetailScreen(
                         onDownload = { viewModel.onDownloadChapter(chapter) },
                     )
                 }
+
+                // Entitlement boundary (plan Y2.4, design section 3): the
+                // paywall / session-expired rows render BELOW the chapter list
+                // when locked chapters exist - a designed state, not an error.
+                if (viewModel.source == org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS &&
+                    viewModel.yandexLockedCount > 0
+                ) {
+                    item {
+                        val authState = state.yandexAuthState
+                            ?: org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedOut
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        YandexPaywallRow(
+                            sessionExpired = authState == org.readaloud.app.data.remote.yandex.YandexAuthManager.State.Expired,
+                            shareUrl = details.book.url,
+                            onSignIn = viewModel::onYandexSignIn,
+                            onReSignIn = viewModel::onYandexReSignIn,
+                            openExternally = { openExternalUrl(context, it) },
+                        )
+                    }
+                }
             }
             if (state.showDestinationSheet) {
                 DestinationSheet(
                     onPicked = viewModel::onDestinationPicked,
                     onDismiss = viewModel::onSheetDismissed,
+                )
+            }
+            // In-app OAuth WebView (plan Y2.2): the dialog hosts the REAL
+            // Yandex sign-in page; the auth manager consumes the redirect.
+            state.pendingAuthUrl?.let { authUrl ->
+                YandexAuthDialog(
+                    url = authUrl,
+                    onRedirect = viewModel::onYandexRedirect,
+                    onDismiss = viewModel::onYandexAuthDismissed,
                 )
             }
         }
@@ -492,16 +530,27 @@ private fun ChapterRow(
                 }
             }
         }
-        if (!isDownloaded) {
-            IconButton(
-                onClick = onDownload,
-                modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}"),
-            ) {
-                Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.detail_download_chapter))
+        // Locked rows (Yandex plan Y2.4/R2): the lock affordance replaces the
+        // download and play actions - nothing implies the audio is playable.
+        if (chapter.locked) {
+            Icon(
+                Icons.Filled.Lock,
+                contentDescription = stringResource(R.string.detail_yandex_locked),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}.locked"),
+            )
+        } else {
+            if (!isDownloaded) {
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}"),
+                ) {
+                    Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.detail_download_chapter))
+                }
             }
-        }
-        OutlinedButton(onClick = onClick) {
-            Text(stringResource(R.string.detail_play))
+            OutlinedButton(onClick = onClick) {
+                Text(stringResource(R.string.detail_play))
+            }
         }
     }
 }
@@ -530,3 +579,50 @@ private fun String.toAnnotatedString(): AnnotatedString =
     } catch (e: Exception) {
         AnnotatedString(this)
     }
+
+/**
+ * The paywall row (design section 3): two actions, never an error - sign in
+ * (or re-sign-in after expiry) and open the book page in Yandex Books.
+ */
+@Composable
+private fun YandexPaywallRow(
+    sessionExpired: Boolean,
+    shareUrl: String?,
+    onSignIn: () -> Unit,
+    onReSignIn: () -> Unit,
+    openExternally: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp)
+            .testTag(BookDetailTags.YANDEX_PAYWALL),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Button(onClick = if (sessionExpired) onReSignIn else onSignIn) {
+            Text(
+                stringResource(
+                    if (sessionExpired) {
+                        R.string.detail_yandex_session_expired
+                    } else {
+                        R.string.detail_yandex_sign_in
+                    },
+                ),
+            )
+        }
+        shareUrl?.let { link ->
+            OutlinedButton(onClick = { openExternally(link) }) {
+                Text(stringResource(R.string.detail_yandex_open))
+            }
+        }
+    }
+}
+
+private fun openExternalUrl(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)),
+        )
+    }
+}

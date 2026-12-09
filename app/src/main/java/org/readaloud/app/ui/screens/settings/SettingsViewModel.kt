@@ -20,7 +20,28 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val connectionManager: org.readaloud.app.data.remote.abs.AbsConnectionManager,
     private val digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler,
+    private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
 ) : ViewModel() {
+
+    /** Yandex Books session (plan Y2.5): restored at init, exposed to the account row. */
+    val yandexState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.yandex.YandexAuthManager.State> =
+        yandexAuthManager.state
+
+    init {
+        viewModelScope.launch { yandexAuthManager.restore() }
+    }
+
+    fun yandexAuthorizeUrl(): String = yandexAuthManager.buildAuthorizeUrl()
+
+    fun onYandexRedirect(url: String, onConsumed: () -> Unit) {
+        viewModelScope.launch {
+            if (yandexAuthManager.handleRedirect(url)) onConsumed()
+        }
+    }
+
+    fun onYandexSignOut() {
+        viewModelScope.launch { yandexAuthManager.signOut() }
+    }
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())

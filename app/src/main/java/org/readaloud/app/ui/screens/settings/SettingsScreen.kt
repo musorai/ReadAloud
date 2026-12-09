@@ -53,6 +53,9 @@ object SettingsTags {
     const val AUTO_CLEANUP = "settings.autoCleanup"
     const val VERSION = "settings.version"
     const val ABS_URL = "settings.absUrl"
+    const val YANDEX_ACCOUNT_STATE = "settings.yandexAccountState"
+    const val YANDEX_SIGN_IN = "settings.yandexSignIn"
+    const val YANDEX_SIGN_OUT = "settings.yandexSignOut"
     const val ABS_USER = "settings.absUser"
     const val ABS_PASS = "settings.absPass"
     const val ABS_CONNECT = "settings.absConnect"
@@ -322,6 +325,7 @@ fun SettingsScreen(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
         AbsSection(viewModel = viewModel, settings = settings)
+        YandexSection(viewModel = viewModel)
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -534,6 +538,66 @@ private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (
     org.readaloud.app.domain.model.UpdateDigest.OFF -> R.string.settings_digest_off
     org.readaloud.app.domain.model.UpdateDigest.DAILY -> R.string.settings_digest_daily
     org.readaloud.app.domain.model.UpdateDigest.WEEKLY -> R.string.settings_digest_weekly
+}
+
+/**
+ * Yandex Books account section (plan Y2.5, ABS-section precedent): signed-in
+ * state + sign-in (in-app OAuth WebView) / sign-out. The user only ever
+ * enters credentials into the real Yandex page (design 1.5).
+ */
+@Composable
+private fun YandexSection(viewModel: SettingsViewModel) {
+    val state by viewModel.yandexState.collectAsStateWithLifecycle()
+    var authUrl by remember { mutableStateOf<String?>(null) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.settings_yandex_title))
+        Text(
+            text = stringResource(
+                when (state) {
+                    org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn ->
+                        R.string.settings_yandex_signed_in
+                    org.readaloud.app.data.remote.yandex.YandexAuthManager.State.Expired ->
+                        R.string.settings_yandex_expired
+                    else -> R.string.settings_yandex_signed_out
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.testTag(SettingsTags.YANDEX_ACCOUNT_STATE),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { authUrl = viewModel.yandexAuthorizeUrl() },
+                modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_IN),
+            ) {
+                Text(
+                    stringResource(
+                        if (state == org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn) {
+                            R.string.settings_yandex_re_sign_in
+                        } else {
+                            R.string.settings_yandex_sign_in
+                        },
+                    ),
+                )
+            }
+            if (state != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedOut) {
+                OutlinedButton(
+                    onClick = viewModel::onYandexSignOut,
+                    modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_OUT),
+                ) {
+                    Text(stringResource(R.string.settings_yandex_sign_out))
+                }
+            }
+        }
+    }
+
+    authUrl?.let { url ->
+        org.readaloud.app.ui.components.YandexAuthDialog(
+            url = url,
+            onRedirect = { target -> viewModel.onYandexRedirect(target) { authUrl = null } },
+            onDismiss = { authUrl = null },
+        )
+    }
 }
 
 @Composable

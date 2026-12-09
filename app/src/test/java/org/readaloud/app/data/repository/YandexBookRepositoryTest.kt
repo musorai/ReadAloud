@@ -114,7 +114,13 @@ class YandexBookRepositoryTest {
         val json = Json { ignoreUnknownKeys = true }
         val httpClient = YandexHttpClient()
         graphqlClient = YandexGraphQlClient(base, httpClient, json)
-        repository = YandexBookRepository(base, httpClient, graphqlClient, fakeBooks, fakeChapters, fakeCache, json)
+        val authManager = org.readaloud.app.data.remote.yandex.YandexAuthManager(
+            org.readaloud.app.data.local.prefs.SecureSecretStore(
+                org.readaloud.app.testing.InMemoryPreferencesDataStore(),
+                org.readaloud.app.data.local.prefs.JvmSecretCipher(),
+            ),
+        )
+        repository = YandexBookRepository(base, httpClient, graphqlClient, authManager, fakeBooks, fakeChapters, fakeCache, json)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestedPaths.add(request.path.orEmpty())

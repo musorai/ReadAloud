@@ -46,6 +46,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val absTokenHolder: org.readaloud.app.data.remote.abs.AbsTokenHolder,
     private val absHostHolder: org.readaloud.app.data.remote.abs.AbsHostHolder,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
+    private val yandexBookRepository: org.readaloud.app.data.repository.YandexBookRepository,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -56,7 +57,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
         val dir = File(applicationContext.filesDir, "downloads/$source/$bookId")
         dir.mkdirs()
-        val target = File(dir, "$chapterId.mp3")
+        // Yandex chapters are AAC (`.m4a`); every other source keeps `.mp3`
+        // (plan Y2.6/R6 - the old hardcode fit all previous sources).
+        val extension = if (source == BookSource.YANDEX_BOOKS.name) ".m4a" else ".mp3"
+        val target = File(dir, "$chapterId$extension")
 
         // Already downloaded and file intact: just continue the chain
         val existing = chapterDao.getChapter(chapterId)
@@ -64,9 +68,21 @@ class ChapterDownloadWorker @AssistedInject constructor(
             return@withContext chainNext(bookId, source, chapterId)
         }
 
+        // Entitlement assert (Yandex plan Y2.6/R2, defense in depth): a locked
+        // row is never downloadable even if it was enqueued with stale inputs.
+        if (existing?.locked == true) return@withContext Result.failure()
+
+        // Yandex HLS-master chapters (no offline block, plan R9 addenda):
+        // resolve the first variant's representation `.m4a` - the progressive
+        // file the byte-range segments address (verified 2026-12-08).
+        var effectiveUrl = audioUrl
+        if (source == BookSource.YANDEX_BOOKS.name && audioUrl.endsWith(".m3u8")) {
+            effectiveUrl = resolveYandexVariantM4a(audioUrl) ?: return@withContext Result.failure()
+        }
+
         val existingSize = if (target.exists()) target.length() else 0L
         val request = Request.Builder()
-            .url(audioUrl)
+            .url(effectiveUrl)
             .apply { if (existingSize > 0) header("Range", "bytes=$existingSize-") }
             .apply {
                 // Audiobookshelf chapters need the Bearer header; host-scoped so
@@ -98,10 +114,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         // and re-enqueue with the fresh one. Every other
                         // source keeps the existing policy: client errors
                         // do not fix themselves on retry.
-                        if (source == BookSource.KNIGAVUHE.name &&
-                            !inputData.getBoolean(KEY_ROTATION_REFRESHED, false)
-                        ) {
-                            val refreshed = knigavuheBookRepository.refreshChapterUrls(bookId)
+                        if (!inputData.getBoolean(KEY_ROTATION_REFRESHED, false)) {
+                            val refreshed: Boolean = when (source) {
+                                BookSource.KNIGAVUHE.name ->
+                                    knigavuheBookRepository.refreshChapterUrls(bookId)
+                                // Yandex signed URLs rotate per playlist fetch
+                                // (investigation 1.3); the refresh re-attaches
+                                // the session token (plan Y2.6).
+                                BookSource.YANDEX_BOOKS.name ->
+                                    yandexBookRepository.refreshChapterUrls(bookId)
+                                else -> false
+                            }
                             val fresh = chapterDao.getChapter(chapterId)
                             if (refreshed && fresh != null && fresh.audioUrl != audioUrl) {
                                 enqueueChapter(
@@ -180,7 +203,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
     /**
      * Enqueues the next undownloaded chapter after [completedChapterId], walking
-     * forward past any already-downloaded chapters.
+     * forward past any already-downloaded chapters. The chain STOPS at the
+     * first locked chapter (Yandex plan R2): everything beyond the entitlement
+     * boundary is out of the download set even if a later row were somehow
+     * unlocked.
      */
     private suspend fun chainNext(bookId: String, source: String, completedChapterId: String): Result {
         val chapters = chapterDao.getChapters(bookId, source)
@@ -188,11 +214,35 @@ class ChapterDownloadWorker @AssistedInject constructor(
         while (index != -1 && index < chapters.lastIndex) {
             index++
             val next = chapters[index]
+            if (next.locked) return Result.success() // entitlement boundary: chain stops
             if (next.isDownloaded) continue
             enqueueChapter(bookId, source, next.id, next.audioUrl)
             return Result.success()
         }
         return Result.success()
+    }
+
+    /**
+     * Resolves the first HLS variant's representation `.m4a` for a Yandex
+     * master playlist URL (plan R9 addenda; verified 2026-12-08: the variant
+     * path's `play.m4a` serves the full progressive file with Range support;
+     * the master-level `.m4a` is 404). One small playlist request per
+     * resolved chapter.
+     */
+    private suspend fun resolveYandexVariantM4a(masterUrl: String): String? {
+        val master = try {
+            okHttpClient.newCall(Request.Builder().url(masterUrl).build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                r.body?.string().orEmpty()
+            }
+        } catch (e: IOException) {
+            return null
+        }
+        val variant = master.lineSequence()
+            .filterNot { it.startsWith("#") }
+            .firstOrNull { it.isNotBlank() } ?: return null
+        val base = masterUrl.substringBeforeLast('/')
+        return "$base/$variant".replace(Regex("\\.m3u8(\\?.*)?$"), ".m4a")
     }
 
     private fun enqueueChapter(

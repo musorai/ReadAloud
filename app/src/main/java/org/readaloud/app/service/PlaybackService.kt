@@ -148,6 +148,20 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
 
+                // Entitlement boundary (Yandex plan Y2.4/R2): the queue is the
+                // current session's PLAYABLE set - playback stops cleanly at
+                // the end of the last playable chapter; locked rows render the
+                // paywall affordances in the detail UI, never the queue.
+                val playableChapters = if (details.chapters.any { it.locked }) {
+                    details.chapters.takeWhile { !it.locked }
+                } else {
+                    details.chapters
+                }
+                if (playableChapters.isEmpty()) {
+                    stopSelf()
+                    return@launch
+                }
+
                 // Server-side resume: seed from the server when the caller did not
                 // pass an explicit position (merge rule: server value when newer,
                 // ties and missing timestamps prefer the server).
@@ -161,7 +175,7 @@ class PlaybackService : MediaSessionService() {
                     startPosition = mergeStartPosition(startPositionMs, server) ?: startPositionMs
                 }
 
-                val items = details.chapters.map { chapter ->
+                val items = playableChapters.map { chapter ->
                     MediaItem.Builder()
                         .setUri(chapter.audioUrl)
                         .setMediaId(chapter.id)
@@ -172,6 +186,12 @@ class PlaybackService : MediaSessionService() {
                             // into the next one and auto-advance never fires.
                             // LibriVox chapters are separate files - natural
                             // end-of-item works there, no clipping needed.
+                            // Yandex PARTIAL chapters (fullDurationMs set, plan
+                            // R3): the served media overshoots the stated preview
+                            // by up to one 10s HLS segment - clip to the stated
+                            // duration so the window edge is exact (Y0.8 verdict:
+                            // the server truncates to ~preview+segment; the clip
+                            // makes the rendered boundary match the UI's number).
                             if (chapter.bookSource == BookSource.AKNINGA) {
                                 val clipBuilder = MediaItem.ClippingConfiguration.Builder()
                                     .setStartPositionMs(chapter.startOffsetMs)
@@ -179,6 +199,15 @@ class PlaybackService : MediaSessionService() {
                                     clipBuilder.setEndPositionMs(chapter.startOffsetMs + chapter.durationMs)
                                 }
                                 setClippingConfiguration(clipBuilder.build())
+                            } else if (chapter.bookSource == BookSource.YANDEX_BOOKS &&
+                                chapter.fullDurationMs != null && chapter.durationMs != null &&
+                                chapter.durationMs > 0
+                            ) {
+                                setClippingConfiguration(
+                                    MediaItem.ClippingConfiguration.Builder()
+                                        .setEndPositionMs(chapter.durationMs)
+                                        .build(),
+                                )
                             }
                         }
                         .setMediaMetadata(
@@ -203,7 +232,13 @@ class PlaybackService : MediaSessionService() {
 
                 player.setMediaItems(items)
                 val startIndex = if (chapterId != null) {
-                    details.chapters.indexOfFirst { it.id == chapterId }.coerceAtLeast(0)
+                    val requested = playableChapters.indexOfFirst { it.id == chapterId }
+                    // Resume-at-locked (plan Y2.4/R2): a progress row pointing at
+                    // a now-locked chapter clamps to the LAST playable chapter -
+                    // playback then ends at the boundary with the paywall row.
+                    if (requested >= 0) requested else {
+                        playableChapters.lastIndex.coerceAtLeast(0)
+                    }
                 } else {
                     0
                 }

@@ -62,6 +62,19 @@
     <string name="search_source_yandex_books">Яндекс Книги</string>
     <string name="settings_source_yandex_note">Включается отдельно; по умолчанию выключен</string>
     <string name="detail_error_yandex">Яндекс Книги временно недоступны.</string>
+    <string name="detail_error_yandex_session_expired">Сессия Яндекс Книг истекла.</string>
+    <string name="detail_yandex_sign_in">Войти в Яндекс</string>
+    <string name="detail_yandex_session_expired">Сессия истекла — войдите снова</string>
+    <string name="detail_yandex_open">Открыть в Яндекс Книгах</string>
+    <string name="detail_yandex_auth_cancel">Отмена</string>
+    <string name="detail_yandex_locked">Заблокировано — требуется сессия Яндекс Книг</string>
+    <string name="settings_yandex_title">Аккаунт Яндекс Книг</string>
+    <string name="settings_yandex_signed_in">Вход в Яндекс Книги выполнен</string>
+    <string name="settings_yandex_signed_out">Не выполнен вход</string>
+    <string name="settings_yandex_expired">Сессия истекла</string>
+    <string name="settings_yandex_sign_in">Войти через Яндекс</string>
+    <string name="settings_yandex_re_sign_in">Войти снова</string>
+    <string name="settings_yandex_sign_out">Выйти</string>
     <string name="detail_open_in_browser">Открыть на akniga.org</string>
     <string name="detail_chapter_fallback">Глава %1$d</string>
 

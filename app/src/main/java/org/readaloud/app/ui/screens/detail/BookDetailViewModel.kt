@@ -23,7 +23,7 @@ import javax.inject.Inject
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -50,6 +50,10 @@ data class BookDetailUiState(
      * title/author alone never links. Empty when nothing verified exists.
      */
     val availableRecordings: List<org.readaloud.app.domain.model.Book> = emptyList(),
+    /** Yandex sign-in flow: the URL of the WebView dialog while open, null closed. */
+    val pendingAuthUrl: String? = null,
+    /** Yandex session state; null for every other source (plan Y2.4). */
+    val yandexAuthState: org.readaloud.app.data.remote.yandex.YandexAuthManager.State? = null,
 )
 
 @HiltViewModel
@@ -64,6 +68,7 @@ class BookDetailViewModel @Inject constructor(
     private val enrichmentRepository: org.readaloud.app.domain.repository.EnrichmentRepository,
     private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
+    private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -76,7 +81,17 @@ class BookDetailViewModel @Inject constructor(
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
 
     init {
-        load()
+        viewModelScope.launch {
+            // Restore the Yandex session BEFORE the first load so the detail
+            // fetch already carries the credential (plan Y2.3).
+            if (source == BookSource.YANDEX_BOOKS) yandexAuthManager.restore()
+            load()
+            if (source == BookSource.YANDEX_BOOKS) {
+                yandexAuthManager.state.collect { state ->
+                    _uiState.update { it.copy(yandexAuthState = state) }
+                }
+            }
+        }
         viewModelScope.launch {
             bookRepository.getBookmarks().collect { bookmarks ->
                 _uiState.update {
@@ -153,6 +168,56 @@ class BookDetailViewModel @Inject constructor(
 
     private val bookKey: String get() = "${source.name}:$bookId"
 
+    // --- Yandex entitlement helpers (plan Y2.4; design section 3 contract) ---
+
+    /** True for a Yandex book whose session is signed in and every chapter is fully playable. */
+    val yandexEntitled: Boolean
+        get() {
+            if (source != BookSource.YANDEX_BOOKS) return false
+            if (_uiState.value.yandexAuthState != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn) {
+                return false
+            }
+            val chapters = _uiState.value.details?.chapters ?: return false
+            return chapters.isNotEmpty() && chapters.none { it.locked || it.fullDurationMs != null }
+        }
+
+    /** Locked chapter rows: the entitlement boundary the paywall UI renders. */
+    val yandexLockedCount: Int
+        get() = if (source == BookSource.YANDEX_BOOKS) {
+            _uiState.value.details?.chapters?.count { it.locked } ?: 0
+        } else 0
+
+    /** Copy-to-server is offered only for entitled Yandex books (decision 6.3). */
+    fun yandexCopyAllowed(): Boolean = source != BookSource.YANDEX_BOOKS || yandexEntitled
+
+    fun onYandexSignIn() {
+        val url = yandexAuthManager.buildAuthorizeUrl()
+        _uiState.update { it.copy(pendingAuthUrl = url) }
+    }
+
+    fun onYandexRedirect(url: String) {
+        viewModelScope.launch {
+            if (yandexAuthManager.handleRedirect(url)) {
+                _uiState.update { it.copy(pendingAuthUrl = null) }
+                // Reload with the credential: the entitlement (and tier) change.
+                load()
+            }
+        }
+    }
+
+    fun onYandexAuthDismissed() {
+        _uiState.update { it.copy(pendingAuthUrl = null) }
+    }
+
+    fun onYandexSignOut() {
+        viewModelScope.launch { yandexAuthManager.signOut() }
+    }
+
+    fun onYandexReSignIn() {
+        // Session-expired ladder: a fresh authorize flow re-runs the capture.
+        onYandexSignIn()
+    }
+
     fun onDownloadAll() {
         val details = _uiState.value.details ?: return
         viewModelScope.launch {
@@ -164,10 +229,14 @@ class BookDetailViewModel @Inject constructor(
                 remember = settings.rememberDownloadDestination,
             )) {
                 DestinationAction.DEVICE -> downloadToDevice(details)
-                DestinationAction.SERVER -> enqueueCopy(keepLocal = false)
+                // Destination-resolver gate (decision 6.3, plan Y2.4 layer 2):
+                // a non-entitled Yandex book's remembered SERVER/BOTH never
+                // routes the copy to the server - it degrades to device-only.
+                DestinationAction.SERVER ->
+                    if (yandexCopyAllowed()) enqueueCopy(keepLocal = false) else downloadToDevice(details)
                 DestinationAction.BOTH -> {
                     downloadToDevice(details)
-                    enqueueCopy(keepLocal = true)
+                    if (yandexCopyAllowed()) enqueueCopy(keepLocal = true)
                 }
                 DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
             }
@@ -217,11 +286,15 @@ class BookDetailViewModel @Inject constructor(
 
     fun onCopyToServer() {
         val details = _uiState.value.details ?: return
+        // Entitlement gate (decision 6.3, plan Y2.4/R1): only entitled Yandex
+        // books copy; the detail button already hides the affordance.
+        if (!yandexCopyAllowed()) return
         viewModelScope.launch { enqueueCopy(keepLocal = false) }
     }
 
     private suspend fun enqueueCopy(keepLocal: Boolean) {
         val details = _uiState.value.details ?: return
+        if (!yandexCopyAllowed()) return
         serverCopyRepository.upsert(
             org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
         )
@@ -285,6 +358,8 @@ class BookDetailViewModel @Inject constructor(
                                     DetailErrorKind.KNIGAVUHE_UNAVAILABLE
                                 e is org.readaloud.app.data.repository.YandexBookRepository.YandexBooksUnavailableException ->
                                     DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE
+                                e is org.readaloud.app.data.repository.YandexBookRepository.YandexSessionExpiredException ->
+                                    DetailErrorKind.YANDEX_SESSION_EXPIRED
                                 e is java.io.IOException -> DetailErrorKind.NETWORK
                                 else -> DetailErrorKind.GENERIC
                             },

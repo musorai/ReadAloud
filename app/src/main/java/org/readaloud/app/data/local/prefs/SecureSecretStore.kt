@@ -18,9 +18,16 @@ import kotlinx.coroutines.flow.first
 internal val Context.secretsDataStore: DataStore<Preferences> by preferencesDataStore(name = "secrets")
 
 /**
- * Stores the Audiobookshelf password encrypted with an AndroidKeyStore AES-GCM
- * key. Silent re-login needs the password at rest (the server has no refresh
- * tokens); the Keystore key never leaves the hardware-backed store.
+ * Encrypted secret storage (AndroidKeyStore AES-GCM via [SecretCipher],
+ * ciphertext in the secrets DataStore).
+ *
+ * Keyed API (Yandex plan Y2.1, review finding R4): secrets are namespaced by
+ * [SecretKeys] so multiple providers can store credentials without
+ * collision - the store previously held exactly one slot (the ABS password),
+ * and a second consumer writing "via the store" would have overwritten it.
+ * The ABS-password methods are kept as the legacy entry points and delegate
+ * to the keyed ones with [SecretKeys.ABS_PASSWORD]; ABS call sites are
+ * unchanged.
  */
 @Singleton
 class SecureSecretStore @Inject constructor(
@@ -28,20 +35,28 @@ class SecureSecretStore @Inject constructor(
     private val cipher: SecretCipher,
 ) {
 
-    suspend fun saveSecret(clear: String) {
-        dataStore.edit { it[KEY_SECRET] = SecretBlob.encode(cipher.encrypt(clear.toByteArray())) }
+    /** Namespaced secret keys; never invent one outside this object. */
+    object SecretKeys {
+        const val ABS_PASSWORD = "abs_password"
+        const val YANDEX_BOOKS_TOKEN = "yandex_books_token"
     }
 
-    suspend fun readSecret(): String? {
-        val stored = dataStore.data.first()[KEY_SECRET] ?: return null
+    suspend fun saveSecret(clear: String) = saveSecret(SecretKeys.ABS_PASSWORD, clear)
+
+    suspend fun saveSecret(key: String, clear: String) {
+        dataStore.edit { it[stringPreferencesKey(key)] = SecretBlob.encode(cipher.encrypt(clear.toByteArray())) }
+    }
+
+    suspend fun readSecret(): String? = readSecret(SecretKeys.ABS_PASSWORD)
+
+    suspend fun readSecret(key: String): String? {
+        val stored = dataStore.data.first()[stringPreferencesKey(key)] ?: return null
         return runCatching { String(cipher.decrypt(SecretBlob.decode(stored))) }.getOrNull()
     }
 
-    suspend fun deleteSecret() {
-        dataStore.edit { it.remove(KEY_SECRET) }
-    }
+    suspend fun deleteSecret() = deleteSecret(SecretKeys.ABS_PASSWORD)
 
-    private companion object {
-        val KEY_SECRET = stringPreferencesKey("abs_password")
+    suspend fun deleteSecret(key: String) {
+        dataStore.edit { it.remove(stringPreferencesKey(key)) }
     }
 }

@@ -36,7 +36,10 @@ class DownloadRepositoryImpl @Inject constructor(
 ) : DownloadRepository {
 
     override suspend fun downloadBook(bookId: String, source: BookSource, chapters: List<Chapter>) {
-        if (chapters.isEmpty()) return
+        // Entitlement gate (Yandex plan Y2.6/R2): locked chapters are never
+        // enqueueable - the download set is the current session's playable set.
+        val eligible = chapters.filter { !it.locked }
+        if (eligible.isEmpty()) return
         chapterDao.upsertAll(chapters.map { it.toEntity() })
         // Server-cached books are pinned by default (settled decision): auto-
         // cleanup must not evict what the user explicitly cached from their
@@ -44,11 +47,12 @@ class DownloadRepositoryImpl @Inject constructor(
         if (source == BookSource.ABS_SERVER) {
             bookDao.setPinned(bookId, source.name, true)
         }
-        val first = chapters.minByOrNull { it.position } ?: return
+        val first = eligible.minByOrNull { it.position } ?: return
         ChapterDownloadWorker.enqueue(context, bookId, source, first)
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
+        if (chapter.locked) return // entitlement gate (plan R2): never enqueueable
         chapterDao.upsertAll(listOf(chapter.toEntity()))
         ChapterDownloadWorker.enqueue(context, chapter.bookId, chapter.bookSource, chapter)
     }
@@ -60,11 +64,15 @@ class DownloadRepositoryImpl @Inject constructor(
         ) { bookEntities, allChapters ->
             bookEntities.map { bookEntity ->
                 val bookChapters = allChapters.filter { it.bookId == bookEntity.id && it.bookSource == bookEntity.source }
+                // Entitlement honesty (plan R19): locked rows are not part of
+                // the downloadable total - the aggregate count never implies
+                // locked chapters will download.
+                val downloadableChapters = bookChapters.filter { !it.locked }
                 val downloaded = bookChapters.filter { it.isDownloaded }
                 DownloadedBook(
                     book = bookEntity.toDomain(),
                     downloadedChapters = downloaded.size,
-                    totalChapters = bookChapters.size,
+                    totalChapters = downloadableChapters.size,
                     sizeBytes = downloaded.sumOf { it.fileSize() },
                     isPinned = bookEntity.isPinned,
                 )
