@@ -18,6 +18,7 @@ import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 enum class DetailStatus { Loading, Success, Error }
@@ -39,6 +40,11 @@ data class BookDetailUiState(
     val showDestinationSheet: Boolean = false,
     /** Copy state of this book on the server, null when never copied. */
     val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
+    /**
+     * Live WorkManager state of THIS book's download (F4.3, A31): progress
+     * while running, Retry/Cancel when failed, null when nothing is in flight.
+     */
+    val downloadWork: org.readaloud.app.domain.model.DownloadWorkUi? = null,
     /** Followed entities for this book's provider, keyed "TYPE" (AUTHOR/NARRATOR). */
     val followedKinds: Set<String> = emptySet(),
     /** Opt-in enrichment result with provenance; null when off/absent/failed. */
@@ -74,7 +80,7 @@ class BookDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     val bookId: String = savedStateHandle["bookId"] ?: error("bookId argument missing")
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.LIBRIVOX)
 
     private val _uiState = MutableStateFlow(BookDetailUiState())
@@ -92,6 +98,15 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
+        load()
+        // F2.6 (H4): the Resume affordance reflects the LATEST position -
+        // a DAO-backed Flow, so returning from the player shows where
+        // playback actually got to, not the position of screen entry.
+        viewModelScope.launch {
+            playbackRepository.observePosition(bookId, source).collect { position ->
+                _uiState.update { it.copy(resumePosition = position) }
+            }
+        }
         viewModelScope.launch {
             bookRepository.getBookmarks().collect { bookmarks ->
                 _uiState.update {
@@ -104,6 +119,15 @@ class BookDetailViewModel @Inject constructor(
             chapterDao.observeChapters(bookId, source.name).collect { entities ->
                 _uiState.update {
                     it.copy(downloadedChapterIds = entities.filter { e -> e.isDownloaded }.map { e -> e.id }.toSet())
+                }
+            }
+        }
+        // F4.3: the download chain's live state, by the per-book tag that
+        // includes the source (progress, failed with Retry, Cancel).
+        viewModelScope.launch {
+            downloadRepository.observeActiveDownloadWork().collect { works ->
+                _uiState.update {
+                    it.copy(downloadWork = works.firstOrNull { w -> w.bookId == bookId && w.source == source })
                 }
             }
         }
@@ -234,10 +258,7 @@ class BookDetailViewModel @Inject constructor(
                 // routes the copy to the server - it degrades to device-only.
                 DestinationAction.SERVER ->
                     if (yandexCopyAllowed()) enqueueCopy(keepLocal = false) else downloadToDevice(details)
-                DestinationAction.BOTH -> {
-                    downloadToDevice(details)
-                    if (yandexCopyAllowed()) enqueueCopy(keepLocal = true)
-                }
+                DestinationAction.BOTH -> downloadToDevice(details, copyAfter = yandexCopyAllowed())
                 DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
             }
         }
@@ -266,17 +287,20 @@ class BookDetailViewModel @Inject constructor(
         when (destination) {
             org.readaloud.app.domain.model.DownloadDestination.DEVICE -> downloadToDevice(details)
             org.readaloud.app.domain.model.DownloadDestination.SERVER -> enqueueCopy(keepLocal = false)
-            org.readaloud.app.domain.model.DownloadDestination.BOTH -> {
-                downloadToDevice(details)
-                enqueueCopy(keepLocal = true)
-            }
+            org.readaloud.app.domain.model.DownloadDestination.BOTH -> downloadToDevice(details, copyAfter = true)
             org.readaloud.app.domain.model.DownloadDestination.ASK -> Unit
         }
     }
 
-    private fun downloadToDevice(details: BookDetails) {
+    /**
+     * M22: a "Both" download chains a copy-after flag through the download
+     * worker, whose LAST unit enqueues the copy - so the freshly downloaded
+     * files are what uploads. No ServerCopy row is written here: the copy
+     * worker owns the job's state.
+     */
+    private fun downloadToDevice(details: BookDetails, copyAfter: Boolean = false) {
         viewModelScope.launch {
-            downloadRepository.downloadBook(bookId, source, details.chapters)
+            downloadRepository.downloadBook(bookId, source, details.chapters, copyAfter)
         }
     }
 
@@ -294,8 +318,16 @@ class BookDetailViewModel @Inject constructor(
 
     private suspend fun enqueueCopy(keepLocal: Boolean) {
         val details = _uiState.value.details ?: return
+        // Entitlement gate (decision 6.3, plan Y2.4 layer 3): never enqueue a
+        // non-entitled Yandex copy.
         if (!yandexCopyAllowed()) return
-        serverCopyRepository.upsert(
+        val settings = settingsRepository.settings.first()
+        // Blocker 1 (the re-check round): the marker-protecting mark. A row
+        // that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status - the
+        // enqueue below starts a worker run that reads the row and goes
+        // poll-only, so a repeated "Copy to server" taps cannot upload a
+        // duplicate while the first send is still scanning.
+        serverCopyRepository.markCopyingUnlessSent(
             org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
         )
         org.readaloud.app.data.download.AbsCopyWorker.enqueue(
@@ -306,6 +338,7 @@ class BookDetailViewModel @Inject constructor(
             title = details.book.title,
             author = details.book.author,
             keepLocal = keepLocal,
+            wifiOnly = settings.absWifiOnly,
         )
     }
 
@@ -315,21 +348,33 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    /** F4.3: Retry on a failed download chain - re-enqueues the failed unit
+     *  with the chain shape the failure carried (minor 2). */
+    fun onRetryDownload() {
+        val work = _uiState.value.downloadWork ?: return
+        val unitKey = work.failedUnitKey ?: return
+        viewModelScope.launch { downloadRepository.retryUnit(bookId, source, unitKey, work.failedChain) }
+    }
+
+    /** F4.3: Cancel on an in-flight or failed download chain. */
+    fun onCancelDownload() {
+        viewModelScope.launch { downloadRepository.cancelBook(bookId, source) }
+    }
+
     fun load() {
         viewModelScope.launch {
             _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null) }
-            runCatching { bookRepository.getBookDetails(bookId, source) }
+            catching { bookRepository.getBookDetails(bookId, source) }
                 .onSuccess { details ->
                     // Design 4.2 (UNCHANGED by contract): the detail page does
                     // not reflect trash state; playing from it restores the
                     // book (the play-start choke point), so resume info keeps
-                    // seeing removed books.
-                    val position = playbackRepository.getPosition(bookId, source)
+                    // seeing removed books. The resume position itself rides
+                    // in the observePosition collector above (F2.6).
                     _uiState.update {
                         it.copy(
                             status = DetailStatus.Success,
                             details = details,
-                            resumePosition = position,
                         )
                     }
                     lookupEnrichment(details.book)
@@ -344,7 +389,7 @@ class BookDetailViewModel @Inject constructor(
                     val fallback = if (source == BookSource.AKNINGA || source == BookSource.KNIGAVUHE ||
                         source == BookSource.YANDEX_BOOKS
                     ) {
-                        runCatching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
+                        catching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
                     } else {
                         null
                     }
@@ -381,12 +426,15 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             if (!settings.enrichmentEnabled) return@launch
-            val record = runCatching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
+            val record = catching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
             record.workKey?.let { workKey ->
-                runCatching {
+                catching {
+                    // Targeted write-back (review remediation plan F1.4):
+                    // only the work key column; the full-row upsert this
+                    // replaces would have reset the user-owned flags.
                     val cached = bookDao.getById(book.id, book.source.name)
                     if (cached != null && cached.workKey != workKey) {
-                        bookDao.upsert(cached.copy(workKey = workKey))
+                        bookDao.setWorkKey(book.id, book.source.name, workKey)
                     }
                 }
             }
@@ -411,7 +459,7 @@ class BookDetailViewModel @Inject constructor(
     ) {
         if (workKey.isNullOrBlank()) return
         viewModelScope.launch {
-            val results = runCatching {
+            val results = catching {
                 discoveryRepository.search(
                     org.readaloud.app.domain.model.DiscoveryQuery(text = book.title),
                 )
@@ -420,7 +468,7 @@ class BookDetailViewModel @Inject constructor(
                 .filter { it.source != book.source || it.id != book.id }
                 .filter { candidate ->
                     candidate.workKey == workKey ||
-                        runCatching {
+                        catching {
                             enrichmentRepository
                                 .observeFor("${candidate.source.name}:${candidate.id}")
                                 .first()?.workKey

@@ -2,6 +2,7 @@ package org.readaloud.app.data.remote.knigavuhe
 
 import java.io.File
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +21,7 @@ class KnigavuheScraperTest {
 
     private val scraper = KnigavuheScraper(
         // Parse-only tests never touch the network; the client is unused.
-        KnigavuheHttpClient(),
+        KnigavuheHttpClient(KnigavuheHttpClient.BASE_URL, OkHttpClient()),
         Json { ignoreUnknownKeys = true },
     )
 
@@ -188,14 +189,41 @@ class KnigavuheScraperTest {
     }
 
     @Test
+    fun russianDateParsesIndependentlyOfTheDeviceZone() {
+        // F8.3/H24 (review round, minor 12): the parse pins Europe/Moscow, so
+        // the SAME millis come out whatever zone the device sits in.
+        val moscow = java.util.TimeZone.getTimeZone("Europe/Moscow")
+        val expected = java.util.Calendar.getInstance(moscow).apply {
+            clear()
+            set(2020, java.util.Calendar.AUGUST, 24, 0, 0, 0)
+        }.timeInMillis
+        val original = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Los_Angeles", "Asia/Tokyo")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                assertEquals(
+                    "the parse must not depend on $zone",
+                    expected,
+                    KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020"),
+                )
+            }
+        } finally {
+            java.util.TimeZone.setDefault(original)
+        }
+    }
+
+    @Test
     fun russianAndRfc822DatesParse() {
         val ms = KnigavuheScraper.parseRussianDate("Добавлена: 24 августа 2020")
         assertNotNull(ms)
-        val cal = java.util.Calendar.getInstance()
+        // F8.3/H24: day-precision dates are midnight in Europe/Moscow - the
+        // site's zone - never the device's default zone.
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Europe/Moscow"))
         cal.timeInMillis = ms!!
         assertEquals(24, cal.get(java.util.Calendar.DAY_OF_MONTH))
         assertEquals(java.util.Calendar.AUGUST, cal.get(java.util.Calendar.MONTH))
         assertEquals(2020, cal.get(java.util.Calendar.YEAR))
+        assertEquals(0, cal.get(java.util.Calendar.HOUR_OF_DAY))
         assertNull(KnigavuheScraper.parseRussianDate("нет даты"))
 
         val rfc = KnigavuheScraper.parseRfc822Date("Mon, 07 Dec 2026 14:00:03 +0300")
@@ -212,5 +240,47 @@ class KnigavuheScraperTest {
         assertTrue(tracks.all { it.url.startsWith("https://") && it.url.contains(".mp3") })
         // player_data.readers carries the narrator for every recorded track.
         assertTrue(tracks.all { !it.playerReaders.isNullOrBlank() })
+    }
+
+    @Test
+    fun nullJsonValuesInTracksNeverThrowAndOneBrokenTrackSurvives() {
+        // Review remediation M9: every field reads through contentOrNull and
+        // each element decodes on its own - a JSON null or a broken entry
+        // must neither crash the parse nor discard the other tracks.
+        val html = (
+            "<html><script>new BookPlayer(5, [\n" +
+            "{\"id\":1,\"title\":null,\"url\":\"https://s3.knigavuhe.org/1/audio/5/abc123/a.mp3\",\"error\":0,\"duration_float\":null,\"player_data\":null},\n" +
+            "{\"id\":\"not-a-number\",\"title\":\"ok\",\"url\":\"https://s3.knigavuhe.org/1/audio/5/abc123/b.mp3\"},\n" +
+            "{\"id\":3,\"title\":\"gone\",\"url\":null},\n" +
+            "null,\n" +
+            "{\"id\":4,\"title\":\"last\",\"url\":\"https://s3.knigavuhe.org/1/audio/5/abc123/d.mp3\",\"error\":0}\n" +
+            "]);</script></html>"
+        )
+        val tracks = scraper.parseTracks(html)
+        // The literal `null` element is skipped; every valid JSON object maps
+        // (a null FIELD never throws, a broken id falls back to -1).
+        assertEquals(4, tracks.size)
+        assertEquals("", tracks[0].title) // a null title reads as blank, never a crash
+        assertNull(tracks[0].durationSec) // null duration stays null
+        assertEquals(-1L, tracks[1].id) // unparseable id falls back, never throws
+        assertEquals("", tracks[2].url) // a null url reads as blank, never a crash
+        assertEquals("last", tracks[3].title)
+    }
+
+    @Test
+    fun playableTracksFilterErrorsAndNonCdnUrls() {
+        // M9: the playable predicate skips error != 0 and non-CDN URLs; the
+        // playable verdict and the chapter list build on it.
+        val html = (
+            "<html><script>new BookPlayer(6, [\n" +
+            "{\"id\":1,\"title\":\"good\",\"url\":\"https://s3.knigavuhe.org/1/audio/6/abc123/x-1.mp3\",\"error\":0},\n" +
+            "{\"id\":2,\"title\":\"errored\",\"url\":\"https://s3.knigavuhe.org/1/audio/6/abc123/x-2.mp3\",\"error\":7},\n" +
+            "{\"id\":3,\"title\":\"outside\",\"url\":\"https://audio.example.org/trial.mp3\",\"error\":0}\n" +
+            "]);</script></html>"
+        )
+        val page = scraper.parseBookPage(html, "https://knigavuhe.org/book/x/")
+        assertTrue(page.playable)
+        assertEquals(1, KnigavuheScraper.playableTracks(page.tracks).size)
+        assertEquals("good", KnigavuheScraper.playableTracks(page.tracks).single().title)
     }
 }

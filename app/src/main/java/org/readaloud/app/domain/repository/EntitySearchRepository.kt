@@ -13,7 +13,7 @@ import org.readaloud.app.domain.model.EntitySearchResults
 interface EntitySearchRepository {
     fun supports(source: BookSource): Boolean
     suspend fun search(query: String, source: BookSource): EntitySearchResults
-    suspend fun booksFor(target: EntityRefTarget): List<Book>
+    suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage
 
     /**
      * Genres the source can actually filter on (Explore Genres lane and the

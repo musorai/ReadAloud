@@ -18,4 +18,10 @@ data class TrackedWorkEntity(
     val provider: String,
     @ColumnInfo(name = "tracked_at") val trackedAt: Long,
     @ColumnInfo(name = "last_checked_at") val lastCheckedAt: Long?,
+    /**
+     * Last recheck ATTEMPT, complete or not (F8.7 review round, migration
+     * 11->12): the rotation key. `last_checked_at` still marks complete
+     * checks only.
+     */
+    @ColumnInfo(name = "last_attempted_at") val lastAttemptedAt: Long? = null,
 )

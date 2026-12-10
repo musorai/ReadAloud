@@ -1,0 +1,8 @@
+{"metadata":{"identifier":"tracktest_3303_librivox","title":["Track Test","Vol. 1"],"creator":["Ann Author"],"language":"eng","description":["Recorded for the","track order fixture."]},
+ "files":[
+  {"name":"tracktest_10_chapter10_64kb.mp3","source":"original","format":"64Kbps MP3","track":"10","size":"1200000","length":"100.0"},
+  {"name":"tracktest_2_chapter2_64kb.mp3","source":"original","format":"64Kbps MP3","track":"2","size":"600000","length":"50.0"},
+  {"name":"tracktest_1_chapter1_64kb.mp3","source":"original","format":"64Kbps MP3","track":"1","size":"480000","length":"40.0"},
+  {"name":"tracktest_3303_librivox.m4b","source":"original","format":"Audiobook","size":"9000000","length":"190.0"},
+  {"name":"tracktest_3303_librivox_images.jpg","source":"original","format":"JPEG","size":"50000"}
+]}

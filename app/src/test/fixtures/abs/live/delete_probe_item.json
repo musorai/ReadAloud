@@ -1,0 +1,8 @@
+{
+  "endpoint": "DELETE /api/items/<probeItemId>",
+  "delete_status": 200,
+  "delete_response": "OK",
+  "subsequent_get_status": 404,
+  "subsequent_get_response": "Not Found",
+  "note": "the DELETE itself returns 200 'OK'; a follow-up GET returns 404, the item is gone (fixture records both calls)"
+}

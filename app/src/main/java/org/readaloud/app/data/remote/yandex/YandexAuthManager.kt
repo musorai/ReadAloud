@@ -6,6 +6,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.readaloud.app.data.local.prefs.SecretKey
 import org.readaloud.app.data.local.prefs.SecureSecretStore
 
 /**
@@ -52,16 +53,27 @@ class YandexAuthManager @Inject constructor(
 
     /** Restore the persisted token at startup (silent sign-in). */
     suspend fun restore() {
-        val token = secretStore.readSecret(SecureSecretStore.SecretKeys.YANDEX_BOOKS_TOKEN)
+        val token = readToken()
         _state.value = if (token.isNullOrBlank()) State.SignedOut else State.SignedIn
     }
 
     /** The credential header value for allow-listed API calls, or null signed out. */
     suspend fun credentialHeader(): String? {
         if (_state.value == State.SignedOut) return null
-        return secretStore.readSecret(SecureSecretStore.SecretKeys.YANDEX_BOOKS_TOKEN)
-            ?.takeIf { it.isNotBlank() }
+        return readToken()?.takeIf { it.isNotBlank() }
     }
+
+    /**
+     * The token via the keyed store; a CORRUPT read (Keystore key lost, e.g.
+     * after a backup restore) signs the session out - the caller turns that
+     * into the re-login row, never a silent half-session (the store's S3
+     * contract).
+     */
+    private suspend fun readToken(): String? =
+        when (val read = secretStore.read(SecretKey.YANDEX_BOOKS_TOKEN)) {
+            is org.readaloud.app.data.local.prefs.SecretRead.Value -> read.text
+            else -> null
+        }
 
     /** The OAuth authorize page URL for the in-app WebView. */
     fun buildAuthorizeUrl(): String {
@@ -90,7 +102,7 @@ class YandexAuthManager @Inject constructor(
             ?: queryParam(uri.rawFragment, "access_token")
             ?: return false
         flowState = null
-        secretStore.saveSecret(SecureSecretStore.SecretKeys.YANDEX_BOOKS_TOKEN, token)
+        secretStore.save(SecretKey.YANDEX_BOOKS_TOKEN, token)
         _state.value = State.SignedIn
         return true
     }
@@ -101,7 +113,7 @@ class YandexAuthManager @Inject constructor(
     }
 
     suspend fun signOut() {
-        secretStore.deleteSecret(SecureSecretStore.SecretKeys.YANDEX_BOOKS_TOKEN)
+        secretStore.delete(SecretKey.YANDEX_BOOKS_TOKEN)
         flowState = null
         _state.value = State.SignedOut
     }

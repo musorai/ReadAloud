@@ -45,30 +45,63 @@ class ExpandedDiscoveryTest {
         override suspend fun setEnabledSources(sources: List<String>) {
             state.value = state.value.copy(enabledSources = sources)
         }
+        override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
+            // Mirror the REAL repository (M29, re-check MINOR-5): the toggle
+            // modifies the EFFECTIVE source list and carries the collapse rule.
+            val settings = state.value
+            val current = org.readaloud.app.domain.model.DiscoveryScope
+                .enabledSources(settings).map { it.name }.toMutableList()
+            if (enabled) {
+                if (sourceName !in current) current.add(sourceName)
+            } else {
+                current.remove(sourceName)
+            }
+            val next =
+                if (current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
+                        .defaultEnabledNames(settings) &&
+                    current.none { it in org.readaloud.app.domain.model.DiscoveryScope.optInNames }
+                ) {
+                    emptyList()
+                } else {
+                    current
+                }
+            state.value = settings.copy(enabledSources = next)
+        }
+        override suspend fun addSkippedSeriesId(id: String) {}
+        override suspend fun removeSkippedSeriesId(id: String) {}
+        override suspend fun addPreferredLanguage(tag: String) {}
+        override suspend fun removePreferredLanguage(tag: String) {}
+        override suspend fun clearPreferredLanguages() {}
+        override suspend fun clearHiddenShelves() {}
+        override suspend fun setShelfHidden(typeName: String, visible: Boolean) {}
+        override suspend fun moveShelf(typeName: String, up: Boolean) {}
+        override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {}
         override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {}
         override suspend fun setPlaybackSpeed(speed: Float) {}
         override suspend fun setSkipIntervalSeconds(seconds: Int) {}
         override suspend fun setCacheLimitBytes(bytes: Long) {}
         override suspend fun setAutoCleanup(enabled: Boolean) {}
-        override suspend fun setAbsUrl(url: String) {
-            state.value = state.value.copy(absUrl = url)
-        }
         override suspend fun setAbsLibraryId(id: String) {}
         override suspend fun setAbsFolderId(id: String) {}
+        override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) {}
+        override suspend fun clearAbsConnection() {}
         override suspend fun setAbsWifiOnly(enabled: Boolean) {}
         override suspend fun setDownloadDestination(destination: org.readaloud.app.domain.model.DownloadDestination) {}
         override suspend fun setRememberDownloadDestination(remember: Boolean) {}
         override suspend fun setPreferredLanguages(languages: List<String>) {}
         override suspend fun setSkippedSeriesIds(ids: List<String>) {}
-        override suspend fun setDismissedRecommendations(keys: List<String>) {}
+        override suspend fun addDismissedRecommendation(key: String) {}
+        override suspend fun removeDismissedRecommendation(key: String) {}
         override suspend fun setEnrichmentEnabled(enabled: Boolean) {}
         override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {}
-        override suspend fun setShelfHidden(types: List<String>) {}
         override suspend fun setShelfOrder(types: List<String>) {}
+        override suspend fun restoreShelfDefaults() {}
         override suspend fun setUpdateNotificationsEnabled(enabled: Boolean) {}
         override suspend fun setMutedUpdateTypes(types: List<String>) {}
         override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {}
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {}
+        override suspend fun lastDigestAt(): Long? = null
+        override suspend fun setLastDigestAt(epochMs: Long) {}
     }
 
     private fun book(id: String, title: String) =

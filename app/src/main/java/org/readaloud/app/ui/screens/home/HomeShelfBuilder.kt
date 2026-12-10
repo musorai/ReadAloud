@@ -1,0 +1,191 @@
+package org.readaloud.app.ui.screens.home
+
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.ContinueSeriesPlanner
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.Recommendation
+import org.readaloud.app.domain.model.RecommendationEngine
+import org.readaloud.app.domain.model.RecommendationReason
+import org.readaloud.app.domain.model.RecommendationSignals
+import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.Shelf
+import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.domain.model.ShelfState
+import org.readaloud.app.domain.model.ShelfType
+
+/**
+ * One pinned saved search and its rerun preview (text + source scope).
+ * Top level (F7.0 review): JVM tests of the pure builder must not depend on
+ * the ViewModel file.
+ */
+data class PinnedShelfState(
+    val search: SavedSearch,
+    val books: List<Book> = emptyList(),
+    val loading: Boolean = true,
+    val error: Boolean = false,
+)
+
+/**
+ * Everything the pure shelf builder reads, gathered from [HomeViewModel]
+ * state and its signal caches. No repositories, no Context: the reason
+ * labels arrive as a function so JVM tests can exercise the builder.
+ */
+internal data class HomeShelfInputs(
+    val continueItems: List<ContinueItem>,
+    val newReleases: List<Book>,
+    val newReleasesLoading: Boolean,
+    val newReleasesError: Boolean,
+    val pinnedShelves: List<PinnedShelfState>,
+    val continueSeries: List<ContinueSeriesPlanner.Planned>,
+    val continueSeriesLoading: Boolean,
+    val continueSeriesError: Boolean,
+    // Recommendation signals (plan Task 15.2): all follow kinds, finished
+    // recordings, the current book, and the listener's own preferences.
+    val follows: List<Follow>,
+    val preferredLanguages: List<String>,
+    val finishedKeys: Set<String>,
+    val currentBookKey: String?,
+    val dismissedKeys: Set<String>,
+    val hiddenShelves: List<String>,
+    val shelfOrder: List<String>,
+)
+
+/**
+ * Pure Home shelf builder: rebuilds the lanes from the current continue list
+ * and new-releases feed. Phase 11 ships Continue Listening and Recently
+ * Available; the series, following, recommendation, and saved-search lanes
+ * arrive with their phases. Each lane carries independent state so one
+ * failed remote lane never hides the others (product doc section 3.4).
+ * Returns the ordered shelves and the recommendation list (the state keeps
+ * both).
+ */
+internal fun buildHomeShelves(
+    inputs: HomeShelfInputs,
+    reasonLabel: (RecommendationReason) -> Int,
+): Pair<List<Shelf>, List<Recommendation>> {
+    // Recommendation candidates: the accessible catalogue already in
+    // state (new releases feed + personal history). The engine is pure;
+    // no fetch happens per render.
+    // Design 4.2 classification (ACCEPTED, plan review finding 12):
+    // candidates ride the lane collector's removal filter, so a removed
+    // book is not re-recommended; the completedKeys/lastCurrentKey
+    // suppression is unchanged (a removed FINISHED book stays
+    // suppressed through it).
+    val recCandidates = (inputs.newReleases + inputs.continueItems.map { it.book })
+        .distinctBy { RecommendationEngine.key(it) }
+    val recommendations = if (recCandidates.isEmpty()) {
+        emptyList()
+    } else {
+        RecommendationEngine.plan(
+            recCandidates,
+            RecommendationSignals(
+                follows = inputs.follows,
+                preferredLanguages = inputs.preferredLanguages,
+                completedKeys = inputs.finishedKeys,
+                currentBookKey = inputs.currentBookKey,
+                dismissedKeys = inputs.dismissedKeys,
+            ),
+        )
+    }
+    val shelves = buildList {
+        if (inputs.continueItems.isNotEmpty()) {
+            add(
+                Shelf(
+                    type = ShelfType.CONTINUE_LISTENING,
+                    items = inputs.continueItems.map { ci ->
+                        ShelfItem(
+                            book = ci.book,
+                            progressFraction = ci.progressFraction,
+                            isResume = true,
+                        )
+                    },
+                    state = ShelfState.SUCCESS,
+                ),
+            )
+        }
+        val recentState = when {
+            inputs.newReleases.isNotEmpty() -> ShelfState.SUCCESS
+            inputs.newReleasesError -> ShelfState.ERROR
+            inputs.newReleasesLoading -> ShelfState.LOADING
+            else -> ShelfState.EMPTY
+        }
+        // Show the lane while loading/errored/empty too, so its state is
+        // visible and retryable; hide only a genuinely empty success.
+        if (inputs.newReleases.isNotEmpty() || inputs.newReleasesLoading || inputs.newReleasesError) {
+            add(
+                Shelf(
+                    type = ShelfType.RECENTLY_AVAILABLE,
+                    items = inputs.newReleases.map { ShelfItem(book = it) },
+                    state = recentState,
+                    // The feed is paginated; the lane shows a bounded
+                    // page, so it is the one lane with a See all target.
+                    seeAll = true,
+                ),
+            )
+        }
+        if (recommendations.isNotEmpty()) {
+            add(
+                Shelf(
+                    type = ShelfType.RECOMMENDED,
+                    items = recommendations.map { rec ->
+                        ShelfItem(
+                            book = rec.book,
+                            reasonLabelRes = reasonLabel(rec.reason),
+                        )
+                    },
+                    state = ShelfState.SUCCESS,
+                ),
+            )
+        }
+        inputs.pinnedShelves.forEach { pinned ->
+            add(
+                Shelf(
+                    type = ShelfType.SAVED_SEARCH,
+                    items = pinned.books.map { ShelfItem(book = it) },
+                    state = when {
+                        pinned.books.isNotEmpty() -> ShelfState.SUCCESS
+                        pinned.error -> ShelfState.ERROR
+                        pinned.loading -> ShelfState.LOADING
+                        else -> ShelfState.EMPTY
+                    },
+                    savedSearchId = pinned.search.id,
+                    titleOverride = pinned.search.name,
+                ),
+            )
+        }
+        if (inputs.continueSeries.isNotEmpty() || inputs.continueSeriesLoading || inputs.continueSeriesError) {
+            add(
+                Shelf(
+                    type = ShelfType.CONTINUE_SERIES,
+                    items = inputs.continueSeries.map { planned ->
+                        ShelfItem(
+                            book = planned.book,
+                            seriesLabel = planned.seriesName,
+                            seriesId = planned.seriesId,
+                        )
+                    },
+                    state = when {
+                        inputs.continueSeries.isNotEmpty() -> ShelfState.SUCCESS
+                        inputs.continueSeriesError -> ShelfState.ERROR
+                        else -> ShelfState.LOADING
+                    },
+                ),
+            )
+        }
+    }
+    // Shelf preferences (show/hide/reorder): hidden types drop out,
+    // an explicit order re-sorts the lanes; both never touch data.
+    var ordered = shelves
+    if (inputs.shelfOrder.isNotEmpty()) {
+        val rank: (ShelfType) -> Int = { type ->
+            val i = inputs.shelfOrder.indexOf(type.name)
+            if (i < 0) Int.MAX_VALUE else i
+        }
+        ordered = ordered.sortedBy { rank(it.type) }
+    }
+    if (inputs.hiddenShelves.isNotEmpty()) {
+        ordered = ordered.filterNot { it.type.name in inputs.hiddenShelves }
+    }
+    return ordered to recommendations
+}

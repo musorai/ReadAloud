@@ -1,0 +1,19 @@
+{
+  "request_label": "array_body",
+  "request_body": [
+    {
+      "index": 0,
+      "start": 0.0,
+      "end": 4.0,
+      "title": "Ch 1"
+    },
+    {
+      "index": 1,
+      "start": 4.0,
+      "end": 15.0,
+      "title": "Ch 2"
+    }
+  ],
+  "status": 400,
+  "response": "Bad Request"
+}

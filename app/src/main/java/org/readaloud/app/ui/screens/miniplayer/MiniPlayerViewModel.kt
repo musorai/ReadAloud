@@ -18,8 +18,11 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.service.PlaybackErrorHolder
 import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.service.PlaybackSessionHolder
+import org.readaloud.app.service.sendPlayBook
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /**
@@ -42,6 +45,7 @@ class MiniPlayerViewModel @Inject constructor(
     private val playbackRepository: PlaybackRepository,
     private val bookRepository: BookRepository,
     private val playbackSessionHolder: PlaybackSessionHolder,
+    private val playbackErrorHolder: PlaybackErrorHolder,
 ) : ViewModel() {
 
     data class MiniPlayerState(
@@ -53,12 +57,24 @@ class MiniPlayerViewModel @Inject constructor(
         val isPlaying: Boolean = false,
         val positionMs: Long = 0,
         val durationMs: Long = 0,
+        /** The service's classified error (F2.3); null once recovered/cleared. */
+        val errorKind: PlaybackErrorHolder.Kind? = null,
     )
 
     private val _state = MutableStateFlow(MiniPlayerState())
     val state: StateFlow<MiniPlayerState> = _state.asStateFlow()
 
     private var controller: MediaController? = null
+
+    /**
+     * Completes with the controller when the connection resolves (null when
+     * it failed). The mini-player's PLAY_BOOK sends await THIS instead of
+     * opening a one-shot connection (F2 review finding 13): a one-shot
+     * released its controller as soon as the command resolved - before
+     * loadAndPlay finished - and when it was the only binder the service died
+     * and the load was cancelled.
+     */
+    private val controllerDeferred = kotlinx.coroutines.CompletableDeferred<MediaController?>()
     private var pollJob: Job? = null
 
     init {
@@ -96,12 +112,21 @@ class MiniPlayerViewModel @Inject constructor(
                 }
         }
         viewModelScope.launch {
-            runCatching {
+            val c = catching {
                 val token = SessionToken(context, android.content.ComponentName(context, PlaybackService::class.java))
                 MediaController.Builder(context, token).buildAsync().await()
-            }.onSuccess { c ->
-                controller = c
+            }.getOrNull()
+            controller = c
+            controllerDeferred.complete(c)
+            if (c != null) {
                 startPositionPolling()
+            }
+        }
+        // F2.3: the mini-player mirrors the service's classified error (the
+        // banner with Retry also lives on the player screen).
+        viewModelScope.launch {
+            playbackErrorHolder.error.collect { error ->
+                _state.update { it.copy(errorKind = error?.kind) }
             }
         }
     }
@@ -125,29 +150,92 @@ class MiniPlayerViewModel @Inject constructor(
         }
     }
 
+    /** The connected controller, awaiting the connection if it is not up yet (finding 13). */
+    private suspend fun connectedController(): MediaController? =
+        controller ?: controllerDeferred.await()
+
     fun onPlayPause() {
         val state = _state.value
         val bookId = state.bookId ?: return
         val source = state.source ?: return
-        val c = controller
-        if (c == null || c.mediaItemCount == 0) {
-            // No queue (fresh start): restart the resolved book from ITS saved
-            // position - identity and position from the same source (design
-            // 4.5: no identity/position mix-ups). Starting playback restores a
-            // removed book at the play-start choke point (design 4.4).
-            viewModelScope.launch {
-                val pos = playbackRepository.getPosition(bookId, source)
-                PlaybackService.startPlayback(
-                    context = context,
-                    bookId = bookId,
-                    source = source,
-                    chapterId = pos?.chapterId,
-                    startPositionMs = pos?.positionMs ?: -1L,
-                )
+        // The send awaits OUR connection (finding 13): no one-shot connection
+        // whose release could kill the service mid-load.
+        viewModelScope.launch {
+            val c = connectedController()
+            val pos = playbackRepository.getPosition(bookId, source)
+            if (c == null || c.mediaItemCount == 0) {
+                // No queue (fresh start): restart the resolved book from ITS
+                // saved position - identity and position from the same source
+                // (design 4.5: no identity/position mix-ups). Starting
+                // playback restores a removed book at the play-start choke
+                // point (design 4.4).
+                if (c != null) {
+                    catching {
+                        c.sendPlayBook(
+                            bookId = bookId,
+                            source = source,
+                            chapterId = pos?.chapterId,
+                            positionMs = pos?.positionMs ?: -1L,
+                        )
+                    }
+                }
+                // A controller that never connected cannot deliver the
+                // request; the next tap retries (the deferred is complete).
+                return@launch
             }
-            return
+            if (c.isPlaying) c.pause() else c.play()
         }
-        if (c.isPlaying) c.pause() else c.play()
+    }
+
+    /**
+     * Retry (F2.3 banner action; F2 review finding 5): NETWORK/SERVER
+     * re-prepare the paused queue; AUTH or an errored book that is not the
+     * playing one gets a fresh PLAY_BOOK at its saved position.
+     */
+    fun onRetry() {
+        val error = playbackErrorHolder.error.value
+        playbackErrorHolder.clear()
+        _state.update { it.copy(errorKind = null) }
+        viewModelScope.launch {
+            val c = connectedController()
+            if (c != null && c.mediaItemCount > 0) {
+                val currentBookId = c.currentMediaItem?.mediaMetadata?.extras
+                    ?.getString(PlaybackService.EXTRA_TAG_BOOK_ID)
+                val needsFreshResolve = error != null &&
+                    (error.kind == PlaybackErrorHolder.Kind.AUTH ||
+                        (error.bookId != null && error.bookId != currentBookId))
+                if (needsFreshResolve && error?.bookId != null && error.source != null) {
+                    val saved = playbackRepository.getPosition(error.bookId, error.source)
+                    catching {
+                        c.sendPlayBook(
+                            bookId = error.bookId,
+                            source = error.source,
+                            chapterId = saved?.chapterId,
+                            positionMs = saved?.positionMs ?: -1L,
+                        )
+                    }
+                } else {
+                    // The position survived the pause: prepare and play.
+                    catching {
+                        c.prepare()
+                        c.play()
+                    }
+                }
+            } else if (error?.bookId != null && error.source != null) {
+                // Nothing loaded: restart the errored book via the deferred
+                // connection - never a one-shot (finding 13).
+                val c = connectedController() ?: return@launch
+                val pos = playbackRepository.getPosition(error.bookId, error.source)
+                catching {
+                    c.sendPlayBook(
+                        bookId = error.bookId,
+                        source = error.source,
+                        chapterId = pos?.chapterId,
+                        positionMs = pos?.positionMs ?: -1L,
+                    )
+                }
+            }
+        }
     }
 
     override fun onCleared() {

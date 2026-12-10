@@ -1,8 +1,8 @@
 package org.readaloud.app.data.remote.abs
 
 import okhttp3.MultipartBody
-import okhttp3.ResponseBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Multipart
@@ -50,8 +50,20 @@ interface AbsApi {
     @GET
     suspend fun progressAll(@Url url: String): List<AbsProgress>
 
+    /** F3.7: ONE item's progress record (the recorded progress_get.json shape). */
+    @GET
+    suspend fun progress(@Url url: String): AbsProgress
+
     @PATCH
-    suspend fun progressUpdate(@Url url: String, @Body body: AbsProgressBatch): Response<ResponseBody>
+    suspend fun progressUpdate(@Url url: String, @Body body: RequestBody): Response<ResponseBody>
+
+    /**
+     * D3 (F4.8 prerequisite): the server reads a raw array as `400 Bad Request`;
+     * the chapters must ride in an object body `{"chapters":[...]}` (recorded
+     * live in `app/src/test/fixtures/abs/live/chapters_*.json`).
+     */
+    @POST
+    suspend fun postChapters(@Url url: String, @Body body: AbsChaptersBody): Response<ResponseBody>
 
     @GET
     suspend fun downloadItem(@Url url: String): Response<ResponseBody>

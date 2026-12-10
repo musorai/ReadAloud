@@ -1,36 +1,44 @@
 package org.readaloud.app.ui.screens.home
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
+import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.Recommendation
+import org.readaloud.app.domain.model.RecommendationEngine
+import org.readaloud.app.domain.model.RecommendationReason
+import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.SeriesMerge
 import org.readaloud.app.domain.model.Shelf
-import org.readaloud.app.domain.model.ShelfItem
-import org.readaloud.app.domain.model.ShelfState
-import org.readaloud.app.domain.model.ShelfType
-import org.readaloud.app.domain.model.SourcePreference
-import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.domain.model.WorkState
+import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -38,41 +46,32 @@ import org.readaloud.app.domain.repository.SavedSearchRepository
 import org.readaloud.app.domain.repository.SeriesRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.R
-import org.readaloud.app.service.PlaybackService
+import org.readaloud.app.data.repository.SeriesCrossResolver
+import org.readaloud.app.ui.screens.search.SavedSearchMapper
+import org.readaloud.app.util.catching
 import java.util.Locale
 import javax.inject.Inject
 
 /**
- * Home tab state: hero card (current/last-played book with lock-screen-style
- * controls), continue-listening list, and new releases for the preferred source.
- *
- * Playback state comes from a MediaController connected to PlaybackService -
- * the same single source of truth the player and mini-player use.
+ * Home tab state: continue-listening list, and new releases for the preferred
+ * source. The lanes are rebuilt by the pure [buildHomeShelves]; the
+ * mini-player is the control surface for the current book. Context-free
+ * (F7.10 review): reason labels arrive as string-resource ids resolved in
+ * the UI, so the ViewModel is constructible on the JVM.
  */
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val bookRepository: BookRepository,
     private val playbackRepository: PlaybackRepository,
     private val settingsRepository: SettingsRepository,
     private val followRepository: FollowRepository,
     private val seriesRepository: SeriesRepository,
     private val entitySearchRepository: EntitySearchRepository,
     private val savedSearchRepository: SavedSearchRepository,
-    private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
-    private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
+    private val discoveryRepository: DiscoveryRepository,
+    private val seriesCrossResolver: SeriesCrossResolver,
 ) : ViewModel() {
 
     data class HomeUiState(
-        val heroBook: Book? = null,
-        val heroPosition: PlaybackPosition? = null,
-        val heroChapterIndex: Int? = null,
-        val heroChapterCount: Int = 0,
-        val isPlaying: Boolean = false,
-        val heroPositionMs: Long = 0,
-        val heroDurationMs: Long = 0,
-        val connected: Boolean = false,
-        val skipIntervalSeconds: Int = 30,
         val continueItems: List<ContinueItem> = emptyList(),
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
@@ -101,23 +100,21 @@ class HomeViewModel @Inject constructor(
         /** Shelf types the listener hid (preferences); the explore lane checks it. */
         val hiddenShelves: List<String> = emptyList(),
         /** RecommendationEngine output for the Recommended lane (Phase 15). */
-        val recommendations: List<org.readaloud.app.domain.model.Recommendation> = emptyList(),
+        val recommendations: List<Recommendation> = emptyList(),
     )
 
-    /** One pinned saved search and its rerun preview (text + source scope). */
-    data class PinnedShelfState(
-        val search: org.readaloud.app.domain.model.SavedSearch,
-        val books: List<Book> = emptyList(),
-        val loading: Boolean = true,
-        val error: Boolean = false,
-    )
+    /**
+     * One pinned saved search and its rerun preview. The state lives next to
+     * the pure shelf builder (F7.0 review) - [PinnedShelfState] in
+     * HomeShelfBuilder.kt.
+     */
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     // Recommendation signals (plan Task 15.2): all follow kinds, finished
     // recordings, the current book, and the listener's own preferences.
-    private var lastFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+    private var lastFollows: List<Follow> = emptyList()
     private var finishedKeys: Set<String> = emptySet()
     private var lastCurrentKey: String? = null
     private var preferredLanguages: List<String> = emptyList()
@@ -125,31 +122,100 @@ class HomeViewModel @Inject constructor(
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
 
-    private var controller: MediaController? = null
-    private var pollJob: Job? = null
+    /**
+     * One tracked rerun per pinned lane id, cancelled on rebuild (F7.10
+     * review). Declared before `init`: the pinned-shelves collector fires
+     * during construction and reads this map.
+     */
+    private val pinnedRetryJobs = mutableMapOf<String, Job>()
+
+    // --- Session state the init-time collectors touch (F7 re-check) ---
+    // Every field below is declared BEFORE `init`: with Dispatchers.Main.immediate
+    // a collector launched during construction can run its first emission
+    // synchronously, and an initializer that came later in the file would then
+    // reset the field after the collector wrote it (a lost job reference, a
+    // zeroed generation guard).
+
+    /** The pinned lanes as last observed; Retry looks its lane up here. */
+    private var lastPinned: List<SavedSearch> = emptyList()
+
+    /** One rebuild job for the pinned lanes, cancelled by the next rebuild. */
+    private var pinnedJob: Job? = null
+
+    /** Follows of the SERIES kind on sources with entity listings. */
+    private var lastSeriesFollows: List<Follow> = emptyList()
+
+    // --- Continue Your Series (F8.5/H25, B5): cached listings, no fetch per save ---
+
+    /** The followed-series identity a cached candidate set was fetched for
+     *  (follow ids only - partner fields never invalidate the cache). */
+    private data class SeriesLaneIdentity(val followIds: List<String>)
+
+    private data class CachedSeriesCandidates(
+        val identity: SeriesLaneIdentity,
+        val fetchedAt: Long,
+        val candidates: List<ContinueSeriesPlanner.Candidate>,
+    )
+
+    /** The plan's inputs, re-derived without network on every change. */
+    private data class SeriesPlanInputs(
+        val finishedKeys: Set<String>,
+        val currentUnfinishedKey: String?,
+        val readElsewhereKeys: Set<String>,
+        val skippedSeriesIds: Set<String>,
+        /** Enabled source names (F8.5 review round, minor 4): a disabled
+         *  partner's source loses its rows at plan time. */
+        val enabledSourceNames: Set<String> = emptySet(),
+    )
+
+    private var seriesCandidates: CachedSeriesCandidates? = null
+    private var seriesLaneJob: Job? = null
+
+    /**
+     * The identity the running lane job was started for (F8.5 review round,
+     * major 2): the same-identity refresh must never cancel it.
+     */
+    private var seriesLaneRunningIdentity: SeriesLaneIdentity? = null
+
+    /**
+     * The wall clock, injectable for tests (F8.5 review round nit: the TTL
+     * is verified against this, not the system clock).
+     */
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+
+    /** Feed change markers: re-run only when the inputs really changed (H21). */
+    private var lastFeedSources: List<BookSource>? = null
+    private var lastFeedUrl: String? = null
+    private var lastFeedLanguages: List<String>? = null
+    private var lastExploreSources: List<BookSource>? = null
+    private var feedJob: Job? = null
+    private var exploreJob: Job? = null
+    private var feedGeneration = 0L
+    private var exploreGeneration = 0L
 
     init {
         viewModelScope.launch {
-            playbackRepository.observeAllPositions().collect { positions ->
-                val latest = positions.maxByOrNull { it.updatedAt }
-                refreshHero(latest)
-            }
-        }
-        viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
             // UNFILTERED (listening history is never erased); the list
-            // surfaces filter. This collector is one of the two filtering
-            // list surfaces (the other is the Library rows merge).
-            playbackRepository.observeContinueListening().collect { items ->
-                _uiState.update { it.copy(continueItems = items.filter { it.position.removedAt == null }) }
+            // surfaces filter. ONE collection backs BOTH the continue lane
+            // and the finished-suppression set (F2.8, M18): the JOIN-backed
+            // flow is collected once and fans into both states.
+            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
+                finishedKeys = items.filter { it.isFinished }
+                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
+                    .toSet()
+                _uiState.update {
+                    it.copy(
+                        continueItems = items.filter {
+                            it.position.removedAt == null && !it.isFinished
+                        },
+                    )
+                }
                 recomputeShelves()
             }
         }
         viewModelScope.launch {
-            settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(skipIntervalSeconds = settings.skipIntervalSeconds) }
-                requestNewReleases()
-            }
+            settingsRepository.settings.collect { requestNewReleases() }
         }
         // Phase 13: the Continue Your Series lane follows the followed-series set;
         // each rebuild fetches the provider's own ordered instalments and plans
@@ -166,23 +232,46 @@ class HomeViewModel @Inject constructor(
                             it.source == BookSource.AKNINGA
                         )
                 }
-                rebuildSeriesLane()
+                refreshSeriesLane(forceFetch = false)
                 recomputeShelves()
             }
+        }
+        viewModelScope.launch {
+            // F8.5 (B5): planning re-runs WITHOUT network whenever the plan's
+            // inputs change distinctly - finished keys, the current unfinished
+            // key, read-elsewhere marks, skipped series. A five-second
+            // position save changes none of these distinctly; the candidates
+            // always come from the cache and the inputs are re-read from
+            // local state at plan time (never a network path).
+            combine(
+                playbackRepository.observeContinueListening(includeFinished = true),
+                playbackRepository.observeAllPositions(),
+                seriesRepository.observeWorkStates(),
+                settingsRepository.settings,
+                ::deriveSeriesPlanInputs,
+            )
+                .distinctUntilChanged()
+                .collect {
+                    seriesCandidates?.let { cached ->
+                        // F8.5 review round (minor 5 + follow-up minor 2): the
+                        // collector path honors the cache TTL too - a lapsed
+                        // cache refetches instead of planning from stale
+                        // listings, and the TTL path never cancels a running
+                        // same-identity fetch.
+                        if (nowMs() - cached.fetchedAt > SERIES_LANE_TTL_MS) {
+                            refreshSeriesLane(forceFetch = true, respectRunning = true)
+                        } else {
+                            planSeriesLane(cached.candidates, SeriesLaneIdentity(lastSeriesFollows.map { it.id }))
+                        }
+                    }
+                }
         }
         // Finished recordings suppress re-recommendation; the current book and
         // the language/dismiss preferences feed the engine's signals.
         // Design 4.2 (UNCHANGED by contract): a removed FINISHED book stays
         // finished - the suppression set keeps seeing removed books, else a
-        // removed book would be re-recommended or re-planned.
-        viewModelScope.launch {
-            playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
-                finishedKeys = items.filter { it.isFinished }
-                    .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
-                    .toSet()
-                recomputeShelves()
-            }
-        }
+        // removed book would be re-recommended or re-planned. (Since F2.8 the
+        // finished keys ride in the ONE continue collection above.)
         viewModelScope.launch {
             // Design 4.2 (UNCHANGED by contract): the current-book key sees
             // removed books - a removed book still playing must keep
@@ -212,15 +301,12 @@ class HomeViewModel @Inject constructor(
                 rebuildPinnedShelves(pinned)
             }
         }
-        connectController()
     }
 
-    private var lastPinned: List<org.readaloud.app.domain.model.SavedSearch> = emptyList()
-    private var pinnedJob: Job? = null
-
-
-    private fun rebuildPinnedShelves(pinned: List<org.readaloud.app.domain.model.SavedSearch>) {
+    private fun rebuildPinnedShelves(pinned: List<SavedSearch>) {
         pinnedJob?.cancel()
+        pinnedRetryJobs.values.forEach { it.cancel() }
+        pinnedRetryJobs.clear()
         if (pinned.isEmpty()) {
             _uiState.update { it.copy(pinnedShelves = emptyList()) }
             recomputeShelves()
@@ -237,145 +323,319 @@ class HomeViewModel @Inject constructor(
                 )
             }
             recomputeShelves()
-            val enabledSources =
-                DiscoveryScope.enabledSources(settingsRepository.settings.first())
             for (p in pinned) {
-                val scope = listOfNotNull(p.query.source)
-                if (scope.isEmpty() && enabledSources.isEmpty()) {
-                    // Zero enabled sources: the pinned row stays empty, not loading.
-                    _uiState.update { s ->
-                        s.copy(pinnedShelves = s.pinnedShelves.map {
-                            if (it.search.id == p.id) it.copy(loading = false) else it
-                        })
-                    }
-                    continue
-                }
-                val result = runCatching {
-                    // The saved search reruns through the federated discovery
-                    // path with its stored semantics (design 8): facets,
-                    // language and sort survive the rerun.
-                    discoveryRepository.search(
-                        org.readaloud.app.domain.model.DiscoveryQuery(
-                            text = p.query.text,
-                            sources = scope,
-                            genres = p.query.genres,
-                            languages = p.query.languages,
-                            languagesAll = p.query.languagesAll,
-                            narration = p.query.narrationType,
-                            duration = p.query.durationFacet,
-                            listening = p.query.listeningFacet,
-                            sort = when (p.query.sort) {
-                                org.readaloud.app.domain.model.BrowseSort.NEWEST ->
-                                    org.readaloud.app.domain.model.DiscoverySort.RECENT
-                                org.readaloud.app.domain.model.BrowseSort.TITLE ->
-                                    org.readaloud.app.domain.model.DiscoverySort.TITLE
-                                org.readaloud.app.domain.model.BrowseSort.AUTHOR ->
-                                    org.readaloud.app.domain.model.DiscoverySort.AUTHOR
-                                null -> org.readaloud.app.domain.model.DiscoverySort.RELEVANCE
-                            },
-                            page = 0,
-                            pageSize = 10,
-                        ),
-                    ).books
-                }
-                _uiState.update { s ->
-                    s.copy(
-                        pinnedShelves = s.pinnedShelves.map { row ->
-                            if (row.search.id == p.id) {
-                                row.copy(
-                                    books = result.getOrDefault(emptyList()),
-                                    loading = false,
-                                    error = result.isFailure,
-                                )
-                            } else {
-                                row
-                            }
-                        },
-                    )
-                }
-                recomputeShelves()
+                runPinnedSearch(p)
             }
         }
     }
 
-    fun retrySavedSearch(id: String) {
-        rebuildPinnedShelves(lastPinned.filter { it.id == id }.ifEmpty { lastPinned })
+    /**
+     * One pinned lane's rerun (M35): the saved query goes through the shared
+     * mapper and only this lane's row is written - a Retry never flips the
+     * other lanes back to loading.
+     */
+    private suspend fun runPinnedSearch(p: SavedSearch) {
+        _uiState.update { s ->
+            s.copy(pinnedShelves = s.pinnedShelves.map {
+                if (it.search.id == p.id) it.copy(loading = true, error = false) else it
+            })
+        }
+        recomputeShelves()
+        val enabledSources = DiscoveryScope.enabledSources(settingsRepository.settings.first())
+        val scope = listOfNotNull(p.query.source)
+        if (scope.isEmpty() && enabledSources.isEmpty()) {
+            // Zero enabled sources: the pinned row stays empty, not loading.
+            _uiState.update { s ->
+                s.copy(pinnedShelves = s.pinnedShelves.map {
+                    if (it.search.id == p.id) it.copy(loading = false) else it
+                })
+            }
+            return
+        }
+        val result = catching {
+            // The saved search reruns through the federated discovery path
+            // with its stored semantics (design 8): facets, language,
+            // narration, focus, IA audio type and sort survive the rerun -
+            // all through the one mapper (M34). The lane never shows entity
+            // groups, so it skips the fan-out.
+            discoveryRepository.search(
+                SavedSearchMapper.toDiscoveryQuery(
+                    p.query,
+                    preferredLanguages = settingsRepository.settings.first().preferredLanguages,
+                    pageSize = PINNED_PAGE_SIZE,
+                ),
+            ).books
+        }
+        _uiState.update { s ->
+            s.copy(
+                pinnedShelves = s.pinnedShelves.map { row ->
+                    if (row.search.id == p.id) {
+                        row.copy(
+                            books = result.getOrDefault(emptyList()),
+                            loading = false,
+                            error = result.isFailure,
+                        )
+                    } else {
+                        row
+                    }
+                },
+            )
+        }
+        recomputeShelves()
     }
 
-    private var lastSeriesFollows: List<org.readaloud.app.domain.model.Follow> = emptyList()
+    /** Retry reloads its own lane only (M35); the other lanes keep their state. */
+    fun retrySavedSearch(id: String) {
+        val pinned = lastPinned.firstOrNull { it.id == id } ?: return
+        // One tracked rerun per lane (F7.10 review): a second tap supersedes
+        // the first instead of racing it.
+        pinnedRetryJobs.remove(id)?.cancel()
+        pinnedRetryJobs[id] = viewModelScope.launch { runPinnedSearch(pinned) }
+    }
 
-    /** Rebuilds the series lane from the current follows and local state. */
-    private suspend fun rebuildSeriesLane() {
+    /** F8.5 (H25): Retry refetches the candidate listings, bypassing the cache. */
+    fun onRetrySeriesLane() {
+        refreshSeriesLane(forceFetch = true)
+    }
+
+    /**
+     * One rebuild job for the series lane. Refresh rules (F8.5 review round,
+     * major 2, and the follow-up lane-races round): a fetch already running
+     * for THIS identity is never cancelled - a partner persisted mid-fetch
+     * re-emits follows and must not restart the lane, and neither does the
+     * collector's TTL path cancel it; a fresh cache for this identity only
+     * re-plans (cancelling a fetch for a DIFFERENT identity the follow flow
+     * moved away from - A -> B -> A must not stick on loading); only an
+     * identity change, a lapsed cache or an explicit Retry refetches.
+     */
+    private fun refreshSeriesLane(forceFetch: Boolean, respectRunning: Boolean = false) {
+        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id })
+        val runningForSameIdentity = seriesLaneJob?.isActive == true &&
+            seriesLaneRunningIdentity == identity
+        val cacheUsable = !forceFetch &&
+            seriesCandidates?.identity == identity &&
+            nowMs() - (seriesCandidates?.fetchedAt ?: 0L) <= SERIES_LANE_TTL_MS
+        when {
+            runningForSameIdentity && (!forceFetch || respectRunning) -> return
+            cacheUsable -> {
+                // A fresh cache plans from itself, superseding a fetch for a
+                // DIFFERENT identity (the follow flow moved away from it).
+                seriesLaneJob?.cancel()
+                seriesLaneRunningIdentity = identity
+                seriesLaneJob = viewModelScope.launch {
+                    rebuildSeriesLane(forceFetch = false)
+                }
+            }
+            else -> {
+                seriesLaneJob?.cancel()
+                seriesLaneRunningIdentity = identity
+                seriesLaneJob = viewModelScope.launch { rebuildSeriesLane(forceFetch) }
+            }
+        }
+    }
+
+    /**
+     * Rebuilds the series lane. The candidate listings are fetched only when
+     * the SERIES follow identities change (partner fields never invalidate
+     * the cache), when the cache's TTL has lapsed, or on an explicit Retry
+     * (F8.5/H25); every other rebuild plans from the cache without network.
+     */
+    private suspend fun rebuildSeriesLane(forceFetch: Boolean) {
         val follows = lastSeriesFollows
         if (follows.isEmpty()) {
+            seriesCandidates = null
             _uiState.update {
                 it.copy(continueSeries = emptyList(), continueSeriesLoading = false, continueSeriesError = false)
             }
             recomputeShelves()
             return
         }
-        _uiState.update { it.copy(continueSeriesLoading = true) }
-        recomputeShelves()
-        val candidates = follows.mapNotNull { follow ->
-            runCatching {
-                val ownBooks = entitySearchRepository.booksFor(
-                    EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
-                )
-                // K3 (provider design 4): the verified cross-provider partner
-                // merges into the candidate listing; the planner then finds
-                // the next eligible instalment across sources. Uncertain
-                // matches never merge (SeriesMerge/Matcher rules).
-                val partner = runCatching {
-                    seriesCrossResolver.resolvePartner(follow)
-                }.getOrNull()
-                val partnerBooks = partner?.let { p ->
-                    runCatching {
-                        entitySearchRepository.booksFor(
-                            EntityRefTarget(
-                                EntityPageKind.SERIES, p.source, p.externalId, p.name,
-                            ),
-                        )
-                    }.getOrNull().orEmpty()
-                }.orEmpty()
-                val books = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerBooks)
-                if (books.isEmpty()) null
-                else ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, books)
-            }.getOrNull()
-        }
-        // Design 4.2 (UNCHANGED by contract): the planner's finished set and
-        // current book key see removed books - a removed finished instalment
-        // IS finished (excluding it would re-plan it as "the next instalment").
-        val finished = playbackRepository.observeContinueListening(includeFinished = true).first()
-            .filter { it.isFinished }
-            .map { ContinueSeriesPlanner.bookKey(it.book) }
-            .toSet()
-        // Work-level marks keyed per recording map back to book identity; work-key
-        // based marks stay on the series page (no book identity to map here).
-        val readElsewhere = seriesRepository.observeWorkStates().first()
-            .mapNotNull { state ->
-                state.workKey
-                    .takeIf { it.startsWith("rec:") }
-                    ?.removePrefix("rec:")
+        val identity = SeriesLaneIdentity(follows.map { it.id })
+        val cached = seriesCandidates
+        val cacheUsable = !forceFetch && cached != null &&
+            cached.identity == identity &&
+            nowMs() - cached.fetchedAt <= SERIES_LANE_TTL_MS
+        val candidates = if (cacheUsable) {
+            cached.candidates
+        } else {
+            _uiState.update { it.copy(continueSeriesLoading = true, continueSeriesError = false) }
+            recomputeShelves()
+            val fetched = fetchCandidates(follows)
+            // F8.5 review round (minor 8 + follow-up minor 1/2): a listing
+            // set that contains failures is never cached - the failing
+            // follow would stay missing until the TTL. The SUCCESSFUL
+            // candidates still plan (one failing follow must not hide every
+            // row), the failed lanes keep the error/Retry affordance, and
+            // the STALE cache (a previous identity, possibly TTL-lapsed) is
+            // dropped so the collector's TTL path neither replans from it
+            // nor force-cancels a running same-identity fetch.
+            seriesCandidates = null
+            if (fetched.failedFollowIds.isEmpty()) {
+                seriesCandidates = CachedSeriesCandidates(identity, nowMs(), fetched.candidates)
+            } else {
+                _uiState.update { it.copy(continueSeriesLoading = false, continueSeriesError = true) }
             }
-            .toSet()
-        val currentKey = playbackRepository.getMostRecentPosition()
-            ?.let { "${it.bookSource.name}:${it.bookId}" }
-        val skipped = settingsRepository.settings.first().skippedSeriesIds.toSet()
+            fetched.candidates
+        }
+        planSeriesLane(candidates, identity)
+    }
+
+    /**
+     * Follows' listings fetch in parallel under a bounded concurrency limit
+     * (F8.5); a failing lane is isolated (its follow contributes no
+     * candidate; the others survive) and reported, so the caller can refuse
+     * to cache a partially failed set (minor 8). A verified-empty listing is
+     * not a failure - it just yields no candidate.
+     */
+    private data class SeriesLaneOutcome(
+        val followId: String,
+        val candidate: ContinueSeriesPlanner.Candidate?,
+        val failed: Boolean,
+    )
+
+    private suspend fun fetchCandidates(
+        follows: List<Follow>,
+    ): SeriesLaneFetch = coroutineScope {
+        val lanes = Semaphore(SERIES_LANE_CONCURRENCY)
+        val outcomes = follows.map { follow ->
+            async {
+                lanes.withPermit {
+                    val result = catching { buildCandidate(follow) }
+                    SeriesLaneOutcome(
+                        followId = follow.id,
+                        candidate = result.getOrNull(),
+                        failed = result.isFailure,
+                    )
+                }
+            }
+        }.awaitAll()
+        SeriesLaneFetch(
+            candidates = outcomes.mapNotNull { it.candidate },
+            failedFollowIds = outcomes.filter { it.failed }.map { it.followId },
+        )
+    }
+    private data class SeriesLaneFetch(
+        val candidates: List<ContinueSeriesPlanner.Candidate>,
+        val failedFollowIds: List<String>,
+    )
+
+    /**
+     * One follow's merged candidate: the provider's own ordered listing plus
+     * the verified partner's, when the partner's source is still enabled
+     * (F8.5). The already-read partner-volume suppression and the
+     * ambiguous-order rule live in [ContinueSeriesPlanner] (B6/K3.5).
+     */
+    private suspend fun buildCandidate(follow: Follow): ContinueSeriesPlanner.Candidate? {
+        val ownPage = entitySearchRepository.booksFor(
+            EntityRefTarget(EntityPageKind.SERIES, follow.source, follow.externalId, follow.displayName),
+        )
+        // Review round 4, item 8 (F6): an INCOMPLETE page is unknown ground
+        // truth - a next volume planned from it could name a book the
+        // validation never verified. No suggestion from it.
+        if (ownPage.incomplete) return null
+        val ownBooks = ownPage.books
+        val partner = catching {
+            seriesCrossResolver.resolvePartner(follow)
+        }.getOrNull()
+            ?.takeIf { partner ->
+                org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                    partner.source,
+                    settingsRepository.settings.first(),
+                )
+            }
+        val partnerPage = partner
+            ?.let { p ->
+                catching {
+                    entitySearchRepository.booksFor(
+                        EntityRefTarget(EntityPageKind.SERIES, p.source, p.externalId, p.name),
+                    )
+                }.getOrNull()
+            }
+        // Review round 5, minor 2 (F6): an incomplete page either side is
+        // unknown ground truth - no next-volume suggestion from it.
+        if (partnerPage?.incomplete == true) return null
+        val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerPage?.books.orEmpty())
+        if (merged.isEmpty()) return null
+        return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged)
+    }
+
+    /** Plans the lane from the given candidates and the freshly read inputs. */
+    private suspend fun planSeriesLane(
+        candidates: List<ContinueSeriesPlanner.Candidate>,
+        identity: SeriesLaneIdentity,
+    ) {
+        // F8.5 review round (minor 6): while a refetch for a NEW identity is
+        // in flight, a cached set for the PREVIOUS one plans nothing - but a
+        // freshly fetched (uncached) set always plans (minor 1: one failing
+        // follow must not hide the successful rows).
+        seriesCandidates?.let { cached ->
+            if (cached.identity != identity) return
+        }
+        val inputs = computePlanInputs()
+        // F8.5 review round (minor 4): a partner source disabled since the
+        // fetch loses its rows at plan time - the enablement gate at fetch
+        // time cannot retroactively cover a cached listing.
+        val enabled = inputs.enabledSourceNames
+        val plannable = candidates.map { candidate ->
+            candidate.copy(
+                books = candidate.books.filter { book ->
+                    book.source == candidate.source || book.source.name in enabled
+                },
+            )
+        }
         val planned = ContinueSeriesPlanner.plan(
-            candidates = candidates,
-            finishedKeys = finished,
-            readElsewhereKeys = readElsewhere,
-            currentBookKey = currentKey,
-            skippedSeriesIds = skipped,
+            candidates = plannable,
+            finishedKeys = inputs.finishedKeys,
+            readElsewhereKeys = inputs.readElsewhereKeys,
+            currentBookKey = inputs.currentUnfinishedKey,
+            skippedSeriesIds = inputs.skippedSeriesIds,
         )
         _uiState.update {
             it.copy(
                 continueSeries = planned,
                 continueSeriesLoading = false,
-                continueSeriesError = candidates.isEmpty(),
+                continueSeriesError = lastSeriesFollows.isNotEmpty() && plannable.isEmpty(),
             )
         }
         recomputeShelves()
+    }
+
+    /** Reads the plan's inputs directly (before the combine collector spoke). */
+    private suspend fun computePlanInputs(): SeriesPlanInputs {
+        val items = playbackRepository.observeContinueListening(includeFinished = true).first()
+        val positions = playbackRepository.observeAllPositions().first()
+        val workStates = seriesRepository.observeWorkStates().first()
+        val settings = settingsRepository.settings.first()
+        return deriveSeriesPlanInputs(items, positions, workStates, settings)
+    }
+
+    /** The plan inputs derived from local state (the B5 distinct key). */
+    private fun deriveSeriesPlanInputs(
+        items: List<ContinueItem>,
+        positions: List<PlaybackPosition>,
+        workStates: List<WorkState>,
+        settings: AppSettings,
+    ): SeriesPlanInputs {
+        val finished = items.filter { it.isFinished }
+            .map { "${it.book.source.name}:${it.book.id}" }
+            .toSet()
+        return SeriesPlanInputs(
+            finishedKeys = finished,
+            currentUnfinishedKey = positions.maxByOrNull { it.updatedAt }
+                ?.let { "${it.bookSource.name}:${it.bookId}" }
+                ?.takeUnless { key -> key in finished },
+            readElsewhereKeys = workStates
+                .mapNotNull { state ->
+                    state.workKey
+                        .takeIf { it.startsWith("rec:") }
+                        ?.removePrefix("rec:")
+                }
+                .toSet(),
+            skippedSeriesIds = settings.skippedSeriesIds.toSet(),
+            // F8.5 review round (minor 4): source enablement is a plan input -
+            // disabling a partner's source replans without its rows.
+            enabledSourceNames = DiscoveryScope.enabledSources(settings).map { it.name }.toSet(),
+        )
     }
 
     /**
@@ -394,79 +654,22 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { playbackRepository.restoreFromContinue(book.id, book.source) }
     }
 
-    /** Explicit, reversible skip: hides the series row until un-skipped. */
+    /** Explicit, reversible skip: hides the series row until un-skipped (M29: one edit). */
     fun skipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            if (seriesId !in current) {
-                settingsRepository.setSkippedSeriesIds(current + seriesId)
-            }
-            rebuildSeriesLane()
+            settingsRepository.addSkippedSeriesId(seriesId)
+            // F8.5: a skip re-plans from the cached candidates - no refetch.
+            refreshSeriesLane(forceFetch = false)
         }
     }
 
     fun undoSkipSeries(seriesId: String) {
         viewModelScope.launch {
-            val current = settingsRepository.settings.first().skippedSeriesIds
-            settingsRepository.setSkippedSeriesIds(current - seriesId)
-            rebuildSeriesLane()
+            settingsRepository.removeSkippedSeriesId(seriesId)
+            refreshSeriesLane(forceFetch = false)
         }
     }
 
-    private suspend fun refreshHero(latest: PlaybackPosition?) {
-        if (latest == null) {
-            _uiState.update {
-                it.copy(heroBook = null, heroPosition = null, heroChapterIndex = null, heroChapterCount = 0)
-            }
-            return
-        }
-        val details = bookRepository.getCachedDetails(latest.bookId, latest.bookSource)
-        val chapterIndex = details?.chapters?.indexOfFirst { it.id == latest.chapterId } ?: -1
-        _uiState.update {
-            it.copy(
-                heroBook = details?.book,
-                heroPosition = latest,
-                heroChapterIndex = if (chapterIndex >= 0) chapterIndex else null,
-                heroChapterCount = details?.chapters?.size ?: 0,
-            )
-        }
-    }
-
-    private fun connectController() {
-        viewModelScope.launch {
-            runCatching {
-                val token = SessionToken(context, android.content.ComponentName(context, PlaybackService::class.java))
-                MediaController.Builder(context, token).buildAsync().await()
-            }.onSuccess { c ->
-                controller = c
-                _uiState.update { it.copy(connected = true) }
-                startPositionPolling()
-            }
-        }
-    }
-
-    private fun startPositionPolling() {
-        pollJob?.cancel()
-        pollJob = viewModelScope.launch {
-            while (true) {
-                delay(POLL_MS)
-                val c = controller ?: break
-                _uiState.update {
-                    it.copy(
-                        isPlaying = c.isPlaying,
-                        heroPositionMs = c.currentPosition.coerceAtLeast(0),
-                        heroDurationMs = c.duration.coerceAtLeast(0),
-                    )
-                }
-            }
-        }
-    }
-
-    private var lastFeedSources: List<BookSource>? = null
-    private var lastFeedUrl: String? = null
-    private var lastExploreSources: List<BookSource>? = null
-    private var feedJob: Job? = null
-    private var feedGeneration = 0L
 
     /**
      * (Re)loads the federated feed. A newer request supersedes an in-flight
@@ -476,25 +679,43 @@ class HomeViewModel @Inject constructor(
     private fun requestNewReleases() {
         feedJob?.cancel()
         val generation = ++feedGeneration
-        feedJob = viewModelScope.launch { loadNewReleases(generation) }
+        feedJob = viewModelScope.launch {
+            try {
+                loadNewReleases(generation)
+            } catch (e: CancellationException) {
+                // H21: a cancelled job never leaves the lane's loading flag
+                // stuck. Only the lane's own generation clears it - a
+                // superseded job leaves the flag to the newest one, which
+                // re-sets it before its own fetch.
+                if (generation == feedGeneration) {
+                    _uiState.update { it.copy(newReleasesLoading = false) }
+                }
+                throw e
+            }
+        }
     }
 
     /**
      * Federated Recently Available feed (unified catalogue design 4): one
      * browse query composes the enabled sources and merges their feeds.
-     * Enablement changes re-run it through the settings collector guard.
+     * Enablement, server URL or preferred-language changes re-run it through
+     * the settings collector guard. The change markers land on SUCCESS only
+     * (H21), so a failed feed is re-run by the next request.
      */
     private suspend fun loadNewReleases(generation: Long) {
         val settings = settingsRepository.settings.first()
         if (generation != feedGeneration) return
         val sources = DiscoveryScope.enabledSources(settings)
         if (sources == lastFeedSources && settings.absUrl == lastFeedUrl &&
+            settings.preferredLanguages == lastFeedLanguages &&
             !_uiState.value.newReleasesError
         ) {
+            // The guard passed while a superseded job's fetch may still have
+            // set the flag (settings changed and reverted mid-fetch, F7.10
+            // review): the settled lane is not loading.
+            _uiState.update { it.copy(newReleasesLoading = false) }
             return
         }
-        lastFeedSources = sources
-        lastFeedUrl = settings.absUrl
         _uiState.update { it.copy(newReleasesLoading = true) }
         recomputeShelves()
         if (sources.isEmpty()) {
@@ -505,10 +726,16 @@ class HomeViewModel @Inject constructor(
             }
             return
         }
-        loadExploreGenres(sources)
-        val result = runCatching {
+        // The Explore Genres vocabulary loads in its own job (H21): a slow
+        // genre-suggestion fetch never delays the feed.
+        requestExploreGenres(sources)
+        val result = catching {
             discoveryRepository.search(
-                org.readaloud.app.domain.model.DiscoveryQuery(
+                DiscoveryQuery(
+                    // The feed honours the listening-language preference the
+                    // same way search's PREFERRED mode does; the signature
+                    // above re-runs it when the preference changes.
+                    languages = settings.preferredLanguages,
                     page = 0,
                     pageSize = NEW_RELEASES_PAGE_SIZE,
                 ),
@@ -517,6 +744,9 @@ class HomeViewModel @Inject constructor(
         if (generation != feedGeneration) return
         result
             .onSuccess { books ->
+                lastFeedSources = sources
+                lastFeedUrl = settings.absUrl
+                lastFeedLanguages = settings.preferredLanguages
                 _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
             }
             .onFailure {
@@ -528,36 +758,57 @@ class HomeViewModel @Inject constructor(
     /**
      * Explore Genres lane: the federated vocabulary union (design 5.1) - every
      * chip is a real filter for at least one enabled source, and a chip click
-     * runs the federated genre search. A source without a vocabulary
-     * contributes nothing rather than inventing genres.
+     * runs the federated genre search. Runs as its own generation-guarded job,
+     * separate from the feed (H21, F7.10 review).
      */
-    private suspend fun loadExploreGenres(sources: List<BookSource>) {
+    private fun requestExploreGenres(sources: List<BookSource>) {
+        exploreJob?.cancel()
+        val generation = ++exploreGeneration
+        exploreJob = viewModelScope.launch {
+            try {
+                loadExploreGenres(sources, generation)
+            } catch (e: CancellationException) {
+                if (generation == exploreGeneration) {
+                    _uiState.update { it.copy(exploreLoading = false) }
+                }
+                throw e
+            }
+        }
+    }
+
+    private suspend fun loadExploreGenres(sources: List<BookSource>, generation: Long) {
+        if (generation != exploreGeneration) return
         if (sources == lastExploreSources &&
             (_uiState.value.exploreGenres.isNotEmpty() || !_uiState.value.exploreLoading)
         ) {
+            // Settled guard: never leave a superseded run's flag up (F7.10
+            // review).
+            _uiState.update { it.copy(exploreLoading = false) }
             return
         }
-        lastExploreSources = sources
         _uiState.update { it.copy(exploreLoading = true) }
         val options = mutableListOf<Pair<String, String>>()
         if (BookSource.LIBRIVOX in sources) {
-            options += org.readaloud.app.domain.model.CatalogGenres.LIBRIVOX_VERIFIED
+            options += CatalogGenres.LIBRIVOX_VERIFIED
                 .map { it to it }
         }
         if (BookSource.AKNINGA in sources) {
             // Token = the section slug (the routing vocabulary); label = the
             // site's own name.
-            options += org.readaloud.app.domain.model.CatalogGenres.AKNINGA_SECTIONS
+            options += CatalogGenres.AKNINGA_SECTIONS
         }
         if (BookSource.KNIGAVUHE in sources) {
             // Static vocabulary (finding 13): token = slug, label = site name.
-            options += org.readaloud.app.domain.model.CatalogGenres.KNIGAVUHE_GENRES
+            options += CatalogGenres.KNIGAVUHE_GENRES
         }
         if (BookSource.ABS_SERVER in sources) {
-            options += runCatching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
+            options += catching { entitySearchRepository.genreSuggestions(BookSource.ABS_SERVER) }
                 .getOrDefault(emptyList())
                 .map { it to it }
         }
+        // The marker lands with the state so a superseded run never clobbers
+        // the newer vocabulary (H21).
+        lastExploreSources = sources
         _uiState.update {
             it.copy(
                 exploreGenres = options.distinctBy { (token, _) -> token.lowercase() },
@@ -567,162 +818,53 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Rebuild the Home lanes from the current continue list and new-releases feed.
-     * Phase 11 ships Continue Listening and Recently Available; the series,
-     * following, recommendation, and saved-search lanes arrive with their phases.
-     * Each lane carries independent state so one failed remote lane never hides the
-     * others (product doc section 3.4).
+     * Rebuild the Home lanes from the current continue list and new-releases
+     * feed through the pure shelf builder; the state keeps the recommendation
+     * list alongside the ordered shelves.
      */
     private fun recomputeShelves() {
         _uiState.update { s ->
-            // Recommendation candidates: the accessible catalogue already in
-            // state (new releases feed + personal history). The engine is pure;
-            // no fetch happens per render.
-            // Design 4.2 classification (ACCEPTED, plan review finding 12):
-            // candidates ride the lane collector's removal filter, so a removed
-            // book is not re-recommended; the completedKeys/lastCurrentKey
-            // suppression is unchanged (a removed FINISHED book stays
-            // suppressed through it).
-            val recCandidates = (s.newReleases + s.continueItems.map { it.book })
-                .distinctBy { org.readaloud.app.domain.model.RecommendationEngine.key(it) }
-            val recommendations = if (recCandidates.isEmpty()) {
-                emptyList()
-            } else {
-                org.readaloud.app.domain.model.RecommendationEngine.plan(
-                    recCandidates,
-                    org.readaloud.app.domain.model.RecommendationSignals(
-                        follows = lastFollows,
-                        preferredLanguages = preferredLanguages,
-                        completedKeys = finishedKeys,
-                        currentBookKey = lastCurrentKey,
-                        dismissedKeys = dismissedKeys,
-                    ),
-                )
-            }
-            val shelves = buildList {
-                if (s.continueItems.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            type = ShelfType.CONTINUE_LISTENING,
-                            items = s.continueItems.map { ci ->
-                                ShelfItem(
-                                    book = ci.book,
-                                    progressFraction = ci.progressFraction,
-                                    isResume = true,
-                                )
-                            },
-                            state = ShelfState.SUCCESS,
-                        ),
-                    )
-                }
-                val recentState = when {
-                    s.newReleases.isNotEmpty() -> ShelfState.SUCCESS
-                    s.newReleasesError -> ShelfState.ERROR
-                    s.newReleasesLoading -> ShelfState.LOADING
-                    else -> ShelfState.EMPTY
-                }
-                // Show the lane while loading/errored/empty too, so its state is
-                // visible and retryable; hide only a genuinely empty success.
-                if (s.newReleases.isNotEmpty() || s.newReleasesLoading || s.newReleasesError) {
-                    add(
-                        Shelf(
-                            type = ShelfType.RECENTLY_AVAILABLE,
-                            items = s.newReleases.map { ShelfItem(book = it) },
-                            state = recentState,
-                            // The feed is paginated; the lane shows a bounded
-                            // page, so it is the one lane with a See all target.
-                            seeAll = true,
-                        ),
-                    )
-                }
-                if (recommendations.isNotEmpty()) {
-                    add(
-                        Shelf(
-                            type = ShelfType.RECOMMENDED,
-                            items = recommendations.map { rec ->
-                                ShelfItem(
-                                    book = rec.book,
-                                    reasonLabel = reasonLabelFor(rec.reason),
-                                )
-                            },
-                            state = ShelfState.SUCCESS,
-                        ),
-                    )
-                }
-                s.pinnedShelves.forEach { pinned ->
-                    add(
-                        Shelf(
-                            type = ShelfType.SAVED_SEARCH,
-                            items = pinned.books.map { ShelfItem(book = it) },
-                            state = when {
-                                pinned.books.isNotEmpty() -> ShelfState.SUCCESS
-                                pinned.error -> ShelfState.ERROR
-                                pinned.loading -> ShelfState.LOADING
-                                else -> ShelfState.EMPTY
-                            },
-                            savedSearchId = pinned.search.id,
-                            titleOverride = pinned.search.name,
-                        ),
-                    )
-                }
-                if (s.continueSeries.isNotEmpty() || s.continueSeriesLoading || s.continueSeriesError) {
-                    add(
-                        Shelf(
-                            type = ShelfType.CONTINUE_SERIES,
-                            items = s.continueSeries.map { planned ->
-                                ShelfItem(
-                                    book = planned.book,
-                                    seriesLabel = planned.seriesName,
-                                    seriesId = planned.seriesId,
-                                )
-                            },
-                            state = when {
-                                s.continueSeries.isNotEmpty() -> ShelfState.SUCCESS
-                                s.continueSeriesError -> ShelfState.ERROR
-                                else -> ShelfState.LOADING
-                            },
-                        ),
-                    )
-                }
-            }
-            // Shelf preferences (show/hide/reorder): hidden types drop out,
-            // an explicit order re-sorts the lanes; both never touch data.
-            var ordered = shelves
-            if (shelfOrder.isNotEmpty()) {
-                val rank: (ShelfType) -> Int = { type ->
-                    val i = shelfOrder.indexOf(type.name)
-                    if (i < 0) Int.MAX_VALUE else i
-                }
-                ordered = ordered.sortedBy { rank(it.type) }
-            }
-            if (hiddenShelves.isNotEmpty()) {
-                ordered = ordered.filterNot { it.type.name in hiddenShelves }
-            }
-            s.copy(shelves = ordered, recommendations = recommendations)
+            val (shelves, recommendations) = buildHomeShelves(
+                inputs = HomeShelfInputs(
+                    continueItems = s.continueItems,
+                    newReleases = s.newReleases,
+                    newReleasesLoading = s.newReleasesLoading,
+                    newReleasesError = s.newReleasesError,
+                    pinnedShelves = s.pinnedShelves,
+                    continueSeries = s.continueSeries,
+                    continueSeriesLoading = s.continueSeriesLoading,
+                    continueSeriesError = s.continueSeriesError,
+                    follows = lastFollows,
+                    preferredLanguages = preferredLanguages,
+                    finishedKeys = finishedKeys,
+                    currentBookKey = lastCurrentKey,
+                    dismissedKeys = dismissedKeys,
+                    hiddenShelves = hiddenShelves,
+                    shelfOrder = shelfOrder,
+                ),
+                reasonLabel = ::reasonLabelFor,
+            )
+            s.copy(shelves = shelves, recommendations = recommendations)
         }
     }
 
-    /** Localized reason label for the recommendation card. */
-    private fun reasonLabelFor(reason: org.readaloud.app.domain.model.RecommendationReason): String =
+    /** Localized reason label for the recommendation card, as a res id. */
+    private fun reasonLabelFor(reason: RecommendationReason): Int =
         when (reason) {
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedAuthor ->
-                context.getString(R.string.rec_reason_author)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedNarrator ->
-                context.getString(R.string.rec_reason_narrator)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedGenre ->
-                context.getString(R.string.rec_reason_genre)
-            is org.readaloud.app.domain.model.RecommendationReason.FollowedSeries ->
-                context.getString(R.string.rec_reason_series)
-            is org.readaloud.app.domain.model.RecommendationReason.PreferredLanguage ->
-                context.getString(R.string.rec_reason_language)
+            is RecommendationReason.FollowedAuthor -> R.string.rec_reason_author
+            is RecommendationReason.FollowedNarrator -> R.string.rec_reason_narrator
+            is RecommendationReason.FollowedGenre -> R.string.rec_reason_genre
+            is RecommendationReason.FollowedSeries -> R.string.rec_reason_series
+            is RecommendationReason.PreferredLanguage -> R.string.rec_reason_language
         }
 
     /** Explicit "Not interested": suppresses and persists, undoable at once. */
     fun dismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys + key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations((current + key).distinct())
+            // One single-edit repository write (re-check MINOR-6): the old
+            // read-then-write could drop a concurrent dismissal.
+            settingsRepository.addDismissedRecommendation(key)
             recomputeShelves()
         }
     }
@@ -730,8 +872,7 @@ class HomeViewModel @Inject constructor(
     fun undoDismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys - key
-            val current = settingsRepository.settings.first().dismissedRecommendations
-            settingsRepository.setDismissedRecommendations(current - key)
+            settingsRepository.removeDismissedRecommendation(key)
             recomputeShelves()
         }
     }
@@ -740,58 +881,17 @@ class HomeViewModel @Inject constructor(
         requestNewReleases()
     }
 
-    fun onRetrySeriesLane() {
-        viewModelScope.launch { rebuildSeriesLane() }
-    }
-
-    // --- Hero controls ---
-
-    fun onPlayPause() {
-        val state = _uiState.value
-        val book = state.heroBook ?: return
-        val c = controller
-        if (c == null || c.mediaItemCount == 0) {
-            val pos = state.heroPosition
-            PlaybackService.startPlayback(
-                context = context,
-                bookId = book.id,
-                source = book.source,
-                chapterId = pos?.chapterId,
-                startPositionMs = pos?.positionMs ?: -1L,
-            )
-            return
-        }
-        if (c.isPlaying) c.pause() else c.play()
-    }
-
-    fun onSeek(positionMs: Long) {
-        controller?.seekTo(positionMs.coerceAtLeast(0))
-    }
-
-    fun onSkipBack() {
-        val c = controller ?: return
-        val target = (c.currentPosition - _uiState.value.skipIntervalSeconds * 1000L).coerceAtLeast(0)
-        c.seekTo(target)
-    }
-
-    fun onSkipForward() {
-        val c = controller ?: return
-        val interval = _uiState.value.skipIntervalSeconds * 1000L
-        val target = c.currentPosition + interval
-        c.seekTo(if (c.duration > 0) target.coerceAtMost(c.duration) else target)
-    }
-
-    override fun onCleared() {
-        pollJob?.cancel()
-        controller?.release()
-        controller = null
-        super.onCleared()
-    }
-
     private companion object {
-        const val POLL_MS = 500L
-
         /** Browse preview depth for the federated Recently Available lane. */
         const val NEW_RELEASES_PAGE_SIZE = 20
+
+        /** Pinned saved-search lane preview depth. */
+        const val PINNED_PAGE_SIZE = 10
+
+        /** Series lane candidate listings refetch after this long (F8.5/H25). */
+        const val SERIES_LANE_TTL_MS = 10L * 60 * 1000
+
+        /** Bounded parallel listing fetches per lane rebuild (F8.5/H25). */
+        const val SERIES_LANE_CONCURRENCY = 3
     }
 }

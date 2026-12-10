@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +15,7 @@ import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 data class EntityUiState(
@@ -24,6 +24,10 @@ data class EntityUiState(
     val isFollowed: Boolean = false,
     /** True when the source does not support entity pages (never silently broadened). */
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the page fetch failed - an error, never "no books". */
+    val loadFailed: Boolean = false,
+    /** Review round 3, m3: the page omitted unvalidated candidates - it says so. */
+    val incomplete: Boolean = false,
     /**
      * Series exposure (unified catalogue design 6): the series the books
      * carry, derived from the provider's own attribution - never invented.
@@ -51,12 +55,14 @@ class EntityViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+    // F7.10 (M38): Navigation decoded the route arguments once; no second
+    // decode (it corrupted "+" to space and threw on a trailing "%").
     val kind: EntityPageKind =
         EntityPageKind.fromStored(savedStateHandle["kind"]) ?: EntityPageKind.AUTHOR
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.ABS_SERVER)
-    val id: String = decode(savedStateHandle["entityId"])
-    val name: String = decode(savedStateHandle["entityName"])
+    val id: String = savedStateHandle.get<String>("entityId").orEmpty()
+    val name: String = savedStateHandle.get<String>("entityName").orEmpty()
 
     private val target = EntityRefTarget(kind, source, id, name)
 
@@ -68,12 +74,22 @@ class EntityViewModel @Inject constructor(
             _uiState.update { it.copy(loading = false, unsupported = true) }
         } else {
             viewModelScope.launch {
-                val books = entitySearchRepository.booksFor(target)
-                _uiState.update {
-                    it.copy(
-                        loading = false,
-                        books = books,
-                        series = deriveSeries(books),
+                // F5 review fix 4: a dead page is a NAMED error, never an
+                // empty list that reads as "nothing here".
+                val fetched = org.readaloud.app.util.catching {
+                    entitySearchRepository.booksFor(target)
+                }
+                _uiState.update { state ->
+                    fetched.fold(
+                        onSuccess = { page ->
+                            state.copy(
+                                loading = false,
+                                books = page.books,
+                                incomplete = page.incomplete,
+                                series = deriveSeries(page.books),
+                            )
+                        },
+                        onFailure = { state.copy(loading = false, loadFailed = true) },
                     )
                 }
             }
@@ -122,7 +138,4 @@ class EntityViewModel @Inject constructor(
                 )
             }
             .sortedWith(compareByDescending<SeriesEntry> { it.count }.thenBy { it.name })
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

@@ -135,9 +135,9 @@ fun BookCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    item.reasonLabel?.let { reason ->
+                    item.reasonLabelRes?.let { reasonRes ->
                         Text(
-                            text = reason,
+                            text = stringResource(reasonRes),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,

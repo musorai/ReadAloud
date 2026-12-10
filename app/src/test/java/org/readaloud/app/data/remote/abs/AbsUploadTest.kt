@@ -26,6 +26,7 @@ class AbsUploadTest {
 
     private lateinit var server: MockWebServer
     private lateinit var client: AbsClient
+    private lateinit var hostHolder: AbsHostHolder
 
     @Before
     fun setUp() {
@@ -33,16 +34,22 @@ class AbsUploadTest {
         server.start()
         val dataStore = InMemoryPreferencesDataStore()
         val tokenHolder = AbsTokenHolder()
+        hostHolder = AbsHostHolder()
         tokenHolder.set("tok")
+        hostHolder.set(server.url("/").toString())
         val json = Json { ignoreUnknownKeys = true }
-        val ok = OkHttpClient.Builder().build()
+        val ok = OkHttpClient.Builder()
+            .addInterceptor(AbsAuthInterceptor(tokenHolder, hostHolder))
+            .build()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(ok)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        client = AbsClient(api, json, dataStore, tokenHolder, SecureSecretStore(dataStore, JvmSecretCipher()))
+        client = AbsClient(
+            api, json, dataStore, tokenHolder, hostHolder, SecureSecretStore(dataStore, JvmSecretCipher()),
+        )
     }
 
     @After

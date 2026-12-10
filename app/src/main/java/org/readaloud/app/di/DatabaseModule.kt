@@ -22,6 +22,7 @@ import org.readaloud.app.data.local.db.dao.TrackedWorkDao
 import org.readaloud.app.data.local.db.dao.UpdateEventDao
 import org.readaloud.app.data.local.db.dao.WorkStateDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
+import org.readaloud.app.data.local.db.dao.ScanSeenDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
 
@@ -200,11 +201,56 @@ object DatabaseModule {
     }
 
     /**
-     * Yandex Books (plan Y1, R2): the chapter entitlement boundary. Additive
+     * The unreleased 11 -> 12 migration combines two packages; each block is
+     * self-contained.
+     *
+     * F2 (review findings 5/6): the stale-row marker. The re-cache keeps stale
+     * rows only when they are downloaded; from v12 they are MARKED (is_stale
+     * = 1 by cacheChapters, 0 for every listing row), so the visible-chapters
+     * read path and the continue-listing aggregates can exclude them exactly.
+     * Existing rows start unmarked (0): the next re-cache of their book sets
+     * the flags.
+     *
+     * F8: the update scanner's own additions (M45, F8.7/F8.4 review round).
+     * Additive only; nothing existing is touched.
+     */
+    // --- scan_seen / tracked_works (F8): begin ---
+    private const val MIGRATION_11_12_CREATE_SCAN_SEEN =
+        "CREATE TABLE `scan_seen` (`source` TEXT NOT NULL, `book_id` TEXT NOT NULL, " +
+            "`first_seen_at` INTEGER NOT NULL, `last_seen_at` INTEGER NOT NULL, " +
+            "PRIMARY KEY(`source`, `book_id`))"
+
+    private const val MIGRATION_11_12_TRACKED_LAST_ATTEMPTED =
+        "ALTER TABLE `tracked_works` ADD COLUMN `last_attempted_at` INTEGER"
+    // --- scan_seen / tracked_works (F8): end ---
+
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // --- chapters.is_stale (F2): begin ---
+            db.execSQL("ALTER TABLE `chapters` ADD COLUMN `is_stale` INTEGER NOT NULL DEFAULT 0")
+            // --- chapters.is_stale (F2): end ---
+            // --- scan_seen / tracked_works (F8): begin ---
+            // F8.4 (M45): the scan window for sources without `addedAt`. The
+            // per-source scan baselines live in the updates DataStore, seeded
+            // lazily from the global baseline that is already there on every
+            // upgraded install - no data move here. `last_seen_at` is the
+            // pruning key (F8.4 review round): a book that keeps its page
+            // slot stays in the window.
+            db.execSQL(MIGRATION_11_12_CREATE_SCAN_SEEN)
+            // F8.7 review round: the recheck ATTEMPT timestamp, so the
+            // rotation cannot freeze on a permanently failing source.
+            db.execSQL(MIGRATION_11_12_TRACKED_LAST_ATTEMPTED)
+            // --- scan_seen / tracked_works (F8): end ---
+        }
+    }
+
+    /**
+     * Yandex Books (plan Y1/Y2, R2): the chapter entitlement boundary, applied
+     * on top of the released v12 (F2 is_stale / F8 scan-seen). Additive
      * columns; existing rows default to unlocked/unset, so every other
      * source's behaviour is unchanged.
      */
-    val MIGRATION_11_12 = object : Migration(11, 12) {
+    val MIGRATION_12_13 = object : Migration(12, 13) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `chapters` ADD COLUMN `locked` INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE `chapters` ADD COLUMN `full_duration_ms` INTEGER")
@@ -215,7 +261,7 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
             .build()
 
     @Provides
@@ -256,4 +302,7 @@ object DatabaseModule {
 
     @Provides
     fun provideTrackedWorkDao(database: ReadAloudDatabase): TrackedWorkDao = database.trackedWorkDao()
+
+    @Provides
+    fun provideScanSeenDao(database: ReadAloudDatabase): ScanSeenDao = database.scanSeenDao()
 }

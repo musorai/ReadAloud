@@ -22,7 +22,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,7 +43,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.service.PlaybackService
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
 import org.readaloud.app.ui.screens.entity.EntityScreen
 import org.readaloud.app.ui.screens.following.FollowingScreen
@@ -58,6 +61,7 @@ import org.readaloud.app.ui.screens.work.WorkScreen
 import org.readaloud.app.ui.screens.settings.SettingsScreen
 import org.readaloud.app.ui.screens.trash.TrashScreen
 import org.readaloud.app.ui.screens.updates.UpdatesScreen
+import org.readaloud.app.util.catching
 
 /**
  * App shell (Phase 8 redesign).
@@ -73,6 +77,12 @@ import org.readaloud.app.ui.screens.updates.UpdatesScreen
  *   (dropping pushed detail/player/settings) and pushes the new tab.
  * No launchSingleTop, no saveState/restoreState - those flags caused dead
  * taps and stale-screen resurrection in Navigation Compose 2.10.
+ *
+ * F7.10 (M41): the whole-back-stack read moved off the restricted
+ * `NavController.currentBackStack` (suppressed since F0.2) onto public API:
+ * tab presence uses `getBackStackEntry` (throws when absent), and the last
+ * visited tab comes from a saved tab history mirrored through
+ * `OnDestinationChangedListener`. Tab behaviour is unchanged.
  */
 @Composable
 fun ReadAloudApp(
@@ -83,6 +93,30 @@ fun ReadAloudApp(
     val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // The last visited tabs, most recent last (public API mirror; see the
+    // class KDoc). Tapping a tab that is not on the stack pops to this.
+    val tabHistory = rememberSaveable {
+        mutableStateListOf(Screen.Home.route)
+    }
+    DisposableEffect(navController) {
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            val route = destination.route.orEmpty()
+            if (route in Screen.TAB_ROUTES) {
+                // Trim everything after this tab's last occurrence: a push
+                // appends, a pop truncates - mirroring the real stack's tabs.
+                val index = tabHistory.lastIndexOf(route)
+                if (index >= 0) {
+                    while (tabHistory.size > index + 1) {
+                        tabHistory.removeAt(tabHistory.lastIndex)
+                    }
+                }
+                if (tabHistory.lastOrNull() != route) tabHistory.add(route)
+            }
+        }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
 
     val isPlayer = currentRoute == Screen.Player.route
     val isSettings = currentRoute == Screen.Settings.route
@@ -106,14 +140,20 @@ fun ReadAloudApp(
     }
 
     fun onTabSelected(tabRoute: String) {
-        val routes = navController.currentBackStack.value.map { it.destination.route.orEmpty() }
-        if (routes.contains(tabRoute)) {
+        // Tab presence on the REAL back stack, via public API: getBackStackEntry
+        // throws IllegalArgumentException when the route is absent.
+        val onStack = catching { navController.getBackStackEntry(tabRoute) }.isSuccess
+        if (onStack) {
             // Tab is on the stack: pop everything above it (state survives)
             navController.popBackStack(tabRoute, inclusive = false)
         } else {
-            // Pop pushed flows above the last visited tab, then push the new tab
-            val lastTab = routes.indexOfLast { it in Screen.TAB_ROUTES }
-            val popTarget = if (lastTab != -1) routes[lastTab] else Screen.Home.route
+            // Pop pushed flows above the last visited tab, then push the new
+            // tab. The history can name a route that is not on the restored
+            // stack (process death): walk it from the end and pop to the
+            // newest tab entry the stack actually accepts (F7.10 review).
+            val popTarget = tabHistory.lastOrNull { historyRoute ->
+                catching { navController.getBackStackEntry(historyRoute) }.isSuccess
+            } ?: Screen.Home.route
             navController.navigate(tabRoute) {
                 popUpTo(popTarget) { inclusive = false }
             }
@@ -208,6 +248,7 @@ fun ReadAloudApp(
                         MiniPlayer(
                             state = miniPlayerState,
                             onPlayPause = miniPlayerViewModel::onPlayPause,
+                            onRetry = miniPlayerViewModel::onRetry,
                             onClick = {
                                 val bookId = miniPlayerState.bookId
                                 val source = miniPlayerState.source
@@ -251,15 +292,17 @@ fun ReadAloudApp(
                 HomeScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onResumeBook = { item ->
-                        PlaybackService.startPlayback(
-                            context = context,
-                            bookId = item.book.id,
-                            source = item.book.source,
-                            chapterId = item.position.chapterId,
-                            startPositionMs = item.position.positionMs,
-                        )
+                        // F2.4: the Player route carries the request; the
+                        // PlayerViewModel sends PLAY_BOOK through its own
+                        // controller after it connects.
                         navController.navigate(
-                            Screen.Player.createRoute(item.book.id, item.book.source.name)
+                            Screen.Player.createRoute(
+                                item.book.id,
+                                item.book.source.name,
+                                item.position.chapterId,
+                                item.position.positionMs,
+                                play = true,
+                            )
                         )
                     },
                     onOpenPlayer = { bookId, source ->
@@ -270,10 +313,11 @@ fun ReadAloudApp(
                         navController.navigate(Screen.ShelfList.createRoute(shelfType.name))
                     },
                     onGenreClick = { genre ->
-                        // Federated genre search (design 5.1): one chip spans
-                        // the enabled sources; the repository routes the genre
-                        // only to sources whose own vocabulary carries it.
-                        searchViewModel.prefillGenre(genre)
+                        // F7.10: a Home genre tap SELECTS the genre (never
+                        // toggles) and opens the field through the one entry
+                        // point that resets the transient session (scope,
+                        // language, sort, focus).
+                        searchViewModel.openWith(genre = genre)
                         onTabSelected(Screen.Search.route)
                     },
                 )
@@ -350,9 +394,9 @@ fun ReadAloudApp(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFindBook = { volume ->
                         // Explicit, labelled unified search for the missing
-                        // instalment: the query is the series name plus the
-                        // number, across all enabled sources (design 6).
-                        searchViewModel.onQueryChanged("$seriesName $volume")
+                        // instalment (F7.10 entry point: resets the transient
+                        // session and opens the field).
+                        searchViewModel.openWith(query = "$seriesName $volume")
                         onTabSelected(Screen.Search.route)
                     },
                 )
@@ -389,7 +433,7 @@ fun ReadAloudApp(
                 // an explicit, labelled unified search across enabled sources.
                 WorkScreen(
                     onFindBook = { title ->
-                        searchViewModel.onQueryChanged(title)
+                        searchViewModel.openWith(query = title)
                         onTabSelected(Screen.Search.route)
                     },
                 )
@@ -423,16 +467,19 @@ fun ReadAloudApp(
                         }
                     },
                     onPlayClick = { chapterId, positionMs ->
-                        val source = runCatching { BookSource.valueOf(sourceName) }
-                            .getOrDefault(BookSource.LIBRIVOX)
-                        PlaybackService.startPlayback(
-                            context = context,
-                            bookId = bookId,
-                            source = source,
-                            chapterId = chapterId,
-                            startPositionMs = positionMs ?: -1L,
+                        // F2.4: the Player route carries the request; the
+                        // PlayerViewModel sends PLAY_BOOK through its own
+                        // controller after it connects. A fresh book (no saved
+                        // position) still carries the request: play THIS book.
+                        navController.navigate(
+                            Screen.Player.createRoute(
+                                bookId,
+                                sourceName,
+                                chapterId,
+                                positionMs ?: -1L,
+                                play = true,
+                            )
                         )
-                        navController.navigate(Screen.Player.createRoute(bookId, sourceName))
                     },
                 )
             }
@@ -441,6 +488,19 @@ fun ReadAloudApp(
                 arguments = listOf(
                     navArgument("bookId") { type = NavType.StringType },
                     navArgument("source") { type = NavType.StringType },
+                    navArgument("chapterId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument("positionMs") {
+                        type = NavType.LongType
+                        defaultValue = -1L
+                    },
+                    navArgument("play") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
                 ),
             ) {
                 PlayerScreen(onBack = { navController.popBackStack() })

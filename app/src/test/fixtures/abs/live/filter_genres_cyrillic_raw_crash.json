@@ -1,0 +1,8 @@
+{
+  "filter": "genres.Классика (raw, URL-encoded once)",
+  "request": "GET /api/libraries/<libraryId>/items?limit=100&filter=genres.%D0%9A%D0%BB%D0%B0%D1%81%D1%81%D0%B8%D0%BA%D0%B0",
+  "status": -1,
+  "response": "RemoteDisconnected: the server closes the connection without responding and the server PROCESS EXITS (container exits code 1)",
+  "server_log_evidence": "SequelizeDatabaseError: SQLITE_ERROR: unrecognized token: \"'\\x00<'\" - the Cyrillic genre value arrives mangled in the SQL: WHERE json_each.value = '<mojibake>'",
+  "reproduced": "twice on 2026-12-08, always a hard crash, needs a container restart to recover"
+}

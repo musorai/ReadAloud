@@ -4,10 +4,12 @@
 
 # ReadAloud
 
-An Android audiobook app for public-domain sources: **LibriVox** (English) and
-**akniga.org** (Russian), plus your own **Audiobookshelf** server. Search,
-stream, download, and listen with full background playback. Light and dark
-themes follow the system setting.
+An Android audiobook app for public-domain and personal-server sources:
+**LibriVox** (English), **akniga.org** and **Knigavuhe** (Russian), the
+**Internet Archive**, and your own **Audiobookshelf** server. One federated
+search runs across every enabled source; **Open Library** enrichment can link
+a book to its work and other recordings. Stream, download, and listen with
+full background playback. Light and dark themes follow the system setting.
 
 ## Screenshots
 
@@ -32,12 +34,19 @@ themes follow the system setting.
 
 ## Features
 
-- **Home** - current book at a glance with lock-screen-style controls, a
-  "Continue listening" list of unfinished books, and new releases
-- **Search & browse** - compact top bar with a source dropdown (LibriVox /
-  akniga / your Audiobookshelf), a search field that morphs open from the
-  title, and a sort menu (newest first, title A-Z, author A-Z); browse new
-  releases and genres (LibriVox) or sections (akniga)
+- **Home** - shelf lanes built from what you listen to: Continue Listening,
+  Recently Available (the federated feed), Continue Your Series,
+  Recommended, your pinned saved searches, and an Explore Genres chip lane.
+  The mini-player is the persistent control surface for the current book.
+- **Discover & search** - one federated query across every enabled source,
+  with per-source outcomes (a failing source never blanks the rest). Search
+  field, genre chips, and a filter sheet: sources, languages, duration,
+  listening status, narration, and sort. Type tabs (books, authors, series,
+  narrators) open entity pages; series pages show the ordered instalments.
+- **Expanded discovery** - opt-in metadata search on Open Library: works
+  without recordings in your sources, plus a work page with a "Find
+  audiobook" hand-off back into search. Off by default and per query;
+  nothing leaves the device while it is off.
 - **Player** - background playback, notification & lock-screen controls, seek bar,
   skip intervals (10/30/60s), playback speed (0.5x-3x), chapter list with auto-advance
 - **Mini-player** - persistent slim player above the navigation while you browse
@@ -50,11 +59,61 @@ themes follow the system setting.
   books to the server, cache server books for offline, and resume across devices
 - **English & Russian UI**
 
+## Offline playback
+
+What works without a network connection:
+
+- **Downloaded books play.** Downloaded chapters live under the app's private
+  storage (`files/downloads/{source}/{bookId}/`) and the player streams them
+  from those files. Downloads, playback positions, bookmarks and the library
+  are all local, so a downloaded book plays, seeks, resumes and advances
+  chapters with every network connection off.
+- **Book details come from the local cache.** One fallback in the book
+  repository router covers every source: offline, the cached details page
+  comes back at once instead of waiting on a network timeout; when an online
+  request fails, the cached page stands in and is marked as cached; a book
+  that was never cached raises a typed offline error instead of an empty
+  result. When a source answers but returns no chapters, only the chapters
+  whose files are already downloaded stand in.
+- **Browsing degrades to cached pages.** Search and the federated feed serve
+  their cached pages and mark them as cached; with no cache at all they show
+  a typed offline error rather than an empty list. The Downloaded tab in the
+  library lists your downloaded books regardless of connectivity.
+
+What still needs a network connection: browsing uncached catalogues, server
+streaming and progress sync, copy jobs, the updates scan, and expanded
+discovery. Offline, playback of a partially downloaded book stops at the
+first chapter that is not downloaded.
+
+## Release signing
+
+Release builds are signed with a pinned release key. It is the former debug
+key copied to its own keystore with new passwords, and its certificate is
+kept, so existing installs update in place - no reinstall, no lost data.
+The key must be backed up off the machine: without the backup a lost or
+regenerated keystore means a different certificate and a fresh install for
+every user. Note that Android Studio silently regenerates a missing debug
+keystore, which is exactly why the release key is pinned outside
+`~/.android`.
+
+The signing properties are read from `local.properties` (never committed)
+or, when absent there, from the environment:
+
+    release.storeFile       (RELEASE_STORE_FILE)
+    release.storePassword   (RELEASE_STORE_PASSWORD)
+    release.keyAlias        (RELEASE_KEY_ALIAS)
+    release.keyPassword     (RELEASE_KEY_PASSWORD)
+
+With no key configured, debug builds, unit tests, lint and
+`assembleDebugAndroidTest` keep working, and `assembleRelease` fails with a
+message naming the missing properties - it never produces an unsigned APK.
+
 ## Install
 
 - **Obtainium:** add `https://github.com/musorai/ReadAloud` and track releases
 - **Manual:** download the APK from [Releases](https://github.com/musorai/ReadAloud/releases)
-  and sideload it (APKs are signed with the debug key until a release keystore is set up)
+  and sideload it (release APKs are signed with the pinned release key -
+  see "Release signing" above)
 
 Requires Android 10+ (minSdk 29).
 
@@ -64,7 +123,7 @@ Requirements: JDK 17, Android SDK with platform 37.2 (Android Studio installs th
 
 ```bash
 ./gradlew assembleDebug            # debug APK
-./gradlew assembleRelease          # R8-minified release APK (unsigned)
+./gradlew assembleRelease          # R8-minified, signed release APK (needs the pinned key configured)
 ./gradlew testDebugUnitTest        # unit tests
 ./gradlew connectedDebugAndroidTest # instrumented tests (needs a device/emulator)
 ```
@@ -77,18 +136,33 @@ per-source data implementations behind a router.
 
 ## Data sources
 
+Sources are managed in Settings ("Audiobook sources"); one federated query
+composes every enabled source, and per-source outcomes keep one failing
+source from hiding the others.
+
 - **LibriVox** - official REST API (`librivox.org/api/feed/audiobooks`), audio hosted
-  on archive.org. Search uses anchored title/author prefix queries; see the Phase 2
-  notes in `IMPLEMENTATION_PLAN.md` for verified API quirks.
+  on archive.org. See `IMPLEMENTATION_PLAN.md` for verified API quirks.
 - **akniga.org** - no public API. The app uses the site's own player token flow
   (session cookies + security key + encrypted URL blob), implemented from reverse
   engineering - see `docs/akniga-token-flow.md`. Personal use only, minimal request
   volume, no content redistribution. The site can rotate its keys; when that happens
   the app falls back to opening the book in a browser.
+- **Knigavuhe** (`knigavuhe.org`) - Russian catalogue, opt-in: it joins
+  discovery only when explicitly enabled in Settings. Search, series pages and
+  entity pages are scraped and validated against the live site within a
+  per-source time budget.
+- **Internet Archive** - search restricted to manifest-approved collections
+  (the LibriVox `librivoxaudio` subset and an owner-approved wildcard entry,
+  recorded in `app/src/main/assets/eligibility-manifest.json`). Language
+  filtering is server-side using ISO 639-2 codes.
 - **Audiobookshelf** - your own self-hosted server, optional. The app speaks its
   REST API (login, libraries, items, covers, progress, upload). The server password
   is stored encrypted with an AndroidKeyStore key; the auth header is only sent to
   the host you configured. See `DESIGN.md` ("Audiobookshelf Integration").
+- **Open Library** - enrichment, not a source: an opt-in metadata lookup that
+  links a book to its work and surfaces other recordings of the same work.
+  With the setting off (default) no request is ever made; when on, only the
+  bibliographic query (title, author) leaves the device.
 
 ## Project docs
 

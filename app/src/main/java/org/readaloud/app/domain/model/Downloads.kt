@@ -16,6 +16,24 @@ data class DownloadedBook(
     val isPinned: Boolean,
 )
 
+/**
+ * Live WorkManager state of one book's download chain (review remediation plan
+ * F4.3, finding A31), observed by the per-book tag that includes the source.
+ * [progressPercent] is null while the work is queued; a failed chain carries
+ * the STABLE unit key so Retry can re-enqueue exactly that unit.
+ */
+data class DownloadWorkUi(
+    val bookId: String,
+    val source: BookSource,
+    /** The book row, resolved for rows the downloads list does not show yet. */
+    val book: Book?,
+    val progressPercent: Int?,
+    val failed: Boolean,
+    val failedUnitKey: String?,
+    /** The chain shape the failure carried (minor 2): Retry re-enqueues like for like. */
+    val failedChain: Boolean,
+)
+
 data class CacheStats(
     val usedBytes: Long,
     val limitBytes: Long,

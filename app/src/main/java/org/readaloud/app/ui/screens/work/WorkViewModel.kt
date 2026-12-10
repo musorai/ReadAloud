@@ -11,9 +11,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.MetadataAvailability
-import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.DiscoveryRepository
-import java.net.URLDecoder
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 data class WorkUiState(
@@ -22,7 +21,7 @@ data class WorkUiState(
     val tracked: Boolean = false,
     /** Three-state availability, never a global "does not exist" claim. */
     val availability: MetadataAvailability = MetadataAvailability.UNKNOWN,
-    /** Recordings found by the last availability check (for the Find action). */
+    /** Recordings of THIS work found by the last availability check. */
     val foundBooks: Int = 0,
     /** A source failed or timed out: the check is incomplete, retry is offered. */
     val checkIncomplete: Boolean = false,
@@ -42,11 +41,14 @@ class WorkViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    val workKey: String = decode(savedStateHandle["workKey"])
-    val title: String = decode(savedStateHandle["title"])
-    val author: String = decode(savedStateHandle["author"]).ifBlank { "" }
-    val year: Int? = (savedStateHandle.get<Any?>("year") as? Number)?.toInt()
-    val provider: String = decode(savedStateHandle["provider"])
+    // F7.10 (M38): Navigation decoded the route arguments once - no second
+    // decode here (a form-style second decode corrupted "+" to space and
+    // threw on a trailing "%"). The year is read as its declared String type.
+    val workKey: String = savedStateHandle.get<String>("workKey").orEmpty()
+    val title: String = savedStateHandle.get<String>("title").orEmpty()
+    val author: String = savedStateHandle.get<String>("author").orEmpty()
+    val year: Int? = savedStateHandle.get<String>("year")?.toIntOrNull()
+    val provider: String = savedStateHandle.get<String>("provider").orEmpty()
 
     private val _uiState = MutableStateFlow(WorkUiState())
     val uiState: StateFlow<WorkUiState> = _uiState.asStateFlow()
@@ -87,8 +89,12 @@ class WorkViewModel @Inject constructor(
     fun checkAvailability() {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, checkIncomplete = false) }
-            val result = runCatching {
-                discoveryRepository.search(DiscoveryQuery(text = title))
+            val result = catching {
+                // The work page never shows entity groups: skip the fan-out
+                // (F7.10 review, includeEntities).
+                discoveryRepository.search(
+                    DiscoveryQuery(text = title, includeEntities = false),
+                )
             }.getOrNull()
             if (result == null) {
                 // A failed check is incompleteness, never unavailability.
@@ -97,12 +103,21 @@ class WorkViewModel @Inject constructor(
                 }
                 return@launch
             }
-            val incomplete = result.outcomes.any {
-                it.status == SourceStatus.FAILED ||
-                    it.status == SourceStatus.TIMED_OUT ||
-                    it.status == SourceStatus.OFFLINE
-            } || result.outcomes.isEmpty()
-            val found = result.books.isNotEmpty()
+            val incomplete = !result.isCompleteCheck()
+            // The availability claim is grounded in the work's identity
+            // (review remediation F8.7, M44): a hit counts only when it
+            // matches the work's title and author - the same rule the
+            // scanner's bounded recheck applies, and [foundBooks] counts the
+            // matched recordings only.
+            val matched = result.books.count {
+                org.readaloud.app.domain.model.WorkIdentity.matches(
+                    workTitle = title,
+                    workAuthor = author.ifBlank { null },
+                    candidateTitle = it.title,
+                    candidateAuthor = it.author,
+                )
+            }
+            val found = matched > 0
             _uiState.update {
                 it.copy(
                     loading = false,
@@ -111,13 +126,10 @@ class WorkViewModel @Inject constructor(
                         incomplete -> MetadataAvailability.UNKNOWN
                         else -> MetadataAvailability.NONE_IN_SOURCES
                     },
-                    foundBooks = result.books.size,
+                    foundBooks = matched,
                     checkIncomplete = incomplete,
                 )
             }
         }
     }
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

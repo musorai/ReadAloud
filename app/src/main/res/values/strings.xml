@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ReadAloud</string>
+    <!-- Launcher label of debug builds only (applicationIdSuffix ".debug"), so a
+         debug install is told apart from the release app on the same device. -->
+    <string name="app_name_debug">ReadAloud Debug</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
@@ -35,7 +38,11 @@
     <string name="search_no_results">No results</string>
     <string name="search_retry">Retry</string>
     <string name="search_error_network">Network error. Check your connection and try again.</string>
+    <string name="search_error_rate_limited">The catalogue is limiting requests right now. Try again in a minute.</string>
     <string name="search_error_generic">Something went wrong. Try again.</string>
+    <string name="search_append_failed">Couldn\'t load the next page.</string>
+    <string name="search_pending_sources">Still searching: %1$s</string>
+    <string name="search_still_searching">Still searching\u2026</string>
     <string name="search_loading">Searching…</string>
     <string name="search_add_bookmark">Add bookmark</string>
     <string name="search_remove_bookmark">Remove bookmark</string>
@@ -80,6 +87,9 @@
 
     <!-- Player -->
     <string name="player_not_playing">Not playing</string>
+    <string name="player_error_connection_lost">Connection lost</string>
+    <string name="player_error_playback">Playback failed</string>
+    <string name="player_retry">Retry</string>
     <string name="player_chapter_label">Chapter %1$d of %2$d: %3$s</string>
     <string name="player_play">Play</string>
     <string name="player_pause">Pause</string>
@@ -109,6 +119,15 @@
     <string name="downloads_pin">Pin to device</string>
     <string name="downloads_unpin">Unpin</string>
     <string name="downloads_pinned">Pinned</string>
+    <!-- Download work state (F4.3) and the reconciler report (F4.6) -->
+    <string name="downloads_queued">Queued</string>
+    <string name="downloads_downloading">Downloading… %1$d%%</string>
+    <string name="downloads_failed">Download failed</string>
+    <string name="downloads_retry">Retry</string>
+    <string name="downloads_cancel">Cancel</string>
+    <string name="downloads_reclaimed">Reclaimed %1$s of space</string>
+    <string name="download_notification_channel">Downloads</string>
+    <string name="download_notification_title">Downloading audiobook</string>
 
     <!-- Settings -->
     <string name="settings_languages">Preferred languages</string>
@@ -148,6 +167,14 @@
     <string name="settings_abs_bad_credentials">The server rejected the credentials.</string>
     <string name="settings_abs_unreachable">Server unreachable.</string>
     <string name="settings_abs_connected">Connected to %1$s</string>
+    <string name="settings_abs_connecting">Connecting…</string>
+    <string name="settings_abs_disconnected">Disconnected.</string>
+    <string name="settings_abs_insecure_pending">Waiting for confirmation to connect without encryption.</string>
+    <string name="settings_abs_session_expired">Your server session has expired. Sign in again.</string>
+    <string name="settings_abs_sign_in_again">Sign in again</string>
+    <string name="settings_abs_insecure_title">Connect without encryption?</string>
+    <string name="settings_abs_insecure_text">A secure (HTTPS) connection to this server failed. You can connect without encryption (HTTP), but the password is then sent in the clear. Only do this on a trusted network.</string>
+    <string name="settings_abs_insecure_confirm">Connect without encryption</string>
     <string name="settings_abs_library">Library</string>
     <string name="settings_abs_pick">Pick</string>
     <string name="settings_abs_folder">Upload folder</string>
@@ -162,7 +189,7 @@
     <string name="detail_dest_device">Save to device</string>
     <string name="detail_dest_device_sub">Keep a local copy for offline listening.</string>
     <string name="detail_dest_server">Copy to server</string>
-    <string name="detail_dest_server_sub">Upload the book and remove the local copy; playback streams from your server.</string>
+    <string name="detail_dest_server_sub">Upload the book to your server (network needed); playback streams from it and the local copy stays.</string>
     <string name="detail_dest_both">Both</string>
     <string name="detail_dest_both_sub">Keep a copy on this device and upload a copy to the server.</string>
     <string name="detail_remember_choice">Remember this choice</string>
@@ -171,6 +198,13 @@
     <string name="abs_copy_cancel">Cancel</string>
     <string name="abs_copied">On your server</string>
     <string name="abs_failed">Copy failed</string>
+    <string name="abs_failed_forbidden">The server refused the copy</string>
+    <string name="abs_failed_not_found">The server has no such library or folder</string>
+    <string name="abs_failed_auth">Session expired - connect again</string>
+    <string name="abs_failed_inconclusive">Cannot check whether the book is already on the server - copy not started</string>
+    <string name="abs_failed_pending_scan">On your server, waiting for its scan</string>
+    <string name="abs_copied_chapters_missing">On your server (chapter marks missing)</string>
+    <string name="abs_copy_channel">Server copies</string>
     <string name="abs_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="library_copy_jobs">Copy jobs</string>
     <string name="library_retry">Retry</string>
@@ -206,6 +240,9 @@
     <string name="search_entity_partial">Some sources are unavailable</string>
     <string name="entity_empty">No books found</string>
     <string name="entity_unsupported">This source does not support entity pages</string>
+    <string name="entity_load_failed">This page could not be loaded. Check your connection and try again.</string>
+    <string name="entity_incomplete_note">Some entries are not verified yet, so this list may be incomplete.</string>
+    <string name="series_load_failed">The series listing could not be loaded. Check your connection and try again.</string>
     <string name="series_missing_header">Missing instalments</string>
     <string name="series_missing_volume">Volume %1$d is not in the catalogue</string>
     <string name="series_find_book">Find book</string>
@@ -265,6 +302,8 @@
     <string name="settings_digest_daily">Daily</string>
     <string name="settings_digest_weekly">Weekly</string>
     <string name="settings_digest">Digest</string>
+    <string name="settings_notifications_permission_hint">Notifications are turned off for this app in system settings. Allow them there to hear about new updates.</string>
+    <string name="settings_notifications_open_settings">Open system settings</string>
     <plurals name="notification_updates_count">
         <item quantity="one">%1$d new update</item>
         <item quantity="other">%1$d new updates</item>
@@ -290,7 +329,11 @@
     <string name="discover_filter_languages">Languages</string>
     <string name="discover_languages_preferred">Preferred</string>
     <string name="discover_languages_all">All languages</string>
-    <string name="discover_partial">%1$d of %2$d sources searched · %3$s unavailable</string>
+    <string name="discover_partial">%1$d of %2$d sources searched</string>
+    <string name="source_timed_out_note">%1$s did not respond in time</string>
+    <string name="source_unavailable_note">%1$s is unavailable</string>
+    <string name="source_needs_connection_note">%1$s needs a connection</string>
+    <string name="source_rate_limited_note">%1$s is rate limiting requests</string>
     <string name="discover_scope_note">This search is scoped to disabled or unconfigured sources.</string>
     <string name="discover_manage_sources">Manage sources</string>
     <string name="discover_genre_coverage">Genre filtering applies only to sources that support it.</string>
@@ -327,6 +370,7 @@
     <string name="discover_mode_available">Available audiobooks</string>
     <string name="discover_mode_expanded">Expanded discovery</string>
     <string name="discover_expand_action">Expand discovery</string>
+    <string name="discover_load_more">Load more</string>
     <string name="discover_expanded_section">More results - metadata only</string>
     <string name="discover_expanded_failed">Metadata service unavailable - showing available recordings only.</string>
     <string name="discover_expanded_work_none">No recording found in your enabled sources</string>
@@ -349,4 +393,6 @@
     <string name="entity_series">Series</string>
     <string name="entity_series_count">%1$d books</string>
     <string name="discover_cached_results">Showing cached results - the device is offline.</string>
+    <string name="discover_from_cache_note">Some results come from the local cache.</string>
+    <string name="discover_partial_sources">Some sources returned only partial pages.</string>
 </resources>

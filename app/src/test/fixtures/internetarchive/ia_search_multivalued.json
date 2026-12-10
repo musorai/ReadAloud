@@ -1,0 +1,4 @@
+{"responseHeader":{"status":0,"QTime":41,"params":{"q":"title:(multi) AND mediatype:audio","rows":2}},"response":{"numFound":2,"start":0,"docs":[
+  {"identifier":"multi_1201_librivox","title":["A Multi Title","A Multi Title (Alternate)"],"creator":["Anna Author","Bob Narrator"],"language":["ger","deu"],"year":"2019","publicdate":"2019-04-01 12:30:00"},
+  {"identifier":"array_title_2202_librivox","title":"Plain String Title","creator":"Single Author","language":"eng","year":2021,"publicdate":"2021-11-15T08:00:00Z"}
+]}}

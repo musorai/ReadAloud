@@ -39,4 +39,18 @@ class SeriesGapsTest {
     fun whitespaceAndDuplicatesAreTolerated() {
         assertEquals(listOf(2), SeriesGaps.missingVolumes(listOf(" 1 ", "1", "3")))
     }
+
+    /**
+     * M47: Knigavuhe labels end with a dot ("1.", "3."). The trailing dot is
+     * part of the site's label format, not a fractional marker - it must
+     * parse as the whole number, or no gap is ever evidenced there.
+     */
+    @Test
+    fun trailingDotLabelsParseAsWholeNumbers() {
+        assertEquals(listOf(2), SeriesGaps.missingVolumes(listOf("1.", "3.")))
+        // Mixed formats (raw and dotted) evidence the same gap.
+        assertEquals(listOf(2), SeriesGaps.missingVolumes(listOf("1", "3.")))
+        // A middle dot stays fractional and invents nothing.
+        assertEquals(emptyList<Int>(), SeriesGaps.missingVolumes(listOf("1.", "1.5", "2.")))
+    }
 }

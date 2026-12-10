@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,10 +33,13 @@ import org.readaloud.app.domain.repository.FollowRepository
 
 /**
  * Cross-provider series resolution (Knigavuhe provider design 4, K3) against
- * RECORDED LIVE FIXTURES: the Химеролог anthology on akniga and the
- * khimerolog cycle on Knigavuhe share their first author - the documented
- * comparison case. The conservative rules decide; disabled sources are never
- * probed; a persisted partner short-circuits the network.
+ * RECORDED LIVE FIXTURES: the Химеролог cycle on Knigavuhe and the akniga
+ * series page of the same name share their first author (Олег Сапфир /
+ * Марк Альтергот vs "Сапфир Олег, Альтергот Марк") - the documented
+ * comparison case. (F5.1 premise fix: the akniga side is a co-authored
+ * cycle; the old parse's sidebar leak made it look like an anthology.)
+ * The conservative rules decide; disabled sources are never probed; a
+ * persisted partner short-circuits the network.
  */
 class SeriesCrossResolverTest {
 
@@ -43,6 +47,14 @@ class SeriesCrossResolverTest {
     private lateinit var resolver: SeriesCrossResolver
     private lateinit var followRepo: FakeFollowRepo
     private val requestedPaths = mutableListOf<String>()
+
+    /** When set, akniga's series probe answers 500 (probe FAILURE, not a
+     *  verified non-match - the resolver must tell the two apart). */
+    private var failAkniga = false
+
+    /** When set, akniga's series probe answers 404 (a VERIFIED non-match:
+     *  the slug IS the name, and the site says there is no such series). */
+    private var failAkniga404 = false
 
     private class FakeFollowRepo : FollowRepository {
         val state = MutableStateFlow<List<Follow>>(emptyList())
@@ -90,8 +102,8 @@ class SeriesCrossResolverTest {
         )
         // Both scrapers point at the same MockWebServer; the dispatcher tells
         // the two providers' pages apart by path.
-        val kvClient = KnigavuheHttpClient(base)
-        val akClient = AknigaHttpClient(AknigaCrypto(), json, base)
+        val kvClient = KnigavuheHttpClient(base, OkHttpClient())
+        val akClient = AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient())
         resolver = SeriesCrossResolver(
             knigavuheScraper = KnigavuheScraper(kvClient, json, base),
             aknigaScraper = AknigaScraper(akClient, json),
@@ -102,6 +114,14 @@ class SeriesCrossResolverTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 requestedPaths.add(path)
+                if (failAkniga && path.startsWith("/series/")) {
+                    return MockResponse().setResponseCode(500)
+                }
+                if (failAkniga404 && path.startsWith("/series/") && !path.contains("khimerolog")) {
+                    // Only the akniga PROBE (its path carries the Cyrillic
+                    // name, never the knigavuhe slug) answers 404.
+                    return MockResponse().setResponseCode(404)
+                }
                 val body = when {
                     // Knigavuhe's own series page (slug khimerolog).
                     path.contains("khimerolog") -> fixture("knigavuhe", "series_khimerolog.html")
@@ -137,10 +157,13 @@ class SeriesCrossResolverTest {
         )
 
     @Test
-    fun knigavuheFollowResolvesTheAknigaAnthologyPartner() {
-        // The documented comparison case: akniga's Химеролог listing is a
-        // multi-author anthology; the Khimerolog cycle shares its first
-        // author (Олег Сапфир / Марк Альтергот) - a verified merge.
+    fun knigavuheFollowResolvesTheAknigaPartner() {
+        // The documented comparison case (F5.1 premise fix): the akniga
+        // Химеролог listing is a co-authored cycle ("Сапфир Олег, Альтергот
+        // Марк" - one author string, several tokens), NOT the multi-author
+        // anthology the old parse manufactured from sidebar leaks. The
+        // Knigavuhe cycle shares its first author (Олег Сапфир / Марк
+        // Альтергот) - a verified merge through the token-sharing branch.
         val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
         assertTrue("partner resolved, got $partner", partner != null)
         assertEquals(BookSource.AKNINGA, partner!!.source)
@@ -196,8 +219,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         val scopedResolver = SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsOnly,
         )
@@ -231,6 +254,59 @@ class SeriesCrossResolverTest {
         assertEquals("Химеролог", partner.name)
     }
 
+    @Test
+    fun aPersistedPartnerIsNotUsedWhenItsSourceIsDisabled() {
+        // F8.5: the enablement gate covers the PERSISTED partner - a partner
+        // on a source the user has since disabled is not used, and its
+        // listing is never fetched.
+        val follow = kvFollow().copy(
+            partner = SeriesPartner(BookSource.AKNINGA, "Химеролог", "Химеролог", 1L),
+        )
+        val scoped = resolverWithEnabledSources("KNIGAVUHE")
+        requestedPaths.clear()
+        val partner = runBlocking { scoped.resolvePartner(follow) }
+        assertNull(partner)
+        assertTrue("a disabled partner source is never queried", requestedPaths.isEmpty())
+        assertTrue(followRepo.partnerCalls.isEmpty())
+    }
+
+    @Test
+    fun aFailedProbeIsNotCachedAsANonMatch() {
+        // F8.8: only VERIFIED non-matches are cached. A failed probe (500)
+        // leaves no verdict, so the next resolution retries the network and
+        // can still resolve the partner.
+        failAkniga = true
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow()) })
+        val seriesCallsAfterFailure = requestedPaths.count { it.startsWith("/series/") }
+        assertTrue(seriesCallsAfterFailure > 0)
+
+        failAkniga = false
+        val partner = runBlocking { resolver.resolvePartner(kvFollow()) }
+        assertTrue("the retry re-probed and resolved, got $partner", partner != null)
+        assertTrue(requestedPaths.count { it.startsWith("/series/") } > seriesCallsAfterFailure)
+    }
+
+    @Test
+    fun anAkniga404IsAVerifiedNonMatchAndIsCached() {
+        // F8.5 review round (minor 7): the akniga slug IS the name - a 404
+        // page is the probe's "no such series" answer, a VERIFIED non-match,
+        // not a failure. It is cached: the next resolution stays off the
+        // network entirely (unlike the failure case, which retries). The own
+        // listing still resolves (khimerolog); the probed name does not
+        // exist on akniga.
+        failAkniga404 = true
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow(name = "Несуществующая серия")) })
+        assertTrue(requestedPaths.any { it.startsWith("/series/") })
+
+        failAkniga404 = false
+        requestedPaths.clear()
+        assertNull(runBlocking { resolver.resolvePartner(kvFollow(name = "Несуществующая серия")) })
+        assertTrue(
+            "the verified non-match was cached: no fetch at all",
+            requestedPaths.isEmpty(),
+        )
+    }
+
     /** A resolver over a settings store with the given enabled_sources value. */
     private fun resolverWithEnabledSources(enabled: String): SeriesCrossResolver {
         val settingsRepo = SettingsRepositoryImpl(
@@ -253,8 +329,8 @@ class SeriesCrossResolverTest {
         val base = server.url("/").toString().trimEnd('/')
         val json = Json { ignoreUnknownKeys = true }
         return SeriesCrossResolver(
-            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base), json, base),
-            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base), json),
+            knigavuheScraper = KnigavuheScraper(KnigavuheHttpClient(base, OkHttpClient()), json, base),
+            aknigaScraper = AknigaScraper(AknigaHttpClient(AknigaCrypto(), json, base, OkHttpClient()), json),
             followRepository = followRepo,
             settingsRepository = settingsRepo,
         )

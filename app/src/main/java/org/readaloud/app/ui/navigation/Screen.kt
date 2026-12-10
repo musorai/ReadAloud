@@ -1,5 +1,7 @@
 package org.readaloud.app.ui.navigation
 
+import android.net.Uri
+
 /**
  * Navigation routes (Phase 8 redesign).
  *
@@ -8,6 +10,11 @@ package org.readaloud.app.ui.navigation
  *
  * Pushed flows (no bottom bar interaction): BookDetail, Player, Settings.
  * The player and settings screens hide the bottom bar entirely.
+ *
+ * F7.10 (M38): free-text path arguments are encoded with [Uri.encode] (never
+ * the form-encoding URLEncoder, whose space-to-`+` rule corrupts titles once
+ * Navigation has decoded the argument once). The receiving ViewModels read
+ * the already-decoded values - there is no second decode.
  */
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
@@ -18,8 +25,34 @@ sealed class Screen(val route: String) {
         fun createRoute(bookId: String, source: String): String = "book/$bookId/$source"
     }
 
-    data object Player : Screen("player/{bookId}/{source}") {
-        fun createRoute(bookId: String, source: String): String = "player/$bookId/$source"
+    /**
+     * The Player route carries the request (review remediation plan F2.4):
+     * book id and source in the path; `play` marks an explicit play request,
+     * with optional chapter id and position. Routes WITHOUT `play=true` only
+     * SHOW the live session (mini-player open) and restore the last book on a
+     * cold open - paused.
+     *
+     * The chapter id is percent-encoded with '+' escaped to %20: URLEncoder's
+     * space-as-'+' is a FORM convention - Navigation's query decoding turns
+     * %20 into a space but leaves a literal '+' alone, so an Internet Archive
+     * chapter id with spaces would miss and Resume would play chapter 1 at
+     * chapter N's position (F2 review finding 1).
+     */
+    data object Player : Screen("player/{bookId}/{source}?chapterId={chapterId}&positionMs={positionMs}&play={play}") {
+        fun createRoute(
+            bookId: String,
+            source: String,
+            chapterId: String? = null,
+            positionMs: Long = -1L,
+            play: Boolean = false,
+        ): String {
+            val base = "player/$bookId/$source"
+            if (!play && chapterId == null && positionMs < 0) return base
+            val encodedChapterId = chapterId
+                ?.let { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+                .orEmpty()
+            return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play"
+        }
     }
 
     data object Settings : Screen("settings")
@@ -41,12 +74,12 @@ sealed class Screen(val route: String) {
         fun createRoute(shelfType: String): String = "shelf-list/$shelfType"
     }
 
-    /** Phase 12: entity page (author/series/narrator/genre); ids are URL-encoded. */
+    /** Phase 12: entity page (author/series/narrator/genre); ids are URI-encoded. */
     data object Entity : Screen("entity/{kind}/{source}/{entityId}/{entityName}") {
         fun createRoute(kind: String, source: String, entityId: String, entityName: String): String =
             "entity/$kind/$source/" +
-                java.net.URLEncoder.encode(entityId, "UTF-8") + "/" +
-                java.net.URLEncoder.encode(entityName, "UTF-8")
+                Uri.encode(entityId) + "/" +
+                Uri.encode(entityName)
     }
 
     /**
@@ -62,24 +95,29 @@ sealed class Screen(val route: String) {
             year: Int?,
             provider: String,
         ): String = "work/" +
-            java.net.URLEncoder.encode(workKey, "UTF-8") + "/" +
-            java.net.URLEncoder.encode(title, "UTF-8") + "/" +
-            java.net.URLEncoder.encode(author.orEmpty(), "UTF-8") + "/" +
+            Uri.encode(workKey) + "/" +
+            Uri.encode(title) + "/" +
+            Uri.encode(author.orEmpty()) + "/" +
             (year?.toString().orEmpty()) + "/" +
-            java.net.URLEncoder.encode(provider, "UTF-8")
+            Uri.encode(provider)
     }
 
-    /** Phase 13: series detail; ids are URL-encoded. */
+    /** Phase 13: series detail; ids are URI-encoded. */
     data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}") {
         fun createRoute(source: String, seriesId: String, seriesName: String): String =
             "series/$source/" +
-                java.net.URLEncoder.encode(seriesId, "UTF-8") + "/" +
-                java.net.URLEncoder.encode(seriesName, "UTF-8")
+                Uri.encode(seriesId) + "/" +
+                Uri.encode(seriesName)
     }
 
     companion object {
-        /** Bottom-bar tab routes, in display order. */
-        val TABS = listOf(Home, Search, Library)
-        val TAB_ROUTES = TABS.map { it.route }.toSet()
+        /**
+         * Bottom-bar tabs, in display order. Lazy by construction: the
+         * companion must never read the tab instances while one of their own
+         * class initialisations is in progress (a first `Screen` access
+         * THROUGH a tab object would otherwise see null instances - F7.10).
+         */
+        val TABS: List<Screen> by lazy { listOf(Home, Search, Library) }
+        val TAB_ROUTES: Set<String> by lazy { TABS.map { it.route }.toSet() }
     }
 }

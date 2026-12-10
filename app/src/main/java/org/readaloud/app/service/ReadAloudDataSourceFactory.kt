@@ -1,6 +1,13 @@
+@file:OptIn(UnstableApi::class)
+
 package org.readaloud.app.service
 
 import android.content.Context
+// The import is what the @file:OptIn above resolves to: AndroidX's OptIn, the
+// one Media3's UnstableApi is annotated for. Without it Kotlin would resolve
+// its own kotlin.OptIn and warn that it has no effect here.
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
@@ -12,6 +19,10 @@ import okhttp3.OkHttpClient
  * Per-URI data source dispatch: file:// (downloaded chapters) goes to the
  * default file source, http(s) to OkHttp so the Audiobookshelf auth interceptor
  * can attach the Bearer header (host-scoped, so public sources are untouched).
+ *
+ * The file opts into Media3's `@UnstableApi` surface: `DataSource`,
+ * `DataSource.Factory`, `DataSpec` and `TransferListener` are all marked
+ * unstable, and there is no stable alternative for a custom data source.
  */
 class ReadAloudDataSourceFactory(
     context: Context,

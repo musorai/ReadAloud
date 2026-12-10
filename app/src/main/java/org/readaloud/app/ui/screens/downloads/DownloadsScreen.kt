@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.DropdownMenu
@@ -28,8 +29,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +62,10 @@ object DownloadsTags {
     const val STORAGE_LABEL = "downloads.storageLabel"
     const val EMPTY = "downloads.empty"
     const val PROGRESS = "downloads.progress"
+    const val WORK_STATE = "downloads.workState"
+    const val RETRY = "downloads.retry"
+    const val CANCEL = "downloads.cancel"
+    const val RECLAIMED = "downloads.reclaimed"
 }
 
 @Composable
@@ -72,6 +79,15 @@ fun DownloadsScreen(
     val scope = rememberCoroutineScope()
     val removedMessage = stringResource(R.string.home_removed)
     val undoLabel = stringResource(R.string.home_skip_undo)
+    // F4.6: the reconciler's freed-space report, shown once.
+    val reclaimed = state.reclaimedBytes
+    val reclaimedMessage = stringResource(R.string.downloads_reclaimed, formatBytes(reclaimed ?: 0))
+    LaunchedEffect(reclaimed) {
+        if (reclaimed != null && reclaimed > 0) {
+            snackbarHostState.showSnackbar(reclaimedMessage)
+            viewModel.onReclaimedShown()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -112,6 +128,8 @@ fun DownloadsScreen(
                         onClick = { onBookClick(row.book) },
                         onDelete = { viewModel.onDelete(row.book) },
                         onTogglePin = { viewModel.onTogglePin(row.book, !row.isPinned) },
+                        onCancel = { viewModel.onCancelDownload(row.book) },
+                        onRetry = { viewModel.onRetryDownload(row) },
                         // Design 2.1/4.2: removal offered only while the row
                         // carries an ACTIVE position (the VM join filters
                         // removedAt). The row stays listed after removal - the
@@ -152,6 +170,8 @@ private fun DownloadRowItem(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
     onRemove: (() -> Unit)? = null,
 ) {
     var removeMenuVisible by remember { mutableStateOf(false) }
@@ -203,20 +223,22 @@ private fun DownloadRowItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.downloads_chapters_progress,
-                        row.downloadedChapters,
-                        row.totalChapters,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag(DownloadsTags.PROGRESS),
-                )
-                Text(
-                    text = formatBytes(row.sizeBytes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (row.work == null || row.downloadedChapters > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.downloads_chapters_progress,
+                            row.downloadedChapters,
+                            row.totalChapters,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag(DownloadsTags.PROGRESS),
+                    )
+                    Text(
+                        text = formatBytes(row.sizeBytes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (row.isPinned) {
                     Icon(
                         imageVector = Icons.Filled.Lock,
@@ -224,6 +246,54 @@ private fun DownloadRowItem(
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary,
                     )
+                }
+            }
+            // F4.3: the download chain's live state - progress while running
+            // or queued, Retry and Cancel when it failed.
+            row.work?.let { work ->
+                val workKey = "${row.book.source.name}.${row.book.id}"
+                if (work.failed) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("${DownloadsTags.WORK_STATE}.$workKey"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.downloads_failed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("${DownloadsTags.RETRY}.${row.book.id}"),
+                        ) { Text(stringResource(R.string.downloads_retry)) }
+                        TextButton(
+                            onClick = onCancel,
+                            modifier = Modifier.testTag("${DownloadsTags.CANCEL}.${row.book.id}"),
+                        ) { Text(stringResource(R.string.downloads_cancel)) }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .testTag("${DownloadsTags.WORK_STATE}.$workKey"),
+                    ) {
+                        Text(
+                            text = if (work.progressPercent == null) {
+                                stringResource(R.string.downloads_queued)
+                            } else {
+                                stringResource(R.string.downloads_downloading, work.progressPercent)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        LinearProgressIndicator(
+                            progress = { (work.progressPercent ?: 0) / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
@@ -235,6 +305,18 @@ private fun DownloadRowItem(
                     ),
                     tint = if (row.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (row.work != null) {
+                // Cancel for in-flight work; the failed row carries its own
+                // Cancel next to Retry above.
+                if (!row.work.failed) {
+                    IconButton(onClick = onCancel, modifier = Modifier.testTag("${DownloadsTags.CANCEL}.${row.book.id}")) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.downloads_cancel),
+                        )
+                    }
+                }
             }
             IconButton(onClick = onDelete, modifier = Modifier.testTag("${DownloadsTags.DELETE}.${row.book.id}")) {
                 Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.downloads_delete))

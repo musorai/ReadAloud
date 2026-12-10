@@ -8,6 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.readaloud.app.data.local.prefs.AndroidSecretCipher
+import org.readaloud.app.data.local.prefs.SecretKey
 import org.readaloud.app.data.local.prefs.JvmSecretCipher
 import org.readaloud.app.data.local.prefs.SecureSecretStore
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
@@ -99,7 +100,7 @@ class YandexAuthManagerTest {
     @Test
     fun `signout clears the yandex token and leaves the abs slot untouched`() = runBlocking {
         val store = SecureSecretStore(InMemoryPreferencesDataStore(), JvmSecretCipher())
-        store.saveSecret(SecureSecretStore.SecretKeys.ABS_PASSWORD, "abs-pass")
+        store.save(SecretKey.PASSWORD, "abs-pass")
         val m = YandexAuthManager(store)
         val state = m.buildAuthorizeUrl().substringAfter("state=")
         m.handleRedirect("https://books.yandex.ru/oauth#access_token=y0_T&state=$state")
@@ -108,7 +109,7 @@ class YandexAuthManagerTest {
         assertEquals(YandexAuthManager.State.SignedOut, m.state.value)
         assertNull(m.credentialHeader())
         // R4: the ABS secret survives the Yandex sign-out.
-        assertEquals("abs-pass", store.readSecret(SecureSecretStore.SecretKeys.ABS_PASSWORD))
+        assertEquals("abs-pass", (store.read(SecretKey.PASSWORD) as org.readaloud.app.data.local.prefs.SecretRead.Value).text)
     }
 
     @Test

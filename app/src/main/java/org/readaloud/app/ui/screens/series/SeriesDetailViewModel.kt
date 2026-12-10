@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +20,7 @@ import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SeriesRepository
+import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 /** One row of the series page: a membership with its own state, never merged. */
@@ -39,6 +39,10 @@ data class SeriesDetailUiState(
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
+    /** F5 review fix 4: the listing fetch failed - an error, never an empty series. */
+    val loadFailed: Boolean = false,
+    /** Review round 4, item 8: the listing omitted unvalidated candidates. */
+    val incomplete: Boolean = false,
 )
 
 /**
@@ -54,19 +58,30 @@ class SeriesDetailViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val playbackRepository: PlaybackRepository,
     private val seriesRepository: SeriesRepository,
+    private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
-    val source: BookSource = runCatching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
+    // F7.10 (M38): Navigation decoded the route arguments once; no second
+    // decode (it corrupted "+" to space and threw on a trailing "%").
+    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.ABS_SERVER)
-    val seriesId: String = decode(savedStateHandle["seriesId"])
-    val seriesName: String = decode(savedStateHandle["seriesName"])
+    val seriesId: String = savedStateHandle.get<String>("seriesId").orEmpty()
+    val seriesName: String = savedStateHandle.get<String>("seriesName").orEmpty()
 
     private val _uiState = MutableStateFlow(SeriesDetailUiState())
     val uiState: StateFlow<SeriesDetailUiState> = _uiState.asStateFlow()
 
-    private val booksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<Book>>(emptyList())
+    /**
+     * F8.8 (M48): the listing is NULL until the primary (own) fetch lands -
+     * "not loaded yet" stays distinct from "an empty series". The own listing
+     * shows as soon as it is there; the partner merges in when it resolves.
+     */
+    private val booksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<Book>?>(null)
+
+    /** One load job; Retry supersedes it (F8.8: the error state recovers). */
+    private var loadJob: kotlinx.coroutines.Job? = null
 
     init {
         // K3: akniga series pages are gated separately (this VM serves the
@@ -76,34 +91,7 @@ class SeriesDetailViewModel @Inject constructor(
         if (!entitySearchRepository.supports(source) && !aknigaSeriesGate) {
             _uiState.update { it.copy(loading = false, unsupported = true) }
         } else {
-            viewModelScope.launch {
-                val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
-                var fetched = entitySearchRepository.booksFor(target)
-                // K3 (provider design 4): a verified cross-provider partner
-                // merges into the listing - provider-grouped or label-ordered
-                // per SeriesMerge, with workKey-verified dedupe. Resolution
-                // failures leave the followed source's listing intact.
-                val follow = followRepository.observeFollows().first().firstOrNull {
-                    it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
-                        it.source == source && it.externalId == seriesId
-                }
-                if (follow != null) {
-                    val partner = runCatching {
-                        seriesCrossResolver.resolvePartner(follow)
-                    }.getOrNull()
-                    if (partner != null) {
-                        val partnerBooks = runCatching {
-                            entitySearchRepository.booksFor(
-                                EntityRefTarget(
-                                    EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
-                                ),
-                            )
-                        }.getOrNull().orEmpty()
-                        fetched = org.readaloud.app.domain.model.SeriesMerge.merge(fetched, partnerBooks)
-                    }
-                }
-                booksFlow.value = fetched
-            }
+            loadJob = viewModelScope.launch { load() }
         }
         viewModelScope.launch {
             combine(
@@ -115,6 +103,11 @@ class SeriesDetailViewModel @Inject constructor(
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),
             ) { books, continueItems, workStates, follows ->
+                if (books == null) {
+                    // F8.8 (M48): nothing fetched yet - keep the loading
+                    // state, never read as an empty series.
+                    return@combine
+                }
                 val byKey = continueItems.associateBy { "${it.book.source.name}:${it.book.id}" }
                 val workKeys = workStates.filter { it.readElsewhere }.map { it.workKey }.toSet()
                 _uiState.update { state ->
@@ -144,6 +137,67 @@ class SeriesDetailViewModel @Inject constructor(
                 // The transform applies the state; collect must actually start it.
                 .collect { }
         }
+    }
+
+    /** F8.8 (M48): the error state recovers - Retry reruns the whole load. */
+    fun retry() {
+        _uiState.update { it.copy(loading = true, loadFailed = false) }
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { load() }
+    }
+
+    /**
+     * One load pass: the OWN listing lands first (the page is usable before
+     * any partner work - F8.8/M48), then a verified partner merges into it.
+     * A failed own listing is a named error (F5 review fix 4); a failed
+     * partner resolution leaves the own listing intact.
+     */
+    private suspend fun load() {
+        val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
+        val primary = catching { entitySearchRepository.booksFor(target) }
+        val ownPage = primary.getOrNull() ?: run {
+            _uiState.update { it.copy(loading = false, loadFailed = true) }
+            return
+        }
+        // The followed source's listing shows NOW, before the partner resolves;
+        // the OWN page's incompleteness is the listing's until the partner says
+        // otherwise (F6 review round 6, item 2).
+        var incomplete = ownPage.incomplete
+        _uiState.update { it.copy(incomplete = incomplete) }
+        booksFlow.value = ownPage.books
+
+        val follow = followRepository.observeFollows().first().firstOrNull {
+            it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
+                it.source == source && it.externalId == seriesId
+        } ?: return
+        // K3 (provider design 4): a verified cross-provider partner merges
+        // into the listing - provider-grouped or label-ordered per
+        // SeriesMerge, with workKey-verified dedupe. F8.5: a persisted
+        // partner is used only while its source is enabled.
+        val partner = catching {
+            seriesCrossResolver.resolvePartner(follow)
+        }.getOrNull()
+            ?.takeIf { partner ->
+                // F8.5: a persisted partner is used only while its source is
+                // enabled (design 3).
+                org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                    partner.source,
+                    settingsRepository.settings.first(),
+                )
+            }
+        if (partner == null) return
+        val partnerPage = catching {
+            entitySearchRepository.booksFor(
+                EntityRefTarget(
+                    EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
+                ),
+            )
+        }.getOrNull() ?: return
+        // The partner page's incompleteness is the merged listing's too
+        // (F6 review round 5, minor 2 + review round 6, item 2).
+        if (partnerPage.incomplete) incomplete = true
+        _uiState.update { it.copy(incomplete = incomplete) }
+        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)
     }
 
     fun toggleFollow() {
@@ -179,7 +233,4 @@ class SeriesDetailViewModel @Inject constructor(
 
     private fun workKeyFor(book: Book): String =
         book.workKey ?: "rec:${book.source.name}:${book.id}"
-
-    private fun decode(value: String?): String =
-        runCatching { URLDecoder.decode(value.orEmpty(), "UTF-8") }.getOrDefault(value.orEmpty())
 }

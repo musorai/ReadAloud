@@ -62,14 +62,20 @@ class ContinueSeriesE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // F8.5 review round: the reset runs BEFORE the activity launches (order
+    // 1 vs 2), so the fresh HomeViewModel fetches THIS test's state instead
+    // of the previous test's (a same-identity seed would otherwise be
+    // deduped by the follows StateFlow and planned from a stale cache).
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var server: MockWebServer
 
     @Before
     fun setup() {
-        FakeHolder.reset()
         server = MockWebServer()
         server.start()
     }
@@ -89,28 +95,26 @@ class ContinueSeriesE2ETest {
         val tokenHolder = AbsTokenHolder()
         val hostHolder = AbsHostHolder()
         val secretStore = SecureSecretStore(dataStore, AndroidSecretCipher())
-        val json = Json { ignoreUnknownKeys = true }
+        val json = org.readaloud.app.di.NetworkModule.provideJson()
         val api = Retrofit.Builder()
             .baseUrl(server.url("/"))
             .client(OkHttpClient.Builder().build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(AbsApi::class.java)
-        val client = AbsClient(api, json, dataStore, tokenHolder, secretStore)
+        val client = AbsClient(api, json, dataStore, tokenHolder, hostHolder, secretStore)
+        val bootstrap = org.readaloud.app.data.remote.abs.AbsSessionBootstrap(
+            tokenHolder, hostHolder, secretStore, dataStore,
+        )
         val manager = AbsConnectionManager(
-            client, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
+            client, bootstrap, FakeHolder.settingsRepository, tokenHolder, hostHolder, secretStore, dataStore,
         )
         FakeHolder.entitySearchRepository.delegate =
             EntitySearchRepositoryImpl(
                 client, manager, FakeHolder.settingsRepository,
                 // The Knigavuhe branch never fires in these ABS tests; the
                 // handler exists only to satisfy the dispatch constructor.
-                org.readaloud.app.data.repository.KnigavuheEntityHandler(
-                    org.readaloud.app.data.remote.knigavuhe.KnigavuheScraper(
-                        org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient(),
-                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
-                    ),
-                ),
+                org.readaloud.app.testing.KnigavuheTestStack.handler(),
                 // The akniga series scraper: never invoked in these ABS tests
                 // (the dispatch is explicit), constructed to satisfy the
                 // per-source dispatch constructor.
@@ -118,6 +122,7 @@ class ContinueSeriesE2ETest {
                     org.readaloud.app.data.remote.akniga.AknigaHttpClient(
                         org.readaloud.app.data.remote.akniga.AknigaCrypto(),
                         kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
+                        okhttp3.OkHttpClient(),
                     ),
                     kotlinx.serialization.json.Json { ignoreUnknownKeys = true },
                 ),
@@ -127,7 +132,9 @@ class ContinueSeriesE2ETest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
-                val body = if (path.contains("filter=series.s1")) {
+                // F3.5: the filter value is base64- then URL-encoded inside
+                // AbsClient.items ("s1" -> "czE=" -> "czE%3D").
+                val body = if (path.contains("filter=series.czE%3D")) {
                     """
                     {"results":[
                       {"id":"li1","media":{"metadata":{"title":"Volume One","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"1"}]}}},

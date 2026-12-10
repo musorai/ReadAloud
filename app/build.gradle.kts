@@ -1,4 +1,6 @@
 import java.io.File
+import java.io.FileInputStream
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,11 +12,54 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-// Release builds are signed with the standard debug keystore when present, so
-// `assembleRelease` produces an installable APK for sideloading. Replace with a
-// real release keystore before any production distribution; the guard keeps
-// builds working on machines without ~/.android/debug.keystore.
-val debugKeystore = File(System.getProperty("user.home"), ".android/debug.keystore")
+// F9.2 (D4/S6/B9/A23): release builds are signed with a PINNED release key -
+// the former debug key copied to its own keystore with new passwords, its
+// certificate kept so existing installs update in place (no reinstall).
+//
+// The key is configured through local.properties (never committed) with
+//   release.storeFile / release.storePassword / release.keyAlias /
+//   release.keyPassword
+// falling back to the environment
+//   RELEASE_STORE_FILE / RELEASE_STORE_PASSWORD / RELEASE_KEY_ALIAS /
+//   RELEASE_KEY_PASSWORD.
+// The debug keystore under ~/.android is NEVER read for release signing:
+// Android Studio silently regenerates a missing debug keystore, which would
+// silently ship a different certificate (A23) - hence the pin.
+//
+// Nothing is read or checked at configuration time: a machine without the
+// key still configures (debug builds, unit tests, lint). The failure lives
+// on the release packaging tasks, so `assembleRelease` without a configured
+// key fails with a message naming the missing properties.
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        FileInputStream(file).use { stream -> load(stream) }
+    }
+}
+
+fun releaseSigningValue(localKey: String, envKey: String): String? =
+    localProperties.getProperty(localKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile: String? = releaseSigningValue("release.storeFile", "RELEASE_STORE_FILE")
+val releaseStorePassword: String? = releaseSigningValue("release.storePassword", "RELEASE_STORE_PASSWORD")
+val releaseKeyAlias: String? = releaseSigningValue("release.keyAlias", "RELEASE_KEY_ALIAS")
+val releaseKeyPassword: String? = releaseSigningValue("release.keyPassword", "RELEASE_KEY_PASSWORD")
+
+val releaseKeyConfigured: Boolean = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+
+val missingReleaseProperties: List<String> = listOf(
+    "release.storeFile (RELEASE_STORE_FILE)" to releaseStoreFile,
+    "release.storePassword (RELEASE_STORE_PASSWORD)" to releaseStorePassword,
+    "release.keyAlias (RELEASE_KEY_ALIAS)" to releaseKeyAlias,
+    "release.keyPassword (RELEASE_KEY_PASSWORD)" to releaseKeyPassword,
+).filter { it.second.isNullOrBlank() }.map { it.first }
 
 android {
     namespace = "org.readaloud.app"
@@ -23,12 +68,14 @@ android {
     compileSdkMinor = 2
 
     signingConfigs {
-        if (debugKeystore.exists()) {
-            create("debugSigned") {
-                storeFile = debugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+        if (releaseKeyConfigured) {
+            create("release") {
+                // The values exist (releaseKeyConfigured); non-null asserts are
+                // safe and keep the config free of placeholder strings.
+                storeFile = File(releaseStoreFile!!)
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
             }
         }
     }
@@ -37,13 +84,17 @@ android {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.4.0"
+        versionCode = 25
+        versionName = "0.5.0"
 
         testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Launcher label (AndroidManifest.xml: android:label="${appLabel}").
+        // The debug build type overrides it with @string/app_name_debug.
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     buildTypes {
@@ -54,12 +105,22 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (debugKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("debugSigned")
+            if (releaseKeyConfigured) {
+                signingConfig = signingConfigs.getByName("release")
             }
+            // Without a key NO signing config exists: the failure for that
+            // case lives on the packaging tasks (see below the android
+            // block) - lazily at execution.
         }
         debug {
             isMinifyEnabled = false
+            // Review remediation plan F0.3 (T5): a debug install must never
+            // share its data directory, launcher entry or WorkManager database
+            // with the release app. The namespace (R class, class names) is
+            // unchanged; only the application id becomes
+            // org.readaloud.app.debug and the launcher label differs.
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "@string/app_name_debug"
         }
     }
 
@@ -70,6 +131,9 @@ android {
 
     buildFeatures {
         compose = true
+        // F6.5 (S1): release logging is gated on BuildConfig.DEBUG, which
+        // needs the BuildConfig class generated.
+        buildConfig = true
     }
 
     packaging {
@@ -81,6 +145,37 @@ android {
     sourceSets {
         getByName("androidTest") {
             assets.srcDir("$projectDir/schemas")
+            // The instrumented repository/worker tests serve the recorded live
+            // fixtures from the unit-test fixtures directory (instrumentation
+            // context assets).
+            assets.srcDir("$projectDir/src/test/fixtures")
+        }
+    }
+
+    lint {
+        // Review remediation plan F0.2: lint is a gate. New findings are fixed,
+        // never baselined (there is no lint-baseline.xml).
+        abortOnError = true
+    }
+
+}
+
+// F9.2 (S6/B9): without a configured key NO signing config exists, and AGP
+// would silently produce an UNSIGNED apk. The release packaging tasks fail
+// lazily at EXECUTION with the missing property names - this is not part of
+// configuration, so machines without the key still configure and build
+// debug variants, unit tests, lint and assembleDebugAndroidTest.
+if (!releaseKeyConfigured) {
+    val message = "Release signing is not configured - set these in local.properties " +
+        "or as environment variables: " + missingReleaseProperties.joinToString(", ") +
+        ". See README, 'Release signing'."
+    tasks.matching { task ->
+        task.name.startsWith("packageRelease") ||
+            task.name == "assembleRelease" ||
+            task.name.startsWith("bundleRelease")
+    }.configureEach {
+        doFirst {
+            throw GradleException(message)
         }
     }
 }
@@ -165,6 +260,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)

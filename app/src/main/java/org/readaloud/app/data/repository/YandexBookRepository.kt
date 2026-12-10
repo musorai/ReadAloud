@@ -25,7 +25,9 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.SearchQuery
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.data.local.BookCache
 
 /**
  * Yandex Books (Яндекс Книги, ex-Bookmate) provider - Yandex provider design
@@ -65,6 +67,7 @@ class YandexBookRepository @Inject constructor(
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     private val searchCacheDao: SearchCacheDao,
+    private val bookCache: BookCache,
     private val json: Json,
 ) : BookRepository {
 
@@ -76,8 +79,9 @@ class YandexBookRepository @Inject constructor(
         bookDao: BookDao,
         chapterDao: ChapterDao,
         searchCacheDao: SearchCacheDao,
+        bookCache: BookCache,
         json: Json,
-    ) : this(httpClient, graphQlClient, authManager, bookDao, chapterDao, searchCacheDao, json) {
+    ) : this(httpClient, graphQlClient, authManager, bookDao, chapterDao, searchCacheDao, bookCache, json) {
         this.apiBase = apiBase
     }
 
@@ -102,43 +106,42 @@ class YandexBookRepository @Inject constructor(
         true
     }.getOrDefault(false)
 
-    override suspend fun search(query: SearchQuery): List<Book> {
+    override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.YANDEX_BOOKS) {
             "YandexBookRepository cannot search ${query.source}"
         }
-        // Single-page source (plan R8): page 0 truncates to pageSize-1 so the
-        // federation never advertises a fabricated page; other pages are empty.
-        if (query.page > 0) return emptyList()
+        // Single-page source (plan R8/Y0.5): every observed response carries
+        // `cursor: ""` and a synthetic cursor is an INTERNAL_ERROR. The page
+        // reports fullPage = FALSE - the federation never offers a second
+        // page, and no result is truncated away to fake that signal.
+        if (query.page > 0) return SourcePage(books = emptyList())
         val cacheKey = cacheKey(query)
         searchCacheDao.getAny(cacheKey)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                return deserialize(cached.resultsJson)
+                val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
+                return SourcePage(books = envelope.books, fromCache = true)
             }
         }
-        val books = fetchAndMap(query)
-        searchCacheDao.upsert(
-            SearchCacheEntity(
-                key = cacheKey,
-                source = BookSource.YANDEX_BOOKS.name,
-                query = query.query,
-                resultsJson = json.encodeToString(ListSerializer(Book.serializer()), books),
-                cachedAt = System.currentTimeMillis(),
-            ),
-        )
-        return books
-    }
-
-    private suspend fun fetchAndMap(query: SearchQuery): List<Book> {
         val result = try {
             graphQlClient.search(query.query)
         } catch (e: YandexHttpClient.YandexException) {
             throw YandexBooksUnavailableException("Yandex Books search failed: ${e.message}")
         }
-        val audiobooks = result.page.filter { it.typeName == "AudioBook" && it.book?.uuid != null }
-        // Truncation (plan R8): one short of pageSize keeps the federation's
-        // fullPage false, so no second page is ever offered or fabricated.
-        val limit = (query.pageSize - 1).coerceAtLeast(0)
-        return audiobooks.take(limit).map { it.toBook() }
+        val books = result.page
+            .filter { it.typeName == "AudioBook" && it.book?.uuid != null }
+            .map { it.toBook() }
+        searchCacheDao.upsert(
+            SearchCacheEntity(
+                key = cacheKey,
+                source = BookSource.YANDEX_BOOKS.name,
+                query = query.query,
+                resultsJson = org.readaloud.app.data.local.CachedPageEnvelope.encode(
+                    json, books, fullPage = false, nextCursor = null,
+                ),
+                cachedAt = System.currentTimeMillis(),
+            ),
+        )
+        return SourcePage(books = books)
     }
 
     override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails {
@@ -150,11 +153,10 @@ class YandexBookRepository @Inject constructor(
         val chapters = playlist.tracks.mapIndexedNotNull { index, track ->
             track.toChapter(bookId, index + 1)
         }
-        bookDao.upsert(book.toEntity().copy(cachedAt = System.currentTimeMillis()))
-        if (chapters.isNotEmpty()) {
-            chapterDao.upsertAll(chapters.map { it.toEntity() })
-        }
-        return BookDetails(book = book, chapters = chapters)
+        // Cache and return the persisted rows (F1.3 semantics): user-owned
+        // fields and download state survive the re-cache. The locked boundary
+        // rows persist too - the paywall UI renders them offline as well.
+        return bookCache.cache(book, chapters)
     }
 
     private suspend fun fetchMetadata(bookId: String): YandexAudiobook {
@@ -191,16 +193,20 @@ class YandexBookRepository @Inject constructor(
      * contributes nothing to the new-releases lane rather than a fabricated
      * list. The shelf collapses gracefully (existing empty-page behaviour).
      */
-    override suspend fun getNewReleases(source: BookSource, page: Int): List<Book> {
+    override suspend fun getNewReleases(
+        source: BookSource,
+        page: Int,
+        languageOverride: List<String>?,
+    ): SourcePage {
         require(source == BookSource.YANDEX_BOOKS) { "YandexBookRepository cannot list $source releases" }
-        return emptyList()
+        return SourcePage(books = emptyList())
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
         bookDao.observeBookmarks().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {
-        bookDao.upsert(book.toEntity())
+        bookDao.insertOrIgnore(book.toEntity())
         bookDao.setBookmarked(book.id, book.source.name, bookmarked)
     }
 
@@ -209,7 +215,7 @@ class YandexBookRepository @Inject constructor(
 
     override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
         val book = bookDao.getById(bookId, source.name)?.toDomain() ?: return null
-        val chapters = chapterDao.getChapters(bookId, source.name).map { it.toDomain() }
+        val chapters = chapterDao.getVisibleChapters(bookId, source.name).map { it.toDomain() }
         return BookDetails(book = book, chapters = chapters)
     }
 
@@ -351,9 +357,6 @@ class YandexBookRepository @Inject constructor(
     /** Annotation cleanup (plan Y1.6): normalise `\r\n` runs and trim. */
     private fun cleanText(text: String?): String? =
         text?.replace("\r\n", "\n")?.trim()?.takeIf { it.isNotBlank() }
-
-    private fun deserialize(resultsJson: String): List<Book> =
-        json.decodeFromString(ListSerializer(Book.serializer()), resultsJson)
 
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"

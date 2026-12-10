@@ -90,9 +90,12 @@ data class Book(
 )
 
 /**
- * [startOffsetMs] is non-zero for sources that pack multiple chapters into one audio
- * file (akniga delivers one MP3 per book with time-offset chapters). Players must seek
- * or clip to this offset when starting the chapter.
+ * [startOffsetMs] is the chapter's BOOK-ABSOLUTE start within the book
+ * (0 for one-file-per-chapter sources; non-zero when chapters share one audio
+ * file — ABS tracks, akniga's offset chapters). Players seek/clip to this
+ * offset when starting the chapter. A 0 offset on a NON-FIRST chapter means
+ * UNKNOWN (no known durations before it — ABS mapper/reporter convention,
+ * F3.7); a duration past it is unknown too.
  */
 data class Chapter(
     val id: String,
@@ -117,11 +120,27 @@ data class Chapter(
      * Null when [durationMs] is already the full duration.
      */
     val fullDurationMs: Long? = null,
+    /**
+     * Local file of a downloaded chapter (review remediation plan F2.1):
+     * network mappers leave it null; the download worker writes it to the
+     * chapter row and `getBookDetails` returns it back through the BookCache
+     * read-back (F1.3). The player prefers it over [audioUrl] when the file
+     * exists.
+     */
+    val localPath: String? = null,
 )
 
 data class BookDetails(
     val book: Book,
     val chapters: List<Chapter>,
+    /**
+     * True when the details came from the local cache rather than the source
+     * (review remediation plan F2.2: the router's offline / failure fallback).
+     * Detail and player surfaces may hint at it; playback treats a cached
+     * chapter list like a fresh one because downloaded chapters carry their
+     * [Chapter.localPath].
+     */
+    val fromCache: Boolean = false,
 )
 
 /**
@@ -164,4 +183,11 @@ data class SearchQuery(
      * sources post-filter locally where their metadata is reliable.
      */
     val languageOverride: List<String>? = null,
+    /**
+     * Wall-clock deadline for candidate validation (review remediation M13):
+     * the federation sets ONE deadline across every genre a query selects, so
+     * Knigavuhe's shared budget cannot multiply per genre. Null (the default)
+     * = the source applies its own per-call budget. Other sources ignore it.
+     */
+    val deadlineAt: Long? = null,
 )

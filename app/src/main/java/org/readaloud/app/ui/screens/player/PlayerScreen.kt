@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -70,6 +72,7 @@ object PlayerTags {
     const val CHAPTERS_BUTTON = "player.chaptersButton"
     const val CHAPTER_OPTION = "player.chapterOption"
     const val ERROR = "player.error"
+    const val RETRY = "player.retry"
     const val CHAPTER_LABEL = "player.chapterLabel"
     const val BOOK_TITLE = "player.bookTitle"
 }
@@ -136,22 +139,36 @@ fun PlayerScreen(
         }
 
         state.errorKind?.let { kind ->
-            Text(
-                text = stringResource(
-                    when (kind) {
-                        PlayerErrorKind.SERVER -> R.string.detail_error_generic
-                        PlayerErrorKind.NETWORK -> R.string.search_error_network
-                        PlayerErrorKind.GENERIC -> R.string.search_error_generic
-                    }
-                ),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
+            // F2.3 banner with Retry: the service classified the error and
+            // kept the position, so resume is always offered.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag(PlayerTags.ERROR)
                     .padding(bottom = 8.dp),
-                textAlign = TextAlign.Center,
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(
+                        when (kind) {
+                            PlayerErrorKind.NETWORK -> R.string.player_error_connection_lost
+                            PlayerErrorKind.SERVER -> R.string.player_error_playback
+                            PlayerErrorKind.GENERIC -> R.string.player_error_playback
+                        }
+                    ),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(PlayerTags.ERROR),
+                    textAlign = TextAlign.Center,
+                )
+                TextButton(
+                    onClick = viewModel::onRetryClick,
+                    modifier = Modifier.testTag(PlayerTags.RETRY),
+                ) {
+                    Text(stringResource(R.string.player_retry))
+                }
+            }
         }
 
         // Artwork
@@ -197,14 +214,21 @@ fun PlayerScreen(
             )
         }
 
-        // Seek bar
+        // Seek bar (F2.7, H1): the drag keeps a LOCAL value - the poll would
+        // otherwise fight the user's finger - and seeks to it once, in
+        // onValueChangeFinished.
         val duration = state.durationMs
         val position = state.currentPositionMs
         val durationF = duration.toFloat()
+        var dragPosition by remember { mutableStateOf<Float?>(null) }
+        val shownPosition = dragPosition ?: position.toFloat().coerceIn(0f, if (duration > 0) durationF else 0f)
         Slider(
-            value = if (duration > 0) position.toFloat().coerceIn(0f, durationF) else 0f,
-            onValueChange = { },
-            onValueChangeFinished = { viewModel.onSeek(position) },
+            value = if (duration > 0) shownPosition else 0f,
+            onValueChange = { dragPosition = it },
+            onValueChangeFinished = {
+                dragPosition?.let { viewModel.onSeek(it.toLong()) }
+                dragPosition = null
+            },
             valueRange = 0f..(if (duration > 0) durationF else 1f),
             enabled = duration > 0,
             modifier = Modifier
@@ -216,9 +240,9 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(formatMillis(position), style = MaterialTheme.typography.bodySmall)
+            Text(formatMillis(shownPosition.toLong()), style = MaterialTheme.typography.bodySmall)
             Text(
-                text = if (duration > 0) "-${formatMillis(duration - position)}" else "--:--",
+                text = if (duration > 0) "-${formatMillis(duration - shownPosition.toLong())}" else "--:--",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -335,6 +359,14 @@ fun PlayerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            // F2.7 (H2): rows are clickable, select the
+                            // chapter, then close the sheet. useUnmergedTree
+                            // tests: the tag sits on the clickable Row, not
+                            // the merged-away inner Text.
+                            .clickable {
+                                viewModel.onChapterSelected(chapter.index)
+                                showChapterSheet = false
+                            }
                             .testTag("${PlayerTags.CHAPTER_OPTION}.${chapter.index}")
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,

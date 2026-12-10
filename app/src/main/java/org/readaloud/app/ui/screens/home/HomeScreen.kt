@@ -262,7 +262,12 @@ private fun ShelfLane(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(shelf.items, key = { "${it.book.source.name}:${it.book.id}" }) { item ->
+                // H20: series-lane rows key by seriesId + book identity - the
+                // same book surfaced by two series never collides on a key.
+                // Lanes without a seriesId keep the book key alone.
+                items(shelf.items, key = {
+                    "${it.seriesId.orEmpty()}:${it.book.source.name}:${it.book.id}"
+                }) { item ->
                     // Tag includes the shelf type (and the saved-search id): the
                     // same book can appear in more than one lane.
                     val cardTag =

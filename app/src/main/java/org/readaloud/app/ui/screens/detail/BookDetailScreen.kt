@@ -24,9 +24,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -51,6 +53,10 @@ object BookDetailTags {
     const val BOOKMARK = "detail.bookmark"
     const val DOWNLOAD_ALL = "detail.downloadAll"
     const val DOWNLOAD_CHAPTER = "detail.downloadChapter"
+    const val DOWNLOAD_PROGRESS = "detail.downloadProgress"
+    const val DOWNLOAD_FAILED = "detail.downloadFailed"
+    const val DOWNLOAD_RETRY = "detail.downloadRetry"
+    const val DOWNLOAD_CANCEL = "detail.downloadCancel"
     const val CHAPTER_ROW = "detail.chapterRow"
     const val TITLE = "detail.title"
     const val RETRY = "detail.retry"
@@ -114,7 +120,10 @@ fun BookDetailScreen(
                 state.fallbackUrl?.let { url ->
                     OutlinedButton(
                         onClick = {
-                            runCatching {
+                            // F7.1/0.2: the last raw runCatching converted -
+                            // a failed browser open degrades, cancellation is
+                            // not possible in a click handler anyway.
+                            org.readaloud.app.util.catching {
                                 context.startActivity(
                                     android.content.Intent(
                                         android.content.Intent.ACTION_VIEW,
@@ -297,6 +306,57 @@ fun BookDetailScreen(
                                         .testTag(BookDetailTags.COPY_SERVER),
                                 ) {
                                     Text(stringResource(R.string.detail_copy_server))
+                                }
+                            }
+                        }
+
+                        // F4.3: the download chain's live state - progress while
+                        // running or queued, Retry and Cancel when it failed.
+                        state.downloadWork?.let { work ->
+                            if (work.failed) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .testTag(BookDetailTags.DOWNLOAD_FAILED),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.downloads_failed),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                    TextButton(
+                                        onClick = viewModel::onRetryDownload,
+                                        modifier = Modifier.testTag(BookDetailTags.DOWNLOAD_RETRY),
+                                    ) { Text(stringResource(R.string.downloads_retry)) }
+                                    TextButton(
+                                        onClick = viewModel::onCancelDownload,
+                                        modifier = Modifier.testTag(BookDetailTags.DOWNLOAD_CANCEL),
+                                    ) { Text(stringResource(R.string.downloads_cancel)) }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp)
+                                        .testTag(BookDetailTags.DOWNLOAD_PROGRESS),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    LinearProgressIndicator(
+                                        progress = { (work.progressPercent ?: 0) / 100f },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = if (work.progressPercent == null) {
+                                            stringResource(R.string.downloads_queued)
+                                        } else {
+                                            stringResource(R.string.downloads_downloading, work.progressPercent)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                 }
                             }
                         }

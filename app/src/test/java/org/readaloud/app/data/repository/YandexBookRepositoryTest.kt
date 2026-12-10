@@ -17,12 +17,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import org.readaloud.app.data.local.db.dao.BookDao
-import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
-import org.readaloud.app.data.local.db.entity.BookEntity
-import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
+import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.testing.FakeBookCache
+import org.readaloud.app.testing.FakeBookDao
+import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.data.remote.yandex.YandexGraphQlClient
 import org.readaloud.app.data.remote.yandex.YandexHttpClient
 import org.readaloud.app.domain.model.BookSource
@@ -57,50 +57,13 @@ class YandexBookRepositoryTest {
     private val fakeChapters = FakeChapterDao()
     private val fakeCache = FakeSearchCacheDao()
 
-    private class FakeBookDao : BookDao {
-        val books = mutableMapOf<String, BookEntity>()
-        override suspend fun upsert(book: BookEntity) {
-            books["${book.source}:${book.id}"] = book
-        }
-        override suspend fun getById(bookId: String, source: String): BookEntity? =
-            books["$source:$bookId"]
-        override fun observeBookmarks(): Flow<List<BookEntity>> = flowOf(emptyList())
-        override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
-        override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
-        override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
-        override suspend fun delete(bookId: String, source: String) {}
-        override fun observeBookmarkCount(): Flow<Int> = flowOf(0)
-    }
-
-    private class FakeChapterDao : ChapterDao {
-        val chapters = mutableListOf<ChapterEntity>()
-        override suspend fun upsertAll(chapters: List<ChapterEntity>) {
-            this.chapters.removeAll { c -> chapters.any { it.id == c.id && it.bookSource == c.bookSource } }
-            this.chapters.addAll(chapters)
-        }
-        override fun observeChapters(bookId: String, source: String): Flow<List<ChapterEntity>> =
-            flowOf(chapters.filter { it.bookId == bookId && it.bookSource == source })
-        override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> =
-            chapters.filter { it.bookId == bookId && it.bookSource == source }
-        override suspend fun getChapter(chapterId: String): ChapterEntity? =
-            chapters.firstOrNull { it.id == chapterId }
-        override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
-        override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {}
-        override suspend fun countDownloaded(bookId: String, source: String): Int = 0
-        override suspend fun deleteForBook(bookId: String, source: String) {}
-        override fun observeAllDownloaded(): Flow<List<ChapterEntity>> = flowOf(emptyList())
-        override fun observeAllChapters(): Flow<List<ChapterEntity>> = flowOf(chapters)
-        override fun observeBooksWithDownloads(): Flow<List<BookEntity>> = flowOf(emptyList())
-    }
-
+    /** The search-cache fake: the shared set has none (search caching is per-source). */
     private class FakeSearchCacheDao : SearchCacheDao {
         val cache = mutableMapOf<String, SearchCacheEntity>()
         override suspend fun getFresh(key: String, minCachedAt: Long): SearchCacheEntity? =
             cache[key]?.takeIf { it.cachedAt >= minCachedAt }
         override suspend fun getAny(key: String): SearchCacheEntity? = cache[key]
-        override suspend fun upsert(entry: SearchCacheEntity) {
-            cache[entry.key] = entry
-        }
+        override suspend fun upsert(entry: SearchCacheEntity) { cache[entry.key] = entry }
         override suspend fun deleteExpired(maxAge: Long) {}
         override suspend fun clear() {}
     }
@@ -120,7 +83,12 @@ class YandexBookRepositoryTest {
                 org.readaloud.app.data.local.prefs.JvmSecretCipher(),
             ),
         )
-        repository = YandexBookRepository(base, httpClient, graphqlClient, authManager, fakeBooks, fakeChapters, fakeCache, json)
+        repository = YandexBookRepository(
+            base, httpClient, graphqlClient, authManager,
+            fakeBooks, fakeChapters, fakeCache,
+            org.readaloud.app.testing.FakeBookCache(fakeBooks, fakeChapters),
+            json,
+        )
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestedPaths.add(request.path.orEmpty())
@@ -171,9 +139,10 @@ class YandexBookRepositoryTest {
 
     @Test
     fun `search maps audiobook snippets and filters other types`() = runBlocking {
-        val books = repository.search(searchQuery("Мастер и Маргарита"))
-        assertTrue(books.isNotEmpty())
-        val first = books.first()
+        val page = repository.search(searchQuery("Мастер и Маргарита"))
+        assertTrue(page.books.isNotEmpty())
+        assertFalse(page.fullPage) // single-page source: the federation never offers page 2
+        val first = page.books.first()
         assertEquals("VTVT8GzC", first.id)
         assertEquals("Мастер и Маргарита", first.title)
         assertEquals(BookSource.YANDEX_BOOKS, first.source)
@@ -186,9 +155,10 @@ class YandexBookRepositoryTest {
     }
 
     @Test
-    fun `search truncates page 0 to pageSize-1 so no second page is advertised`() = runBlocking {
-        // A full page (20+ audiobook snippets) must come back SHORT so the
-        // federation's fullPage heuristic (size >= pageSize) stays false (R8).
+    fun `a full raw page reports fullPage=false - no second page is ever advertised (R8)`() = runBlocking {
+        // SourcePage.fullPage is the honest terminal signal: the raw page may
+        // be any size; the single-page source reports fullPage=false so the
+        // federation never offers a continuation.
         val snippet = """{"__typename":"AudioBook","book":{"uuid":"%UUID%","name":"Книга %N%","authors":[{"name":"Автор"}],"cover":{"url":"https://api.bookmate.ru/x.jpeg"},"topics":[{"title":"Фантастика"}]}}"""
         val page = (1..25).joinToString(",", prefix = "[", postfix = "]") {
             snippet.replace("%UUID%", "UUID$it").replace("%N%", it.toString())
@@ -199,23 +169,26 @@ class YandexBookRepositoryTest {
                 return MockResponse().setBody("""{"data":{"search":{"cursor":"","page":$page}}}""")
             }
         }
-        val books = repository.search(SearchQuery(query = "фантастика", source = BookSource.YANDEX_BOOKS, pageSize = 20))
-        assertEquals(19, books.size)
+        val result = repository.search(SearchQuery(query = "фантастика", source = BookSource.YANDEX_BOOKS))
+        assertEquals(25, result.books.size)
+        assertFalse(result.fullPage)
+        assertNull(result.nextCursor)
     }
 
     @Test
     fun `search page above zero returns empty without any request`() = runBlocking {
-        val books = repository.search(searchQuery("anything", page = 1))
-        assertTrue(books.isEmpty())
+        val page = repository.search(searchQuery("anything", page = 1))
+        assertTrue(page.books.isEmpty())
         assertTrue(requestedPaths.isEmpty())
     }
 
     @Test
-    fun `search results cache per query`() = runBlocking {
+    fun `search results cache per query and flag the cached read`() = runBlocking {
         repository.search(searchQuery("Мастер и Маргарита"))
         val afterFirst = requestedPaths.size
-        repository.search(searchQuery("Мастер и Маргарита"))
+        val cached = repository.search(searchQuery("Мастер и Маргарита"))
         assertEquals(afterFirst, requestedPaths.size)
+        assertTrue(cached.fromCache)
     }
 
     // --- Details: the four entitlement shapes (plan R2/R3, Y1.6) ---
@@ -328,7 +301,8 @@ class YandexBookRepositoryTest {
     @Test
     fun `new releases are the honest empty page (showcase queries unresolved)`() = runBlocking {
         val releases = repository.getNewReleases(BookSource.YANDEX_BOOKS, page = 0)
-        assertTrue(releases.isEmpty())
+        assertTrue(releases.books.isEmpty())
+        assertFalse(releases.fullPage)
         assertTrue(requestedPaths.isEmpty())
     }
 }

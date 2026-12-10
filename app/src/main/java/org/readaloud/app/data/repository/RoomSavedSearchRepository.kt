@@ -48,9 +48,13 @@ class RoomSavedSearchRepository @Inject constructor(
 
     private fun SavedSearchEntity.toDomain(): SavedSearch? {
         // A corrupted/unknown query JSON is skipped rather than crashing the list;
-        // the search simply disappears until re-saved.
-        val query = runCatching { json.decodeFromString<SavedSearchQuery>(queryJson) }.getOrNull()
-            ?: return null
+        // the search simply disappears until re-saved. kotlinx.serialization
+        // throws SerializationException, an IllegalArgumentException.
+        val query = try {
+            json.decodeFromString<SavedSearchQuery>(queryJson)
+        } catch (_: IllegalArgumentException) {
+            null
+        } ?: return null
         return SavedSearch(id = id, name = name, query = query, pinnedToHome = pinnedToHome, createdAt = createdAt)
     }
 

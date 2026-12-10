@@ -1,7 +1,10 @@
 # ReadAloud - Android Audiobook App Design
 
 ## Overview
-ReadAloud is an Android app for searching and playing audiobooks from LibriVox (English) and akniga.org (Russian). Built with Kotlin and Jetpack Compose following Material 3 design principles.
+ReadAloud is an Android app for searching and playing audiobooks. Its
+catalogue federates LibriVox (English), akniga.org and Knigavuhe (Russian),
+and the Internet Archive, with an optional personal Audiobookshelf server;
+Open Library provides opt-in work enrichment. Built with Kotlin and Jetpack Compose following Material 3 design principles.
 
 ## Technical Stack
 
@@ -47,54 +50,58 @@ catalogue section describes how they compose.
 - Rate limit: max 500 records per request, respect server spacing
 
 **Data Model Mapping:**
-```kotlin
-data class LibriVoxBook(
-    val id: Int,
-    val title: String,
-    val authors: List<Author>,
-    val url_librivox: String,
-    val url_iarchive: String,
-    val sections: List<Section>, // contains listen_url
-    val coverart_thumbnail: String?,
-    val totaltime: String
-)
-```
+The API's `Audiobook`/`Book`/`Section` DTOs map onto the unified `Book` and
+`Chapter` domain models (see `LibriVoxMappers`). The language field arrives
+as an English display name ("German") and is normalized to a BCP-47 tag with
+the native name kept; the language filter runs in the app over that tag.
 
 ### akniga.org (Russian)
-**No Public API** - Custom PHP app behind DDoS-Guard
+**No public API.** A custom PHP application behind DDoS-Guard; the app speaks
+the site's own player protocol, scraped and reverse-engineered. Personal use
+only, minimal request volume (a 2 second throttle between requests), no
+redistribution. The flow is documented in `docs/akniga-token-flow.md`.
 
-**Search:** HTML scraping at `https://akniga.org/search/books/?q={query}`
-- Parse HTML results for book links and metadata
-- Pagination: `https://akniga.org/search/books/page2/?q={query}`
+**Search and listings.** HTML scraping. Search is
+`/search/books/page{N}/?q={query}`; sections and the "updated" feed use the
+same page scheme. Each page carries 12 cards; `fullPage` is judged against
+that page size before any filtering. Cards are parsed from
+`div[class*="pageBooks"]` with `h2.caption__article-main` split into author
+and title (so cross-provider matching has authors), `data-bid` as the book
+id. Subscription-only cards ("Подписка") are excluded from search, series
+and updated listings, like paid books. Series pages parse only the series
+cards; positions stay null until a recorded fixture proves the site's
+numbering is reliable.
 
-**Audio Access:** Token-gated player flow
-1. Extract `data-bid="{bookId}"` from book page HTML
-2. Get player token: `GET /ajax/player/token?bid={bookId}&ts={timestamp}`
-3. Fetch book data: `GET /ajax/b/{bookId}` (requires token + Referer header)
-4. Construct audio URLs: `https://r1.akniga.club/m/b/{bookId}/{fileIdConv}. {title}.mp3`
+**Audio access.** Session cookies plus a security key unlock the player:
+1. GET the book page: cookies, `LIVESTREET_SECURITY_KEY`, `data-bid`, JSON-LD.
+2. POST `/ajax/player/token` with `bid`, `ts` and `security_ls_key`.
+3. POST `/ajax/b/{bid}` with the token; the answer carries an encrypted `res`
+   blob, the CDN base (`srv`) and the chapter list (`items`, time offsets in
+   ONE MP3 per book).
+4. `AknigaCrypto` decrypts `res` (AES-256-CBC, OpenSSL EvpKDF key derivation,
+   three known passphrases tried in order) into the signed MP3 URL.
+5. The audio streams from the CDN (HTTP 206 with Range works).
 
-**Metadata:** JSON-LD on book pages
-```json
-{
-  "@type": "Book",
-  "name": "...",
-  "author": {"@type": "Person", "name": "..."},
-  "genre": "...",
-  "image": "..."
-}
-```
+Requests need a realistic browser User-Agent, `Referer`, `Origin` (on POSTs)
+and `Sec-Fetch-*` headers; without them the server answers "Hacking attemp!"
+or nginx 403.
 
-**Data Model Mapping:**
-```kotlin
-data class AknigaBook(
-    val bookId: String,
-    val title: String,
-    val author: String,
-    val genre: String,
-    val coverUrl: String?,
-    val items: List<AudioItem> // from ajax/b response
-)
-```
+**Session handling.** One `AknigaHttpClient` per site keeps its own
+`ScraperCookieJar` (cookies and the security key live in memory only) and its
+own throttle mutex next to a session mutex, in a fixed order (the throttle
+never calls back into the session). A non-JSON, "Hacking" or key-rotated
+answer resets the security key and retries once inside the session lock; two
+session failures raise the last error. A `bStateError` answer is a real
+refusal: the site's `sMsg` text is surfaced, nothing is retried. Any
+non-cancellation failure invalidates the session, and a failure is never
+cached as an empty result.
+
+**Fallback.** When the token flow or the decryption fails (the site rotated
+its keys), the book page offers "Open on akniga.org" - the site's own player
+works in a browser.
+
+**Metadata.** JSON-LD on book pages (`name`, `author`, `genre`, `image`),
+first-open metadata from the card's `bookUrl` when the listing omitted it.
 
 ### Knigavuhe / Книга в Ухе (Russian, opt-in since v0.2.0)
 **Site:** https://knigavuhe.org/ - no documented public API or content-reuse
@@ -137,13 +144,17 @@ and are deliberately not consumed.
 
 **Cross-provider series (with akniga):** a followed series gains a persisted
 partner identity only through the conservative matcher - normalized name
-match AND corroborating authors (token sets; anthologies need a shared
-author; missing authors never merge; same-name-different-author never
-merges). Discovered by probing the akniga name-as-slug series page (from
+match AND corroborating authors (token sets; multi-author listings need a
+shared author token; missing authors never merge; same-name-different-author
+never merges). Discovered by probing the akniga name-as-slug series page (from
 Knigavuhe) or the Knigavuhe search + page header (from akniga); disabled
 sources are never probed. Merged listings dedupe on the verified enrichment
 workKey, interleave by position label when labels exist, and otherwise group
 by provider with per-row provider labels - order is never invented.
+akniga series pages list the cycle's own cards only (the parse reads the
+series cards and ignores the sidebar, so the akniga Химеролог listing is the
+co-authored Сапфир/Альтергот cycle, not an anthology; `span.number` markers
+are not read as positions until a recorded multi-volume fixture proves it).
 
 **Known limitations:** no publication year on book pages (stays unknown);
 the Discworld series page truncates its listing in static HTML (a JS
@@ -303,8 +314,20 @@ API facts below were verified against https://api.audiobookshelf.org on
 
 - Settings grows an Audiobookshelf section: server URL, username, password,
   Connect / Disconnect, connection status. One server per install.
-- `POST /login` returns a JWT; token + URL live in DataStore. On a 401 the client
-  re-logs-in once silently; a second 401 prompts the user to re-auth.
+- `POST /login` returns a JWT. The JWT and the password live encrypted in
+  the secrets DataStore (`SecureSecretStore`, AndroidKeyStore AES-GCM); the
+  server URL, library and folder ids stay in the plain settings store. A
+  connect commits URL, token, user and secret together, only after login
+  and the library fetch succeeded, with a rollback that restores the
+  previous secrets if a step fails.
+- A 401 triggers a silent re-login from the stored password. The re-login is
+  single-flighted behind a mutex: concurrent 401s wait, and a waiter skips
+  its own re-login when the token already changed. A session generation
+  counter aborts a re-login that began before a disconnect, so a dead
+  session never comes back.
+- When silent re-login is impossible (no stored password, corrupt blob) or
+  fails again, the configured branch shows a "Sign in again" form; a failure
+  never overwrites a working session's stored credentials.
 - Uploads require a server user with upload permission. A 403 is surfaced as
   "the server user lacks upload permission", not a generic failure.
 - After a successful Connect the app fetches `GET /api/libraries`. With more
@@ -313,19 +336,20 @@ API facts below were verified against https://api.audiobookshelf.org on
   Settings). Browse and search always use the selected library.
 - Settings also carries "Upload over Wi-Fi only" (default off): copy jobs wait
   on mobile data and show "Waiting for Wi-Fi" in the queue.
-- Disconnect clears absUrl/absToken/absLibraryId/absFolderId and the remembered
-  destination. Downloaded server books stay on the device but lose the badge
+- Disconnect clears the URL, the stored token, password, library and folder
+  ids and the remembered destination, and bumps the session generation.
+  Downloaded server books stay on the device but lose the badge
   and server progress sync; `server_copies` rows are kept so re-connecting
   re-associates them.
 - Cleartext and TLS: the release config permits cleartext for user-entered
-  server hosts (see "Network Security"); debug builds also allow loopback
+  server hosts, behind the explicit "Connect without encryption?" dialog
+  (see "Network Security"); debug builds also allow loopback
   cleartext for the test substrate.
 - The server password is Keystore-encrypted at rest; silent re-login uses the
   stored password because Audiobookshelf has no refresh tokens.
-- Audiobookshelf joins the preferred-source setting and the Home new-releases
-  feed (recently-added items). AUTO resolution is unchanged (ru -> akniga,
-  otherwise -> LibriVox); the server reaches Home only when explicitly
-  preferred.
+- Discovery: the server joins the federated catalogue when it is configured
+  (a URL is set) and enabled in "Audiobook sources"; it is never part of the
+  empty-list default and its rows carry the user's own library only.
 
 ### API surface used
 
@@ -346,6 +370,65 @@ API facts below were verified against https://api.audiobookshelf.org on
   item under `<folder>/<author>/<title>`. 403 without upload permission; 500 when
   the target directory already exists, which is treated as "already on server"
   after a re-lookup.
+
+Verified against ABS 2.38.0 (local test server, 2026-12-08; fixtures in
+`app/src/test/fixtures/abs/live/`):
+
+- Filter encoding: `GET /api/libraries/:id/items?filter=<group>.<value>` needs the
+  value base64-encoded, then URL-encoded, for all four groups (`authors.<id>`,
+  `series.<id>`, `narrators.<name>`, `genres.<name>`). Raw (plain) values return
+  HTTP 200 with an empty result set, so wrong encoding fails silently. A raw
+  non-ASCII genre value crashes the server process outright (SQLite "unrecognized
+  token" from the mangled Cyrillic value; the container exits and must be
+  restarted). Base64 works for ASCII and Cyrillic values alike.
+- Tracks and chapters: `GET /api/items/:id` without `expanded=1` has NO
+  `media.tracks`, but DOES carry `media.chapters` (`id`, `title`, `start`, `end`,
+  seconds). With `?expanded=1`, `media.tracks` appears; each track has `index`,
+  `ino`, `title`, `duration`, `startOffset` (seconds), `contentUrl`
+  (`/api/items/:id/file/<ino>`, no host), `mimeType`, `metadata` (file metadata:
+  `filename`, `ext`, `path`, `relPath`, `size`, `mtimeMs`) and more. The single
+  file of an m4b book is one track carrying the whole duration, with the chapters
+  alongside.
+- Progress: `PATCH /api/me/progress/:id` with `{currentTime, duration}` (seconds)
+  returns 200 `"OK"`; `GET /api/me/progress/:id` returns the record with `id`,
+  `userId`, `libraryItemId`, `mediaItemId`, `duration`, `currentTime`, `progress`,
+  `isFinished`, `startedAt`, `finishedAt`, `hideFromContinueListening` and
+  `lastUpdate` (epoch ms).
+- Upload: `POST /api/upload` returns 200 `"OK"` for a new title/author, again for
+  the same title/author (the extra file is written into the existing item folder
+  and joins that item on the next scan; no error, no new item), and again for two
+  files with the same file name in one request (only one file lands on disk, the
+  last write wins, silently). None of the duplicate cases produced a 4xx/5xx.
+- Chapters endpoint: `POST /api/items/:id/chapters` exists. A raw JSON array body
+  is rejected with 400 `"Bad Request"`; `{"chapters": [{index, start, end, title}]}`
+  returns 200 `{"success": true, "updated": true}` and the chapters show up on the
+  item.
+- Series: `GET /api/libraries/:id/series` returns `results[]` where each entry has
+  `name` and a full `books[]` array (items carry their `seriesSequence`); a book in
+  two series appears in both. `GET /api/series/:id` exists but returns only the
+  series record (`name`, `description`, timestamps) without books.
+- metadata.json: inside an item folder, `narrators`, `genres` and the series
+  string form `"series": ["Name #seq", ...]` are picked up by the scanner (the
+  object forms of series are ignored silently).
+
+### Progress coordinates and the resume merge (F3.7)
+
+Audiobookshelf stores ONE book-absolute time; the player addresses chapters.
+The mapping lives behind the `ProgressReporter` seam:
+
+- **Reporting.** The reported time is `chapter.startOffsetMs + positionMs`;
+  the reported duration is the BOOK duration (last offset + duration), not
+  the track's. A push only happens while in the FIRST chapter - later
+  offsets are untrusted - and an unknown duration anywhere is omitted from
+  the payload, so the server's stored duration is never overwritten. The
+  server position stays "unknown", never finished, in that case. Stale
+  downloaded rows are excluded from the coordinate math.
+- **Resume merge.** When the user did not pick a chapter explicitly, the
+  server position is fetched and compared by timestamp: the server's
+  `lastUpdate` wins over the local `updatedAt`, ties prefer the server. A
+  finished server book, a zero server time and a missing server record never
+  win. A winning server position is BOOK-ABSOLUTE and maps back to a
+  (chapter, offset) pair for the player queue.
 
 ### Architecture changes
 
@@ -468,74 +551,112 @@ app/
 ├── data/
 │   ├── local/
 │   │   ├── db/ (Room database, DAOs, entities)
-│   │   └── prefs/ (DataStore for settings)
+│   │   └── prefs/ (DataStore settings; SecureSecretStore for ABS secrets)
 │   ├── remote/
-│   │   ├── librivox/ (API client, models)
-│   │   └── akniga/ (scraper, token manager)
-│   └── repository/ (implementations)
+│   │   ├── librivox/ (API client, mappers)
+│   │   ├── internetarchive/ (API client, query builder, mappers)
+│   │   ├── enrichment/ (Open Library API)
+│   │   ├── abs/ (API client, auth, session bootstrap)
+│   │   ├── akniga/ (scraper, HTTP session, crypto)
+│   │   ├── knigavuhe/ (scraper, HTTP client)
+│   │   ├── RetryInterceptor, ScraperCookieJar, NetworkMonitor
+│   │   └── download/ (download and copy workers)
+│   └── repository/ (implementations, unified discovery)
 ├── domain/
-│   ├── model/ (unified book models)
-│   ├── repository/ (interfaces)
-│   └── usecase/ (business logic)
+│   ├── model/ (unified models, pure planning and merge rules)
+│   └── repository/ (interfaces)
 ├── ui/
 │   ├── theme/ (Material 3 theme, colors, typography)
-│   ├── navigation/ (NavHost setup)
+│   ├── navigation/ (routes; Uri-encoded path arguments)
 │   ├── screens/
-│   │   ├── search/
-│   │   ├── bookdetail/
+│   │   ├── home/ (shelf lanes)
+│   │   ├── search/ (Discover: federated search, facets, modes)
+│   │   ├── detail/ work/ entity/ series/ (detail, work, entity, series pages)
 │   │   ├── player/
-│   │   ├── library/ (bookmarks)
-│   │   └── downloads/
+│   │   ├── library/ (library, downloads, trash, updates)
+│   │   └── settings/
 │   └── components/ (reusable composables)
-├── service/
-│   └── playback/ (Media3 service, notification)
+├── service/ (Media3 playback service, session holder)
 └── di/ (Hilt modules)
 ```
+
+### HTTP client topology
+One bare base OkHttpClient owns the connection pool and the dispatcher. It
+has no interceptors and no call timeout (OkHttp's call timeout covers reading
+the whole body, so a client-wide one would cut off audio downloads and
+streams). Every purpose-built client derives from that base with
+`newBuilder()`, never from another derived client, so interceptor sets never
+stack:
+
+- **API client** (LibriVox, Internet Archive, Open Library): the
+  `RetryInterceptor`, the ReadAloud User-Agent, BASIC request logging in
+  debug builds only, and a 30s timeout set per call before execution.
+- **ABS client**: the auth interceptor only (the Bearer token attached to
+  requests matching the stored server base), no retry - a retry would resend
+  uploads and pointlessly repeat 403 answers. Longer connect/read timeouts
+  and a 10 minute write timeout for uploads.
+- **Scrapers** (akniga, Knigavuhe): each its own cookie jar and its own
+  browser User-Agent per request, no shared retry interceptor, per-call
+  timeouts. akniga answers a non-browser User-Agent with 403.
+- **Download client** (audio downloads, copy staging): the ReadAloud
+  User-Agent only - no retry (a resumed Range request must never be resent
+  from byte 0) and no call timeout.
 
 ### Key Components
 
 #### 1. Repository Pattern
 ```kotlin
 interface BookRepository {
-    suspend fun searchBooks(query: String, source: BookSource): List<Book>
+    /** Search and browse return a SourcePage (books, fullPage, partial,
+     *  nextCursor, fromCache); a failed fetch throws. */
+    suspend fun search(query: SearchQuery): SourcePage
+    suspend fun getNewReleases(source: BookSource, page: Int,
+        languageOverride: List<String>?): SourcePage
     suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
-    suspend fun getBookmarks(): List<Book>
-    suspend fun toggleBookmark(book: Book)
+    fun getBookmarks(): Flow<List<Book>>
+    suspend fun setBookmarked(book: Book, isBookmarked: Boolean)
+    suspend fun getCachedBook(bookId: String, source: BookSource): Book?
+    suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails?
 }
 
 interface PlaybackRepository {
-    fun getPlaybackPosition(bookId: String): Long
-    fun savePlaybackPosition(bookId: String, position: Long)
-    fun getPlaybackState(): Flow<PlaybackState>
-}
-
-interface DownloadRepository {
-    suspend fun downloadBook(book: Book)
-    suspend fun getDownloadedBooks(): List<Book>
-    suspend fun deleteDownload(bookId: String)
+    fun observePosition(bookId: String, source: BookSource): Flow<PlaybackPosition?>
+    suspend fun savePosition(position: PlaybackPosition)
+    fun observeContinueListening(includeFinished: Boolean): Flow<List<ContinueItem>>
+    suspend fun removeFromContinue(bookId: String, source: BookSource)
+    suspend fun restoreFromContinue(bookId: String, source: BookSource)
+    fun observeTrashed(): Flow<List<PlaybackPosition>>
 }
 ```
+`DiscoveryRepository` composes the enabled sources into one federated result
+(per-source outcomes, cursors, entity groups); `DownloadRepository`,
+`ServerCopyRepository`, `FollowRepository`, `SavedSearchRepository`,
+`SeriesRepository`, `UpdateRepository` and `EnrichmentRepository` cover the
+rest. The per-source `BookRepository` implementations sit behind the
+unified discovery layer, not behind a per-request source switch.
 
 #### 2. Unified Book Model
 ```kotlin
-sealed class Book {
-    abstract val id: String
-    abstract val title: String
-    abstract val author: String
-    abstract val source: BookSource
-    abstract val coverUrl: String?
-    abstract val chapters: List<Chapter>
-}
-
-data class Chapter(
+data class Book(
     val id: String,
+    val source: BookSource,      // LIBRIVOX, AKNINGA, ABS_SERVER,
+                                 // INTERNET_ARCHIVE, KNIGAVUHE
     val title: String,
-    val audioUrl: String,
-    val durationMs: Long?
+    val author: String,
+    val narrationType: NarrationType,   // HUMAN, SYNTHETIC, UNKNOWN
+    val workKey: String? = null,        // enrichment work identity
+    val seriesId/seriesName/seriesPosition: String? = null,
+    ...
 )
 
-enum class BookSource { LIBRIVOX, AKNINGA }
+data class Chapter(
+    val id: String, val bookId: String, val bookSource: BookSource,
+    val position: Int, val title: String?, val audioUrl: String,
+    val durationMs: Long?, val startOffsetMs: Long = 0,  // akniga clips
+)
 ```
+`BookDetails` pairs a book with its chapters; `PlaybackPosition` keys by
+(bookId, source) and carries `updatedAt` and the `removedAt` trash mark.
 
 #### 3. Playback Service (Media3)
 - `MediaSessionService` for background playback
@@ -677,39 +798,198 @@ lives inside Library's "Downloaded" tab (no separate tab).
 - **Search state**: SearchViewModel is activity-scoped (not nav-entry-scoped)
   so the query, active genres, and results survive tab switches.
 
+## Playback, downloads and updates
+
+### Playback service (F2)
+
+The `PlaybackService` is a Media3 `MediaSessionService`. ExoPlayer decodes;
+the manifest declares `foregroundServiceType="mediaPlayback"`.
+
+- **Start path.** The app's own controllers send the custom PLAY_BOOK and
+  STOP session commands, granted per controller in `onConnect` and only to
+  this app's package; system UI and Bluetooth keep the default session
+  commands. One load job serializes loads: a new request cancels the
+  previous one.
+- **Load generation and the recovery gate.** Every user PLAY_BOOK bumps a
+  load generation, so the result of a superseded rebuild fetch is dropped.
+  After the error-driven fresh-URL rebuild, playback must progress past the
+  recovery point before the error state clears; while a user PLAY_BOOK is
+  loading, the rebuild stands down.
+- **Error policy.** Network-class errors pause and keep the position. HTTP
+  401/403/404/410 rebuild the queue once at the same point with fresh URLs
+  (no restore, no session-holder re-set). Decoder and format errors skip the
+  chapter, capped, and the counters reset only when playback progresses
+  again.
+- **Position persistence.** The queue is set with
+  `setMediaItems(items, index, position)` in one call. The outgoing book is
+  saved before a queue switch. Exit and STOP save the position and clear the
+  session holder inside one `NonCancellable` job on the application scope.
+- **Progress reporting.** The service reports positions through the
+  `ProgressReporter` interface, never through a source client directly (see
+  the ABS progress section for the coordinate mapping).
+
+### Downloads (F4, part 1)
+
+- **Units.** A download is a list of units (one per chapter or file part),
+  each with its own key. The body is written to `{unitKey}.part` and renamed
+  atomically when complete, so a file without the `.part` suffix never looks
+  half-written. Range resume reads only from the `.part` file.
+- **Per-book lock.** Finalize, the one-transaction row marking, and cancel
+  run under one per-book lock in a fixed order: a cancel is submitted inside
+  its own lock section after the finalize section, so an in-flight finalize
+  can never race a delete.
+- **Reconciler (D2).** A start-up worker repairs restored or interrupted
+  state: a file that matches the server's total size is re-linked, a
+  definite mismatch deletes it, a flagged row whose file is missing has its
+  flags cleared, and when verification cannot run (offline, stale URL,
+  server down) the file is kept and retried later.
+
+### The updates scan (F8)
+
+- **Per-source baselines.** Each source carries its own baseline: the epoch
+  millis of its last completed scan. The first post-upgrade scan seeds
+  baselines into the sources enabled at that moment; every other null
+  baseline means "never scanned". A scan fetches the source's window,
+  compares it against the baseline, and emits only post-baseline matches; a
+  scan whose window did not advance keeps the unchanged baseline and window,
+  and event ids dedupe.
+- **`scan_seen` for cursor-less sources.** Sources without a server-side
+  cursor cannot use a baseline. Their unfiltered first page is recorded in
+  the `scan_seen` table on a complete success, and only books absent from it
+  are emitted.
+- **Tracked works.** The bounded scanner recheck emits one deduplicated
+  availability event per (work, recording); rescans never repeat it, and a
+  failed availability check is never reported as unavailability.
+- `update_events` and positions are not pruned; only the search cache has a
+  TTL sweep (D8).
+
+### Continue Your Series and the series page (F8.5)
+
+- **Planner rules.** A series' candidate listing arrives already merged by
+  `SeriesMerge`; the planner never re-orders or re-numbers. The eligible
+  instalment is the first book in the best-evidenced ordering that is not
+  finished and not marked read-elsewhere; completeness is never invented, so
+  partial knowledge plans only from known books. A cross-source next is
+  offered only when both sides carry position labels (the interleaved
+  merge); a provider-grouped listing plans from the followed source's own
+  section, and when that is exhausted under an ambiguous ordering the series
+  gets no guess. A partner next appears only when the listener progressed
+  into the partner narration (a partner volume in progress). A partner
+  volume whose position label matches a FINISHED own volume is suppressed.
+  The current book suppresses its series only while UNFINISHED; a finished
+  current book still plans the next instalment. Explicitly skipped series
+  are excluded until un-skipped. Same-name series stay distinct by
+  provider-scoped id, and a book is planned at most once across series.
+- **Lane caching.** Followed-series listings are cached per follow identity
+  (follow ids only - partner fields never invalidate the cache) with a
+  10-minute TTL. Fetches run in parallel under a bounded concurrency limit
+  per rebuild. Position saves re-plan from the cache without a refetch: the
+  plan inputs (finished keys, current unfinished key, read-elsewhere marks,
+  skipped series, enabled sources) are re-derived locally and compared with
+  `distinctUntilChanged`. A lapsed cache refetches on the collector path and
+  never cancels a running fetch for the same identity. A failed listing is
+  never cached and hides only its own row; Retry refetches.
+- **Cross-source resolution.** The resolver caches only verified
+  non-matches (a provider 404 is a verified non-match; a failed probe is
+  not cached as one), a persisted partner short-circuits the network, and
+  every lookup gates on source enablement: a disabled partner source is
+  never probed and a persisted partner on it is not used.
+- **Series page states.** The followed source's own listing renders before
+  the partner resolves; an enabled partner merges into the listing. A failed
+  own listing is a named, retryable error. A disabled partner source keeps
+  the own listing. An incomplete page (own or partner) shows an explicit
+  note; two complete pages show none.
+
+### Copy to server (F4.8)
+
+A copy job stages a book's audio and uploads it to the user's
+Audiobookshelf server. The safety rule is that the app never uploads blind:
+
+- **Mandatory pre-upload lookup.** Per attempt the row's status is read
+  first, then the server is searched for an existing item. Found: the item
+  id is stored and the job goes COPIED without uploading. Inconclusive: the
+  row ends FAILED_INCONCLUSIVE and the book is never uploaded. A failed
+  lookup never uploads either - the retry-cap path ends FAILED_PENDING_SCAN
+  ("on the next scan it would land").
+- **The UPLOAD_SENT marker.** Right before the send, the row is marked
+  UPLOAD_SENT. Callers enqueue through `markCopyingUnlessSent`, which never
+  overwrites a marker row (UPLOAD_SENT or FAILED_PENDING_SCAN) with COPYING:
+  a second enqueue of a book whose upload was already sent turns into a
+  lookup poll, never a second upload. A user cancel and a detail-side copy
+  on a pending-scan row keep the marker too, and a marker row with no
+  visible chapters still polls. A retry cap ends the job FAILED_PENDING_SCAN.
+- **akniga (D3).** akniga serves one MP3 per book: the single file uploads
+  once (chapters sharing a file never upload it twice), and the chapter
+  offsets post to `POST /api/items/{id}/chapters` - but only to an item
+  reached through this app's UPLOAD_SENT marker, so an item the app did not
+  upload never gets its chapters overwritten.
+- **Status mapping.** Upload 500s during the poll window end
+  FAILED_PENDING_SCAN; 403 maps to FAILED_FORBIDDEN; other failures map to
+  FAILED (or FAILED_INCONCLUSIVE for the lookup). The library names the
+  failure reason and offers Retry for the retryable statuses.
+- **Staging.** Chapter audio is staged as files under
+  `files/copy-staging/{copyKey}/`. Staging survives retries (a staged file
+  from a previous attempt is reused) and is deleted when the job reaches a
+  terminal state. A staging fetch failure never marks UPLOAD_SENT; the
+  retry redoes the lookup from the top. For akniga the chapter URLs are
+  refreshed before staging.
+- **Network constraints.** A copy's constraint is fixed at enqueue:
+  UNMETERED when the user gated copies on Wi-Fi, else CONNECTED. The
+  `CopyWifiSettingWatcher` observes the setting for the app's lifetime and
+  re-enqueues still-ENQUEUED copy work (never a running upload) when the
+  setting changes; the queue shows "Waiting for Wi-Fi" from the ENQUEUED
+  work state.
+- **"Both".** The Device + server destination downloads to the device and
+  chains the copy after the last download unit; a copy-after enqueued on a
+  pending-scan row stays poll-only.
+
 ## Data Persistence
 
 ### Room Database
-```kotlin
-@Entity
-data class BookEntity(
-    @PrimaryKey val id: String,
-    val source: String,
-    val title: String,
-    val author: String,
-    val genre: String?,
-    val coverUrl: String?,
-    val isBookmarked: Boolean,
-    val lastPlayedAt: Long?
-)
+Tables live in `ReadAloudDatabase` (entities in
+`data/local/db/entity/`, DAOs in `data/local/db/dao/`). The ones the
+catalogue and playback touch:
 
-@Entity
-data class ChapterEntity(
-    @PrimaryKey val id: String,
-    val bookId: String,
-    val title: String,
-    val audioUrl: String,
-    val durationMs: Long?,
-    val isDownloaded: Boolean
-)
+- `books` - one row per known recording, keyed `(id, source)`. Catalogue
+  metadata (title, author, genre, description, cover, duration, language,
+  narrator, narration type, series columns, published year, release date,
+  `added_at`), the enrichment `work_key`, the stable `first_seen_at`, and the
+  user-owned flags: `is_bookmarked`, `is_pinned`, `last_played_at`.
+- `chapters` - one row per chapter, keyed `(id, bookId, source)`; positions,
+  titles, durations, and for offset-chapter providers (akniga) the clip start
+  and duration inside the single MP3. A `chapters` row also tracks its
+  download state.
+- `playback_positions` - one row per recording, keyed `(bookId, source)`:
+  `chapter_id`, `position_ms`, `updated_at`, and `removed_at` (the
+  continue-listening removal mark; removal parks the row in the trash and
+  never deletes listening history).
+- `server_copies` - books copied to the user's Audiobookshelf server.
+- `search_cache` - federated page cache with TTLs (pruned by the periodic
+  scan worker).
+- `update_events`, `follows`, `tracked_series`, `series_books`,
+  `work_states`, `enrichment` - the updates feed, follows, series tracking
+  and enrichment records.
 
-@Entity
-data class PlaybackPositionEntity(
-    @PrimaryKey val bookId: String,
-    val positionMs: Long,
-    val chapterId: String
-)
-```
+### The cache merge rule (F1)
+Re-caching a book never destroys user data. The old `INSERT OR REPLACE`
+upsert was delete-then-insert: a re-cache cascaded the chapters away and
+reset the flag columns. The rule now is:
+
+1. `INSERT OR IGNORE` writes a new book row; an existing row is never
+   replaced.
+2. A targeted `UPDATE` refreshes metadata columns only. Two columns are
+   preserved against incoming nulls: an enrichment `work_key` is kept when
+   the incoming value is null (`COALESCE`), and `first_seen_at` is stamped
+   only while still null.
+3. User-owned flags change only through their own targeted setters
+   (bookmark, pin, last-played).
+4. Chapters re-cache inside one Room transaction around the book write: each
+   incoming chapter inserts-or-ignores and updates its own fields (the
+   stored download state is not one of them, so it survives), and stale
+   chapters that the new listing no longer contains are deleted only when
+   they are not downloaded.
+5. Position saves merge into the existing row and never write `removed_at`;
+   the removal mark survives playback (the trash keeps live progress).
 
 ### DataStore (Settings)
 - Audiobook sources: per-source discovery enablement (empty list = all
@@ -724,21 +1004,38 @@ data class PlaybackPositionEntity(
 ## Error Handling
 
 ### Network Resilience
-- OkHttp interceptor with exponential backoff (max 3 retries)
-- Timeout handling (30s for API calls, 60s for downloads)
-- Offline detection with `ConnectivityManager`
-- Graceful degradation (show cached data when offline)
+- The API client retries GET and HEAD only, up to 3 attempts with 1s/2s/4s
+  delays, on IO errors, HTTP 5xx and HTTP 429. 429 honours `Retry-After`
+  (delta-seconds, bounded at 30s; a longer wait fails fast with a typed
+  `RateLimitException` the UI names). Other methods and 4xx pass through
+  immediately; a cancelled call never retries; the failed response body is
+  closed before a retry.
+- Timeouts live per client: API requests carry a 30s per-call timeout; audio
+  downloads and streams have none (a body may take as long as it takes).
+- Offline detection uses `ConnectivityManager` and requires
+  `NET_CAPABILITY_VALIDATED`.
+- Offline search and browse either serve the cached page (marked as cached)
+  or raise a typed offline error; they never return an empty list that reads
+  as "no results".
 
-### akniga.org Token Flow
-- Token cache with TTL (15 minutes)
-- Automatic token refresh on 403/401
-- Request throttling to avoid DDoS-Guard blocks
-- Fallback ladder: token flow fails → open the book in a browser (site's own player works there); WebView-based fetch is an optional last resort if DDoS-Guard fingerprint blocking (JA3) becomes chronic
+### akniga.org Session Recovery
+- Cookies and the security key live in memory in the site's own cookie jar;
+  nothing is persisted.
+- A non-JSON, "Hacking" or key-rotated answer resets the security key and
+  retries once inside the session lock; two session failures raise the last
+  error.
+- A `bStateError` answer is a server-side refusal: the site's `sMsg` text is
+  shown, nothing is retried.
+- Any non-cancellation failure invalidates the session; no failure is cached
+  as an empty result.
+- Fallback ladder: the token flow fails -> open the book in a browser (the
+  site's own player works there). WebView-based fetching stays out of scope
+  unless DDoS-Guard fingerprint blocking becomes chronic.
 
 ### Audio Playback Errors
-- Retry logic for stream failures
-- Skip to next chapter on unrecoverable error
-- User notification for persistent failures
+- One retry of the current chapter, then advance to the next; after three
+  consecutive failed chapters playback stops.
+- The player UI surfaces the error kind (server, network, generic).
 
 ## Localization
 
@@ -777,23 +1074,58 @@ data class PlaybackPositionEntity(
 
 ## Security Considerations
 
-### akniga.org Token Management
-- Store tokens in memory only (not persisted)
-- Clear tokens on app background
-- Validate token before each request
-- robots.txt conflict: the `/ajax/` endpoints the token flow uses are disallowed for all user-agents. Accepted for personal use with minimal request volume and no redistribution. Phase 5 is droppable without affecting the rest of the app.
+### Audiobookshelf Credential Storage
+- The server password and the session JWT are stored encrypted in a dedicated
+  secrets DataStore (`SecureSecretStore`), encrypted with an AndroidKeyStore
+  AES-GCM key that never leaves the hardware-backed store. Silent re-login
+  needs the password at rest because Audiobookshelf has no refresh tokens.
+- A decrypt failure (Keystore key lost, for example after a backup restore)
+  deletes the blob and surfaces a visible UNAUTHORIZED state - never a silent
+  half-session.
+- A one-time copy-then-delete migration moved the JWT out of the plain
+  settings DataStore; an interrupted migration falls back to the legacy plain
+  token so no user is logged out.
+- Credentials are cleared from the Compose state on submit and on disconnect;
+  disconnect also clears the remembered download destination.
+- The auth header is attached only to requests that match the stored,
+  normalized server base (scheme, host, port and path prefix), so the token
+  never reaches another host or a neighbour port.
+- robots.txt conflict (akniga): the `/ajax/` endpoints the player flow uses
+  are disallowed for all user-agents. Accepted for personal use with minimal
+  request volume and no redistribution.
 
 ### Network Security
-- LibriVox and akniga.org are accessed over HTTPS URLs.
-- The release network security config permits cleartext so a user's LAN
-  Audiobookshelf server (commonly plain HTTP) works out of the box. Debug
-  builds additionally permit cleartext to loopback (127.0.0.1, localhost,
-  10.0.2.2) so the MockWebServer test substrate runs.
-- The server password is stored encrypted with a Keystore-backed key; the JWT
-  lives in an in-memory holder fed by a collector, so OkHttp threads never read
-  DataStore synchronously.
-- Certificate pinning for API endpoints (optional)
-- No sensitive data in logs
+- LibriVox, archive.org, Open Library, akniga.org and Knigavuhe are accessed
+  over HTTPS URLs.
+- The release network security config permits cleartext globally
+  (`base-config cleartextTrafficPermitted="true"`), so a user's LAN
+  Audiobookshelf server (commonly plain HTTP) works out of the box.
+- The cleartext scope is confirmed, not silent: a scheme-less server URL
+  connects over HTTPS first. When the TLS handshake fails, connect stops
+  with a dialog - "Connect without encryption?" - which says the password
+  would be sent in the clear and offers the plain-HTTP retry. Confirming
+  retries over HTTP; cancelling restores the state before the attempt.
+  Debug builds additionally use cleartext to loopback for the MockWebServer
+  test substrate.
+- No sensitive data in logs: release builds log no request lines at all;
+  debug builds keep BASIC request logging.
+
+### Backup scope (F9.1)
+
+Cloud backup and device transfer must not carry user audio or secrets:
+
+- `dataExtractionRules` (API 31+) configures both the cloud-backup and the
+  device-transfer sections; `fullBackupContent` (API 29-30) configures the
+  legacy path. Both exclude the same entries.
+- Excluded: `files/downloads/`, `files/copy-staging/` and the secrets
+  DataStore file `files/datastore/secrets.preferences_pb` (with its `.tmp`
+  sidecar). The Audiobookshelf token and password live in that file.
+- Included: the settings store and the updates baseline. `allowBackup` stays
+  `true`; the rules narrow the scope.
+- A restored device's download rows say "downloaded" while the files are
+  gone; the F4.6 reconciler clears those flags at app start.
+- `BackupRulesTest` parses both resources and the manifest and asserts the
+  exclusions.
 
 ## Testing Strategy
 
@@ -806,7 +1138,7 @@ Four layers (details in IMPLEMENTATION_PLAN.md):
 ### E2E Tests (every user-facing control)
 - Compose UI tests on emulator against fake repositories and MockWebServer fixtures
 - Three automation levels: Compose UI (L1), MediaController (L2), adb keyevent/UiAutomator (L3)
-- Full control matrix in IMPLEMENTATION_PLAN.md Phase 7; deterministic and CI-safe
+- Full control matrix in IMPLEMENTATION_PLAN.md Phase 7; deterministic and runnable locally on an emulator
 
 ### Integration Tests (tagged, manual, pre-release)
 - Live LibriVox API, live akniga token flow

@@ -38,4 +38,14 @@ data class ChapterEntity(
     @ColumnInfo(name = "locked") val locked: Boolean = false,
     /** Full track duration when [durationMs] is a capped preview (Yandex partial chapters). */
     @ColumnInfo(name = "full_duration_ms") val fullDurationMs: Long? = null,
+    /**
+     * The row's id has LEFT the source's current listing (F2 review findings
+     * 5/6): the re-cache keeps stale rows only when they are downloaded (the
+     * F4.6 reconciler / an explicit delete own them), and marks them HERE, so
+     * the visible-chapters read path ([ChapterDao.getVisibleChapters]) and the
+     * continue-listing JOIN aggregates can exclude them exactly - without
+     * guessing freshness from the row alone. Cleared by every re-cache of the
+     * listing the row belongs to.
+     */
+    @ColumnInfo(name = "is_stale", defaultValue = "0") val isStale: Boolean = false,
 )

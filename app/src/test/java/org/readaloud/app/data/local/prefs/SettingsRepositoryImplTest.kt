@@ -1,0 +1,117 @@
+package org.readaloud.app.data.local.prefs
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.testing.InMemoryPreferencesDataStore
+
+/**
+ * M29 (F3.10): the whole-list settings are read-modify-written inside ONE
+ * `edit {}`, so quick successive/concurrent updates can no longer lose each
+ * other's changes, and the source-toggle collapse rule survives the move.
+ */
+class SettingsRepositoryImplTest {
+
+    private fun repository() = SettingsRepositoryImpl(InMemoryPreferencesDataStore())
+
+    @Test
+    fun concurrentLanguageTogglesAllSurvive() = runBlocking {
+        val repository = repository()
+        // Two rapid concurrent toggles: with a read-then-whole-write each
+        // would clobber the other; with single-edit RMW both land.
+        (1..2).map { index ->
+            async(Dispatchers.IO) {
+                if (index == 1) repository.addPreferredLanguage("en") else repository.addPreferredLanguage("ru")
+            }
+        }.awaitAll()
+        assertEquals(setOf("en", "ru"), repository.settings.first().preferredLanguages.toSet())
+    }
+
+    @Test
+    fun concurrentSeriesSkipsAllSurvive() = runBlocking {
+        val repository = repository()
+        (1..2).map { index ->
+            async(Dispatchers.IO) { repository.addSkippedSeriesId("series-$index") }
+        }.awaitAll()
+        assertEquals(
+            setOf("series-1", "series-2"),
+            repository.settings.first().skippedSeriesIds.toSet(),
+        )
+    }
+
+    @Test
+    fun sourceToggleCollapsesToEmptyDefaultOnlyForTheExactDefaultSet() = runBlocking {
+        val repository = repository()
+        // Nothing stored: every public source is enabled by default. Toggling
+        // LIBRIVOX off writes the explicit remaining list.
+        repository.setSourceEnabled(BookSource.LIBRIVOX.name, enabled = false)
+        assertEquals(
+            setOf(BookSource.AKNINGA.name, BookSource.INTERNET_ARCHIVE.name),
+            repository.settings.first().enabledSources.toSet(),
+        )
+        // Toggling it back on restores exactly the default set -> collapses to
+        // the empty "all enabled" list.
+        repository.setSourceEnabled(BookSource.LIBRIVOX.name, enabled = true)
+        assertEquals(emptyList<String>(), repository.settings.first().enabledSources)
+
+        // An opt-in source in the list never collapses away (review finding 5):
+        // enabling Knigavuhe from the default writes the explicit list of
+        // every enabled source plus the opt-in one, so the opt-in survives.
+        repository.setSourceEnabled(BookSource.KNIGAVUHE.name, enabled = true)
+        assertEquals(
+            setOf(
+                BookSource.LIBRIVOX.name, BookSource.AKNINGA.name,
+                BookSource.INTERNET_ARCHIVE.name, BookSource.KNIGAVUHE.name,
+            ),
+            repository.settings.first().enabledSources.toSet(),
+        )
+        // Toggling a public source off keeps the opt-in listed.
+        repository.setSourceEnabled(BookSource.LIBRIVOX.name, enabled = false)
+        assertEquals(
+            setOf(
+                BookSource.AKNINGA.name, BookSource.INTERNET_ARCHIVE.name,
+                BookSource.KNIGAVUHE.name,
+            ),
+            repository.settings.first().enabledSources.toSet(),
+        )
+    }
+
+    @Test
+    fun shelfMovePersistsInsideOneEdit() = runBlocking {
+        val repository = repository()
+        // Default order: CL, CS, RA, REC, SS, EG.
+        repository.moveShelf("EXPLORE_GENRES", up = true)
+        assertEquals(
+            listOf("CONTINUE_LISTENING", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "RECOMMENDED", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            repository.settings.first().shelfOrder,
+        )
+        repository.moveShelf("CONTINUE_LISTENING", up = false)
+        assertEquals(
+            listOf("CONTINUE_SERIES", "CONTINUE_LISTENING", "RECENTLY_AVAILABLE", "RECOMMENDED", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            repository.settings.first().shelfOrder,
+        )
+    }
+
+    @Test
+    fun clearAbsConnectionClearsEverythingInOneEdit() = runBlocking {
+        val repository = repository()
+        repository.setAbsLibrarySelection("lib1", "fol1")
+        repository.setDownloadDestination(org.readaloud.app.domain.model.DownloadDestination.BOTH)
+        repository.setRememberDownloadDestination(true)
+
+        repository.clearAbsConnection()
+
+        val settings = repository.settings.first()
+        assertEquals("", settings.absUrl)
+        assertEquals("", settings.absLibraryId)
+        assertEquals("", settings.absFolderId)
+        assertEquals(org.readaloud.app.domain.model.DownloadDestination.ASK, settings.downloadDestination)
+        assertEquals(false, settings.rememberDownloadDestination)
+    }
+}

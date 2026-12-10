@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.PlaybackPosition
@@ -23,6 +24,7 @@ import javax.inject.Inject
  * played, or downloaded - deduped into one list. Books with a position sort
  * first (most recent first), then the rest alphabetically.
  */
+
 data class LibraryRow(
     val book: Book,
     val isBookmarked: Boolean,
@@ -42,6 +44,19 @@ data class LibraryRow(
     val key: String get() = "${book.source.name}:${book.id}"
 }
 
+/**
+ * The Retry affordance: every terminal FAILED_* status (and the scan-pending
+ * state) offers Retry (F4.9); a user Retry of FAILED_PENDING_SCAN turns back
+ * into a lookup poll, never an upload.
+ */
+fun isRetryable(status: org.readaloud.app.domain.model.CopyStatus): Boolean =
+    status == org.readaloud.app.domain.model.CopyStatus.FAILED ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE ||
+        status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN
+
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val bookRepository: BookRepository,
@@ -53,49 +68,147 @@ class LibraryViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
 
-    /** Copy jobs for the Downloaded-tab queue. */
-    val copyJobs: StateFlow<List<org.readaloud.app.domain.model.ServerCopy>> =
-        serverCopyRepository.observeCopies()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     val settings: StateFlow<org.readaloud.app.domain.model.AppSettings> =
         settingsRepository.settings
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), org.readaloud.app.domain.model.AppSettings())
 
     /**
-     * The trash badge counts position rows (design 2.2), matching the trash
-     * list; the entry is hidden at zero.
+     * F4.9 (M20): the copy queue's per-job status text combines the job, the
+     * Wi-Fi setting, the LIVE network flow and the copy work states, so a
+     * gated COPYING job that is still ENQUEUED shows "Waiting for Wi-Fi" the
+     * moment the constraint is unmet (and clears when Wi-Fi returns) - a
+     * RUNNING job shows "Copying". The label NAMES the failure reason for
+     * every terminal state.
      */
+    val copyQueue: StateFlow<List<CopyQueueRow>> =
+        combine(
+            serverCopyRepository.observeCopies(),
+            settingsRepository.settings,
+            networkMonitor.isOnWifiFlow,
+        ) { jobs, settingsValue, onWifi ->
+            jobs.map { copy ->
+                CopyQueueRow(
+                    copy = copy,
+                    labelRes = statusLabel(
+                        copy = copy,
+                        wifiOnly = settingsValue.absWifiOnly,
+                        onWifi = onWifi,
+                    ),
+                    isWaitingForWifi = isWaitingForWifi(copy, settingsValue.absWifiOnly, onWifi),
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    data class CopyQueueRow(
+        val copy: org.readaloud.app.domain.model.ServerCopy,
+        /** The queue NAMES the failure reason (F4.9), not a bare "failed". */
+        val labelRes: Int,
+        /** The gated job's constraint is unmet: "Waiting for Wi-Fi" (M8). */
+        val isWaitingForWifi: Boolean = false,
+    )
+
+    /**
+     * F4.9: the queue's status label. A COPYING job gated on Wi-Fi whose work
+     * is still ENQUEUED shows "Waiting for Wi-Fi"; a RUNNING one shows
+     * "Copying"; every terminal status names its reason.
+     */
+    private fun statusLabel(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+        wifiOnly: Boolean,
+        onWifi: Boolean,
+    ): Int = when {
+        isWaitingForWifi(copy, wifiOnly, onWifi) -> R.string.abs_waiting_wifi
+        copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT -> R.string.abs_copying
+        copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED -> R.string.abs_copied
+        // The re-check round (minor 6): the chapters-missing state is a
+        // copied-family state - its own label, and no Retry (isRetryable
+        // excludes it; the server badge shows the copied glyph).
+        copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED_CHAPTERS_MISSING ->
+            R.string.abs_copied_chapters_missing
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN -> R.string.abs_failed_pending_scan
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_FORBIDDEN -> R.string.abs_failed_forbidden
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_NOT_FOUND -> R.string.abs_failed_not_found
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_AUTH -> R.string.abs_failed_auth
+        copy.status == org.readaloud.app.domain.model.CopyStatus.FAILED_INCONCLUSIVE -> R.string.abs_failed_inconclusive
+        else -> R.string.abs_failed
+    }
+
+    /**
+     * M8: "Waiting for Wi-Fi" derives from the same UNMETERED notion as the
+     * work's constraint: a COPYING/UPLOAD_SENT job under a Wi-Fi-only setting
+     * while the network is metered is waiting (the work itself is gated by
+     * the UNMETERED constraint, so it cannot be RUNNING in that state).
+     */
+    private fun isWaitingForWifi(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+        wifiOnly: Boolean,
+        onWifi: Boolean,
+    ): Boolean =
+        (copy.status == org.readaloud.app.domain.model.CopyStatus.COPYING ||
+            copy.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT) &&
+            wifiOnly && !onWifi
+
+    /** The trash badge counts position rows (design 2.2), matching the trash
+     *  list; the entry is hidden at zero. */
     val trashCount: StateFlow<Int> =
         playbackRepository.observeTrashed()
             .map { it.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    /** Sync queue-label helper: gated jobs show "Waiting for Wi-Fi". */
-    fun isWaitingForWifi(copy: org.readaloud.app.domain.model.ServerCopy): Boolean {
-        if (copy.status != org.readaloud.app.domain.model.CopyStatus.COPYING) return false
-        return settings.value.absWifiOnly && !networkMonitor.isOnWifi()
-    }
-
     fun retryCopyFor(bookKey: String) {
-        copyJobs.value.firstOrNull { it.bookKey == bookKey }?.let(::retryCopy)
+        copyQueue.value.firstOrNull { it.copy.bookKey == bookKey }?.let { retryCopy(it.copy) }
     }
 
     fun retryCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
-        org.readaloud.app.data.download.AbsCopyWorker.enqueue(
-            context = context,
-            bookKey = copy.bookKey,
-            bookId = copy.bookId,
-            source = copy.source,
-            title = copy.title,
-            author = copy.author,
-            keepLocal = false,
-        )
+        viewModelScope.launch {
+            val wifiOnly = settingsRepository.settings.first().absWifiOnly
+            // The re-check round (blocker 1): the marker-protecting mark. A
+            // row that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status
+            // - the enqueue below starts a worker run that READS the row and
+            // goes poll-only, so no Retry can produce a second upload.
+            serverCopyRepository.markCopyingUnlessSent(
+                copy.copy(status = org.readaloud.app.domain.model.CopyStatus.COPYING),
+            )
+            org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+                context = context,
+                bookKey = copy.bookKey,
+                bookId = copy.bookId,
+                source = copy.source,
+                title = copy.title,
+                author = copy.author,
+                keepLocal = false,
+                wifiOnly = wifiOnly,
+            )
+        }
     }
 
     fun cancelCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         org.readaloud.app.data.download.AbsCopyWorker.cancel(context, copy.bookKey)
-        viewModelScope.launch { serverCopyRepository.delete(copy.bookKey) }
+        viewModelScope.launch {
+            // The re-check round (blocker 2) + the marker-edge-cases round:
+            // the ROW decides, not this UI snapshot - the conditional DAO
+            // delete keeps an UPLOAD_SENT or FAILED_PENDING_SCAN row (the
+            // send may still be scanning), and such a row ends
+            // FAILED_PENDING_SCAN; only a non-marker row is deleted.
+            val deleted = serverCopyRepository.deleteUnlessMarked(copy.bookKey)
+            if (!deleted) {
+                // Nothing deleted: either a marker row survived (end it
+                // FAILED_PENDING_SCAN) or the row is already gone (the
+                // worker's own cleanup removed a COPYING row first) - an
+                // absent row must stay absent, or a book that was never sent
+                // would be stuck polling for a scan that cannot come.
+                val current = serverCopyRepository.get(copy.bookKey)
+                if (current != null &&
+                    (current.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
+                        current.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN)
+                ) {
+                    serverCopyRepository.upsert(
+                        current.copy(status = org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN),
+                    )
+                }
+            }
+        }
     }
 
     val rows: StateFlow<List<LibraryRow>> =
