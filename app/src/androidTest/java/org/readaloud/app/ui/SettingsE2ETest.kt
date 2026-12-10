@@ -217,6 +217,8 @@ class SettingsE2ETest {
     @Test
     fun speedSelectionPersists() {
         goToSettings()
+        // The Yandex Books rows grew the column; scroll into view first.
+        composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.2.0").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.2.0").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.playbackSpeed == 2.0f
