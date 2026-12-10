@@ -152,6 +152,63 @@ JSON-LD `hasPart` undercounts the visible listing (the visible cards are the
 source of truth); mid-session rotation on 100+ hour books is a shared
 exposure with akniga (the media queue is built once per play).
 
+### Yandex Books / Яндекс Книги (Russian, opt-in since v0.4.0)
+**Service:** https://books.yandex.ru/audiobooks - the ex-Bookmate
+subscription store (entitlement-based commercial content; the strict
+posture applies: the user's own account, personal use, entitlements
+respected, signed-URL boundaries obeyed, no redistribution, opt-in only).
+
+**Tiered access model (design 2/3):** anonymous discovery federates for
+everyone; each book plays exactly the service's own anonymous free window
+(the `availability`/`preview` metadata states the boundary and the app
+renders it honestly - locked chapters, paywall row, no probing); signed-in
+users (Книги subscription) get full chapter playback, downloads and
+entitled-only copy-to-server.
+
+**API:** unofficial JSON REST (`api.bookmate.yandex.net/api/v5`; metadata +
+playlists verified anonymous) plus a persisted-query GraphQL gateway for
+search - the gateway rejects any query text outside its allow-list, so the
+`Search` document is stored byte-identically to the captured whitelisted
+text (a fixture test guards local drift; runtime failures degrade to the
+per-source FAILED outcome; the SSR page HTML is the recovery source).
+Legacy host `reader.bookmate.com` is Cloudflare-gated and never used; audio
+streams from `audio.bookmate.ru` with per-request signed URLs (treated as
+rotating - details re-fetch per load; the download worker refreshes once on
+4xx). Progressive `.m4a` (offline block transform) where offered, HLS
+master playback (media3-exoplayer-hls) where not; the worker resolves the
+first variant's representation `.m4a` for downloads.
+
+**Entitlement honesty:** the served-duration verdict (Y0, 28-book corpus)
+is that `available` tracks serve FULL duration regardless of the
+`duration.preview` metadata (the field is not the playable-length oracle)
+and `partial-available` tracks are server-truncated to ~preview + one HLS
+segment - the tier keys on `availability`; partial chapters are capped,
+stream-only, and playback-clipped to the stated duration. The anonymous
+free window ROTATES (a book observed first-track-only on 2026-12-07 was
+fully free on 2026-12-08) - the tier is computed per detail load and never
+persisted as truth.
+
+**Auth (Auth-Token assumption, plan fork):** in-app WebView sign-in through
+the real Yandex OAuth page (implicit flow, anti-CSRF state); the token
+lives in a namespaced secret slot (KeyStore-backed) and attaches ONLY to
+the allow-listed API authorities - redirects are followed manually and the
+header is stripped on any cross-host hop (leak-tested). A 401 flips the
+session to Expired and renders the re-login row. **The entitled tier's
+final wiring is gated on the Y0.3 live check** (one real Книги session:
+Auth-Token vs cookie branch, signed-URL TTL, entitled fixtures); if the
+cookie branch wins, only the transport layer changes.
+
+**Capabilities (declared from Y0 evidence, honestly false where the API
+lacks the data):** language filter false (ru-first); series true (native
+`series_list` with position labels); author/narrator browse false (the
+author route returns text editions, the narrator route returns empty);
+genre browse false and entity search false for iteration 1 (the whitelisted
+showcase queries are unresolved - recovered via a browser capture when
+available); download true (fully-available chapters; partials are
+stream-only); copy-to-server true with the entitled-only runtime gate
+enforced at four layers (button, destination resolver, enqueue, worker).
+No ratings exist on the service; reviews are deferred.
+
 ## Unified Catalogue & Discover (v0.1.0)
 
 The full design lives in `UNIFIED_DISCOVER_DESIGN.md` (rev 2) and the

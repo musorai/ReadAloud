@@ -246,6 +246,19 @@ v0.0.13 (Task 10.1); the rest is the foundation release.
 | Exclusion | Intro-only pages (no track block) and paid books (Litres audiotrial URLs) never enter results; card-level prefilter skips them before validation; a malformed page excludes | KnigavuheBookRepositoryTest (3 exclusion tests), KnigavuheScraperTest (paid/intro fixtures) | unit |
 | Client contract | Parallel validation batch (no serial gap), bounded retries with backoff, challenge/403 reported never bypassed | KnigavuheHttpClientTest (4 tests) | unit |
 | Privacy | Requests carry only the query text and polite headers - no server identifiers or library data | KnigavuheBookRepositoryTest.requestsCarryOnlyTheQueryTextAndPoliteHeaders | unit |
+
+**Yandex Books provider (YANDEX_PROVIDER_DESIGN.md, v0.4.0):**
+
+| Behavior | Test | Level |
+|---|---|---|
+| Opt-in | The empty-list default never includes Yandex Books; the settings toggle round-trips | DiscoveryScopeTest amendments, SettingsE2ETest.yandexBooksOptInRoundTrip | unit + L1 |
+| Persisted query | The Search constant stays byte-identical to the Y0 whitelisted capture (local-drift guard); whitelist rejection at HTTP 200 degrades to the FAILED outcome | YandexGraphQlClientTest (4 tests) | unit |
+| Entitlement tiers | The four live shapes (fully-free / locked-rest / multi-track-window / single-partial) map to the exact chapter contract: available = full, partial = capped + stream-only + clipped, unavailable = locked rows | YandexBookRepositoryTest (fixtures) | unit |
+| Search honesty | Page 0 truncates to pageSize-1 (no fabricated second page); page > 0 is empty without network; results cache | YandexBookRepositoryTest (3 tests) | unit |
+| Credential scoping (R11) | The Auth-Token header attaches only to allow-listed authorities; a cross-host 302 strips it; anonymous requests carry nothing | YandexHttpClientTest (3 scoping tests) | unit |
+| Auth capture | OAuth fragment/query capture, anti-CSRF state, wrong-state rejection, restore, sign-out; the ABS secret survives Yandex sign-out (R4) | YandexAuthManagerTest (7 tests) | unit |
+| Download boundary | Locked rows refused at enqueue/worker/chain; rotation refresh once per chain; .m4a handling; HLS-variant resolution | worker branch (Y2.6) - live register pending | unit + live |
+| Live register (Y4.3) | Anonymous search, free-window playback + boundary stop, paywall deep link, sign-in -> entitled playback -> download -> rotation refresh, real-host cover load | Y4.3 register - pending owner entitled session | L2 (device) |
 | Pagination | Exclusion-shrunk pages over-fetch (bounded) so pagination does not stop early | KnigavuheBookRepositoryTest.searchOverfetchesWhenExclusionsShrinkThePage | unit |
 | Discovery | Enabled source feeds Discover; disabling excludes new results; card-derived entity chips; genre-lane slug routing | KnigavuheDiscoveryE2ETest (4 tests) | L1 |
 | Series | Continue Your Series plans the next instalment across sources; the merged series page lists both providers with per-row labels | KnigavuheSeriesE2ETest (2 tests) | L1 |
