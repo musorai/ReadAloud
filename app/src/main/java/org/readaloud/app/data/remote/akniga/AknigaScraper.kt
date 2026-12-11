@@ -54,6 +54,12 @@ data class AknigaBookMetadata(
     val seriesName: String? = null,
     val seriesId: String? = null,
     val seriesPosition: String? = null,
+    /**
+     * Aggregate rating from the JSON-LD Book (aggregateRating.ratingValue /
+     * ratingCount; fixture book_page.html: 5 / 2). Null when absent.
+     */
+    val rating: Double? = null,
+    val ratingCount: Int? = null,
 )
 
 /**
@@ -249,6 +255,10 @@ class AknigaScraper @Inject constructor(
             seriesName = series?.first,
             seriesId = series?.second,
             seriesPosition = series?.third,
+            rating = (ldBook?.get("aggregateRating") as? JsonObject)
+                ?.get("ratingValue")?.jsonPrimitiveOrNull()?.toDoubleOrNull(),
+            ratingCount = (ldBook?.get("aggregateRating") as? JsonObject)
+                ?.get("ratingCount")?.jsonPrimitiveOrNull()?.toIntOrNull(),
         )
     }
 

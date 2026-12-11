@@ -79,6 +79,10 @@ class KnigavuheScraperTest {
         )
         assertTrue(page.playable)
         assertEquals(3, page.tracks.size)
+        // Aggregate rating: schema.org itemprop meta tags (Yandex plan:
+        // rating/social-proof follow-up) - fixture carries 3.8 / 24.
+        assertEquals(3.8, page.rating)
+        assertEquals(24, page.ratingCount)
         val t0 = page.tracks[0]
         assertEquals(1647865L, t0.id)
         assertTrue(t0.url.startsWith("https://s12.knigavuhe.org/1/audio/28107/"))

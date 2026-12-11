@@ -167,6 +167,8 @@ class AknigaBookRepository @Inject constructor(
             genre = metadata?.genre,
             description = metadata?.description,
             coverUrl = metadata?.coverUrl ?: bookData.previewUrl,
+            rating = metadata?.rating,
+            ratingCount = metadata?.ratingCount,
             url = bookUrl,
             // K3 prerequisite (review finding 8): akniga books expose their
             // series identity from the "Серия" block, so the series link on

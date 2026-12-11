@@ -544,6 +544,8 @@ class KnigavuheBookRepository @Inject constructor(
             seriesName = seriesName,
             seriesId = seriesId,
             addedAt = addedAtMs,
+            rating = rating,
+            ratingCount = ratingCount,
         )
 
     /** RSS item -> card shape so the feed flows through the same validation. */

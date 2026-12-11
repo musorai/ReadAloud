@@ -84,6 +84,13 @@ data class KnigavuheBookPage(
      * as alternate-recording candidates.
      */
     val serieItems: List<KnigavuheSerieItem>,
+    /**
+     * The page's aggregate rating (schema.org itemprop meta tags, verified
+     * against fixture book_most_trolley.html: ratingValue 3.8 / ratingCount
+     * 24). Null when the page carries none.
+     */
+    val rating: Double? = null,
+    val ratingCount: Int? = null,
 )
 
 /** One instalment listed on a series block/page, position label verbatim. */
@@ -298,6 +305,11 @@ class KnigavuheScraper internal constructor(
         // label itself so an unrelated date elsewhere on the page cannot win.
         val addedAt = ADDED_LABEL_DATE_REGEX.find(doc.body()?.text().orEmpty())
             ?.let { parseRussianDate(it.groupValues[1]) }
+        // Aggregate rating: schema.org itemprop meta tags on the book page.
+        val rating = doc.selectFirst("meta[itemprop=ratingValue]")?.attr("content")
+            ?.trim()?.toDoubleOrNull()
+        val ratingCount = doc.selectFirst("meta[itemprop=ratingCount]")?.attr("content")
+            ?.trim()?.toIntOrNull()
         val tracks = parseTracks(html)
         val playable = playableTracks(tracks).isNotEmpty()
         val serieItems = doc.select("div.book_serie_block_item").mapNotNull { item ->
@@ -326,6 +338,8 @@ class KnigavuheScraper internal constructor(
             tracks = tracks,
             playable = playable,
             serieItems = serieItems,
+            rating = rating,
+            ratingCount = ratingCount,
         )
     }
 

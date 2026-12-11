@@ -68,6 +68,10 @@ class AknigaScraperTest {
         assertNotNull(metadata.description)
         assertNotNull(metadata.coverUrl)
         assertTrue(metadata.coverUrl!!.contains("1200x"))
+        // Aggregate rating from the JSON-LD Book (fixture: ratingValue 5,
+        // ratingCount 2) - feeds the detail attribution card.
+        assertEquals(5.0, metadata.rating)
+        assertEquals(2, metadata.ratingCount)
     }
 
     @Test
