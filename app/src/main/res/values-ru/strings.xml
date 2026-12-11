@@ -82,6 +82,7 @@
     <string name="settings_yandex_sign_in">Войти через Яндекс</string>
     <string name="settings_yandex_re_sign_in">Войти снова</string>
     <string name="settings_yandex_sign_out">Выйти</string>
+    <string name="settings_source_collapse">Свернуть</string>
     <string name="detail_open_in_browser">Открыть на akniga.org</string>
     <string name="detail_chapter_fallback">Глава %1$d</string>
 

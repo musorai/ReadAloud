@@ -82,6 +82,7 @@
     <string name="settings_yandex_sign_in">Sign in with Yandex</string>
     <string name="settings_yandex_re_sign_in">Sign in again</string>
     <string name="settings_yandex_sign_out">Sign out</string>
+    <string name="settings_source_collapse">Collapse</string>
     <string name="detail_open_in_browser">Open on akniga.org</string>
     <string name="detail_chapter_fallback">Chapter %1$d</string>
 

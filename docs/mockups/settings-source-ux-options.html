@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки источников — варианты UX</title>
+<style>
+  :root {
+    --m3-primary: #6750A4;
+    --m3-on-primary: #FFFFFF;
+    --m3-primary-container: #EADDFF;
+    --m3-on-primary-container: #21005D;
+    --m3-surface: #FEF7FF;
+    --m3-surface-variant: #E7E0EC;
+    --m3-on-surface: #1D1B20;
+    --m3-on-surface-variant: #49454F;
+    --m3-outline: #79747E;
+    --m3-secondary-container: #E8DEF8;
+    --m3-error: #B3261E;
+    --m3-tertiary-container: #FFD8E4;
+    --m3-on-tertiary-container: #31111D;
+    --m3-green: #386A20;
+    --m3-green-container: #B6F09C;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif;
+    background: #ECE6F0; color: var(--m3-on-surface);
+    padding: 28px 20px 60px;
+  }
+  h1 { font-size: 26px; font-weight: 600; margin-bottom: 6px; }
+  .context { color: var(--m3-on-surface-variant); font-size: 14px; max-width: 980px; margin-bottom: 30px; line-height: 1.5; }
+  .options { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .option { flex: 1 1 320px; max-width: 420px; }
+  .option-title { font-size: 18px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+  .badge { background: var(--m3-primary); color: #fff; border-radius: 999px; min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .option-sub { color: var(--m3-on-surface-variant); font-size: 13px; margin-bottom: 14px; line-height: 1.45; min-height: 38px; }
+  .frames { display: flex; gap: 14px; flex-wrap: wrap; }
+  .phone {
+    width: 258px; background: var(--m3-surface); border-radius: 22px;
+    border: 1px solid #D9D2E3; box-shadow: 0 6px 18px rgba(60,40,120,.14);
+    overflow: hidden; flex-shrink: 0;
+  }
+  .statusbar { height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 10px; color: var(--m3-on-surface-variant); background: var(--m3-surface); }
+  .appbar { padding: 12px 16px 10px; font-size: 17px; font-weight: 600; }
+  .section-label { padding: 10px 16px 4px; font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--m3-primary); text-transform: uppercase; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; min-height: 48px; }
+  .row .texts { flex: 1; min-width: 0; }
+  .row .t { font-size: 14px; }
+  .row .d { font-size: 12px; color: var(--m3-on-surface-variant); margin-top: 2px; }
+  .divider { height: 1px; background: #E4DDEA; margin: 4px 0; }
+  /* switch */
+  .sw { width: 44px; height: 24px; border-radius: 999px; position: relative; flex-shrink: 0; border: 2px solid var(--m3-outline); background: var(--m3-surface-variant); }
+  .sw::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--m3-outline); top: 2px; left: 2px; }
+  .sw.on { background: var(--m3-primary); border-color: var(--m3-primary); }
+  .sw.on::after { width: 20px; height: 20px; background: #fff; top: 0; left: 20px; }
+  /* accordion block under a toggle */
+  .subblock { margin: 0 12px 10px 28px; background: #F3EDF7; border: 1px solid #E0D7EC; border-radius: 14px; padding: 10px 12px; }
+  .subblock.dim { opacity: .55; }
+  .subblock .line1 { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--m3-on-surface-variant); }
+  .state-dot { width: 8px; height: 8px; border-radius: 50%; background: #C4B5C9; display: inline-block; margin-right: 6px; }
+  .state-dot.bad { background: #E6_B; }
+  .state-dot.ok { background: var(--m3-green); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; padding: 7px 16px; font-size: 12.5px; font-weight: 600; border: none; }
+  .btn.filled { background: var(--m3-primary); color: var(--m3-on-primary); }
+  .btn.tonal { background: var(--m3-secondary-container); color: var(--m3-on-primary-container); }
+  .btn.outline { border: 1px solid var(--m3-outline); color: var(--m3-primary); background: transparent; }
+  .btn.small { padding: 6px 12px; font-size: 12px; }
+  .formrow { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .formrow label { font-size: 10.5px; color: var(--m3-on-surface-variant); }
+  .formrow .field { border: 1px solid var(--m3-outline); border-radius: 8px; padding: 7px 10px; font-size: 12px; color: var(--m3-on-surface-variant); background: #fff; }
+  /* bottom sheet */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+  .phone { position: relative; }
+  .sheet {
+    position: absolute; left: 8px; right: 8px; bottom: 8px;
+    background: #F3EDF7; border-radius: 22px 22px 18px 18px; padding: 16px 16px 14px;
+    box-shadow: 0 -4px 20px rgba(0,0,0,.2);
+  }
+  .drag { width: 32px; height: 4px; border-radius: 4px; background: #CBC3D6; margin: 0 auto 12px; }
+  .sheet h4 { font-size: 15px; margin-bottom: 6px; }
+  .sheet p { font-size: 12.5px; color: var(--m3-on-surface-variant); line-height: 1.45; margin-bottom: 12px; }
+  .sheet .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  /* chips */
+  .chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; padding: 6px 10px; font-size: 12px; background: var(--m3-secondary-container); color: var(--m3-on-primary-container); }
+  .chip .chev { font-size: 10px; opacity: .7; }
+  /* trade-offs */
+  .pros { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .pros .p { font-size: 12.5px; display: flex; gap: 8px; line-height: 1.4; }
+  .pros .plus::before { content: '+'; font-weight: 700; color: var(--m3-green); }
+  .pros .minus::before { content: '−'; font-weight: 700; color: var(--m3-error); }
+  .pros .p span b { font-weight: 600; }
+  .note { font-size: 11.5px; color: var(--m3-on-surface-variant); margin-top: 10px; font-style: italic; }
+  .footer-note { max-width: 1000px; margin-top: 34px; background: var(--m3-surface); border: 1px solid #E0D7EC; border-radius: 16px; padding: 16px 20px; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant); }
+  .footer-note b { color: var(--m3-on-surface); }
+</style>
+</head>
+<body>
+
+<h1>Настройки источников: включение + вход в аккаунт</h1>
+<div class="context">
+  Контекст: сегодня «Яндекс Книги» включается тумблером вверху, а его аккаунт и настройки
+  Audiobookshelf живут внизу страницы — включение ничего не требует и ни о чём не предупреждает.
+  Ниже — три варианта, при которых включение источника сразу ведёт к нужному действию,
+  а аккаунт/конфигурация живут рядом с переключателем.
+</div>
+
+<div class="options">
+
+  <!-- ============ OPTION A ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">A</span> Аккордеон под переключателем</div>
+    <div class="option-sub">Включил источник → под ним сразу раскрылся блок аккаунта/подключения.
+      Выключил → блок скрылся. Отдельных секций внизу больше нет.</div>
+    <div class="frames">
+      <!-- A: just enabled, not signed in -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div><div class="d">Включается отдельно</div></div><div class="sw"></div></div>
+        <div class="row" style="background:#F3EDF7;">
+          <div class="texts"><div class="t" style="font-weight:600;">Яндекс Книги</div><div class="d">Включается отдельно</div></div>
+          <div class="sw on"></div>
+        </div>
+        <div class="subblock" style="border-color: var(--m3-primary); background: var(--m3-primary-container);">
+          <div class="line1" style="color: var(--m3-on-primary-container);">
+            <span><span class="state-dot" style="background: var(--m3-error);"></span>Аккаунт: не выполнен вход</span>
+          </div>
+          <div style="font-size: 11.5px; color: var(--m3-on-primary-container); margin: 6px 0 8px; line-height:1.4;">
+            Для прослушивания книг войдите в аккаунт Яндекса. Бесплатные фрагменты доступны и без входа.
+          </div>
+          <button class="btn filled">Войти через Яндекс</button>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Audiobookshelf</div></div><div class="sw on"></div></div>
+        <div class="subblock">
+          <div class="formrow"><label>URL сервера</label><div class="field">https://…</div></div>
+          <div class="formrow"><label>Логин</label><div class="field">·</div></div>
+          <div class="formrow"><label>Пароль</label><div class="field">········</div></div>
+          <button class="btn tonal small" style="margin-top:8px;">Подключить</button>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Internet Archive</div></div><div class="sw on"></div></div>
+        <div style="height: 14px;"></div>
+      </div>
+
+      <!-- A: signed in -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div></div><div class="sw"></div></div>
+        <div class="row"><div class="texts"><div class="t" style="font-weight:600;">Яндекс Книги</div></div><div class="sw on"></div></div>
+        <div class="subblock">
+          <div class="line1">
+            <span><span class="state-dot ok"></span>Аккаунт: вход выполнен</span>
+            <button class="btn outline small">Выйти</button>
+          </div>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Audiobookshelf</div><div class="d">Подключено к https://media.home</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Internet Archive</div></div><div class="sw on"></div></div>
+        <div style="height: 14px;"></div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Аккаунт и сервер живут у своего переключателя</b> — ничего не ищется внизу.</span></div>
+      <div class="p plus"><span>Блок раскрывается сам при включении: пропустить вход сложнее, чем заметить.</span></div>
+      <div class="p minus"><span>Список источников становится длиннее, когда всё включено и развёрнуто.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION B ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">B</span> Включил → сразу лист с входом</div>
+    <div class="option-sub">Переключение открывает нижний лист: краткое объяснение и большая кнопка входа
+      (для ABS — форма подключения прямо в листе). В списке остаётся компактная строка состояния.</div>
+    <div class="frames">
+      <!-- B: sheet right after enabling -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div></div><div class="sw"></div></div>
+        <div class="row" style="background:#F3EDF7;">
+          <div class="texts">
+            <div class="t" style="font-weight:600;">Яндекс Книги</div>
+            <div class="d">Не выполнен вход · <span style="color: var(--m3-primary);">Войти</span></div>
+          </div>
+          <div class="sw on"></div>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Audiobookshelf</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Internet Archive</div></div><div class="sw on"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="drag"></div>
+          <h4>Яндекс Книги включены</h4>
+          <p>Бесплатные фрагменты слушаются сразу. Полные книги — по входу в аккаунт Яндекса
+            (подписка «Книги» или разовая покупка).</p>
+          <div class="actions">
+            <button class="btn outline">Позже</button>
+            <button class="btn filled">Войти через Яндекс</button>
+          </div>
+        </div>
+        <div style="height: 10px;"></div>
+      </div>
+
+      <!-- B: signed-out chip + ABS sheet form -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div></div><div class="sw"></div></div>
+        <div class="row"><div class="texts"><div class="t" style="font-weight:600;">Яндекс Книги</div><div class="d">Вход выполнен</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t" style="font-weight:600;">Audiobookshelf</div>
+          <div class="d">Требуется подключение</div></div><div class="sw on"></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="drag"></div>
+          <h4>Подключение к Audiobookshelf</h4>
+          <div class="formrow"><label>URL сервера</label><div class="field">https://media.home</div></div>
+          <div class="formrow"><label>Логин</label><div class="field">·</div></div>
+          <div class="formrow"><label>Пароль</label><div class="field">········</div></div>
+          <div class="actions" style="margin-top: 10px;">
+            <button class="btn outline">Позже</button>
+            <button class="btn filled">Подключить</button>
+          </div>
+        </div>
+        <div style="height: 10px;"></div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Самый явный призыв к действию</b> — лист объясняет, зачем нужен вход, и не даёт его пропустить.</span></div>
+      <div class="p plus"><span>Настройки остаются компактными; строка состояния у тумблера всегда видна.</span></div>
+      <div class="p minus"><span>Дополнительный шаг (лист поверх) — кто-то нажмёт «Позже» и забудет.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION C ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">C</span> Аккордеон + чип состояния</div>
+    <div class="option-sub">Гибрид A и B: включение раскрывает блок и подсвечивает вход,
+      а после настройки блок сворачивается в компактный чип состояния. Настройки всегда короткие.</div>
+    <div class="frames">
+      <!-- C: just enabled, expanded prompt -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div></div><div class="sw"></div></div>
+        <div class="row" style="background:#F3EDF7;">
+          <div class="texts"><div class="t" style="font-weight:600;">Яндекс Книги</div></div>
+          <div class="sw on"></div>
+        </div>
+        <div class="subblock" style="border-color: var(--m3-primary);">
+          <div class="line1" style="margin-bottom: 6px;">
+            <span class="chip">Не выполнен вход <span class="chev">▾</span></span>
+            <button class="btn filled small">Войти</button>
+          </div>
+          <div style="font-size: 11.5px; color: var(--m3-on-surface-variant); line-height: 1.4;">
+            Бесплатные фрагменты — сразу; полные книги — после входа.
+          </div>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Audiobookshelf</div></div><div class="sw on"></div></div>
+        <div class="subblock dim">
+          <div class="line1"><span class="chip">Сервер не подключён <span class="chev">▸</span></span></div>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Internet Archive</div></div><div class="sw on"></div></div>
+        <div style="height: 14px;"></div>
+      </div>
+
+      <!-- C: configured, collapsed chips -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="appbar">Настройки</div>
+        <div class="section-label">Аудиокниги — источники</div>
+        <div class="row"><div class="texts"><div class="t">LibriVox</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">akniga.org</div></div><div class="sw on"></div></div>
+        <div class="row"><div class="texts"><div class="t">Книга в Ухе</div></div><div class="sw"></div></div>
+        <div class="row"><div class="texts"><div class="t" style="font-weight:600;">Яндекс Книги</div></div><div class="sw on"></div></div>
+        <div class="row" style="padding-top: 0;">
+          <span class="chip"><span class="state-dot ok"></span>Вход выполнен <span class="chev">▸</span></span>
+        </div>
+        <div class="row"><div class="texts"><div class="t" style="font-weight:600;">Audiobookshelf</div></div><div class="sw on"></div></div>
+        <div class="row" style="padding-top: 0;">
+          <span class="chip"><span class="state-dot ok"></span>Подключено · media.home <span class="chev">▸</span></span>
+        </div>
+        <div class="row"><div class="texts"><div class="t">Internet Archive</div></div><div class="sw on"></div></div>
+        <div style="height: 14px;"></div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Компактно после настройки</b>: источник — одна строка + чип; разворачивается по тапу.</span></div>
+      <div class="p plus"><span>Включение подсвечивает вход, но не навязывает лист поверх списка.</span></div>
+      <div class="p minus"><span>Чуть сложнее в реализации: состояния чипов + раскрытие/сворачивание.</span></div>
+    </div>
+    <div class="note">Чип состояния — единый паттерн для всех источников с аккаунтом (сейчас так выглядят только подписи).</div>
+  </div>
+
+</div>
+
+<div class="footer-note">
+  <b>Общее для всех вариантов</b> (вне выбора): включение Яндекса без входа не блокирует
+  прослушивание — бесплатный фрагмент играет и так; вход нужен для полных книг, и приложение
+  честно показывает границу. Текущие отдельные секции «Аккаунт Яндекс Книг» и «Audiobookshelf»
+  внизу страницы исчезают — их содержание переезжает к переключателям источников.
+</div>
+
+</body>
+</html>

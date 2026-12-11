@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -113,6 +114,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val yandexAuthState by viewModel.yandexState.collectAsStateWithLifecycle()
+    val absConnection by viewModel.connection.collectAsStateWithLifecycle()
+    var yandexManualExpand by remember { mutableStateOf(false) }
+    var absManualExpand by remember { mutableStateOf(false) }
     val context = LocalContext.current
     // Read the installed version from the package so the About section can never
     // drift from the build it ships in (it was hardcoded once and went stale).
@@ -181,6 +186,20 @@ fun SettingsScreen(
             toggleEnabled = true,
             onToggle = { viewModel.onSourceToggled(BookSource.YANDEX_BOOKS, it) },
         )
+        // Yandex account accordion (settings-source-ux option C): expanded
+        // while setup is needed (not signed in / expired), a state chip once
+        // signed in. Visible while signed in even when the source is off, so
+        // the account stays manageable.
+        val yandexEnabled = DiscoveryScope.isEnabled(BookSource.YANDEX_BOOKS, settings)
+        if (yandexEnabled || yandexAuthState != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedOut) {
+            val needsSetup = yandexAuthState != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn
+            YandexSourceBlock(
+                viewModel = viewModel,
+                state = yandexAuthState,
+                expanded = yandexManualExpand || needsSetup,
+                onToggleExpand = { yandexManualExpand = !yandexManualExpand },
+            )
+        }
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,
@@ -193,6 +212,23 @@ fun SettingsScreen(
             toggleEnabled = settings.absUrl.isNotBlank(),
             onToggle = { viewModel.onSourceToggled(BookSource.ABS_SERVER, it) },
         )
+        // Audiobookshelf connection accordion (settings-source-ux option C):
+        // expanded while the server is not connected / needs re-auth, a state
+        // chip once connected. Visible while connected even when discovery is
+        // off (design 4.2: discovery off is not disconnect).
+        val absEnabled = DiscoveryScope.isEnabled(BookSource.ABS_SERVER, settings)
+        val absConfigured = settings.absUrl.isNotBlank()
+        val absNeedsAttention = !absConfigured ||
+            absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED ||
+            absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING
+        if (absEnabled || absConfigured) {
+            AbsSourceBlock(
+                viewModel = viewModel,
+                settings = settings,
+                expanded = absManualExpand || absNeedsAttention,
+                onToggleExpand = { absManualExpand = !absManualExpand },
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -345,8 +381,6 @@ fun SettingsScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        AbsSection(viewModel = viewModel, settings = settings)
-        YandexSection(viewModel = viewModel)
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -671,47 +705,76 @@ private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (
  * state + sign-in (in-app OAuth WebView) / sign-out. The user only ever
  * enters credentials into the real Yandex page (design 1.5).
  */
+/**
+ * Yandex Books account accordion (plan: settings-source-ux option C) - lives
+ * DIRECTLY under the source toggle. Needs setup (signed out / expired) =
+ * always expanded with the sign-in action; signed in = a compact state chip
+ * that re-opens the block for management (sign-out, re-auth).
+ */
 @Composable
-private fun YandexSection(viewModel: SettingsViewModel) {
-    val state by viewModel.yandexState.collectAsStateWithLifecycle()
+private fun YandexSourceBlock(
+    viewModel: SettingsViewModel,
+    state: org.readaloud.app.data.remote.yandex.YandexAuthManager.State,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+) {
     var authUrl by remember { mutableStateOf<String?>(null) }
+    val signedIn = state == org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_yandex_title))
-        Text(
-            text = stringResource(
-                when (state) {
-                    org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn ->
-                        R.string.settings_yandex_signed_in
-                    org.readaloud.app.data.remote.yandex.YandexAuthManager.State.Expired ->
-                        R.string.settings_yandex_expired
-                    else -> R.string.settings_yandex_signed_out
-                },
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.testTag(SettingsTags.YANDEX_ACCOUNT_STATE),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { authUrl = viewModel.yandexAuthorizeUrl() },
-                modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_IN),
-            ) {
-                Text(
-                    stringResource(
-                        if (state == org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn) {
-                            R.string.settings_yandex_re_sign_in
-                        } else {
-                            R.string.settings_yandex_sign_in
-                        },
-                    ),
-                )
-            }
-            if (state != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedOut) {
-                OutlinedButton(
-                    onClick = viewModel::onYandexSignOut,
-                    modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_OUT),
+    if (!expanded) {
+        // Compact state chip: tap to re-open (sign-out / re-auth).
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, bottom = 6.dp),
+        ) {
+            StateChip(
+                text = stringResource(
+                    if (signedIn) R.string.settings_yandex_signed_in else R.string.settings_yandex_expired,
+                ),
+                ok = signedIn,
+                onClick = onToggleExpand,
+                tag = SettingsTags.YANDEX_ACCOUNT_STATE,
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, end = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    when (state) {
+                        org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn ->
+                            R.string.settings_yandex_signed_in
+                        org.readaloud.app.data.remote.yandex.YandexAuthManager.State.Expired ->
+                            R.string.settings_yandex_expired
+                        else -> R.string.settings_yandex_signed_out
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag(SettingsTags.YANDEX_ACCOUNT_STATE),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { authUrl = viewModel.yandexAuthorizeUrl() },
+                    modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_IN),
                 ) {
-                    Text(stringResource(R.string.settings_yandex_sign_out))
+                    Text(
+                        stringResource(
+                            if (signedIn) R.string.settings_yandex_re_sign_in else R.string.settings_yandex_sign_in,
+                        ),
+                    )
+                }
+                if (state != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedOut) {
+                    OutlinedButton(
+                        onClick = viewModel::onYandexSignOut,
+                        modifier = Modifier.testTag(SettingsTags.YANDEX_SIGN_OUT),
+                    ) {
+                        Text(stringResource(R.string.settings_yandex_sign_out))
+                    }
                 }
             }
         }
@@ -726,13 +789,68 @@ private fun YandexSection(viewModel: SettingsViewModel) {
     }
 }
 
+
+/**
+ * Compact state chip for a source accordion (option C): tap toggles the
+ * expanded management block.
+ */
 @Composable
-private fun AbsSection(
+private fun StateChip(
+    text: String,
+    ok: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        modifier = Modifier.testTag(tag),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text("  ▸", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/**
+ * Audiobookshelf connection accordion (plan: settings-source-ux option C) -
+ * lives DIRECTLY under the source toggle: the connection form is expanded
+ * while the server is not connected (or the session needs renewal), and a
+ * compact status chip collapses it once connected.
+ */
+@Composable
+private fun AbsSourceBlock(
     viewModel: SettingsViewModel,
     settings: org.readaloud.app.domain.model.AppSettings,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
 ) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val configured = settings.absUrl.isNotBlank()
+    val connecting = connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING
+
+    if (!expanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, bottom = 6.dp),
+        ) {
+            StateChip(
+                text = stringResource(
+                    if (connecting) R.string.settings_abs_connecting
+                    else R.string.settings_abs_connected,
+                    settings.absUrl,
+                ),
+                ok = connection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTED,
+                onClick = onToggleExpand,
+                tag = SettingsTags.ABS_STATUS,
+            )
+        }
+        return
+    }
+
     // Minor 9: the "Sign in again" form prefills the configured server URL.
     var url by remember(settings.absUrl) {
         mutableStateOf(if (configured) settings.absUrl else "")
@@ -742,8 +860,13 @@ private fun AbsSection(
     var libraryMenu by remember { mutableStateOf(false) }
     var folderMenu by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_abs_title))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 28.dp, end = 12.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+
 
         // F3.8 (M25/M26) + minor 8: the configured branch renders the REAL
         // connection status, ONE node per status text, with a "Sign in again"
@@ -945,7 +1068,14 @@ private fun AbsSection(
             modifier = Modifier.testTag(SettingsTags.ABS_INSECURE_DIALOG),
         )
     }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = onToggleExpand) {
+            Text(stringResource(R.string.settings_source_collapse))
+        }
+    }
 }
+
 
 /**
  * The shared server-URL / username / password form (F3.9, S3): the password
