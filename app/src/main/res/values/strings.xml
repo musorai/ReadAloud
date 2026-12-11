@@ -75,6 +75,9 @@
     <string name="detail_yandex_open">Open in Yandex Books</string>
     <string name="detail_yandex_auth_cancel">Cancel</string>
     <string name="detail_yandex_locked">Locked - requires a Yandex Books session</string>
+    <string name="detail_found_in_source">Found via source</string>
+    <string name="detail_listeners">listeners</string>
+    <string name="detail_reviews">reviews</string>
     <string name="settings_yandex_title">Yandex Books account</string>
     <string name="settings_yandex_signed_in">Signed in to Yandex Books</string>
     <string name="settings_yandex_signed_out">Not signed in</string>

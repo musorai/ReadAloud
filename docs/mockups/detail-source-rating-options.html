@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Страница книги: источник и оценка — варианты</title>
+<style>
+  :root {
+    --m3-primary: #6750A4;
+    --m3-on-primary: #FFFFFF;
+    --m3-primary-container: #EADDFF;
+    --m3-on-primary-container: #21005D;
+    --m3-surface: #FEF7FF;
+    --m3-surface-variant: #E7E0EC;
+    --m3-on-surface: #1D1B20;
+    --m3-on-surface-variant: #49454F;
+    --m3-outline: #79747E;
+    --m3-secondary-container: #E8DEF8;
+    --m3-on-secondary-container: #1D192B;
+    --m3-error: #B3261E;
+    --m3-green: #386A20;
+    --star: #E8A417;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif;
+    background: #ECE6F0; color: var(--m3-on-surface);
+    padding: 28px 20px 60px;
+  }
+  h1 { font-size: 26px; font-weight: 600; margin-bottom: 6px; }
+  .context { color: var(--m3-on-surface-variant); font-size: 14px; max-width: 1000px; margin-bottom: 8px; line-height: 1.5; }
+  .context b { color: var(--m3-on-surface); }
+  .factbox { max-width: 1000px; background: #FEF7FF; border: 1px solid #E0D7EC; border-radius: 14px; padding: 12px 16px; font-size: 13px; line-height: 1.5; color: var(--m3-on-surface-variant); margin-bottom: 26px; }
+  .factbox b { color: var(--m3-on-surface); }
+  .options { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .option { flex: 1 1 340px; max-width: 440px; }
+  .option-title { font-size: 18px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+  .badge { background: var(--m3-primary); color: #fff; border-radius: 999px; min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .option-sub { color: var(--m3-on-surface-variant); font-size: 13px; margin-bottom: 14px; line-height: 1.45; }
+  .frames { display: flex; gap: 14px; flex-wrap: wrap; }
+  .phone {
+    width: 258px; background: var(--m3-surface); border-radius: 22px;
+    border: 1px solid #D9D2E3; box-shadow: 0 6px 18px rgba(60,40,120,.14);
+    overflow: hidden; flex-shrink: 0; position: relative;
+  }
+  .statusbar { height: 22px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 10px; color: var(--m3-on-surface-variant); }
+  .phonebody { padding: 4px 16px 14px; }
+  .title { font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .authorrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .authorrow .name { flex: 1; font-size: 14px; }
+  .follow { font-size: 10.5px; color: var(--m3-primary); border: 1px solid var(--m3-primary); border-radius: 999px; padding: 3px 9px; }
+  .narrrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .narrrow .name { flex: 1; font-size: 12.5px; color: var(--m3-on-surface-variant); }
+  .genre { font-size: 12.5px; color: var(--m3-on-surface-variant); margin-top: 6px; }
+  .cover { width: 64px; height: 64px; border-radius: 10px; background: linear-gradient(135deg, #D37B31, #8F231C); flex-shrink: 0; }
+  .head { display: flex; gap: 12px; margin-top: 8px; }
+  .head .texts { flex: 1; min-width: 0; }
+  /* chips (A) */
+  .chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; }
+  .chip.src-y { background: #FCDF4E33; color: #7A5C00; border: 1px solid #E7C548; }
+  .chip.src-a { background: #E8DEF8; color: var(--m3-on-secondary-container); border: 1px solid #C9BEDF; }
+  .chip.rating { background: #FFF3D6; color: #7A5C00; border: 1px solid #E8C96A; }
+  .chip.listeners { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .stars { color: var(--star); font-size: 12px; letter-spacing: 1px; }
+  .stars .dim { opacity: .3; }
+  /* attribution card (B) */
+  .attrcard { margin-top: 12px; border-radius: 14px; padding: 10px 12px; display: flex; gap: 10px; align-items: center; }
+  .attrcard.y { background: #FFF8E1; border: 1px solid #E7C548; }
+  .attrcard.a { background: var(--m3-primary-container); border: 1px solid #C9BEDF; }
+  .attrcard .ic { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .attrcard.y .ic { background: #FCDF4E; }
+  .attrcard.a .ic { background: var(--m3-surface); color: var(--m3-primary); font-weight: 700; }
+  .attrcard .t { font-size: 12px; color: var(--m3-on-surface-variant); }
+  .attrcard .t b { font-size: 12.5px; color: var(--m3-on-surface); display: block; }
+  .attrcard .meta { font-size: 11.5px; color: var(--m3-on-surface-variant); margin-top: 2px; }
+  /* meta grid (C) */
+  .metagrid { margin-top: 10px; border-top: 1px solid #E4DDEA; }
+  .metagrid .mrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #F0EAF5; font-size: 12.5px; }
+  .metagrid .k { color: var(--m3-on-surface-variant); }
+  .metagrid .v { text-align: right; }
+  .v .stars { font-size: 11.5px; }
+  /* description */
+  .desclabel { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--m3-primary); margin-top: 14px; text-transform: uppercase; }
+  .desc { font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.5; margin-top: 6px; }
+  /* pros */
+  .pros { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .pros .p { font-size: 12.5px; display: flex; gap: 8px; line-height: 1.4; }
+  .pros .plus::before { content: '+'; font-weight: 700; color: var(--m3-green); }
+  .pros .minus::before { content: '−'; font-weight: 700; color: var(--m3-error); }
+  .pros .p span b { font-weight: 600; }
+  .footer-note { max-width: 1000px; margin-top: 34px; background: var(--m3-surface); border: 1px solid #E0D7EC; border-radius: 16px; padding: 16px 20px; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant); }
+  .footer-note b { color: var(--m3-on-surface); }
+</style>
+</head>
+<body>
+
+<h1>Страница книги: источник и оценка</h1>
+<div class="context">
+  Сегодня на странице книги <b>не видно, из какого источника книга</b> — ни на карточке поиска, ни в деталях.
+  Предложение: источник показывается всегда; оценка — только там, где источник её отдаёт.
+</div>
+<div class="factbox">
+  <b>Что реально есть по оценкам (проверено Y0):</b><br>
+  • <b>Яндекс Книги</b> — звёздной оценки <b>нет вообще</b> (ни на сайте, ни в API). Социальное доказательство — счётчик слушателей
+  и число рецензий: показываем их вместо звёзд, ничего не выдумываем.<br>
+  • <b>akniga.org / Книга в Ухе</b> — звёзды есть на сайтах, но приложение сегодня их не считывает: потребуется небольшое
+  расширение скрепера (отмечено в плане как отдельная задача).<br>
+  • <b>LibriVox / Internet Archive</b> — оценок нет.<br>
+  • <b>Audiobookshelf</b> — оценку может отдать ваш сервер.<br>
+  На макетах ниже: книга Яндекса — чип источника и слушатели; книга akniga — чип и звёзды (иллюстрация «где доступно»).
+</div>
+
+<div class="options">
+
+  <!-- ============ OPTION A ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">A</span> Чипы в шапке книги</div>
+    <div class="option-sub">Под автором/читателями — строка чипов: источник (цветной), оценка звёздами (где есть),
+      слушатели (для Яндекса). Компактно, не добавляет новых блоков.</div>
+    <div class="frames">
+      <!-- A: yandex book -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Мастер и Маргарита</div>
+              <div class="authorrow"><span class="name">Михаил Булгаков</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читают: Максим Суханов, Кирилл Пирогов</span><span class="follow">+ чтец</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-y"><span class="dot"></span>Яндекс Книги</span>
+            <span class="chip listeners">914 тыс. слушателей</span>
+            <span class="chip listeners">6,4 тыс. рецензий</span>
+          </div>
+          <div class="genre">Классика · Аудио</div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Аудиоспектакль по культовому роману, исполненный созвездием актёров…
+            (первая глава доступна бесплатно, далее — по подписке).</div>
+        </div>
+      </div>
+
+      <!-- A: akniga book with stars -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover" style="background: linear-gradient(135deg, #5C7F62, #2F5147);"></div>
+            <div class="texts">
+              <div class="title">Хрони Нарнии</div>
+              <div class="authorrow"><span class="name">Клайв Льюис</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читает: Ирина Козлова</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-a"><span class="dot"></span>akniga.org</span>
+            <span class="chip rating"><span class="stars">★★★★<span class="dim">★</span></span>&nbsp;4,7 · 312</span>
+          </div>
+          <div class="genre">Фэнтези · Аудио</div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Полная аудиоверсия знаменитого цикла…</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Самое компактное</b>: источник и оценка — одна строка чипов, ничего не разъезжается.</span></div>
+      <div class="p plus"><span>Тот же чип источника легко добавить на карточки поиска (там путаница и началась).</span></div>
+      <div class="p minus"><span>Чипы в шапке могут спорить с жанровой строкой за внимание.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION B ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">B</span> Карточка источника над описанием</div>
+    <div class="option-sub">Между шапкой и описанием — карточка-атрибуция: «Найдено в …» с оценкой/слушателями.
+      Заметнее чипов, создаёт ясную связку «источник → описание».</div>
+    <div class="frames">
+      <!-- B: yandex -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Мастер и Маргарита</div>
+              <div class="authorrow"><span class="name">Михаил Булгаков</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читают: Максим Суханов, Кирилл Пирогов</span></div>
+              <div class="genre">Классика · Аудио</div>
+            </div>
+          </div>
+          <div class="attrcard y">
+            <div class="ic">▶</div>
+            <div class="t">
+              <b>Яндекс Книги</b>
+              Найдено в источнике
+              <div class="meta">👥 914 тыс. слушателей · 6,4 тыс. рецензий</div>
+            </div>
+          </div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Аудиоспектакль по культовому роману… (бесплатно — первая глава).</div>
+        </div>
+      </div>
+
+      <!-- B: akniga with stars -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover" style="background: linear-gradient(135deg, #5C7F62, #2F5147);"></div>
+            <div class="texts">
+              <div class="title">Хрони Нарнии</div>
+              <div class="authorrow"><span class="name">Клайв Льюис</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читает: Ирина Козлова</span></div>
+              <div class="genre">Фэнтези · Аудио</div>
+            </div>
+          </div>
+          <div class="attrcard a">
+            <div class="ic">a</div>
+            <div class="t">
+              <b>akniga.org</b>
+              Найдено в источнике
+              <div class="meta"><span class="stars">★★★★<span class="dim">★</span></span> 4,7 · 312 оценок</div>
+            </div>
+          </div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Полная аудиоверсия знаменитого цикла…</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Место атрибуции читается однозначно</b>: «эта запись — из этого источника», рядом её оценка.</span></div>
+      <div class="p plus"><span>Карточка масштабируется: слушатели, рецензии, будущие звёзды akniga — всё помещается.</span></div>
+      <div class="p minus"><span>Добавляет визуальный блок между шапкой и описанием (страница чуть длиннее).</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION C ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">C</span> Таблица «Источник / Оценка»</div>
+    <div class="option-sub">В шапке — строка «ключ → значение»: Источник, Оценка, Слушатели.
+      Самый информационный стиль, но занимает больше высоты.</div>
+    <div class="frames">
+      <!-- C: yandex -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Мастер и Маргарита</div>
+              <div class="authorrow"><span class="name">Михаил Булгаков</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читают: Максим Суханов, Кирилл Пирогов</span></div>
+            </div>
+          </div>
+          <div class="metagrid">
+            <div class="mrow"><span class="k">Источник</span><span class="v" style="font-weight:600; color:#7A5C00;">Яндекс Книги</span></div>
+            <div class="mrow"><span class="k">Оценка</span><span class="v" style="color: var(--m3-on-surface-variant);">нет в источнике</span></div>
+            <div class="mrow"><span class="k">Слушатели</span><span class="v">914 тыс.</span></div>
+            <div class="mrow"><span class="k">Жанр</span><span class="v">Классика · Аудио</span></div>
+          </div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Аудиоспектакль по культовому роману…</div>
+        </div>
+      </div>
+
+      <!-- C: akniga with stars -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover" style="background: linear-gradient(135deg, #5C7F62, #2F5147);"></div>
+            <div class="texts">
+              <div class="title">Хрони Нарнии</div>
+              <div class="authorrow"><span class="name">Клайв Льюис</span><span class="follow">+ автор</span></div>
+              <div class="narrrow"><span class="name">Читает: Ирина Козлова</span></div>
+            </div>
+          </div>
+          <div class="metagrid">
+            <div class="mrow"><span class="k">Источник</span><span class="v" style="font-weight:600;">akniga.org</span></div>
+            <div class="mrow"><span class="k">Оценка</span><span class="v"><span class="stars">★★★★<span class="dim">★</span></span> 4,7 (312)</span></div>
+            <div class="mrow"><span class="k">Жанр</span><span class="v">Фэнтези · Аудио</span></div>
+          </div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Полная аудиоверсия знаменитого цикла…</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Максимально информативно</b>: источник, оценка и счётчики — одним взглядом, с честным «нет в источнике».</span></div>
+      <div class="p plus"><span>Легко добавлять будущие поля (добавлено, рецензии, издатель).</span></div>
+      <div class="p minus"><span>Самый высокий блок; «нет в источнике» — лишняя строка для большинства книг Яндекса.</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer-note">
+  <b>Про поиск и домашний экран</b> (вне выбора макета): когда включён только Яндекс — все результаты поиска
+  только из него (объединение уважает включённые источники, настройки работают верно). Путаница исчезнет,
+  когда источник появится на карточках. Домашние полосы пусты, потому что лента новинок Яндекса пока
+  отдаёт честную пустую страницу (запросы витрины ещё не подключены), а книги без даты добавления не попадают
+  в «недавно доступные». Оба пункта — в плане отдельными задачами; чип источника на карточках поиска
+  можно добавить вместе с выбранным вариантом страницы книги.
+</div>
+
+</body>
+</html>

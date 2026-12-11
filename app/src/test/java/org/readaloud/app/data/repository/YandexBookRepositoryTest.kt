@@ -200,6 +200,17 @@ class YandexBookRepositoryTest {
         // window ROTATES; the tier is therefore computed per detail load by
         // design, never persisted as truth.)
         val details = repository.getBookDetails("VTVT8GzC", BookSource.YANDEX_BOOKS)
+        // Book mapping: title/author/narrator/duration/release date/social proof.
+        assertEquals("Мастер и Маргарита", details.book.title)
+        assertEquals("Михаил Булгаков", details.book.author)
+        assertTrue(details.book.narrator.orEmpty().contains("Максим Суханов"))
+        assertEquals(64914L * 1000, details.book.durationMs)
+        assertEquals(1669064400L * 1000, details.book.releaseDate)
+        assertTrue(details.book.genres.orEmpty().isNotEmpty())
+        // Social proof mapping (detail attribution card, option B): live
+        // counters drift daily - assert presence and magnitude, not exact values.
+        assertTrue((details.book.listenersCount ?: 0L) > 500_000L)
+        assertTrue((details.book.reviewCount ?: 0L) > 1_000L)
         assertEquals(39, details.chapters.size)
         assertTrue(details.chapters.all { !it.locked })
         assertTrue(details.chapters.all { it.audioUrl.startsWith("https://audio.bookmate.ru/") })

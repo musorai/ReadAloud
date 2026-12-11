@@ -156,7 +156,18 @@ class YandexBookRepository @Inject constructor(
         // Cache and return the persisted rows (F1.3 semantics): user-owned
         // fields and download state survive the re-cache. The locked boundary
         // rows persist too - the paywall UI renders them offline as well.
-        return bookCache.cache(book, chapters)
+        val persisted = bookCache.cache(book, chapters)
+        // Social proof is metadata-fresh per load and deliberately not
+        // persisted (plan option B): carry the freshly fetched counters over
+        // the persisted book so the attribution card is current.
+        return persisted.copy(
+            book = persisted.book.copy(
+                listenersCount = book.listenersCount,
+                reviewCount = book.reviewCount,
+                rating = book.rating,
+                ratingCount = book.ratingCount,
+            ),
+        )
     }
 
     private suspend fun fetchMetadata(bookId: String): YandexAudiobook {
@@ -241,6 +252,7 @@ class YandexBookRepository @Inject constructor(
             language = "ru",
             narrator = narrators.mapNotNull { it.name }.joinToString(", ").takeIf { it.isNotBlank() },
             genres = b.topics.mapNotNull { it.title },
+            listenersCount = listenersCount,
         )
     }
 
@@ -266,6 +278,8 @@ class YandexBookRepository @Inject constructor(
         seriesId = seriesList.firstOrNull()?.uuid ?: cached?.seriesId,
         seriesPosition = seriesList.firstOrNull()?.positionLabel ?: cached?.seriesPosition,
         releaseDate = publicationDate?.times(1000) ?: cached?.releaseDate,
+        listenersCount = listenersCount,
+        reviewCount = impressionsCount,
     )
 
     /**

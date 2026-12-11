@@ -87,6 +87,20 @@ data class Book(
      *  only opt-in enrichment supplies it, so cross-source dedup is best-effort
      *  without it and never merges on title/author. */
     val workKey: String? = null,
+
+    // --- Social proof (detail-page attribution card, plan R-review): all
+    // nullable, source-dependent, never persisted to Room (the detail fetch
+    // refreshes them; cached reads just hide the rows). ---
+
+    /** Star rating when the source publishes one (akniga/Knigavuhe sites, ABS
+     *  server). Yandex has no rating by design (Y0-verified) - null there. */
+    val rating: Double? = null,
+    /** Number of ratings behind [rating], when the source exposes it. */
+    val ratingCount: Int? = null,
+    /** Listener/reader count (Yandex: listeners_count). */
+    val listenersCount: Long? = null,
+    /** Review/impression count (Yandex: impressions_count). */
+    val reviewCount: Long? = null,
 )
 
 /**

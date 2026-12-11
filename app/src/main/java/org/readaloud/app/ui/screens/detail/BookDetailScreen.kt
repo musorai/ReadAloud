@@ -44,8 +44,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.Book
 import org.readaloud.app.ui.components.YandexAuthDialog
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.ui.screens.search.sourceLabelRes
+import androidx.compose.foundation.background
 
 // Test tags follow the Phase 7 convention: screen.control
 object BookDetailTags {
@@ -69,6 +72,7 @@ object BookDetailTags {
     const val ENRICHMENT = "detail.enrichment"
     const val AVAILABLE_RECORDINGS = "detail.availableRecordings"
     const val YANDEX_PAYWALL = "detail.yandexPaywall"
+    const val SOURCE_ATTRIBUTION = "detail.sourceAttribution"
     const val YANDEX_AUTH = "detail.yandexAuth"
     const val AVAILABLE_RECORDING_ROW = "detail.availableRecordingRow"
 }
@@ -361,6 +365,11 @@ fun BookDetailScreen(
                             }
                         }
 
+                        // Source attribution + rating card (option B): the
+                        // source is always shown; stars only where the source
+                        // publishes a rating, listener/review counts for Yandex.
+                        SourceAttributionCard(book = book)
+
                         book.description?.let { html ->
                             Text(
                                 text = html.toAnnotatedString(),
@@ -626,6 +635,84 @@ private fun Long.toChapterDurationLabel(): String {
         "%d:%02d".format(minutes, seconds)
     }
 }
+
+/**
+ * Source attribution + rating card (detail-page option B): "found in SOURCE"
+ * with the source's social proof - stars + score + rating count where the
+ * source publishes a rating (akniga/Knigavuhe sites, ABS server), listener
+ * and review counts for Yandex (which has no star rating at all, Y0-verified).
+ * Rendered between the header and the description.
+ */
+@Composable
+private fun SourceAttributionCard(book: Book) {
+    val sourceLabel = sourceLabelRes(book.source)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag(BookDetailTags.SOURCE_ATTRIBUTION),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(sourceLabel),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .clip(RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.detail_found_in_source),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val meta = buildString {
+                book.rating?.let { rating ->
+                    append(formatRatingStars(rating))
+                    append(" ").append(rating)
+                    book.ratingCount?.let { append(" (").append(it).append(")") }
+                }
+                book.listenersCount?.let { listeners ->
+                    if (isNotEmpty()) append("  ·  ")
+                    append(formatCompactCount(listeners)).append(' ')
+                        .append(stringResource(R.string.detail_listeners))
+                }
+                book.reviewCount?.let { reviews ->
+                    if (isNotEmpty()) append("  ·  ").append(formatCompactCount(reviews)).append(' ')
+                        .append(stringResource(R.string.detail_reviews))
+                }
+            }
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** 5-star glyph line for a 0..5 rating: "★★★★☆". */
+private fun formatRatingStars(rating: Double): String {
+    val filled = rating.coerceIn(0.0, 5.0).let { kotlin.math.round(it).toInt() }
+    return "★".repeat(filled) + "☆".repeat(5 - filled)
+}
+
+/** Compact Russian-ish count: >=1000 renders as thousands ("914 тыс."). */
+private fun formatCompactCount(count: Long): String =
+    if (count >= 10_000) {
+        val thousands = count / 1000.0
+        if (thousands >= 100) "${thousands.toInt()} тыс." else "%.1f тыс.".format(thousands)
+    } else {
+        count.toString()
+    }
 
 /** Renders the API's HTML description as plain text (Task 2.5). */
 private fun String.toAnnotatedString(): AnnotatedString =

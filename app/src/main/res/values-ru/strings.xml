@@ -75,6 +75,9 @@
     <string name="detail_yandex_open">Открыть в Яндекс Книгах</string>
     <string name="detail_yandex_auth_cancel">Отмена</string>
     <string name="detail_yandex_locked">Заблокировано — требуется сессия Яндекс Книг</string>
+    <string name="detail_found_in_source">Найдено в источнике</string>
+    <string name="detail_listeners">слушателей</string>
+    <string name="detail_reviews">рецензий</string>
     <string name="settings_yandex_title">Аккаунт Яндекс Книг</string>
     <string name="settings_yandex_signed_in">Вход в Яндекс Книги выполнен</string>
     <string name="settings_yandex_signed_out">Не выполнен вход</string>
