@@ -40,18 +40,32 @@ class LibroFmApi @Inject constructor(
      * its zero-based query page; the server clamps 0 to the first page - L0).
      * Observed page size 24; `total_pages` drives exhaustion.
      */
-    suspend fun search(query: String, page: Int): LibroFmSearchResponse {
+    suspend fun search(query: String, page: Int, bearerToken: String? = null): LibroFmSearchResponse {
         val url = "$baseUrl/api/v10/explore/search" +
             "?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&page=$page"
-        return json.decodeFromString(httpClient.get(url))
+        return json.decodeFromString(httpClient.get(url, bearerToken = bearerToken))
     }
 
     /**
      * Full details for an ISBN. REQUIRES the `X-LibroFm-AppVer` header
      * (verified 404 without it - L0), which [LibroFmHttpClient] always sends.
+     * With a bearer, catalog payloads answer for the signed-in account.
      */
-    suspend fun audiobookDetails(isbn: String): LibroFmDetailsResponse =
-        json.decodeFromString(httpClient.get("$baseUrl/api/v10/explore/audiobook_details/$isbn"))
+    suspend fun audiobookDetails(isbn: String, bearerToken: String? = null): LibroFmDetailsResponse =
+        json.decodeFromString(httpClient.get("$baseUrl/api/v10/explore/audiobook_details/$isbn", bearerToken = bearerToken))
+
+    /** The owned library (401 anonymous - the entitlement boundary, L0.4). */
+    suspend fun library(page: Int, bearerToken: String): String =
+        httpClient.get("$baseUrl/api/v10/library?page=$page", bearerToken = bearerToken)
+
+    /**
+     * The download manifest for an OWNED book (401 anonymous): `parts[]`
+     * (signed CDN URLs, ~45-min TTL) + `tracks[]` (number, chapter_title,
+     * length_msec/length_sec - L0.4). Raw string: the worker/owned surface
+     * parses its own DTOs.
+     */
+    suspend fun downloadManifest(isbn: String, bearerToken: String): String =
+        httpClient.get("$baseUrl/api/v10/download-manifest?isbn=$isbn", bearerToken = bearerToken)
 
     /** A curated browse collection (design 8: new-releases source, deferred). */
     suspend fun playlist(id: Long): LibroFmSearchResponse {

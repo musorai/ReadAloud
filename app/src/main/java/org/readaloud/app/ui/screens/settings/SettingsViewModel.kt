@@ -3,9 +3,11 @@ package org.readaloud.app.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.AppSettings
@@ -20,11 +22,25 @@ class SettingsViewModel @Inject constructor(
     private val connectionManager: org.readaloud.app.data.remote.abs.AbsConnectionManager,
     private val digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler,
     private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
+    private val libroFmAuthManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
 ) : ViewModel() {
 
     /** Yandex Books session (plan Y2.5): restored at init, exposed to the account row. */
     val yandexState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.yandex.YandexAuthManager.State> =
         yandexAuthManager.state
+
+    /** libro.fm session (LIBROFM provider design 9, plan L2.3): restored at
+     *  app start by [org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap];
+     *  the flow mirrors the manager's state machine for the account accordion. */
+    val libroFmState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State> =
+        libroFmAuthManager.state
+
+    /** The last sign-in outcome (the error row's input); null once consumed. */
+    private val _libroFmLoginOutcome =
+        MutableStateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.LoginOutcome?>(null)
+    val libroFmLoginOutcome:
+        kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.LoginOutcome?> =
+        _libroFmLoginOutcome.asStateFlow()
 
     init {
         viewModelScope.launch { yandexAuthManager.restore() }
@@ -40,6 +56,24 @@ class SettingsViewModel @Inject constructor(
 
     fun onYandexSignOut() {
         viewModelScope.launch { yandexAuthManager.signOut() }
+    }
+
+    /** libro.fm sign-in (LIBROFM provider design 9, plan L2.3): the email+
+     *  password form calls this; the outcome drives the form's error row.
+     *  The password is used once and never persisted (only the token is). */
+    fun onLibroFmLogin(email: String, password: String) {
+        viewModelScope.launch {
+            _libroFmLoginOutcome.value = libroFmAuthManager.login(email, password)
+        }
+    }
+
+    /** Consumes the sign-in outcome (the form clears its error row). */
+    fun onLibroFmLoginOutcomeConsumed() {
+        _libroFmLoginOutcome.value = null
+    }
+
+    fun onLibroFmSignOut() {
+        viewModelScope.launch { libroFmAuthManager.signOut() }
     }
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings

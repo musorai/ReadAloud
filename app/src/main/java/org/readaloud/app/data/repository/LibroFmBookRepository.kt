@@ -18,6 +18,7 @@ import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.data.remote.librofm.LibroFmApi
 import org.readaloud.app.data.remote.librofm.LibroFmHttpClient
+import org.readaloud.app.data.remote.librofm.LibroFmPlayback
 import org.readaloud.app.data.remote.librofm.dto.LibroFmAudiobook
 import org.readaloud.app.data.remote.librofm.dto.LibroFmDetailsData
 import org.readaloud.app.data.remote.librofm.dto.LibroFmPurchaseInfo
@@ -25,6 +26,7 @@ import org.readaloud.app.data.remote.librofm.dto.LibroFmSearchCard
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourcePage
@@ -66,9 +68,18 @@ class LibroFmBookRepository @Inject constructor(
     private val chapterDao: ChapterDao,
     private val searchCacheDao: SearchCacheDao,
     private val bookCache: BookCache,
+    private val authManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
+    private val bootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap,
 ) : BookRepository {
 
     class LibroFmUnavailableException(message: String) : IOException(message)
+
+    /**
+     * The session exists but the API rejected the bearer (401 - L0.4-verified
+     * shape): the ladder renders the session-expired row and the auth state
+     * flips to Expired (design 9) - never a generic error.
+     */
+    class LibroFmSessionExpiredException(message: String) : IOException(message)
 
     override suspend fun search(query: SearchQuery): SourcePage {
         require(query.source == BookSource.LIBRO_FM) {
@@ -120,8 +131,16 @@ class LibroFmBookRepository @Inject constructor(
         require(source == BookSource.LIBRO_FM) {
             "LibroFmBookRepository cannot load $source books"
         }
+        // The owned tier (plan L2.4): restore the session first (a
+        // cold-started process cannot rely on a settings screen having run),
+        // then fetch details with whatever credential exists.
+        bootstrap.awaitReady()
+        val bearer = authManager.bearerToken()
         val response = try {
-            api.audiobookDetails(bookId)
+            api.audiobookDetails(bookId, bearerToken = bearer)
+        } catch (e: LibroFmHttpClient.LibroFmUnauthorizedException) {
+            authManager.markExpired()
+            throw LibroFmSessionExpiredException("libro.fm session expired for $bookId: ${e.message}")
         } catch (e: LibroFmHttpClient.LibroFmException) {
             throw LibroFmUnavailableException("libro.fm details failed for $bookId: ${e.message}")
         }
@@ -137,11 +156,12 @@ class LibroFmBookRepository @Inject constructor(
         // previously owned download keeps playing - durable ownership).
         val persisted = bookCache.cacheMetadataOnly(book)
         val info = audiobook.audiobookInfo
-        return persisted.copy(
+        val requiresDrm = purchase.requiresDrm ?: false
+        val baseCarriers = persisted.copy(
             sampleUrl = data.sampleUrl,
             owned = purchase.owned ?: false,
             forSale = purchase.forSale ?: false,
-            requiresDrm = purchase.requiresDrm ?: false,
+            requiresDrm = requiresDrm,
             priceText = purchase.price?.let { "$${"%.2f".format(it)}" },
             rankText = rankLine(purchase),
             reviews = audiobook.recommendations.mapNotNull { r ->
@@ -155,10 +175,153 @@ class LibroFmBookRepository @Inject constructor(
                 )
             },
             trackCount = info?.trackCount,
-            downloadSizeBytes = info?.sizeBytes, // L2: replaced by the manifest's sum(parts)
-            tracksStale = false, // derived against downloaded rows in L2.4
+            downloadSizeBytes = info?.sizeBytes, // L2.4: replaced by the manifest's sum(parts)
+            tracksStale = false,
         )
+        // The entitlement/DRM gate (design 7, P8): the manifest is fetched
+        // only for owned, non-DRM titles with a live session. Everything
+        // else is the anonymous/sample tier - the session-expired and
+        // unowned ladders are states, not errors.
+        if (bearer == null || requiresDrm) return baseCarriers
+        val owned = try {
+            ownedIsbns(bearer).contains(audiobook.isbn)
+        } catch (e: LibroFmSessionExpiredException) {
+            throw e // the session-expired ladder (design 9)
+        } catch (e: LibroFmUnavailableException) {
+            false // a library failure degrades honestly to the anonymous tier
+        }
+        if (!owned) return baseCarriers
+        return ownedDetails(bookId, bearer, data, baseCarriers)
     }
+
+    /**
+     * The owned tier (design 6/9): fetch the manifest and return the
+     * ephemeral track list for an un-downloaded book, or the PERSISTED
+     * downloaded rows when they exist - a fresh manifest response must never
+     * bypass the read-back and lose `localPath` (the plan review's blocker).
+     * Staleness is DERIVED per load (manifest track set vs persisted rows).
+     */
+    private suspend fun ownedDetails(
+        bookId: String,
+        bearer: String,
+        data: LibroFmDetailsData,
+        base: BookDetails,
+    ): BookDetails {
+        val manifest = try {
+            val raw = api.downloadManifest(bookId, bearer)
+            json.decodeFromString(
+                org.readaloud.app.data.remote.librofm.dto.LibroFmManifestResponse.serializer(),
+                raw,
+            )
+        } catch (e: LibroFmHttpClient.LibroFmUnauthorizedException) {
+            authManager.markExpired()
+            throw LibroFmSessionExpiredException("libro.fm session expired for $bookId: ${e.message}")
+        } catch (e: LibroFmHttpClient.LibroFmException) {
+            throw LibroFmUnavailableException("libro.fm manifest failed for $bookId: ${e.message}")
+        }
+        // Invalid manifests degrade to the unavailable ladder (design 6):
+        // duplicate or missing numbers would collide on the Room PK and are
+        // never written.
+        val numbers = manifest.tracks.map { it.number }
+        if (numbers.size != numbers.distinct().size || numbers.any { it <= 0 }) {
+            throw LibroFmUnavailableException("Invalid libro.fm manifest for $bookId: track numbers")
+        }
+        val persistedRows = chapterDao.getVisibleChapters(bookId, BookSource.LIBRO_FM.name)
+        val persisted = persistedRows.map { it.toDomain() }
+        val downloaded = persisted.filter { LibroFmPlayback.isPlayable(it) }
+        // The library membership is the owned oracle (design 6): the catalog
+        // payload's purchase_info.owned=false must not leak into the owned
+        // result - override it here.
+        val carriers = base.copy(
+            owned = true,
+            downloadSizeBytes = manifest.parts.sumOf { it.sizeBytes ?: 0L }.takeIf { it > 0 },
+        )
+        if (downloaded.isNotEmpty()) {
+            // Downloaded state wins (the read-back contract): the persisted
+            // rows keep their localPath; staleness is derived per load.
+            val stale = isStale(manifest, persisted)
+            return carriers.copy(chapters = persisted, tracksStale = stale)
+        }
+        // Un-downloaded: the EPHEMERAL manifest track list (design 6 - no
+        // Room rows until their audio exists). durationMs from the manifest
+        // where present; localPath null = the playability predicate excludes
+        // them everywhere.
+        val ephemeral = manifest.tracks
+            .sortedBy { it.number }
+            .map { track ->
+                Chapter(
+                    id = "librofm-$bookId-t${track.number}",
+                    bookId = bookId,
+                    bookSource = BookSource.LIBRO_FM,
+                    position = track.number,
+                    title = track.chapterTitle?.takeIf { it.isNotBlank() }
+                        ?: "Chapter ${track.number}",
+                    audioUrl = "", // local-only sentinel (design 6)
+                    durationMs = track.lengthMsec ?: track.lengthSec?.times(1000),
+                )
+            }
+        return carriers.copy(chapters = ephemeral)
+    }
+
+    /** Derived staleness (design 3): the persisted chapter set vs the
+     *  manifest's - ids (positions), count and durations. No fingerprint
+     *  storage; a changed manifest simply derives true. */
+    private fun isStale(
+        manifest: org.readaloud.app.data.remote.librofm.dto.LibroFmManifestResponse,
+        persisted: List<org.readaloud.app.domain.model.Chapter>,
+    ): Boolean {
+        if (manifest.tracks.size != persisted.size) return true
+        val byNumber = persisted.associateBy { it.position }
+        return manifest.tracks.any { track ->
+            val row = byNumber[track.number] ?: return true
+            val manifestMs = track.lengthMsec ?: track.lengthSec?.times(1000)
+            manifestMs != null && row.durationMs != null && manifestMs != row.durationMs
+        }
+    }
+
+    /**
+     * The owned-ISBN set (plan L2.4): the library is THE entitlement list -
+     * `purchase_info.owned` on the catalog payload is not the oracle. Cached
+     * in memory for a short TTL (request-volume posture: one library page
+     * set per ~5 minutes at most).
+     */
+    private suspend fun ownedIsbns(bearer: String): Set<Long> {
+        libraryCache?.let { (at, isbns) ->
+            if (at >= System.currentTimeMillis() - LIBRARY_TTL_MS) return isbns
+        }
+        val isbns = mutableSetOf<Long>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages && page <= 20) {
+            val raw = try {
+                api.library(page, bearer)
+            } catch (e: LibroFmHttpClient.LibroFmUnauthorizedException) {
+                authManager.markExpired()
+                throw LibroFmSessionExpiredException("libro.fm session expired (library): ${e.message}")
+            } catch (e: LibroFmHttpClient.LibroFmException) {
+                throw LibroFmUnavailableException("libro.fm library failed: ${e.message}")
+            }
+            val payload = try {
+                json.decodeFromString(
+                    org.readaloud.app.data.remote.librofm.dto.LibroFmLibraryResponse.serializer(),
+                    raw,
+                )
+            } catch (e: Exception) {
+                    throw LibroFmUnavailableException("Malformed libro.fm library: ${e.message}")
+            }
+            payload.audiobooks.forEach { entry -> entry.isbn?.let { isbns.add(it) } }
+            totalPages = payload.totalPages ?: page
+            page++
+            timeSleep()
+        }
+        libraryCache = System.currentTimeMillis() to isbns
+        return isbns
+    }
+
+    private var libraryCache: Pair<Long, Set<Long>>? = null
+
+    private suspend fun timeSleep() =
+        kotlinx.coroutines.delay(200) // polite pacing between library pages
 
     /**
      * The honest empty page (design 8): the new-releases playlist id is
@@ -276,6 +439,9 @@ class LibroFmBookRepository @Inject constructor(
         /** L0-observed search page size ("dune": 24/38; "love": 24/367). */
         const val PAGE_SIZE = 24
         const val CACHE_TTL_MS = 60L * 60L * 1000L // 1 hour (akniga/Knigavuhe/Yandex parity)
+        /** The owned-ISBN cache window (request-volume posture): one library
+         *  page set per ~5 minutes at most, per detail load. */
+        const val LIBRARY_TTL_MS = 5L * 60L * 1000L
 
         /** ISO 639-2 -> 639-1 normalisation for the corpus (L0: `eng` only so
          *  far); unknown codes stay unmapped (language=null, honest). */

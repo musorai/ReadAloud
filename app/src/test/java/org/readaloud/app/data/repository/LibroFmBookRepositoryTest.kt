@@ -17,8 +17,14 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.data.local.CachedPageEnvelope
+import org.readaloud.app.testing.InMemoryPreferencesDataStore
+import org.readaloud.app.data.local.prefs.JvmSecretCipher
+import org.readaloud.app.data.local.prefs.SecretKey
+import org.readaloud.app.data.local.prefs.SecureSecretStore
 import org.readaloud.app.data.remote.librofm.LibroFmApi
+import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
 import org.readaloud.app.data.remote.librofm.LibroFmHttpClient
+import org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.SearchQuery
@@ -64,16 +70,32 @@ class LibroFmBookRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requestedPaths.add(request.path.orEmpty())
+                val path = request.path.orEmpty()
+                // The token endpoint: enqueue() is illegal under a custom
+                // dispatcher (QueueDispatcher cast), so the oauth answer is
+                // this knob instead.
+                if (path.contains("oauth/token")) {
+                    return MockResponse().setBody(oauthTokenResponse)
+                }
+                if (path.contains("library") && library401) {
+                    return MockResponse().setResponseCode(401).setBody("""{"status_code":401}""")
+                }
                 // fixtureFor resolves the NAME; fixture() reads the file - the
                 // body must be the pinned content, never the name (the L1.6
                 // "JsonDecodingException at offset 0" lesson).
-                val name = fixtureFor(request.path.orEmpty())
-                    ?: return MockResponse().setResponseCode(404)
+                val name = fixtureFor(path) ?: return MockResponse().setResponseCode(404)
                 return MockResponse().setBody(fixture(name))
             }
         }
         val client = LibroFmHttpClient(OkHttpClient(), setOf("${server.hostName}:${server.port}"))
         val api = LibroFmApi(baseUrl = server.url("/").toString().trimEnd('/'), httpClient = client, json = testJson)
+        authManager = LibroFmAuthManager(
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            secretStore = SecureSecretStore(InMemoryPreferencesDataStore(), JvmSecretCipher()),
+            httpClient = client,
+            json = testJson,
+        )
+        bootstrap = LibroFmSessionBootstrap(authManager)
         repository = LibroFmBookRepository(
             api = api,
             json = testJson,
@@ -81,8 +103,13 @@ class LibroFmBookRepositoryTest {
             chapterDao = fakeChapters,
             searchCacheDao = fakeCache,
             bookCache = FakeBookCache(fakeBooks, fakeChapters),
+            authManager = authManager,
+            bootstrap = bootstrap,
         )
     }
+
+    private lateinit var authManager: LibroFmAuthManager
+    private lateinit var bootstrap: LibroFmSessionBootstrap
 
     @After
     fun teardown() {
@@ -109,8 +136,21 @@ class LibroFmBookRepositoryTest {
         path.contains("explore/audiobook_details/9781427201447") -> "details_dune_5reviews.json"
         path.contains("explore/audiobook_details/9781427202376") -> "details_0reviews.json"
         path.contains("explore/audiobook_details/9780733655098") -> "details_no_sample.json"
+        path.contains("explore/audiobook_details/9781596595576") -> "details_dune_5reviews.json"
+        path.contains("download-manifest") -> if (manifestInvalid) "manifest_invalid.json" else "manifest_owned.json"
+        path.contains("library") -> if (libraryEmpty) "library_empty_page.json" else "library_owned_page.json"
         else -> null
     }
+
+    /** Owned-surface test switches (default: owned book with a valid manifest). */
+    private var libraryEmpty = false
+    private var manifestInvalid = false
+    private var library401 = false
+
+    /** The token-endpoint answer (the dispatcher's oauth knob): the exact
+     *  L0.4-observed success shape. */
+    private var oauthTokenResponse =
+        """{"access_token":"lf_tok","created_at":"2026-12-12T00:00:00Z","token_type":"Bearer"}"""
 
     private fun searchQuery(page: Int, q: String = "dune") =
         SearchQuery(query = q, source = BookSource.LIBRO_FM, page = page)
@@ -270,5 +310,74 @@ class LibroFmBookRepositoryTest {
         // The cached read carries the persisted book; the tier carriers are
         // per-load metadata (design 6) and absent from a cached read.
         assertEquals("Dune: Book One in the Dune Chronicles", cached!!.book.title)
+    }
+
+    // --- owned surface (plan L2.4/L2.5; entitlement fixtures from L0.4) ---
+
+        /** Signs the auth manager in against the test server (the dispatcher's
+     *  oauth knob answers - enqueue() is illegal under a custom dispatcher). */
+    private suspend fun signIn() {
+        authManager.login("test@example.com", "pw")
+    }
+
+    @Test
+    fun ownedBookFetchesTheManifestAndReturnsEphemeralChapters() = runBlocking {
+        signIn()
+        val details = repository.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+        // The manifest request went out with the bearer.
+        assertTrue(requestedPaths.any { it.contains("download-manifest") })
+        assertTrue(requestedPaths.any { it.contains("library") })
+        assertEquals(true, details.owned)
+        // The EPHEMERAL track list (design 6): no Room rows, localPath null,
+        // the empty-URL sentinel, manifest durations (length_msec).
+        assertEquals(3, details.chapters.size)
+        assertEquals("librofm-9781427201447-t1", details.chapters[0].id)
+        assertEquals("Chapter 1", details.chapters[0].title)
+        assertEquals(511000L, details.chapters[0].durationMs)
+        assertEquals("", details.chapters[0].audioUrl)
+        assertNull(details.chapters[0].localPath)
+        assertEquals(0, fakeChapters.getChapters("9781427201447", BookSource.LIBRO_FM.name).size)
+        // The download row's size = sum(manifest parts[].size_bytes) (P7).
+        assertEquals(600539135L, details.downloadSizeBytes)
+    }
+
+    @Test
+    fun unownedBookWithASessionGetsTheAnonymousTier() = runBlocking {
+        libraryEmpty = true
+        signIn()
+        val details = repository.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+        // No manifest request for an unowned book (the gate, design 7).
+        assertFalse(requestedPaths.any { it.contains("download-manifest") })
+        assertEquals(0, details.chapters.size)
+        assertEquals(false, details.owned)
+        assertEquals(true, details.forSale)
+        // The buy row's data still flows (sample + price).
+        assertTrue(details.sampleUrl != null)
+    }
+
+    @Test
+    fun expiredSessionDuringOwnedLoadFailsIntoTheSessionExpiredLadder() = runBlocking {
+        signIn()
+        // The library answers 401 - the entitlement boundary rejects the token.
+        library401 = true
+        try {
+            repository.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+            fail("expected LibroFmSessionExpiredException")
+        } catch (_: LibroFmBookRepository.LibroFmSessionExpiredException) {
+        }
+        assertEquals(LibroFmAuthManager.State.Expired, authManager.state.value)
+    }
+
+    @Test
+    fun invalidManifestTrackNumbersDegradeToUnavailable() = runBlocking {
+        signIn()
+        manifestInvalid = true
+        try {
+            repository.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+            fail("expected LibroFmUnavailableException for duplicate track numbers")
+        } catch (_: LibroFmBookRepository.LibroFmUnavailableException) {
+        }
+        // Nothing was persisted from an invalid manifest (design 6).
+        assertEquals(0, fakeChapters.getChapters("9781427201447", BookSource.LIBRO_FM.name).size)
     }
 }

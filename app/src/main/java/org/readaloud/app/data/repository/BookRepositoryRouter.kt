@@ -69,6 +69,18 @@ class BookRepositoryRouter @Inject constructor(
         val fetched = catching { repo(source).getBookDetails(bookId, source) }
         val online = fetched.getOrNull()
         if (online != null && online.chapters.isNotEmpty()) return online
+        // LIBRO_FM merge (LIBROFM provider design 9 step 3, plan L2.6): a
+        // fresh online success with an empty chapter list and existing
+        // downloaded rows returns the FRESH details with the downloaded
+        // chapters merged in - the cached details OBJECT is never returned
+        // for an online success (it would discard the fresh entitlement
+        // tier on an owned->unowned transition, the plan review's blocker).
+        // Without downloaded rows the fresh result stands (honest empty).
+        if (online != null && source == BookSource.LIBRO_FM) {
+            val cachedForMerge = cachedDetails(bookId, source)
+            val downloaded = cachedForMerge?.chapters?.filter { it.localPath != null }.orEmpty()
+            return if (downloaded.isNotEmpty()) online.copy(chapters = downloaded) else online
+        }
         // Two cases share the cached fallback:
         // - an online FAILURE (any non-cancellation cause); and
         // - an online SUCCESS without chapters - since the F1 review fixes a

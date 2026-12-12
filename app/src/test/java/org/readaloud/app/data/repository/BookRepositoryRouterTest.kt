@@ -38,6 +38,10 @@ class BookRepositoryRouterTest {
     ) : BookRepository {
         var detailsCalled = 0
 
+        /** Overrides the cached read (the LIBROFM router-merge tests: the
+         *  cached listing differs from the fresh one). */
+        var cachedOverride: BookDetails? = null
+
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage =
             org.readaloud.app.domain.model.SourcePage(books = emptyList())
 
@@ -60,7 +64,7 @@ class BookRepositoryRouterTest {
         override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
             details?.book
 
-        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = details
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = cachedOverride ?: details
     }
 
     private fun book(id: String = "b1") = Book(id = id, source = BookSource.LIBRIVOX, title = "T", author = "A")
@@ -276,6 +280,69 @@ class BookRepositoryRouterTest {
 
         assertEquals(listOf("k-ch1", "k-ch3"), details.chapters.map { it.id })
         assertTrue("the fallback is a cached read", details.fromCache)
+    }
+
+    @Test
+    fun libroFmEmptyOnlineSuccessMergesFreshTierWithDownloadedChapters() = runTest {
+        // LIBROFM design 9 step 3 (plan L2.6): the cached DETAILS OBJECT is
+        // never returned for an online success - the fresh tier (owned=false
+        // here, the owned->unowned transition) stands while the downloaded
+        // chapters stay playable (durable offline ownership, decision 2.5).
+        val fresh = BookDetails(
+            book = book("b1"),
+            chapters = emptyList(),
+            owned = false,
+            forSale = true,
+        )
+        val cached = BookDetails(
+            book = book("b1"),
+            chapters = listOf(
+                Chapter("b1-ch1", "b1", BookSource.LIBRO_FM, 1, "Chapter 1", "", localPath = "/files/ch1.mp3"),
+            ),
+        )
+        val libroFm = StubRepository(details = fresh.copy(chapters = emptyList())).apply {
+            cachedOverride = cached
+        }
+        val router = BookRepositoryRouter(
+            StubRepository(details = cached), // LIBRIVOX slot serves the cached read
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            libroFm,
+            FakeNetworkMonitor(online = true),
+        )
+
+        val details = router.getBookDetails("b1", BookSource.LIBRO_FM)
+
+        // The FRESH tier wins (owned=false, not the cached object)...
+        assertEquals(false, details.owned)
+        assertFalse(details.fromCache)
+        // ...and the downloaded chapters are merged in (still playable).
+        assertEquals(listOf("b1-ch1"), details.chapters.map { it.id })
+    }
+
+    @Test
+    fun libroFmEmptyOnlineSuccessWithoutDownloadsStaysFreshEmpty() = runTest {
+        val fresh = BookDetails(book = book("b1"), chapters = emptyList(), owned = false, forSale = true)
+        val libroFm = StubRepository(details = fresh)
+        val router = BookRepositoryRouter(
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
+            libroFm,
+            FakeNetworkMonitor(online = true),
+        )
+
+        val details = router.getBookDetails("ghost", BookSource.LIBRO_FM)
+
+        assertEquals(0, details.chapters.size)
+        assertEquals(true, details.forSale)
+        assertFalse(details.fromCache)
     }
 
     @Test

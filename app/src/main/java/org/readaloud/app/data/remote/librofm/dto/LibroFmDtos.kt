@@ -170,3 +170,40 @@ data class LibroFmPlaylistRef(
     val name: String? = null,
     @SerialName("html_name") val htmlName: String? = null,
 )
+
+// --- owned surface (L2.4; shapes pinned by entitlement_* L0.4 captures) ---
+
+/** The owned library: entries share the details-audiobook shape (L0.4 keys),
+ *  so decoding as [LibroFmAudiobook] covers them; `id`/`lead`/`updated_at`
+ *  are tolerated-ignored extras. */
+@Serializable
+data class LibroFmLibraryResponse(
+    val audiobooks: List<LibroFmAudiobook> = emptyList(),
+    val page: Int? = null,
+    @SerialName("total_pages") val totalPages: Int? = null,
+)
+
+@Serializable
+data class LibroFmManifestResponse(
+    val isbn: Long? = null,
+    /** Top-level ISO-8601; L0.4 observed TTL ~45 min - re-fetch per job. */
+    @SerialName("expires_at") val expiresAt: String? = null,
+    val parts: List<LibroFmManifestPart> = emptyList(),
+    val tracks: List<LibroFmManifestTrack> = emptyList(),
+)
+
+@Serializable
+data class LibroFmManifestPart(
+    val url: String,
+    @SerialName("size_bytes") val sizeBytes: Long? = null,
+)
+
+/** L0.4: `length_msec` AND `length_sec` are present at v10 - durations come
+ *  free (no M4B parsing). `number` is 1-based and unique per book. */
+@Serializable
+data class LibroFmManifestTrack(
+    val number: Int,
+    @SerialName("chapter_title") val chapterTitle: String? = null,
+    @SerialName("length_msec") val lengthMsec: Long? = null,
+    @SerialName("length_sec") val lengthSec: Long? = null,
+)

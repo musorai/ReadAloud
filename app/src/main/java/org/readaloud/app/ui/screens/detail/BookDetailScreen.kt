@@ -113,6 +113,7 @@ fun BookDetailScreen(
                             DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE -> R.string.detail_error_yandex
                             DetailErrorKind.YANDEX_SESSION_EXPIRED -> R.string.detail_error_yandex_session_expired
                             DetailErrorKind.LIBROFM_UNAVAILABLE -> R.string.detail_error_libro_fm
+                            DetailErrorKind.LIBROFM_SESSION_EXPIRED -> R.string.detail_error_libro_fm_session_expired
                             else -> R.string.detail_error_generic
                         }
                     ),
@@ -545,6 +546,16 @@ fun BookDetailScreen(
                 if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
                     item(key = "librofm-seam") {
                         val context = androidx.compose.ui.platform.LocalContext.current
+                        val expired = viewModel.libroFmAuthState.value ==
+                            org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired
+                        if (expired) {
+                            Text(
+                                text = stringResource(R.string.detail_error_libro_fm_session_expired),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
                         LibroFmSeamRows(
                             details = details,
                             onPlaySample = viewModel::onPlaySample,

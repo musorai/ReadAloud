@@ -27,7 +27,7 @@ import javax.inject.Inject
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE, LIBROFM_SESSION_EXPIRED }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -78,6 +78,7 @@ class BookDetailViewModel @Inject constructor(
     private val discoveryRepository: org.readaloud.app.domain.repository.DiscoveryRepository,
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
     private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
+    private val libroFmAuthManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -210,6 +211,11 @@ class BookDetailViewModel @Inject constructor(
     private val bookKey: String get() = "${source.name}:$bookId"
 
     // --- Yandex entitlement helpers (plan Y2.4; design section 3 contract) ---
+
+    /** The libro.fm auth state (design 3: the seam renders the expired row
+     *  for this source; the anonymous/sample tier is unaffected). */
+    val libroFmAuthState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State>
+        get() = libroFmAuthManager.state
 
     /** True for a Yandex book whose session is signed in and every chapter is fully playable. */
     val yandexEntitled: Boolean
@@ -469,6 +475,13 @@ class BookDetailViewModel @Inject constructor(
                                     DetailErrorKind.YANDEX_SESSION_EXPIRED
                                 e is org.readaloud.app.data.repository.LibroFmBookRepository.LibroFmUnavailableException ->
                                     DetailErrorKind.LIBROFM_UNAVAILABLE
+                                e is org.readaloud.app.data.repository.LibroFmBookRepository.LibroFmSessionExpiredException -> {
+                                    // The repository already flipped the auth state
+                                    // (L0-verified 401 shape) - the row offers re-login
+                                    // via Settings (no WebView for this source).
+                                    libroFmAuthManager.markExpired()
+                                    DetailErrorKind.LIBROFM_SESSION_EXPIRED
+                                }
                                 e is java.io.IOException -> DetailErrorKind.NETWORK
                                 else -> DetailErrorKind.GENERIC
                             },

@@ -73,6 +73,9 @@ object SettingsTags {
     const val YANDEX_ACCOUNT_STATE = "settings.yandexAccountState"
     const val YANDEX_SIGN_IN = "settings.yandexSignIn"
     const val YANDEX_SIGN_OUT = "settings.yandexSignOut"
+    const val LIBROFM_ACCOUNT_STATE = "settings.librofmAccountState"
+    const val LIBROFM_SIGN_IN = "settings.librofmSignIn"
+    const val LIBROFM_SIGN_OUT = "settings.librofmSignOut"
     const val ABS_USER = "settings.absUser"
     const val ABS_PASS = "settings.absPass"
     const val ABS_CONNECT = "settings.absConnect"
@@ -118,6 +121,9 @@ fun SettingsScreen(
     val absConnection by viewModel.connection.collectAsStateWithLifecycle()
     var yandexManualExpand by remember { mutableStateOf(false) }
     var absManualExpand by remember { mutableStateOf(false) }
+    var libroFmManualExpand by remember { mutableStateOf(false) }
+    val libroFmAuthState by viewModel.libroFmState.collectAsStateWithLifecycle()
+    val libroFmLoginOutcome by viewModel.libroFmLoginOutcome.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Read the installed version from the package so the About section can never
     // drift from the build it ships in (it was hardcoded once and went stale).
@@ -201,8 +207,9 @@ fun SettingsScreen(
             )
         }
         // Opt-in source (LIBROFM provider design 4, same pattern): never part
-        // of the empty-list default. The account accordion arrives with L2.3
-        // (the owned tier).
+        // of the empty-list default. The account accordion (mockup option A)
+        // lives under the toggle: expanded while setup is needed, a state
+        // chip once signed in.
         SourceToggleRow(
             label = stringResource(R.string.search_source_libro_fm),
             tagSuffix = BookSource.LIBRO_FM.name,
@@ -211,6 +218,23 @@ fun SettingsScreen(
             toggleEnabled = true,
             onToggle = { viewModel.onSourceToggled(BookSource.LIBRO_FM, it) },
         )
+        // libro.fm account accordion (settings-source-ux option C): expanded
+        // while setup is needed (signed out / connecting / bad credentials /
+        // expired) with the email+password form; a state chip once signed in.
+        // Visible while signed in even when the source is off (the account
+        // stays manageable).
+        val libroFmEnabled = DiscoveryScope.isEnabled(BookSource.LIBRO_FM, settings)
+        if (libroFmEnabled || libroFmAuthState != org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedOut) {
+            val libroFmNeedsSetup =
+                libroFmAuthState != org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn
+            LibroFmSourceBlock(
+                viewModel = viewModel,
+                state = libroFmAuthState,
+                loginOutcome = libroFmLoginOutcome,
+                expanded = libroFmManualExpand || libroFmNeedsSetup,
+                onToggleExpand = { libroFmManualExpand = !libroFmManualExpand },
+            )
+        }
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,
@@ -709,6 +733,142 @@ private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (
     org.readaloud.app.domain.model.UpdateDigest.OFF -> R.string.settings_digest_off
     org.readaloud.app.domain.model.UpdateDigest.DAILY -> R.string.settings_digest_daily
     org.readaloud.app.domain.model.UpdateDigest.WEEKLY -> R.string.settings_digest_weekly
+}
+
+/**
+ * libro.fm account accordion (mockup option A, LIBROFM provider design 9,
+ * plan L2.3): the in-app email+password form (the ABS-form precedent - NO
+ * WebView; the login is one TLS password-grant POST). Expanded while setup
+ * is needed (signed out / connecting / bad credentials / expired); a state
+ * chip once signed in. The form states mirror the L0-verified contract:
+ * BadCredentials shows "wrong email or password" (never "session expired");
+ * a generic failure stays SignedOut with a form error; Connecting disables
+ * the button. The password is used once and never stored (only the token).
+ */
+@Composable
+private fun LibroFmSourceBlock(
+    viewModel: SettingsViewModel,
+    state: org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State,
+    loginOutcome: org.readaloud.app.data.remote.librofm.LibroFmAuthManager.LoginOutcome?,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+) {
+    val signedIn = state == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn
+
+    if (!expanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, bottom = 6.dp),
+        ) {
+            StateChip(
+                text = stringResource(
+                    if (signedIn) R.string.settings_librofm_signed_in else R.string.settings_librofm_expired,
+                ),
+                ok = signedIn,
+                onClick = onToggleExpand,
+                tag = SettingsTags.LIBROFM_ACCOUNT_STATE,
+            )
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 28.dp, end = 12.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    when (state) {
+                        org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn ->
+                            R.string.settings_librofm_signed_in
+                        org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired ->
+                            R.string.settings_librofm_expired
+                        org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.BadCredentials ->
+                            R.string.settings_librofm_bad_credentials
+                        else -> R.string.settings_librofm_signed_out
+                    },
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag(SettingsTags.LIBROFM_ACCOUNT_STATE),
+            )
+            if (state == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired) {
+                Text(
+                    text = stringResource(R.string.settings_librofm_expired_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            var email by remember { mutableStateOf("") }
+            var password by remember { mutableStateOf("") }
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text(stringResource(R.string.settings_librofm_email)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(stringResource(R.string.settings_librofm_password)) },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        viewModel.onLibroFmLogin(email.trim(), password)
+                        password = ""
+                    },
+                    enabled = state != org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Connecting &&
+                        email.isNotBlank() && password.isNotBlank(),
+                    modifier = Modifier.testTag(SettingsTags.LIBROFM_SIGN_IN),
+                ) {
+                    Text(
+                        stringResource(
+                            when (state) {
+                                org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired ->
+                                    R.string.settings_librofm_re_sign_in
+                                org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Connecting ->
+                                    R.string.settings_librofm_connecting
+                                else -> R.string.settings_librofm_sign_in
+                            },
+                        ),
+                    )
+                }
+                if (signedIn || state == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired) {
+                    OutlinedButton(
+                        onClick = viewModel::onLibroFmSignOut,
+                        modifier = Modifier.testTag(SettingsTags.LIBROFM_SIGN_OUT),
+                    ) {
+                        Text(stringResource(R.string.settings_librofm_sign_out))
+                    }
+                }
+            }
+            when {
+                state == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.BadCredentials ||
+                    loginOutcome == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.LoginOutcome.BAD_CREDENTIALS ->
+                    Text(
+                        text = stringResource(R.string.settings_librofm_bad_credentials_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                loginOutcome == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.LoginOutcome.FAILED ->
+                    Text(
+                        text = stringResource(R.string.settings_librofm_failed_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+            }
+            Text(
+                text = stringResource(R.string.settings_librofm_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 /**
