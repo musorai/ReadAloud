@@ -146,29 +146,4 @@ object FakeNetworkModule {
         json: Json,
     ): InternetArchiveApi = NetworkModule.provideInternetArchiveApi(callFactory, json)
 
-    /**
-     * The libro.fm API, pointed at the test's MockWebServer through the
-     * [LibroFmRewriteTarget] knob when set (LIBROFM plan L3 instrumented
-     * E2E): the repository, the auth manager and the download worker all
-     * resolve their manifest/detail/token calls through this instance. The
-     * bearer-attachment authority allow-list follows the target host (the
-     * scoping contract, design 7) so the E2E can also assert the token
-     * reaches only the rewritten API host.
-     */
-    @Provides
-    @Singleton
-    fun provideLibroFmApi(json: Json): org.readaloud.app.data.remote.librofm.LibroFmApi {
-        val target = org.readaloud.app.testing.LibroFmRewriteTarget.baseUrl
-        val authority = target?.let { t ->
-            val url = t.toHttpUrlOrNull() ?: error("bad librofm rewrite target $t")
-            "${url.host}:${url.port}"
-        } ?: "libro.fm:443"
-        return org.readaloud.app.data.remote.librofm.LibroFmApi(
-            httpClient = org.readaloud.app.data.remote.librofm.LibroFmHttpClient(
-                OkHttpClient(),
-                setOf(authority),
-            ),
-            json = json,
-        ).apply { target?.let { useTestBaseUrl(it) } }
-    }
 }
