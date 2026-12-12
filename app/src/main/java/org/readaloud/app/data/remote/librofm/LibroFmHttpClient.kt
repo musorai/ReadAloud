@@ -106,10 +106,21 @@ class LibroFmHttpClient internal constructor(
                         }
                     }.build()
                     val response = client.newCall(request).execute()
-                    response.use { resp ->
-                        val code = resp.code
-                        val location = resp.header("Location")
-                        if (code in 300..399 && location != null) {
+                    // Read the body and close BEFORE handling the status: the
+                    // 429/5xx branch must be able to `break` out of the hop
+                    // loop (backoff + the retry budget live on the outer
+                    // attempt loop) - a use{} lambda cannot `break`, and
+                    // letting the loop re-issue inline would request forever
+                    // without ever consulting the budget (the L1.6 hang).
+                    val code = response.code
+                    val location = response.header("Location")
+                    val body = try {
+                        response.body?.string() ?: ""
+                    } finally {
+                        response.close()
+                    }
+                    when {
+                        code in 300..399 && location != null -> {
                             if (++hops > MAX_REDIRECTS) {
                                 throw LibroFmUnavailableException("Redirect loop at $originalUrl")
                             }
@@ -117,29 +128,26 @@ class LibroFmHttpClient internal constructor(
                                 ?: throw LibroFmUnavailableException("Unresolvable redirect at $originalUrl")
                             token = if (isApiAuthority(next)) token else null
                             current = Request.Builder().url(next).get().build()
-                            return@use
                         }
-                        val body = resp.body?.string() ?: ""
-                        when {
-                            code in 200..299 -> {
-                                if (looksLikeBotGate(body)) {
-                                    throw BotGateException(
-                                        "Bot-gate page at ${current.url} (protection is never bypassed)",
-                                    )
-                                }
-                                return@withContext body
+                        code in 200..299 -> {
+                            if (looksLikeBotGate(body)) {
+                                throw BotGateException(
+                                    "Bot-gate page at ${current.url} (protection is never bypassed)",
+                                )
                             }
-                            code == 401 -> throw LibroFmUnauthorizedException(
-                                "Not authenticated at ${current.url}: $body",
-                            )
-                            code == 403 -> throw LibroFmForbiddenException(
-                                "Forbidden at ${current.url}: ${body.take(200)}",
-                            )
-                            code == 429 || code >= 500 -> {
-                                lastError = LibroFmUnavailableException("HTTP $code at $originalUrl")
-                            }
-                            else -> throw LibroFmUnavailableException("HTTP $code at $originalUrl")
+                            return@withContext body
                         }
+                        code == 401 -> throw LibroFmUnauthorizedException(
+                            "Not authenticated at ${current.url}: $body",
+                        )
+                        code == 403 -> throw LibroFmForbiddenException(
+                            "Forbidden at ${current.url}: ${body.take(200)}",
+                        )
+                        code == 429 || code >= 500 -> {
+                            lastError = LibroFmUnavailableException("HTTP $code at $originalUrl")
+                            break // the outer attempt loop owns backoff + budget
+                        }
+                        else -> throw LibroFmUnavailableException("HTTP $code at $originalUrl")
                     }
                 }
             } catch (e: LibroFmException) {

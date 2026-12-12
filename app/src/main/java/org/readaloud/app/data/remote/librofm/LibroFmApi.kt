@@ -21,10 +21,19 @@ class LibroFmApi @Inject constructor(
     private val httpClient: LibroFmHttpClient,
     private val json: Json,
 ) {
+    internal constructor(
+        baseUrl: String,
+        httpClient: LibroFmHttpClient,
+        json: Json,
+    ) : this(httpClient, json) {
+        this.baseUrl = baseUrl
+    }
+
     /** API base: all endpoints live on the app host itself (L0 - no separate
      *  API host; covers/samples/CDN are separate hosts served by their own
      *  URLs straight to Coil/the player, never through this client). */
-    val baseUrl: String = "https://libro.fm"
+    var baseUrl: String = "https://libro.fm"
+        private set
 
     /**
      * Explore search. [page] is the 1-BASED API page (the repository converts

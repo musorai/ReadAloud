@@ -152,6 +152,15 @@ data class LibroFmPurchaseInfo(
     @SerialName("purchase_available") val purchaseAvailable: Boolean? = null,
     @SerialName("credit_restricted") val creditRestricted: Boolean? = null,
     @SerialName("pending_preorder") val pendingPreorder: Boolean? = null,
+    /** Merchandising rank (L0: "Ranked #16 in Science Fiction" material). */
+    @SerialName("best_genre_rank") val bestGenreRank: LibroFmRank? = null,
+    @SerialName("bestseller_rank") val bestsellerRank: Int? = null,
+)
+
+@Serializable
+data class LibroFmRank(
+    val name: String? = null,
+    val rank: Int? = null,
 )
 
 /** Curated browse collections (design 8: genre browse material, deferred). */
