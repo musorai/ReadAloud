@@ -58,9 +58,6 @@ class LibroFmDownloadE2ETest {
     val workManagerRule = WorkManagerTestRule()
 
     @Inject
-    lateinit var downloadRepository: DownloadRepository
-
-    @Inject
     lateinit var chapterDao: ChapterDao
 
     @Inject
@@ -71,6 +68,28 @@ class LibroFmDownloadE2ETest {
 
     @Inject
     lateinit var authManager: LibroFmAuthManager
+
+    @Inject
+    lateinit var playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository
+
+    @Inject
+    lateinit var appContext: android.content.Context
+
+    /** The REAL download repository over the test graph's database (the E2E
+     *  graph's DownloadRepository binding is the FakeDownloadRepository -
+     *  the fake records calls instead of running the LIBROFM lifecycle, so
+     *  the download/deletion policy must be exercised through the real
+     *  impl directly, the ChapterDownloadWorkerTest pattern). */
+    private fun realRepository(): org.readaloud.app.data.download.DownloadRepositoryImpl =
+        org.readaloud.app.data.download.DownloadRepositoryImpl(
+            chapterDao,
+            bookDao,
+            org.readaloud.app.testing.FakeHolder.settingsRepository,
+            org.readaloud.app.service.PlaybackSessionHolder(),
+            org.readaloud.app.data.download.DownloadLocks(),
+            playbackRepository,
+            appContext,
+        )
 
     private lateinit var server: MockWebServer
     private lateinit var workManager: WorkManager
@@ -178,11 +197,11 @@ class LibroFmDownloadE2ETest {
     fun downloadCommitsRowsAndLocalFiles() = runBlocking {
         // The owned tier: sign-in seeded, the library says owned, the manifest
         // serves one ZIP part, the worker commits the local rows.
-        val request = androidx.work.OneTimeWorkRequestBuilder<LibroFmDownloadWorker>()
-            .setInputData(androidx.work.workDataOf(LibroFmDownloadWorker.KEY_BOOK_ID to isbn))
-            .addTag("download:${BookSource.LIBRO_FM.name}:$isbn")
-            .build()
-        workManager.enqueue(request)
+        realRepository().downloadBook(isbn, BookSource.LIBRO_FM, emptyList())
+        // The real impl enqueued the worker under the shared tag convention.
+        val request = workManager.getWorkInfosByTag(
+            "download:${BookSource.LIBRO_FM.name}:$isbn",
+        ).get().firstOrNull() ?: error("no work enqueued")
         val finished = workManager.awaitFinishedWork(request.id)
         // Surface the worker's own outcome: a FAILED state carries the
         // KEY_FAILED message (corrupt zip / guard / session / space).
@@ -217,7 +236,7 @@ class LibroFmDownloadE2ETest {
         val paths = before.mapNotNull { it.localPath }
 
         println("LIBROFM-DIAG pre-delete: rows=${rows().size} downloaded=${rows().count { it.isDownloaded }}")
-        downloadRepository.deleteDownload(isbn, BookSource.LIBRO_FM)
+        realRepository().deleteDownload(isbn, BookSource.LIBRO_FM)
         println("LIBROFM-DIAG post-delete: rows=${rows().size} ids=${rows().map { it.id + "/dl=" + it.isDownloaded }}")
 
         assertEquals("rows deleted with their audio", 0, rows().size)
