@@ -61,6 +61,7 @@ class DownloadRepositoryImpl @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val playbackSessionHolder: PlaybackSessionHolder,
     private val downloadLocks: DownloadLocks,
+    private val playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository,
     @ApplicationContext private val context: Context,
 ) : DownloadRepository {
 
@@ -72,6 +73,17 @@ class DownloadRepositoryImpl @Inject constructor(
         chapters: List<Chapter>,
         copyAfter: Boolean,
     ) {
+        // LIBRO_FM entry path (LIBROFM provider design 6/9, plan L3.1/P3):
+        // BEFORE the empty check and ALL inserts - the generic path persists
+        // every supplied chapter, and librofm rows exist only once their
+        // local audio does (the row-existence invariant). The worker owns
+        // the whole pipeline (manifest -> ZIP -> rows); copyAfter is not
+        // offered for this source (decision 2.3: copy is explicit,
+        // downloaded-only - the detail button gates it separately).
+        if (source == BookSource.LIBRO_FM) {
+            LibroFmDownloadWorker.enqueue(context, bookId)
+            return
+        }
         if (chapters.isEmpty()) return
         // Rows only, never rewrites: an existing row keeps its state (the
         // book's chapters come from the persisted details, so they exist).
@@ -92,6 +104,9 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
+        // LIBRO_FM is whole-book only (plan L3.1/P3): per-chapter downloads
+        // would persist audio-less rows (the row-existence invariant).
+        if (chapter.bookSource == BookSource.LIBRO_FM) return
         // Entitlement gate (plan R2): a locked chapter is never enqueueable.
         if (chapter.locked) return
         chapterDao.insertOrIgnore(chapter.toEntity())
@@ -201,6 +216,14 @@ class DownloadRepositoryImpl @Inject constructor(
     /** F4.3 Retry: re-enqueue the failed unit with the shape the failure carried
      *  (minor 2): a single-chapter failure stays single, a book chain continues. */
     override suspend fun retryUnit(bookId: String, source: BookSource, unitKey: String, chain: Boolean) {
+        // LIBRO_FM retry (plan L3.1/P4): a PRE-COMMIT failure has no chapter
+        // rows, so the generic unit lookup below would silently no-op. The
+        // whole-book job re-enqueues with a fresh manifest (the signed URLs
+        // are long expired) - REPLACE drops the dead attempt.
+        if (source == BookSource.LIBRO_FM) {
+            LibroFmDownloadWorker.enqueue(context, bookId, replaced = true)
+            return
+        }
         val rows = chapterDao.getVisibleChapters(bookId, source.name)
         val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }
             ?: return
@@ -282,6 +305,23 @@ class DownloadRepositoryImpl @Inject constructor(
             .mapNotNull { it.localPath }
             .distinct()
         cancelBook(bookId, source)
+        if (source == BookSource.LIBRO_FM) {
+            // LIBROFM row-existence invariant (design 6, plan L3.5): rows
+            // exist only while their local audio does - the deletion deletes
+            // rows + chapter-scoped progress + files (NOT clearDownloadState,
+            // which the other sources use to keep rows for offline metadata).
+            downloadLocks.forBook(bookId, source.name).withLock {
+                cancelBook(bookId, source)
+                chapterDao.deleteForBook(bookId, source.name)
+                playbackRepository.clearPosition(bookId, source)
+                catching {
+                    File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
+                        .deleteRecursively()
+                }
+                paths.forEach { path -> catching { File(path).delete() } }
+            }
+            return@withContext
+        }
         downloadLocks.forBook(bookId, source.name).withLock {
             // The second cancel, under the lock (Major-1): ordered after the
             // worker's awaited chain enqueue by WorkManager's operation queue.
@@ -365,7 +405,15 @@ class DownloadRepositoryImpl @Inject constructor(
                     // survive the eviction.
                     downloadLocks.forBook(candidate.bookId, candidate.source).withLock {
                         cancelBook(candidate.bookId, BookSource.fromStored(candidate.source))
-                        chapterDao.clearDownloadState(candidate.bookId, candidate.source)
+                        if (candidate.source == BookSource.LIBRO_FM.name) {
+                            // LIBROFM row-existence invariant (plan L3.5/P5):
+                            // eviction deletes rows + progress like an explicit
+                            // delete - empty-URL rows never survive their audio.
+                            chapterDao.deleteForBook(candidate.bookId, candidate.source)
+                            playbackRepository.clearPosition(candidate.bookId, BookSource.fromStored(candidate.source))
+                        } else {
+                            chapterDao.clearDownloadState(candidate.bookId, candidate.source)
+                        }
                         catching {
                             File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
                                 .deleteRecursively()

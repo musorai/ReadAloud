@@ -77,6 +77,9 @@
     <string name="detail_librofm_buy">Buy at libro.fm</string>
     <string name="detail_librofm_buy_note">Opens libro.fm - purchases happen there</string>
     <string name="detail_librofm_track_count">%1$d chapters</string>
+    <string name="detail_librofm_download">Download to play</string>
+    <string name="detail_librofm_download_note">%1$d chapters · ~%2$d MB · downloaded chapters play offline</string>
+    <string name="detail_librofm_download_action">Download</string>
     <string name="detail_librofm_reviews">Bookseller reviews</string>
     <string name="settings_librofm_signed_in">Signed in to libro.fm</string>
     <string name="settings_librofm_signed_out">Not signed in</string>

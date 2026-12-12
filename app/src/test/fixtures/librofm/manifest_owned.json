@@ -1,0 +1,36 @@
+{
+ "isbn": 9781427201447,
+ "expires_at": "2026-12-12T19:00:41.854Z",
+ "parts": [
+  {
+   "url": "https://assets.libro.fm/redacted-part1.zip?Expires=1797111641&Key-Pair-Id=<redacted>&Signature=<redacted>&response-content-disposition=attachment%3B+filename%3D%22Dune.zip%22",
+   "size_bytes": 600539135
+  }
+ ],
+ "tracks": [
+  {
+   "number": 1,
+   "chapter_title": "Chapter 1",
+   "length_msec": 511000,
+   "length_sec": 511,
+   "created_at": "2024-09-20T21:15:15.878Z",
+   "updated_at": "2024-09-20T21:15:15.878Z"
+  },
+  {
+   "number": 2,
+   "chapter_title": "Chapter 2",
+   "length_msec": 724000,
+   "length_sec": 724,
+   "created_at": "2024-09-20T21:15:15.878Z",
+   "updated_at": "2024-09-20T21:15:15.878Z"
+  },
+  {
+   "number": 3,
+   "chapter_title": "Chapter 3",
+   "length_msec": 587000,
+   "length_sec": 587,
+   "created_at": "2024-09-20T21:15:15.878Z",
+   "updated_at": "2024-09-20T21:15:15.878Z"
+  }
+ ]
+}

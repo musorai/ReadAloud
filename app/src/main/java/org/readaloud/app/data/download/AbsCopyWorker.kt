@@ -109,6 +109,8 @@ class AbsCopyWorker @AssistedInject constructor(
     private val foregroundStarter: DownloadForegroundStarter,
     private val backoff: CopyBackoff,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
+    private val libroFmBookRepository: org.readaloud.app.data.repository.LibroFmBookRepository,
+    private val libroFmSessionBootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -119,12 +121,27 @@ class AbsCopyWorker @AssistedInject constructor(
         val author = inputData.getString(KEY_AUTHOR) ?: ""
         val keepLocal = inputData.getBoolean(KEY_KEEP_LOCAL, false)
 
-        // Defensive layer 4 (LIBROFM provider design 7, plan L1.5/P9): the
-        // UI/resolver/enqueue gates deny LIBRO_FM from the anonymous tier -
-        // a worker run reaching this point means a gate was bypassed. The
-        // owned+downloaded gate + the real LIBRO_FM branch arrive in L3.6.
-        if (source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name) {
-            return@withContext failure(bookKey, CopyStatus.FAILED)
+        // Layer 4 (LIBROFM provider design 7, plan L3.6 - the L1.5
+        // default-deny RELAXED by the owned gate): a background-started
+        // process bootstraps the session first (no UI has run), then
+        // re-fetches the FRESH entitlement (a copy may be enqueued long
+        // before the run) and re-verifies every visible chapter's local
+        // file through the playability predicate. Anything short of
+        // owned+non-DRM+fully-downloaded fails the copy visibly.
+        val isLibroFm = source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name
+        if (isLibroFm) {
+            libroFmSessionBootstrap.awaitReady()
+            val fresh = catching {
+                libroFmBookRepository.getBookDetails(bookId, org.readaloud.app.domain.model.BookSource.LIBRO_FM)
+            }.getOrNull()
+            val ownedOk = fresh != null &&
+                fresh.owned == true &&
+                fresh.requiresDrm != true &&
+                fresh.chapters.isNotEmpty() &&
+                fresh.chapters.all { org.readaloud.app.data.remote.librofm.LibroFmPlayback.isPlayable(it) }
+            if (!ownedOk) {
+                return@withContext failure(bookKey, CopyStatus.FAILED)
+            }
         }
 
         // F3.1 (H10): restore the stored session in this process before the
@@ -248,11 +265,20 @@ class AbsCopyWorker @AssistedInject constructor(
                 files.add(uploadFileName(0, title, first.audioUrl) to file)
             } else {
                 chapters.forEachIndexed { index, chapter ->
-                    if (chapter.audioUrl in seenUrls) {
+                    // The dedup identity: audio URL for URL-carrier sources,
+                    // the DISTINCT LOCAL FILE for LIBRO_FM (every chapter's
+                    // audioUrl is the "" sentinel there - URL dedup would
+                    // upload exactly ONE file; plan L3.6/P4).
+                    val dedupeKey = if (isLibroFm) {
+                        chapter.localPath ?: return@forEachIndexed
+                    } else {
+                        chapter.audioUrl
+                    }
+                    if (dedupeKey in seenUrls) {
                         // Chapters sharing one audio URL upload it once.
                         return@forEachIndexed
                     }
-                    seenUrls.add(chapter.audioUrl)
+                    seenUrls.add(dedupeKey)
                     val deviceFile = chapter.localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0 }
                     val staged: File
                     if (deviceFile != null) {
@@ -270,6 +296,15 @@ class AbsCopyWorker @AssistedInject constructor(
                         }
                     }
                     files.add(uploadFileName(index, chapter.title, chapter.audioUrl) to staged)
+                }
+                if (isLibroFm) {
+                    // The staged-count assert (plan L3.6/P4): every visible
+                    // chapter staged - the localPath dedup must never drop a
+                    // local file (rev 1's URL dedup uploaded exactly one).
+                    if (files.size != chapters.size) {
+                        terminal = true
+                        return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+                    }
                 }
             }
 

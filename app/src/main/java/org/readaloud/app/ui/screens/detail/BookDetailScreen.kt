@@ -306,7 +306,7 @@ fun BookDetailScreen(
                             // a non-entitled Yandex book never shows the affordance.
                             if (state.serverConfigured &&
                                 viewModel.source != org.readaloud.app.domain.model.BookSource.ABS_SERVER &&
-                                viewModel.yandexCopyAllowed() &&
+                                viewModel.copyAllowed() &&
                                 state.copyStatus != org.readaloud.app.domain.model.CopyStatus.COPIED
                             ) {
                                 OutlinedButton(
@@ -515,7 +515,14 @@ fun BookDetailScreen(
                         isResumeChapter = state.resumePosition?.chapterId == chapter.id,
                         isDownloaded = chapter.id in state.downloadedChapterIds,
                         onClick = { onPlayClick(chapter.id, -1L) },
-                        onDownload = { viewModel.onDownloadChapter(chapter) },
+                        // LIBRO_FM: the download unit is the BOOK (design 3) -
+                        // the per-chapter affordance is hidden; the seam's
+                        // download-to-play row owns it (plan L3).
+                        onDownload = if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
+                            null
+                        } else {
+                            { viewModel.onDownloadChapter(chapter) }
+                        },
                     )
                 }
 
@@ -560,6 +567,7 @@ fun BookDetailScreen(
                             details = details,
                             onPlaySample = viewModel::onPlaySample,
                             onBuy = { url -> openExternalUrl(context, url) },
+                            onDownloadBook = viewModel::onDownloadBook,
                         )
                     }
                 }
@@ -610,7 +618,9 @@ private fun ChapterRow(
     isResumeChapter: Boolean,
     isDownloaded: Boolean,
     onClick: () -> Unit,
-    onDownload: () -> Unit,
+    /** Null hides the per-chapter download affordance (LIBROFM: the download
+     *  unit is the BOOK - the seam's download row owns it, design 3). */
+    onDownload: (() -> Unit)?,
 ) {
     Row(
         modifier = Modifier
@@ -666,7 +676,7 @@ private fun ChapterRow(
                 modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}.locked"),
             )
         } else {
-            if (!isDownloaded) {
+            if (!isDownloaded && onDownload != null) {
                 IconButton(
                     onClick = onDownload,
                     modifier = Modifier.testTag("${BookDetailTags.DOWNLOAD_CHAPTER}.${chapter.id}"),
@@ -803,6 +813,7 @@ private fun LibroFmSeamRows(
     details: BookDetails,
     onPlaySample: () -> Unit,
     onBuy: (String) -> Unit,
+    onDownloadBook: () -> Unit,
 ) {
     val book = details.book
     // Track-count line (decision 2.6): count from the carrier, not the rows.
@@ -847,6 +858,43 @@ private fun LibroFmSeamRows(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+    // Download-to-play row (design 3, plan L3): owned + track list present +
+    // nothing downloaded yet - the whole-book job (ZIP -> local files) is
+    // the only path to playback (no streaming URLs).
+    if (details.owned == true && details.requiresDrm != true &&
+        details.chapters.isNotEmpty() && details.chapters.none { it.localPath != null }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.detail_librofm_download),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.detail_librofm_download_note,
+                        details.chapters.size,
+                        details.downloadSizeBytes?.div(1_000_000) ?: 0,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            TextButton(onClick = onDownloadBook) {
+                Text(stringResource(R.string.detail_librofm_download_action))
+            }
         }
     }
     // Buy row: link-out only - the app never transacts (design 10).

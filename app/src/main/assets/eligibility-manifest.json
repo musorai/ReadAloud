@@ -1,41 +1,58 @@
 {
-  "manifestVersion": 2,
-  "generatedAt": "2026-12-06",
-  "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. The wildcard id \"*\" approves ALL collections of its source. Unknown rights never imply permission unless the owner explicitly approved the expansion below. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
-  "collections": [
-    {
-      "id": "*",
-      "source": "INTERNET_ARCHIVE",
-      "name": "All Internet Archive collections (owner-approved)",
-      "evidenceUrl": "https://archive.org/details/additional_collections",
-      "evidenceQuote": "Owner decision 2026-12-06, made after being shown that most archive.org items carry unverified rights: expand the Internet Archive source to all collections.",
-      "license": "unverified-user-uploads",
-      "territory": null,
-      "attribution": null,
-      "actions": {
-        "play": true,
-        "download": true,
-        "copyToServer": true
-      },
-      "verifiedAt": "2026-12-06",
-      "notes": "Rights are unverified for most items: archive.org hosts user uploads, including commercial recordings. Search matches title/creator/series only. The LibriVox entry remains the documented public-domain subset."
-    },
-    {
-      "id": "librivoxaudio",
-      "source": "INTERNET_ARCHIVE",
-      "name": "LibriVox Free Audiobook Collection",
-      "evidenceUrl": "https://archive.org/details/librivoxaudio",
-      "evidenceQuote": "All LibriVox recordings are in the public domain in the USA and available as free downloads on the internet. If you are not in the USA, please check your country's copyright law before downloading.",
-      "license": "public-domain",
-      "territory": "US",
-      "attribution": "LibriVox",
-      "actions": {
-        "play": true,
-        "download": true,
-        "copyToServer": true
-      },
-      "verifiedAt": "2026-12-06",
-      "notes": "US public domain per the collection description. Per-item rights may vary outside the US."
-    }
-  ]
+ "manifestVersion": 2,
+ "generatedAt": "2026-12-06",
+ "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. The wildcard id \"*\" approves ALL collections of its source. Unknown rights never imply permission unless the owner explicitly approved the expansion below. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
+ "collections": [
+  {
+   "id": "*",
+   "source": "INTERNET_ARCHIVE",
+   "name": "All Internet Archive collections (owner-approved)",
+   "evidenceUrl": "https://archive.org/details/additional_collections",
+   "evidenceQuote": "Owner decision 2026-12-06, made after being shown that most archive.org items carry unverified rights: expand the Internet Archive source to all collections.",
+   "license": "unverified-user-uploads",
+   "territory": null,
+   "attribution": null,
+   "actions": {
+    "play": true,
+    "download": true,
+    "copyToServer": true
+   },
+   "verifiedAt": "2026-12-06",
+   "notes": "Rights are unverified for most items: archive.org hosts user uploads, including commercial recordings. Search matches title/creator/series only. The LibriVox entry remains the documented public-domain subset."
+  },
+  {
+   "id": "librivoxaudio",
+   "source": "INTERNET_ARCHIVE",
+   "name": "LibriVox Free Audiobook Collection",
+   "evidenceUrl": "https://archive.org/details/librivoxaudio",
+   "evidenceQuote": "All LibriVox recordings are in the public domain in the USA and available as free downloads on the internet. If you are not in the USA, please check your country's copyright law before downloading.",
+   "license": "public-domain",
+   "territory": "US",
+   "attribution": "LibriVox",
+   "actions": {
+    "play": true,
+    "download": true,
+    "copyToServer": true
+   },
+   "verifiedAt": "2026-12-06",
+   "notes": "US public domain per the collection description. Per-item rights may vary outside the US."
+  },
+  {
+   "id": "*",
+   "source": "LIBRO_FM",
+   "name": "libro.fm owned books (owner-approved, 2026-12-12)",
+   "evidenceUrl": "https://libro.fm/",
+   "evidenceQuote": "Owner decision 2026-12-11/12 (LIBROFM provider design 2.1/2.3): the user's own DRM-free purchases may be downloaded locally and copied to their own Audiobookshelf server for personal use; owned+downloaded gate enforced at four layers (design 7); anonymous and sample content is never copy-eligible.",
+   "license": "licensed-drm-free-personal-use",
+   "territory": null,
+   "attribution": "libro.fm; publisher metadata remains attributed per title",
+   "actions": {
+    "play": true,
+    "download": true,
+    "copyToServer": true
+   },
+   "verifiedAt": "2026-12-12",
+   "notes": "Audio is DRM-free by the store's own design (L0.4: requires_drm=false observed; DRM-flagged titles are link-out-only). Copy requires owned AND fully-downloaded state with a live session, re-asserted in AbsCopyWorker with fresh entitlement data. Never redistributed beyond the user's own server."
+  }
+ ]
 }

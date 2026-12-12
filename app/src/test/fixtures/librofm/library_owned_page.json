@@ -1,0 +1,30 @@
+{
+ "audiobooks": [
+  {
+   "title": "Dune",
+   "isbn": 9781427201447,
+   "authors": ["Frank Herbert"],
+   "cover_url": "//covers.libro.fm/9781427201447_1120.jpg",
+   "catalog_info": {"bookseller_pick": true, "new_release": false, "coming_soon": false},
+   "audiobook_info": {
+    "narrators": ["Scott Brick"],
+    "duration": 75724,
+    "track_count": 3,
+    "parts_count": 1,
+    "audio_language": "eng",
+    "ai_narrated": false
+   },
+   "publisher": "Macmillan Audio",
+   "publication_date": "2007-05-29T00:00:00.000Z",
+   "description": "<p>The oasis-crossing classic.</p>",
+   "genres": [{"id": 13, "name": "Science Fiction", "html_name": "science-fiction"}],
+   "series": "Dune",
+   "series_num": null,
+   "abridged": false
+  }
+ ],
+ "page": 1,
+ "pending_preorders": [],
+ "tags": [],
+ "total_pages": 1
+}

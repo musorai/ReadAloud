@@ -1,0 +1,24 @@
+{
+ "isbn": 9781427201447,
+ "expires_at": "2026-12-12T19:00:41.854Z",
+ "parts": [
+  {
+   "url": "https://assets.libro.fm/redacted-part1.zip?Expires=1797111641&Key-Pair-Id=<redacted>&Signature=<redacted>",
+   "size_bytes": 600539135
+  }
+ ],
+ "tracks": [
+  {
+   "number": 1,
+   "chapter_title": "Chapter 1",
+   "length_msec": 511000,
+   "length_sec": 511
+  },
+  {
+   "number": 1,
+   "chapter_title": "Duplicate number - invalid",
+   "length_msec": 100000,
+   "length_sec": 100
+  }
+ ]
+}

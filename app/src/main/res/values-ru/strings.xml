@@ -77,6 +77,9 @@
     <string name="detail_librofm_buy">Купить на libro.fm</string>
     <string name="detail_librofm_buy_note">Откроется libro.fm - покупка происходит там</string>
     <string name="detail_librofm_track_count">%1$d глав</string>
+    <string name="detail_librofm_download">Скачать для прослушивания</string>
+    <string name="detail_librofm_download_note">%1$d глав · ~%2$d МБ · скачанные главы играют офлайн</string>
+    <string name="detail_librofm_download_action">Скачать</string>
     <string name="detail_librofm_reviews">Отзывы буксторов</string>
     <string name="settings_librofm_signed_in">Вход выполнен</string>
     <string name="settings_librofm_signed_out">Не выполнен вход</string>

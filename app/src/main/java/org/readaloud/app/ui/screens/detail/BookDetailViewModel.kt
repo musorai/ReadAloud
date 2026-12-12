@@ -270,16 +270,27 @@ class BookDetailViewModel @Inject constructor(
         } else 0
 
     /**
-     * Copy-to-server is offered only for entitled Yandex books (decision 6.3),
-     * and for owned+downloaded libro.fm books (design 2.3) - the latter gate
-     * arrives with L3.6 (plan L1.5, P9): LIBRO_FM is DEFAULT-DENY from the
-     * anonymous tier, at every layer that consults this (detail button,
-     * remembered SERVER/BOTH resolver, enqueueCopy).
+     * Copy-to-server gate - THE single choke point all four layers consult
+     * (detail button, remembered SERVER/BOTH resolver, enqueueCopy's
+     * re-check, worker assert): entitled Yandex books (decision 6.3), and
+     * OWNED + DOWNLOADED non-DRM libro.fm books with a live session (design
+     * 2.3/7, plan L3.6 - the L1.5 default-deny relaxed). The playability
+     * predicate proves the local audio exists for every visible chapter.
      */
-    fun yandexCopyAllowed(): Boolean = when (source) {
+    fun copyAllowed(): Boolean = when (source) {
         BookSource.YANDEX_BOOKS -> yandexEntitled
-        BookSource.LIBRO_FM -> false
+        BookSource.LIBRO_FM -> libroFmCopyAllowed()
         else -> true
+    }
+
+    fun libroFmCopyAllowed(): Boolean {
+        val details = _uiState.value.details ?: return false
+        if (details.requiresDrm == true || details.owned != true) return false
+        if (libroFmAuthManager.state.value != org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn) {
+            return false
+        }
+        val chapters = details.chapters
+        return chapters.isNotEmpty() && chapters.all { org.readaloud.app.data.remote.librofm.LibroFmPlayback.isPlayable(it) }
     }
 
     fun onYandexSignIn() {
@@ -325,8 +336,8 @@ class BookDetailViewModel @Inject constructor(
                 // a non-entitled Yandex book's remembered SERVER/BOTH never
                 // routes the copy to the server - it degrades to device-only.
                 DestinationAction.SERVER ->
-                    if (yandexCopyAllowed()) enqueueCopy(keepLocal = false) else downloadToDevice(details)
-                DestinationAction.BOTH -> downloadToDevice(details, copyAfter = yandexCopyAllowed())
+                    if (copyAllowed()) enqueueCopy(keepLocal = false) else downloadToDevice(details)
+                DestinationAction.BOTH -> downloadToDevice(details, copyAfter = copyAllowed())
                 DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
             }
         }
@@ -376,11 +387,25 @@ class BookDetailViewModel @Inject constructor(
         _uiState.update { it.copy(showDestinationSheet = false) }
     }
 
+    /**
+     * The librofm download-to-play action (LIBROFM provider design 3/7,
+     * plan L3): one whole-book job (manifest -> ZIP -> local files). The
+     * per-chapter path refuses this source inside the repository (P3) - the
+     * empty chapter list never reaches the generic unit grouping.
+     */
+    fun onDownloadBook() {
+        val details = _uiState.value.details ?: return
+        if (source != BookSource.LIBRO_FM || details.owned != true || details.requiresDrm == true) return
+        viewModelScope.launch {
+            downloadRepository.downloadBook(bookId, BookSource.LIBRO_FM, emptyList())
+        }
+    }
+
     fun onCopyToServer() {
         val details = _uiState.value.details ?: return
         // Entitlement gate (decision 6.3, plan Y2.4/R1): only entitled Yandex
         // books copy; the detail button already hides the affordance.
-        if (!yandexCopyAllowed()) return
+        if (!copyAllowed()) return
         viewModelScope.launch { enqueueCopy(keepLocal = false) }
     }
 
@@ -388,7 +413,7 @@ class BookDetailViewModel @Inject constructor(
         val details = _uiState.value.details ?: return
         // Entitlement gate (decision 6.3, plan Y2.4 layer 3): never enqueue a
         // non-entitled Yandex copy.
-        if (!yandexCopyAllowed()) return
+        if (!copyAllowed()) return
         val settings = settingsRepository.settings.first()
         // Blocker 1 (the re-check round): the marker-protecting mark. A row
         // that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status - the

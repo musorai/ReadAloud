@@ -44,8 +44,9 @@ class EligibilityManifestTest {
     fun validEntriesLoadUnverifiedExcludedPerActionEligibility() {
         val manifest = shippedManifest()
 
-        // Valid entries load with their evidence, version and actions intact.
-        assertEquals(2, manifest.collections.size)
+        // Valid entries load with their evidence, version and actions intact
+        // (INTERNET_ARCHIVE + LIBRO_FM - the L0.4/L3.6 owner decisions).
+        assertEquals(3, manifest.collections.size)
         manifest.collections.forEach { entry ->
             assertTrue("entry ${entry.id} ships unverified", entry.isVerified)
             assertNotNull("entry ${entry.id} must carry evidence", entry.evidenceUrl)

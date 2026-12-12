@@ -48,6 +48,7 @@ import org.readaloud.app.data.remote.abs.resolveStartIndex
 import org.readaloud.app.data.remote.abs.serverResumePositionMs
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.data.remote.librofm.LibroFmPlayback
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.PlaybackPosition
@@ -822,10 +823,13 @@ class PlaybackService : MediaSessionService() {
             // The fresh list may have SHRUNK or dropped the chapter (finding 9
             // + final check finding 6): the old index can point past its end
             // (IllegalSeekPositionException), and an unknown chapter makes the
-            // old position meaningless. Look the chapter up by id; when it is
-            // gone, clamp the index and restart THAT chapter at 0.
+            // old position meaningless. Look the chapter up by id IN THE
+            // FILTERED MEDIA IDS - queueItems may drop unplayable rows
+            // (LIBROFM design 7/plan L3.4), so raw-chapter indexes diverge
+            // from the built items; when it is gone, clamp the index and
+            // restart THAT chapter at 0.
             val byId = currentChapterId?.let { id ->
-                details.chapters.indexOfFirst { it.id == id }
+                items.indexOfFirst { it.mediaId == id }
             } ?: -1
             val index = if (byId >= 0) byId else currentIndex.coerceAtMost(items.size - 1)
             val resumePosition = if (byId >= 0) positionMs else 0L
@@ -860,10 +864,17 @@ class PlaybackService : MediaSessionService() {
         // session's PLAYABLE set - playback stops cleanly at the end of the
         // last playable chapter; locked rows render the paywall affordances in
         // the detail UI, never the queue.
-        val playable = if (details.chapters.any { it.locked }) {
-            details.chapters.takeWhile { !it.locked }
-        } else {
-            details.chapters
+        // LIBRO_FM (LIBROFM provider design 6/7, plan L3.4): the playability
+        // predicate filters the whole set - chapters without existing local
+        // audio NEVER enter a queue (the audioUrl="" sentinel makes the
+        // chapterUri remote fallback unreachable for this source).
+        val playable = when {
+            source == BookSource.LIBRO_FM ->
+                details.chapters.filter { LibroFmPlayback.isPlayable(it) }
+            details.chapters.any { it.locked } ->
+                details.chapters.takeWhile { !it.locked }
+            else ->
+                details.chapters
         }
         if (playable.isEmpty()) return null
         return playable.map { chapter -> buildMediaItem(chapter, details, source) }
