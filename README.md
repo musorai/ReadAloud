@@ -155,6 +155,12 @@ source from hiding the others.
   (the LibriVox `librivoxaudio` subset and an owner-approved wildcard entry,
   recorded in `app/src/main/assets/eligibility-manifest.json`). Language
   filtering is server-side using ISO 639-2 codes.
+- **libro.fm** - the US audiobook store (independent-bookstore aligned), opt-in:
+  anonymous discovery + the store's own free sample play inline; your purchased
+  books download (DRM-free ZIP parts -> local chapters) and play offline, and can
+  be copied to your own Audiobookshelf server. Sign-in (email+password) sends the
+  password once - only the access token is stored on the device. Purchases happen
+  in libro.fm's own apps; the app deep-links out and never transacts.
 - **Audiobookshelf** - your own self-hosted server, optional. The app speaks its
   REST API (login, libraries, items, covers, progress, upload). The server password
   is stored encrypted with an AndroidKeyStore key; the auth header is only sent to

@@ -220,6 +220,58 @@ stream-only); copy-to-server true with the entitled-only runtime gate
 enforced at four layers (button, destination resolver, enqueue, worker).
 No ratings exist on the service; reviews are deferred.
 
+### libro.fm (English/US, opt-in since v0.6.0)
+**Service:** https://libro.fm - the US audiobook store aligned with
+independent bookstores (credit/à-la-carte purchases; entitlement-based
+commercial content; the strict posture applies: the user's own account,
+personal use, entitlements respected, no redistribution, minimal request
+volume, opt-in only). AUDIO IS DRM-FREE BY THE STORE'S OWN DESIGN - the
+integrity red line (no protection circumvention) is met by the store's
+delivery model itself.
+
+**Tiered access model (design 2/3):** anonymous discovery federates for
+everyone (search, curated playlists as genre-browse material, bookseller
+reviews + merchandising rank on the details page); every title plays the
+store's own anonymous SAMPLE inline (S3/CloudFront, Range-verified); owned
+books (signed in, credit/à-la-carte) DOWNLOAD FIRST - no per-chapter
+streaming URLs exist (the guessed streaming endpoints 404, L0.4) - the
+whole-book ZIP parts extract to per-chapter local files and play from disk
+(durable offline ownership: sign-out never touches downloaded audio);
+owned+downloaded books copy to the user's own server (entitled-only gate
+at four layers).
+
+**API:** unofficial JSON REST on `https://libro.fm/api/v10` (module-pinned;
+`X-LibroFm-AppVer` REQUIRED on details - verified 404 without it; the
+website HTML is bot-gated and never fetched). The bearer token (JSON
+password grant, no refresh token - the 401 ladder IS the lifetime) attaches
+only to libro.fm API paths, stripped across redirects. Manifest URLs are
+CloudFront-signed with a ~45-minute TTL - re-fetched per job, never
+persisted. Catalogue facts (L0 corpus): page size 24, wishlist 404 = empty,
+`ai_narrated` cards absent (narration filtering is detail-level only),
+`sample_url` on 29/30 titles (the card-level default is all-available).
+
+**Auth:** the in-app email+password form (the ABS precedent - no WebView):
+the password travels once in the TLS grant POST and is never stored; the
+access token lives in a namespaced secret slot (KeyStore-backed) and
+attaches ONLY to libro.fm API paths - redirects are followed manually and
+the header is stripped on any cross-host hop (leak-tested). Bad credentials
+(HTTP 400 with a 401 body) surface as BadCredentials in the form, never as
+an expired session.
+
+**Chapter model (the row-existence invariant, design 6):** LIBRO_FM chapter
+rows exist ONLY while their local audio does - written by the download
+worker after extraction (`audioUrl=""` sentinel + localPath), deleted with
+the audio by the deletion policy (rows + progress + files; eviction shares
+the policy). Playability is the predicate (existing non-empty local file);
+the queue filters through it and `chapterUri`'s remote fallback is
+unreachable for this source.
+
+**Copy-to-server (design 2.3, four layers):** owned + non-DRM + fully
+downloaded + live session, asserted again inside the worker with fresh
+entitlement data; staging dedups by distinct local files (the URL dedup
+would upload one file - every URL is the sentinel); the staged-count assert
+guards the upload set. Recorded in `eligibility-manifest.json`.
+
 ## Unified Catalogue & Discover (v0.1.0)
 
 The full design lives in `UNIFIED_DISCOVER_DESIGN.md` (rev 2) and the

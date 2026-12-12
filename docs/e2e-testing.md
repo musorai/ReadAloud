@@ -188,6 +188,20 @@ History: v0.0.1 shipped without INTERNET in the manifest and crashed on every
 launch (SecurityException from DNS on a background dispatcher). Caught only when
 a user reported it; reproduced by installing the release APK on the emulator.
 
+## libro.fm provider matrix (0.6.0)
+
+| Surface | Control | Test | Level |
+|---|---|---|---|
+| Settings | libro.fm opt-in round-trip (the Knigavuhe/Yandex pattern) | SettingsE2ETest.libroFmOptInRoundTrip | L1 |
+| Settings | libro.fm account accordion states (form/chip/expired/bad-credentials) | SettingsE2ETest extensions (accordion + the JVM auth-manager contract tests; device-tier suite pending) | L1/L2 |
+| Download | owned book -> manifest -> ZIP -> local chapters committed | LibroFmDownloadE2ETest.downloadCommitsRowsAndLocalFiles | L1 |
+| Download | the deletion policy (rows + files + progress together) | LibroFmDownloadE2ETest.deletionRemovesRowsFilesAndProgress | L1 |
+| Copy | anonymous copy refused at the worker gate | LibroFmDownloadE2ETest.anonymousCopyIsRefusedByTheWorkerGate | L1 |
+| Copy | owned+downloaded copy uploads every chapter (staged-count assert) | AbsUploadWorkerTest.libroFmOwnedCopyUploadsEveryChapter (pending-device; the JVM staging-dedup tests cover the identity) | L1 |
+| Extraction | zip-slip/caps/corrupt/completeness guards | LibroFmZipAndPolicyTest (JVM) | L2 |
+| Ladder | malformed/bot-gate -> per-source FAILED, deep-link fallback | LibroFmBookRepositoryTest + LibroFmHttpClientTest (JVM) | L2 |
+| Privacy | the bearer reaches only libro.fm API paths; stripped across redirects; the password travels once | LibroFmHttpClientTest (JVM) | L2 |
+
 ## Phase 9 control matrix (Audiobookshelf)
 
 | Screen | Control | Test | Level |
