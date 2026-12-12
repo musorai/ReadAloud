@@ -103,13 +103,14 @@ class LibroFmDownloadWorker @AssistedInject constructor(
         val dir = File(File(applicationContext.filesDir, "downloads"), "${source.name}/$bookId")
 
         // 3. The free-space pre-check BEFORE extraction (design 7 step 3).
+        // The book directory is created first: usableSpace on a
+        // not-yet-existing File is 0, which would trip the check always.
+        dir.mkdirs()
         val estimate = compressedTotal * LibroFmZip.MAX_EXPANSION_RATIO +
             LibroFmZip.MAX_EXPANSION_SLACK_BYTES + RESERVE_BYTES
         if (dir.usableSpace < estimate) {
             return@withContext failed(bookId, "insufficient space")
-        }
-        dir.mkdirs()
-
+        
         // 2. Download + extract part by part (extraction runs as soon as a
         //    part completes; staging keeps the suffix-final `.part` naming).
         val extracted = mutableListOf<File>()
