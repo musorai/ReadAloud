@@ -304,7 +304,6 @@ class DownloadRepositoryImpl @Inject constructor(
         val paths = chapters.filter { it.isDownloaded }
             .mapNotNull { it.localPath }
             .distinct()
-        println("LIBROFM-DIAG deleteDownload: source=$source librofm=${source == BookSource.LIBRO_FM} rows=${chapters.size} paths=${paths.size}")
         cancelBook(bookId, source)
         if (source == BookSource.LIBRO_FM) {
             // LIBROFM row-existence invariant (design 6, plan L3.5): rows
@@ -314,7 +313,6 @@ class DownloadRepositoryImpl @Inject constructor(
             downloadLocks.forBook(bookId, source.name).withLock {
                 cancelBook(bookId, source)
                 chapterDao.deleteForBook(bookId, source.name)
-                println("LIBROFM-DIAG deleteForBook ran, rows left=${chapterDao.getChapters(bookId, source.name).size}")
                 playbackRepository.clearPosition(bookId, source)
                 catching {
                     File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
