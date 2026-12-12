@@ -216,7 +216,9 @@ class LibroFmDownloadE2ETest {
         assertTrue(before.isNotEmpty())
         val paths = before.mapNotNull { it.localPath }
 
+        println("LIBROFM-DIAG pre-delete: rows=${rows().size} downloaded=${rows().count { it.isDownloaded }}")
         downloadRepository.deleteDownload(isbn, BookSource.LIBRO_FM)
+        println("LIBROFM-DIAG post-delete: rows=${rows().size} ids=${rows().map { it.id + "/dl=" + it.isDownloaded }}")
 
         assertEquals("rows deleted with their audio", 0, rows().size)
         paths.forEach { path -> assertFalse("file deleted", java.io.File(path).exists()) }
