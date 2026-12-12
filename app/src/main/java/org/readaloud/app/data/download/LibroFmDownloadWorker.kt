@@ -110,7 +110,7 @@ class LibroFmDownloadWorker @AssistedInject constructor(
             LibroFmZip.MAX_EXPANSION_SLACK_BYTES + RESERVE_BYTES
         if (dir.usableSpace < estimate) {
             return@withContext failed(bookId, "insufficient space")
-        
+        }
         // 2. Download + extract part by part (extraction runs as soon as a
         //    part completes; staging keeps the suffix-final `.part` naming).
         val extracted = mutableListOf<File>()
