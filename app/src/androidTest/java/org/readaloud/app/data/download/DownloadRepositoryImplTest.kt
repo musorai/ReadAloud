@@ -109,6 +109,7 @@ class DownloadRepositoryImplTest {
             FakeHolder.settingsRepository,
             sessionHolder,
             downloadLocks,
+            org.readaloud.app.testing.FakePlaybackRepository(),
             context,
         )
         cleanOwnBookDirs()

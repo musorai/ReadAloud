@@ -198,6 +198,7 @@ class ChapterDownloadWorkerTest {
         FakeHolder.settingsRepository,
         PlaybackSessionHolder(),
         DownloadLocks(),
+        org.readaloud.app.testing.FakePlaybackRepository(),
         context,
     )
 

@@ -176,6 +176,13 @@ object KnigavuheTestStack {
         private val bookDao: FakeBookDao,
         private val chapterDao: FakeChapterDao,
     ) : org.readaloud.app.data.local.BookCache {
+        override suspend fun cacheMetadataOnly(book: org.readaloud.app.domain.model.Book): org.readaloud.app.domain.model.BookDetails {
+            bookDao.cacheMetadata(book.toEntity())
+            return org.readaloud.app.domain.model.BookDetails(
+                book = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book,
+                chapters = chapterDao.getChapters(book.id, book.source.name).map { it.toDomain() },
+            )
+        }
         override suspend fun cache(
             book: org.readaloud.app.domain.model.Book,
             chapters: List<org.readaloud.app.domain.model.Chapter>,
