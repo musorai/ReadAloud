@@ -203,6 +203,9 @@ class SettingsE2ETest {
     @Test
     fun narrationPreferencePersists() {
         goToSettings()
+        // The source rows + accordions grew the column; scroll into view
+        // first (the Yandex speedSelectionPersists precedent).
+        composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.narrationPreference ==
