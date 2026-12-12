@@ -33,6 +33,16 @@ interface BookCache {
      * in place.
      */
     suspend fun cache(book: Book, chapters: List<Chapter>): BookDetails
+
+    /**
+     * Writes ONLY the book metadata (libro.fm pre-download path, LIBROFM
+     * provider design 9): chapter rows are never touched - for this source
+     * rows exist only while their local audio exists (design 6), and the
+     * generic [cache] would persist audio-less manifest rows. The read-back
+     * returns the persisted book with whatever chapter rows are already
+     * stored (an empty list when nothing was downloaded).
+     */
+    suspend fun cacheMetadataOnly(book: Book): BookDetails
 }
 
 @Singleton
@@ -60,6 +70,27 @@ class RoomBookCache @Inject constructor(
                 // the cached read paths and the continue-listing aggregates.
                 // An empty incoming list is a no-op: the persisted rows are
                 // what is shown.
+                val visible = chapterDao.getVisibleChapters(book.id, book.source.name)
+                BookDetails(
+                    book = persistedBook,
+                    chapters = visible.map { it.toDomain() },
+                )
+            }
+        }
+
+    /**
+     * Metadata-only write (LIBROFM provider design 9, plan L1.4): the book
+     * row inside one transaction, chapter rows deliberately untouched - the
+     * row-existence invariant (rows exist only while their local audio does)
+     * is the caller's contract; the read-back mirrors [cache]'s (persisted
+     * book + visible rows, which is the empty list pre-download).
+     */
+    override suspend fun cacheMetadataOnly(book: Book): BookDetails =
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            database.withTransaction {
+                val cachedAt = System.currentTimeMillis()
+                bookDao.cacheMetadata(book.toEntity().copy(cachedAt = cachedAt))
+                val persistedBook = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book
                 val visible = chapterDao.getVisibleChapters(book.id, book.source.name)
                 BookDetails(
                     book = persistedBook,

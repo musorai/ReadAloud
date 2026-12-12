@@ -230,4 +230,14 @@ class FakeBookCache(
             chapters = chapterDao.getChapters(book.id, book.source.name).map { it.toDomain() },
         )
     }
+
+    override suspend fun cacheMetadataOnly(book: Book): BookDetails {
+        bookDao.cacheMetadata(book.toEntity())
+        // Chapter rows deliberately untouched (LIBROFM provider design 9):
+        // the read-back mirrors RoomBookCache.cacheMetadataOnly.
+        return BookDetails(
+            book = bookDao.getById(book.id, book.source.name)?.toDomain() ?: book,
+            chapters = chapterDao.getChapters(book.id, book.source.name).map { it.toDomain() },
+        )
+    }
 }

@@ -163,6 +163,52 @@ data class BookDetails(
      * [Chapter.localPath].
      */
     val fromCache: Boolean = false,
+
+    // --- libro.fm entitlement/detail extensions (LIBROFM provider design 6,
+    // defaulted so every other source keeps constructing BookDetails
+    // unchanged; never Room-persisted - recomputed per detail load) ---
+
+    /** The store's anonymous sample (S3/CloudFront, Range-verified). Null
+     *  when the title has none (L0: 1/30 corpus) or the payload lacked it. */
+    val sampleUrl: String? = null,
+    /** purchase_info.owned - null when this is not a libro.fm detail load. */
+    val owned: Boolean? = null,
+    val forSale: Boolean? = null,
+    /** Policy: true = no inline audio at all, card + link-out only (design 3;
+     *  never observed true in the wild, L0 0/30 - defensive). */
+    val requiresDrm: Boolean? = null,
+    /** Formatted USD price from purchase_info.price; the buy row renders it
+     *  and deep-links out - the app never transacts. */
+    val priceText: String? = null,
+    /** Merchandising rank line, e.g. "Ranked #16 in Science Fiction"
+     *  (best_genre_rank/bestseller_rank). Null when absent. */
+    val rankText: String? = null,
+    /** Bookseller reviews (recommendations[]): 0..5 observed per title
+     *  (investigation 1.5). HTML stripped in the mapper. */
+    val reviews: List<SourceReview> = emptyList(),
+    /** The store's track list changed since this book was downloaded
+     *  (derived per detail load, design 3) - "re-download recommended". */
+    val tracksStale: Boolean = false,
+    /** Chapter count carrier for unowned books (design 2.6): the manifest is
+     *  401-gated, so the count comes from details, never chapters.size
+     *  (which is 0 pre-download). */
+    val trackCount: Int? = null,
+    /** Download size estimate = sum(manifest parts[].size_bytes) - the
+     *  download-to-play row and the free-space pre-check input (design 7). */
+    val downloadSizeBytes: Long? = null,
+)
+
+/**
+ * A bookseller review (libro.fm `recommendations[]`; investigation 1.5).
+ * Editorial content from independent bookstores - not user-generated reviews.
+ * Source-agnostic name: other stores may carry the same shape later.
+ */
+data class SourceReview(
+    val reviewer: String,
+    val org: String?,
+    val orgLogoUrl: String?,
+    /** Review text, inline HTML stripped by the mapper. */
+    val text: String,
 )
 
 /**
