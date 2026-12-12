@@ -183,7 +183,14 @@ class LibroFmDownloadE2ETest {
             .addTag("download:${BookSource.LIBRO_FM.name}:$isbn")
             .build()
         workManager.enqueue(request)
-        workManager.awaitFinishedWork(request.id)
+        val finished = workManager.awaitFinishedWork(request.id)
+        // Surface the worker's own outcome: a FAILED state carries the
+        // KEY_FAILED message (corrupt zip / guard / session / space).
+        assertEquals(
+            "worker must succeed (output: ${finished.outputData})",
+            WorkInfo.State.SUCCEEDED,
+            finished.state,
+        )
 
         val rows = rows()
         assertEquals("both chapters committed", 2, rows.size)
