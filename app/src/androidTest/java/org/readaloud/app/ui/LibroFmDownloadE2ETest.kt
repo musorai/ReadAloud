@@ -140,17 +140,15 @@ class LibroFmDownloadE2ETest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
-                return MockResponse().setBody(
-                    when {
-                        path.contains("library") -> libraryJson
-                        path.contains("audiobook_details") -> detailsJson
-                        path.contains("download-manifest") -> manifestJson(
-                            server.url("/part-001.zip").toString(),
-                        )
-                        path.contains("part-001.zip") -> "" // served via enqueue body
-                        else -> "{}"
-                    },
-                )
+                return when {
+                    path.contains("part-001.zip") ->
+                        MockResponse().setBody(okio.Buffer().write(zipBytes()))
+                    path.contains("library") -> MockResponse().setBody(libraryJson)
+                    path.contains("audiobook_details") -> MockResponse().setBody(detailsJson)
+                    path.contains("download-manifest") ->
+                        MockResponse().setBody(manifestJson(server.url("/part-001.zip").toString()))
+                    else -> MockResponse().setBody("{}")
+                }
             }
         }
     }
@@ -241,13 +239,19 @@ class LibroFmDownloadE2ETest {
             keepLocal = false,
             wifiOnly = false,
         )
-        val info = workManager
-            .getWorkInfosForUniqueWork(org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey)).get().firstOrNull()
+        // The CONNECTED constraint (wifiOnly=false) needs the test driver.
+        val appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val driver = androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(appContext)
+            ?: error("no test driver")
+        workManager.getWorkInfosForUniqueWork(
+            org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey),
+        ).get().filter { !it.state.isFinished }.forEach { driver.setAllConstraintsMet(it.id) }
         val deadline = System.currentTimeMillis() + 15_000
         var state: WorkInfo.State? = null
         while (System.currentTimeMillis() < deadline) {
-            val current = info?.let { workManager.getWorkInfoById(it.id).get() }
-            state = current?.state
+            state = workManager.getWorkInfosForUniqueWork(
+                org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey),
+            ).get().firstOrNull()?.state
             if (state != null && state.isFinished) break
             Thread.sleep(200)
         }
