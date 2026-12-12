@@ -33,6 +33,14 @@ enum class BookSource {
     // entitled (signed-in) users. Appended after KNIGAVUHE: entry order
     // drives firstEnabled, fan-out order and the round-robin merge position.
     YANDEX_BOOKS,
+    // libro.fm (LIBROFM_PROVIDER_DESIGN 4): US commercial DRM-free store,
+    // OPT-IN only (the KNIGAVUHE/YANDEX pattern - never part of the
+    // empty-list default). Tiered entitlement: anonymous discovery + the
+    // store's own anonymous sample inline; owned books download first
+    // (ZIP parts, no streaming URLs) and play from local files. Appended
+    // after YANDEX_BOOKS: entry order drives firstEnabled, fan-out order
+    // and the round-robin merge position.
+    LIBRO_FM,
     ;
 
     companion object {

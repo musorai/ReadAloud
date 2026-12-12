@@ -19,7 +19,8 @@ package org.readaloud.app.domain.model
 object DiscoveryScope {
 
     /** Sources that join discovery only when explicitly listed. */
-    val OPT_IN_SOURCES: Set<BookSource> = setOf(BookSource.KNIGAVUHE, BookSource.YANDEX_BOOKS)
+    val OPT_IN_SOURCES: Set<BookSource> =
+        setOf(BookSource.KNIGAVUHE, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM)
 
     val optInNames: Set<String> get() = OPT_IN_SOURCES.map { it.name }.toSet()
 

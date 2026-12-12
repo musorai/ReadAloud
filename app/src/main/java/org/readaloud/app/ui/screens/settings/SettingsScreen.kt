@@ -200,6 +200,17 @@ fun SettingsScreen(
                 onToggleExpand = { yandexManualExpand = !yandexManualExpand },
             )
         }
+        // Opt-in source (LIBROFM provider design 4, same pattern): never part
+        // of the empty-list default. The account accordion arrives with L2.3
+        // (the owned tier).
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_libro_fm),
+            tagSuffix = BookSource.LIBRO_FM.name,
+            description = stringResource(R.string.settings_source_libro_fm_note),
+            enabled = DiscoveryScope.isEnabled(BookSource.LIBRO_FM, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.LIBRO_FM, it) },
+        )
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,

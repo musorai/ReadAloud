@@ -31,7 +31,7 @@ class DiscoveryScopeTest {
         // the opt-in Knigavuhe never joins the default (review finding 6).
         val sources = DiscoveryScope.enabledSources(settings())
         assertEquals(
-            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).toSet(),
+            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM).toSet(),
             sources.toSet(),
         )
     }
@@ -58,7 +58,7 @@ class DiscoveryScopeTest {
             settings(preferredSource = SourcePreference.AKNINGA, absUrl = "http://abs.example"),
         )
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM).toSet(),
             sources.toSet(),
         )
     }
@@ -76,7 +76,7 @@ class DiscoveryScopeTest {
     fun eligibleNamesDriveTheToggleCollapse() {
         val eligible = DiscoveryScope.eligibleNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM).map { it.name }.toSet(),
             eligible,
         )
         val withoutAbs = DiscoveryScope.eligibleNames(settings())
@@ -100,6 +100,22 @@ class DiscoveryScopeTest {
     }
 
     @Test
+    fun libroFmIsOptInOnly() {
+        // LIBROFM provider design 4: the same opt-in gate as Knigavuhe/Yandex -
+        // the empty default never includes it; an explicit list enables it.
+        assertFalse(BookSource.LIBRO_FM in DiscoveryScope.enabledSources(settings()))
+        val enabled = DiscoveryScope.enabledSources(
+            settings(enabled = listOf(BookSource.LIBRO_FM.name)),
+        )
+        assertEquals(listOf(BookSource.LIBRO_FM), enabled)
+        // Entry order is preserved when listed alongside an earlier source.
+        val both = DiscoveryScope.enabledSources(
+            settings(enabled = listOf(BookSource.LIBRO_FM.name, BookSource.LIBRIVOX.name)),
+        )
+        assertEquals(listOf(BookSource.LIBRIVOX, BookSource.LIBRO_FM), both)
+    }
+
+    @Test
     fun defaultEnabledNamesExcludeOptInSources() {
         // The settings collapse condition (review finding 5): the default set
         // holds no opt-in source, so enabling Knigavuhe persists an explicit
@@ -108,7 +124,7 @@ class DiscoveryScopeTest {
         // source is excluded.
         val defaults = DiscoveryScope.defaultEnabledNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM).map { it.name }.toSet(),
             defaults,
         )
         val defaultsNoAbs = DiscoveryScope.defaultEnabledNames(settings())

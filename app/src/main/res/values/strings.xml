@@ -68,6 +68,9 @@
     <string name="detail_error_knigavuhe">knigavuhe.org is unavailable right now.</string>
     <string name="search_source_yandex_books">Yandex Books</string>
     <string name="settings_source_yandex_note">Opt-in source; off by default</string>
+    <string name="search_source_libro_fm">libro.fm</string>
+    <string name="settings_source_libro_fm_note">Opt-in source; off by default</string>
+    <string name="detail_error_libro_fm">libro.fm is unavailable right now.</string>
     <string name="detail_error_yandex">Yandex Books is unavailable right now.</string>
     <string name="detail_error_yandex_session_expired">Your Yandex Books session has expired.</string>
     <string name="detail_yandex_sign_in">Sign in to Yandex</string>

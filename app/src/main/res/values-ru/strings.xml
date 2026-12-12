@@ -68,6 +68,9 @@
     <string name="detail_error_knigavuhe">knigavuhe.org временно недоступен.</string>
     <string name="search_source_yandex_books">Яндекс Книги</string>
     <string name="settings_source_yandex_note">Включается отдельно; по умолчанию выключен</string>
+    <string name="search_source_libro_fm">libro.fm</string>
+    <string name="settings_source_libro_fm_note">Включается отдельно; по умолчанию выключен</string>
+    <string name="detail_error_libro_fm">libro.fm временно недоступен.</string>
     <string name="detail_error_yandex">Яндекс Книги временно недоступны.</string>
     <string name="detail_error_yandex_session_expired">Сессия Яндекс Книг истекла.</string>
     <string name="detail_yandex_sign_in">Войти в Яндекс</string>

@@ -369,6 +369,11 @@ class UpdateScanner @Inject constructor(
         // ships the honest empty page, so the scan window never sees Yandex
         // additions: NONE keeps the scanner from inventing precision.
         BookSource.YANDEX_BOOKS -> AddedAtPrecision.NONE
+        // libro.fm: created_at exists on the details payload, but new-releases
+        // ships the honest empty page until the curated playlist is pinned
+        // (plan L1.6/L0.4) - the scan window never sees additions: NONE keeps
+        // the scanner from inventing precision (the Yandex reasoning).
+        BookSource.LIBRO_FM -> AddedAtPrecision.NONE
         BookSource.ABS_SERVER -> AddedAtPrecision.FULL
     }
 

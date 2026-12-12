@@ -114,6 +114,30 @@ object SourceCapabilityRegistry {
                 "account, entitlements respected, personal use, no content " +
                 "redistribution.",
         )
+        BookSource.LIBRO_FM -> SourceCapabilities(
+            source = source,
+            // Search cards carry no language; only details does (L0 corpus) -
+            // per-book detail fetches for filtering are request-volume hostile.
+            supportsLanguageFilter = false,
+            // series/series_num exist on the details payload but there is no
+            // series-browse endpoint - the data feeds display, not browse.
+            supportsSeries = false,
+            supportsAuthorBrowse = false,
+            supportsNarratorBrowse = false,
+            // Curated playlists (explore/playlists/{id}) exist, but the
+            // label->playlist mapping is unpinned (design 8/10) - deferred,
+            // declared honestly until the mapping lands fixture-tested.
+            supportsGenreBrowse = false,
+            supportsEntitySearch = false,
+            // Whole-book ZIP download for owned books (no streaming URLs).
+            supportsDownload = true,
+            // Owned+downloaded books only, runtime-gated at four layers
+            // (design 2.3/7) - the static flag alone enforces nothing.
+            supportsCopyToServer = true,
+            licenseNote = "libro.fm; commercial DRM-free store. Personal use, " +
+                "entitlements respected, no redistribution; audio is DRM-free " +
+                "by the store's own design.",
+        )
         BookSource.INTERNET_ARCHIVE -> SourceCapabilities(
             source = source,
             // Server-side language filter (IA indexes ISO 639-2).

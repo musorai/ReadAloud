@@ -138,6 +138,10 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // lane hides rather than inventing one. Explicit branch (plan Y1.1):
         // the `else` below must never silently stand in for a decided case.
         BookSource.YANDEX_BOOKS -> emptyList()
+        // libro.fm: genre browse is deferred (design 8/10 - the curated
+        // playlist mapping is unpinned). Explicit branch (plan L1.1): the
+        // `else` below must never silently stand in for a decided case.
+        BookSource.LIBRO_FM -> emptyList()
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
     }

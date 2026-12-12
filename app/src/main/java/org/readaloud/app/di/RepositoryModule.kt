@@ -35,6 +35,8 @@ import javax.inject.Singleton
 
 @Qualifier annotation class YandexBooksRepository
 
+@Qualifier annotation class LibroFmRepository
+
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
@@ -72,6 +74,11 @@ abstract class RepositoryModule {
     @Singleton
     @YandexBooksRepository
     abstract fun bindYandexBooksRepository(impl: org.readaloud.app.data.repository.YandexBookRepository): BookRepository
+
+    @Binds
+    @Singleton
+    @LibroFmRepository
+    abstract fun bindLibroFmRepository(impl: org.readaloud.app.data.repository.LibroFmBookRepository): BookRepository
 
     @Binds
     @Singleton

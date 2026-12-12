@@ -108,6 +108,7 @@ fun BookDetailScreen(
                             DetailErrorKind.KNIGAVUHE_UNAVAILABLE -> R.string.detail_error_knigavuhe
                             DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE -> R.string.detail_error_yandex
                             DetailErrorKind.YANDEX_SESSION_EXPIRED -> R.string.detail_error_yandex_session_expired
+                            DetailErrorKind.LIBROFM_UNAVAILABLE -> R.string.detail_error_libro_fm
                             else -> R.string.detail_error_generic
                         }
                     ),

@@ -210,4 +210,5 @@ private fun BookSource.labelRes(): Int = when (this) {
     BookSource.INTERNET_ARCHIVE -> R.string.search_source_internet_archive
     BookSource.KNIGAVUHE -> R.string.search_source_knigavuhe
     BookSource.YANDEX_BOOKS -> R.string.search_source_yandex_books
+    BookSource.LIBRO_FM -> R.string.search_source_libro_fm
 }

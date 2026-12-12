@@ -44,6 +44,7 @@ class BookRepositoryRouter @Inject constructor(
     @InternetArchiveRepository private val internetArchive: BookRepository,
     @KnigavuheRepository private val knigavuhe: BookRepository,
     @org.readaloud.app.di.YandexBooksRepository private val yandexBooks: BookRepository,
+    @org.readaloud.app.di.LibroFmRepository private val libroFm: BookRepository,
     private val networkMonitor: NetworkMonitor,
 ) : BookRepository {
 
@@ -54,6 +55,7 @@ class BookRepositoryRouter @Inject constructor(
         BookSource.INTERNET_ARCHIVE -> internetArchive
         BookSource.KNIGAVUHE -> knigavuhe
         BookSource.YANDEX_BOOKS -> yandexBooks
+        BookSource.LIBRO_FM -> libroFm
     }
 
     override suspend fun search(query: SearchQuery): SourcePage = repo(query.source).search(query)

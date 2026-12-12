@@ -24,7 +24,7 @@ import javax.inject.Inject
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -405,6 +405,8 @@ class BookDetailViewModel @Inject constructor(
                                     DetailErrorKind.YANDEX_BOOKS_UNAVAILABLE
                                 e is org.readaloud.app.data.repository.YandexBookRepository.YandexSessionExpiredException ->
                                     DetailErrorKind.YANDEX_SESSION_EXPIRED
+                                e is org.readaloud.app.data.repository.LibroFmBookRepository.LibroFmUnavailableException ->
+                                    DetailErrorKind.LIBROFM_UNAVAILABLE
                                 e is java.io.IOException -> DetailErrorKind.NETWORK
                                 else -> DetailErrorKind.GENERIC
                             },
