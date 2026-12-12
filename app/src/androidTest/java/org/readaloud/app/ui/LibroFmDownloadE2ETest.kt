@@ -72,6 +72,7 @@ class LibroFmDownloadE2ETest {
     @Inject
     lateinit var playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository
 
+    @dagger.hilt.android.qualifiers.ApplicationContext
     @Inject
     lateinit var appContext: android.content.Context
 
