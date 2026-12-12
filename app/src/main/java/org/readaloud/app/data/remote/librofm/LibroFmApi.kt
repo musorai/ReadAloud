@@ -16,7 +16,6 @@ import org.readaloud.app.data.remote.librofm.dto.LibroFmSearchResponse
  * The bearer arrives in L2 (auth); every call accepts it transparently so
  * the owned surface (L2.4) needs no transport change.
  */
-@Singleton
 class LibroFmApi(
     private val httpClient: LibroFmHttpClient,
     private val json: Json,
