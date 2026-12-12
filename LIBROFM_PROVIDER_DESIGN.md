@@ -701,13 +701,18 @@ not):
    returns `{access_token, created_at, token_type}` - **no refresh_token,
    no expires_in**; a garbage bearer answers the plain 401 shape. The
    401->Expired ladder is therefore THE lifetime mechanism by design; L2's
-   auth manager needs no refresh flow. Manifest details (item 2) remain
-   blocked behind one owned book.
-2. **Manifest details** - `expires_at` TTL, CDN Range/ETag/no-Range
-   behaviour, parts<->tracks mapping, per-track durations in v10, track
-   number uniqueness. Blocks the download worker.
-3. **Online-mode streaming** - informational; the design ships
-   download-first either way.
+    auth manager needs no refresh flow.
+2. **Manifest details** - ANSWERED (L0.4, 2026-12-12; one owned title,
+   1 part / 12 tracks): CDN host `assets.libro.fm` with CloudFront signed
+   URLs (Expires/Key-Pair-Id/Signature), **TTL ~45 min** (top-level
+   `expires_at`), `Range` -> 206 with **ETag present**,
+   `parts[].size_bytes` present, **per-track durations present at v10**
+   (`length_msec`/`length_sec`), and the ZIP central directory lists
+   **entries 1:1 ordered with `tracks[]`** (all `.mp3`) - the extraction
+   mapping is confirmed end to end.
+3. **Online-mode streaming** - ANSWERED (L0.4): the guessed per-track
+   endpoints all 404 for an owned book - **download-first is the only
+   delivery model**, as the design ships.
 4. **New-releases playlist id** - pins `getNewReleases` (and lifts the
    `addedAt`/genre-browse deferrals); honest-empty until then.
 5. **Deep-link canonical URL** - ANSWERED (L0): both `/audiobooks/{isbn}`

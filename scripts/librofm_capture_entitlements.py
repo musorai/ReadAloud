@@ -86,20 +86,20 @@ def jwt_exp(token):
 
 def redact_library(payload):
     """Keep the SHAPE, redact personal values (titles, authors, isbn, urls)."""
-    books = payload.get("audiobooks") or (payload.get("res") if isinstance(payload.get("res"), list) else None) or []
+    books = payload.get("audiobooks") or []
     sample = None
-    total_pages = payload.get("total_pages")
-    page = payload.get("page")
     if books:
         b = dict(books[0])
         um = b.pop("user_metadata", None)
-        for key in list(b.keys()):
-            b[key] = "<redacted>"
-        sample = {"keys": sorted(b.keys()) | ({"user_metadata_keys": sorted(um.keys()) if isinstance(um, dict) else []}), "sample": b}
+        entry = {"entry_keys": sorted(b.keys()), "redacted_entry": {k: "<redacted>" for k in b}}
+        if isinstance(um, dict):
+            entry["user_metadata_keys"] = sorted(um.keys())
+            entry["user_metadata_sample"] = {k: "<redacted>" for k in um}
+        sample = entry
     return {
         "top_level_keys": sorted(payload.keys()),
-        "page": page,
-        "total_pages": total_pages,
+        "page": payload.get("page"),
+        "total_pages": payload.get("total_pages"),
         "audiobook_count_this_page": len(books),
         "first_entry": sample,
     }

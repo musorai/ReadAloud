@@ -1,0 +1,66 @@
+{
+ "top_level_keys": [
+  "expires_at",
+  "isbn",
+  "parts",
+  "size_bytes",
+  "tracks",
+  "version"
+ ],
+ "isbn": 9781596595576,
+ "expires_at": "2026-12-12T19:00:41.854Z",
+ "parts_count": 1,
+ "parts_sample": [
+  {
+   "url_host": "assets.libro.fm",
+   "url_query_param_names": [
+    "Expires",
+    "Key-Pair-Id",
+    "Signature",
+    "response-content-disposition"
+   ],
+   "size_bytes": 82648226
+  }
+ ],
+ "tracks_count": 12,
+ "track_field_names": [
+  "chapter_title",
+  "created_at",
+  "length_msec",
+  "length_sec",
+  "number",
+  "updated_at"
+ ],
+ "tracks_first": [
+  {
+   "number": 1,
+   "chapter_title": null,
+   "length_msec": 764057,
+   "length_sec": 764
+  },
+  {
+   "number": 2,
+   "chapter_title": null,
+   "length_msec": 739371,
+   "length_sec": 739
+  },
+  {
+   "number": 3,
+   "chapter_title": null,
+   "length_msec": 645774,
+   "length_sec": 646
+  },
+  {
+   "number": 4,
+   "chapter_title": null,
+   "length_msec": 917474,
+   "length_sec": 917
+  },
+  {
+   "number": 5,
+   "chapter_title": null,
+   "length_msec": 835240,
+   "length_sec": 835
+  }
+ ]
+}

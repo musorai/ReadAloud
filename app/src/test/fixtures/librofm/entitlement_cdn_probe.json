@@ -1,0 +1,9 @@
+{
+ "range_status": 206,
+ "range_bytes_received": 262144,
+ "latency_ms_first_256k": 1053,
+ "accept_ranges": null,
+ "etag": "present",
+ "content_type": "binary/octet-stream",
+ "mp3_magic": false
+}

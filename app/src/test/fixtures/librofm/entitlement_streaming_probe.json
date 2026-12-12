@@ -1,3 +1,5 @@
 {
- "note": "no owned isbn - probes skipped"
+ "/api/v10/audiobooks/9781596595576/tracks": 404,
+ "/api/v10/audiobooks/9781596595576/stream": 404,
+ "/api/v10/library/9781596595576/tracks": 404
 }

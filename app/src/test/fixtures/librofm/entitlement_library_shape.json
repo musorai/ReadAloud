@@ -7,7 +7,72 @@
   "total_pages"
  ],
  "page": 1,
- "total_pages": 0,
- "audiobook_count_this_page": 0,
- "first_entry": null
+ "total_pages": 1,
+ "audiobook_count_this_page": 1,
+ "first_entry": {
+  "entry_keys": [
+   "abridged",
+   "audiobook_info",
+   "authors",
+   "catalog_info",
+   "cover_url",
+   "created_at",
+   "description",
+   "genres",
+   "id",
+   "isbn",
+   "lead",
+   "publication_date",
+   "publisher",
+   "recommendations",
+   "series",
+   "series_num",
+   "subtitle",
+   "title",
+   "updated_at"
+  ],
+  "redacted_entry": {
+   "title": "<redacted>",
+   "isbn": "<redacted>",
+   "authors": "<redacted>",
+   "cover_url": "<redacted>",
+   "catalog_info": "<redacted>",
+   "audiobook_info": "<redacted>",
+   "id": "<redacted>",
+   "subtitle": "<redacted>",
+   "publisher": "<redacted>",
+   "publication_date": "<redacted>",
+   "created_at": "<redacted>",
+   "updated_at": "<redacted>",
+   "description": "<redacted>",
+   "genres": "<redacted>",
+   "lead": "<redacted>",
+   "abridged": "<redacted>",
+   "series": "<redacted>",
+   "series_num": "<redacted>",
+   "recommendations": "<redacted>"
+  },
+  "user_metadata_keys": [
+   "added_at",
+   "bookmarks",
+   "changed_at",
+   "finished",
+   "hidden",
+   "last_touched_at",
+   "tags",
+   "track_index",
+   "track_seconds"
+  ],
+  "user_metadata_sample": {
+   "tags": "<redacted>",
+   "track_index": "<redacted>",
+   "track_seconds": "<redacted>",
+   "last_touched_at": "<redacted>",
+   "changed_at": "<redacted>",
+   "bookmarks": "<redacted>",
+   "finished": "<redacted>",
+   "added_at": "<redacted>",
+   "hidden": "<redacted>"
+  }
+ }
 }

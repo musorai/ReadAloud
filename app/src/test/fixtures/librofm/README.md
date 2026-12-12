@@ -88,16 +88,42 @@ search. **The test account owns 0 books**, so the values are placeholders
 positions - the push shape is undocumented). Both features stay deferred
 (design 10), now with evidence.
 
-**Blocked on an owned book** (the remaining L0.4 items): full
-`download-manifest` shape (`expires_at` TTL, CDN host, Range/ETag on CDN,
-per-track durations in v10, parts<->tracks ZIP evidence), the download-job
-budget, and the official-app online-mode capture. The capture script
-(`scripts/librofm_capture_entitlements.py`) covers all of them the moment
-the account owns a title - re-run it after a purchase/credit redemption.
+**Download manifest (`entitlement_manifest_shape.json`)** - full shape
+captured for an owned title (1 part / 12 tracks):
+- **CDN host: `assets.libro.fm`**, CloudFront **signed URLs** (query params
+  `Expires`, `Key-Pair-Id`, `Signature`, `response-content-disposition`).
+- **`expires_at` is top-level ISO-8601; observed TTL ≈ 45 minutes** - the
+  design's "re-fetch per job, never persist" rule is mandatory and cheap.
+- **Per-track durations ARE present at v10**: `tracks[]` carries `number`,
+  `chapter_title`, `length_msec` AND `length_sec` (+ `created_at`/
+  `updated_at`) - chapter `durationMs` needs no M4B parsing.
+- `parts[].size_bytes` present (the download-row size + free-space input).
 
-## Pending (L0.4 remainder - one owned book on the test account)
+**CDN (`entitlement_cdn_probe.json`)** - `Range: bytes=0-262143` answered
+**206** with the full 256 KiB; **ETag present** (the refresh-identity rule
+works); content-type `binary/octet-stream`; first bytes are the ZIP's `PK`
+header (parts ARE zip archives, as designed). First-256KiB latency ~1.1 s
+(the download budget's first sample).
 
-Full `download-manifest` shape (`expires_at`, CDN host, Range/ETag on CDN
-URLs, parts<->tracks mapping evidence, per-track durations in v10),
-download-job budget, official-app online-mode capture. Wishlist +
-`sync_library` payloads are recorded at their version-pinned shapes.
+**ZIP listing (`entitlement_zip_listing.json`)** - central directory parsed
+from the file tail via Range requests (no full download): **12 entries = 12
+manifest tracks, 1:1 and ordered**, all `.mp3`, named
+`"<book title> - Track NNN.mp3"`. The extraction design's mapping
+(track numbers -> extracted files) is confirmed end to end; final on-device
+names are the chapter ids (the reconciler stem match).
+
+**Wishlist (`entitlement_wishlist_shape.json`)** - CORRECTION: the earlier
+v10 404 was an **empty-wishlist artifact**, not a version split - with a
+book owned, v10 answers 200. Treat a 404 as "empty wishlist" defensively.
+**`sync_library` GET 404 at both versions** (the Android app pushes; the
+push shape is undocumented) - position sync stays deferred (design 10).
+
+**Online-mode probe (`entitlement_streaming_probe.json`)** - the guessed
+per-track streaming endpoints all 404 for an owned book: **download-first
+is confirmed as the only delivery model** (the design's standing decision).
+
+## Pending (L0.4)
+
+Nothing left - re-run `scripts/librofm_capture_entitlements.py` after
+catalogue changes to refresh the verdicts. The remaining account-dependent
+work is implementation (L2/L3), not capture.
