@@ -1,0 +1,6 @@
+{
+ "status": 401,
+ "body_shape": {
+  "error": "Not authorized."
+ }
+}

@@ -697,9 +697,12 @@ not):
 
 ## 12. Open questions (K0; none blocks the anonymous tier)
 
-1. **Token durability** - lifetime/refresh unknown (failure shape verified).
-   Blocks the owned tier only; the ladder treats API 401 as Expired
-   regardless.
+1. **Token durability** - ANSWERED (L0.4, 2026-12-12): the password grant
+   returns `{access_token, created_at, token_type}` - **no refresh_token,
+   no expires_in**; a garbage bearer answers the plain 401 shape. The
+   401->Expired ladder is therefore THE lifetime mechanism by design; L2's
+   auth manager needs no refresh flow. Manifest details (item 2) remain
+   blocked behind one owned book.
 2. **Manifest details** - `expires_at` TTL, CDN Range/ETag/no-Range
    behaviour, parts<->tracks mapping, per-track durations in v10, track
    number uniqueness. Blocks the download worker.

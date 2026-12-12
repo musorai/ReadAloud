@@ -1,0 +1,9 @@
+{
+ "method": "GET (read-only probe - never pushed)",
+ "status": 404,
+ "body_head": "{}",
+ "v12_probe": {
+  "status": 404,
+  "note": "sync_library GET 404 at v10 and v12 (body {}); the Android app pushes positions - push shape undocumented, feature deferred (design 10)"
+ }
+}

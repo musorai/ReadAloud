@@ -62,10 +62,42 @@ they are NOT in this directory yet.
   corpus_study.json. Download-job budget pending L0.4. Request counts:
   search = 1, details = 1, manifest = 1.
 
-## Pending (L0.4, one real account)
+## Entitlement captures (L0.4, 2026-12-12 - one real test account)
 
-Token shape/lifetime, stale-token shape, `library` payload, full
-`download-manifest` (`expires_at`, CDN host, Range/ETag on CDN,
-per-track durations in v10, parts<->tracks ZIP evidence), official-app
-online-mode capture, new-releases playlist id, wishlist/`sync_library`
-payloads, revocation API observation, download-job budget.
+**Login (`entitlement_token_shape.json`)** - the JSON password grant
+succeeds with `{access_token, created_at, token_type}`:
+- **No `refresh_token`, no `expires_in`.** The v10 token carries no lifetime
+  metadata - the ladder treats ANY API 401 as Expired (re-login), exactly as
+  designed. `token_type` is recorded verbatim.
+- The token's shape (length/JWT-ness/claim keys) is recorded; **the token
+  value itself is never written to this repository**.
+
+**Stale token (`entitlement_stale_token.json`)** - a garbage bearer on
+`library` -> **401** (plain JSON shape): the Expired transition is confirmed
+against the live API.
+
+**Library (`entitlement_library_shape.json`)** - top-level keys
+`audiobooks[], page, pending_preorders, tags, total_pages`; paginated like
+search. **The test account owns 0 books**, so the values are placeholders
+("<redacted>") preserving the structure for DTO tests.
+
+**Wishlist / position sync (`entitlement_wishlist_shape.json`,
+`entitlement_sync_probe.json`)** - version-split verified:
+`explore/wishlist` is **v12-only** (404 at v10, 200 at v12);
+`library/sync_library` **GET 404 at both versions** (the Android app pushes
+positions - the push shape is undocumented). Both features stay deferred
+(design 10), now with evidence.
+
+**Blocked on an owned book** (the remaining L0.4 items): full
+`download-manifest` shape (`expires_at` TTL, CDN host, Range/ETag on CDN,
+per-track durations in v10, parts<->tracks ZIP evidence), the download-job
+budget, and the official-app online-mode capture. The capture script
+(`scripts/librofm_capture_entitlements.py`) covers all of them the moment
+the account owns a title - re-run it after a purchase/credit redemption.
+
+## Pending (L0.4 remainder - one owned book on the test account)
+
+Full `download-manifest` shape (`expires_at`, CDN host, Range/ETag on CDN
+URLs, parts<->tracks mapping evidence, per-track durations in v10),
+download-job budget, official-app online-mode capture. Wishlist +
+`sync_library` payloads are recorded at their version-pinned shapes.

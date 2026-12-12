@@ -205,6 +205,13 @@ to existing provider behaviour; any new standalone screen.
    listings), the official app's online-mode behaviour, new-releases playlist
    id, wishlist + `sync_library` payloads (recorded, deferred), any
    observable revocation/refund API (design 2.5 note).
+    **Status 2026-12-12: token shape ANSWERED** (access_token only - no
+    refresh_token, no expires_in; stale bearer = plain 401); `library` shape
+    captured (keys: audiobooks/page/pending_preorders/tags/total_pages; the
+    test account owns 0 books); wishlist = **v12-only**, `sync_library` GET
+    404 at both versions (push shape undocumented - deferred, evidence
+    pinned). **Manifest/CDN/ZIP/budget captures remain BLOCKED behind one
+    owned book** - the script re-runs as-is once the account owns a title.
 5. **Rate budgets in measurable form (P16):** per-flow request counts and
    latencies recorded with thresholds L4.3 will assert - cold search (1
    request), details (1 request), manifest (1 request), a 3-part download

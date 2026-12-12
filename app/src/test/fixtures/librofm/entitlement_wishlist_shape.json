@@ -1,0 +1,12 @@
+{
+ "status": 200,
+ "top_level_keys": [
+  "data",
+  "user_info"
+ ],
+ "count": 0,
+ "v12_probe": {
+  "status": 200,
+  "note": "wishlist exists at v12, NOT v10 (v10 -> 404); v12 pinned for the deferred feature"
+ }
+}

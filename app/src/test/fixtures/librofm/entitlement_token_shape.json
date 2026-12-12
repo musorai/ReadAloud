@@ -1,0 +1,16 @@
+{
+ "status": 200,
+ "latency_ms": 2404,
+ "top_level_keys": [
+  "access_token",
+  "created_at",
+  "token_type"
+ ],
+ "token_type": "bearer",
+ "has_refresh_token": false,
+ "expires_in": null,
+ "access_token_shape": {
+  "length": 43,
+  "is_jwt": false
+ }
+}
