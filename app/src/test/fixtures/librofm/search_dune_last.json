@@ -1,0 +1,906 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "audiobook_collection": {
+  "audiobooks": [
+   {
+    "title": "CHARLIE",
+    "isbn": 9782488887496,
+    "authors": [
+     "Livy Samson"
+    ],
+    "cover_url": "//covers.libro.fm/9782488887496_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": true,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Livy Samson"
+     ]
+    }
+   },
+   {
+    "title": "The Unbinding",
+    "isbn": 9780466208301,
+    "authors": [
+     "V.M. Gravesly"
+    ],
+    "cover_url": "//covers.libro.fm/9780466208301_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": true,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Rachel Dane",
+      "Amanda Willow",
+      "Troy Duran",
+      "Anthony Palmini",
+      "Sean Masters"
+     ]
+    }
+   },
+   {
+    "title": "The Haunting of Castle Dune",
+    "isbn": 9798951173089,
+    "authors": [
+     "Bethany Claire"
+    ],
+    "cover_url": "//covers.libro.fm/9798951173089_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Lily Collingwood"
+     ]
+    }
+   },
+   {
+    "title": "Meurtre d'une femme à Whitechapel (Le calendrier de l'Avent de Sherlock Holmes: Les sept péchés capitaux, Épisode 6)",
+    "isbn": 9783711970336,
+    "authors": [
+     "William K. Stewart",
+     "Sir Arthur Conan Doyle"
+    ],
+    "cover_url": "//covers.libro.fm/9783711970336_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": true
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Étienne Marchal",
+      "Adèle Chevalier",
+      "Lucien Daubry",
+      "Gaspard Vellerin",
+      "Honoré Marcoux"
+     ]
+    }
+   },
+   {
+    "title": "The Dune Audio Collection - Abridged",
+    "isbn": 9780060845872,
+    "authors": [
+     "Frank Herbert"
+    ],
+    "cover_url": "//covers.libro.fm/9780060845872_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Frank Herbert"
+     ]
+    }
+   },
+   {
+    "title": "Bouillon de poulet pour l'âme d'une mère - Abridged",
+    "isbn": 9781894981095,
+    "authors": [
+     "Jack Canfield"
+    ],
+    "cover_url": "//covers.libro.fm/9781894981095_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Patrice Laffont"
+     ]
+    }
+   },
+   {
+    "title": "Classic Radio’s Greatest Detective Shows, Vol. 4 - Abridged",
+    "isbn": 9781799907053,
+    "authors": [
+     "Black Eye Entertainment"
+    ],
+    "cover_url": "//covers.libro.fm/9781799907053_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "a full cast"
+     ]
+    }
+   },
+   {
+    "title": "Le choix de vivre - Abridged",
+    "isbn": 9782895583752,
+    "authors": [
+     "Marie Lise Labonté"
+    ],
+    "cover_url": "//covers.libro.fm/9782895583752_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Marie Lise Labonté"
+     ]
+    }
+   },
+   {
+    "title": "Mémoires d'une femme de plaisir - Abridged",
+    "isbn": 9782821102675,
+    "authors": [
+     "John Cleland"
+    ],
+    "cover_url": "//covers.libro.fm/9782821102675_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Fabienne Prost"
+     ]
+    }
+   },
+   {
+    "title": "Das dunkle Meer der Sterne 2 - Jäger und Beute - Abridged",
+    "isbn": 4064067304491,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064067304491_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Katja König",
+      "Sabine Kuse",
+      "Andreas Bötel",
+      "Bernhard Selker"
+     ]
+    }
+   },
+   {
+    "title": "Grüsse aus Gehenna - Teil 5: Ol' Violet Eyes - Abridged",
+    "isbn": 4064067304637,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064067304637_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sabine Kuse",
+      "Alex Leonhard",
+      "Mara Dreiden",
+      "Darius Magnus",
+      "Hendrick Leonhard",
+      "Melanie Osterwind"
+     ]
+    }
+   },
+   {
+    "title": "Grüsse aus Gehenna - Teil 1: Am Anfang war das Schwert - Abridged",
+    "isbn": 4064066043391,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066043391_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Gisela Krauel",
+      "Mat Rahlmeyer",
+      "Andreas Bötel",
+      "Nils Hensel",
+      "Katja König",
+      "Kerstin Kaufmann",
+      "Sabine Kuse",
+      "Marco Göllner",
+      "Heinz-Dieter Vonau",
+      "Anastasia Hill",
+      "Michael O'Brian"
+     ]
+    }
+   },
+   {
+    "title": "Das dunkle Meer der Sterne 3 - Hüter der Vergangenheit - Abridged",
+    "isbn": 4064066042455,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066042455_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sabine Kuse",
+      "Andreas Bötel",
+      "Katja König",
+      "Ulv-Karsten Schmidt",
+      "Katharina Delius",
+      "Bernhard Selker"
+     ]
+    }
+   },
+   {
+    "title": "Grüsse aus Gehenna - Teil 2: Am Anfang war das Schwert - Abridged",
+    "isbn": 4064066043407,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066043407_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Marco Göllner",
+      "Mat Rahlmeyer",
+      "Katja König",
+      "Nils Hensel",
+      "Gisela Krauel",
+      "Andreas Bötel",
+      "Uwe Schönpflug",
+      "Sabine Kuse",
+      "Michael O'Brian",
+      "Anastasia Hill",
+      "Kerstin Kaufmann"
+     ]
+    }
+   },
+   {
+    "title": "Grüsse aus Gehenna - Teil 3: Dornberg sehen ... und sterben - Abridged",
+    "isbn": 4064066043414,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066043414_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Katja König",
+      "Andreas Bötel",
+      "Sabine Kuse",
+      "Nils Hensel"
+     ]
+    }
+   },
+   {
+    "title": "Das dunkle Meer der Sterne 5 - Daedalus II - Abridged",
+    "isbn": 4064066046149,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066046149_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Andreas Bötel",
+      "Katja König",
+      "Bernhard Selker",
+      "Sabine Kuse",
+      "René Dawn-Claude",
+      "Stephanie Harrer",
+      "Berry Vitusek",
+      "Mila da Veela",
+      "Ralf Okunick",
+      "Rieke Werner",
+      "Marco Göllner"
+     ]
+    }
+   },
+   {
+    "title": "Grüsse aus Gehenna - Teil 4: Das Aussenseiter-Gen - Abridged",
+    "isbn": 4064066046255,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4064066046255_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sabine Kuse",
+      "Nils Hensel",
+      "Katja König",
+      "Andreas Bötel",
+      "Karen Schulz-Vobach",
+      "Marco Göllner",
+      "Michael O'Brien",
+      "Cornelia Diesing-Vonau"
+     ]
+    }
+   },
+   {
+    "title": "Das dunkle Meer der Sterne 9 - Der Weg - Abridged",
+    "isbn": 4066339021761,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4066339021761_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Andreas Bötel",
+      "Thorsten Möser",
+      "Katja König",
+      "Sabine Kuse",
+      "Matthias Ubert",
+      "Georgios Tsakiridis",
+      "Constanze Buttmann",
+      "Cathrin Kuhl",
+      "Nini Linnet",
+      "Felix Graf",
+      "Philipp Lorenz",
+      "Daniel Boeken",
+      "Tim Gössler",
+      "Werner Wilkening",
+      "Kathy Reed",
+      "René Dawn-Claude",
+      "Mathias Renneisen",
+      "Katherina Gareis",
+      "Yvonne Ellerbrok",
+      "Marco Steeger",
+      "Daniela Thuar",
+      "Armin Hägele"
+     ]
+    }
+   },
+   {
+    "title": "Das Haus an der Düne - Abridged",
+    "isbn": 9783844500660,
+    "authors": [
+     "Agatha Christie"
+    ],
+    "cover_url": "//covers.libro.fm/9783844500660_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Wolf Frass"
+     ]
+    }
+   },
+   {
+    "title": "A Masterpiece in Disarray - Abridged",
+    "isbn": 9781948221429,
+    "authors": [
+     "Max Evry"
+    ],
+    "cover_url": "//covers.libro.fm/9781948221429_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Max Evry",
+      "Sarah Sixt",
+      "Jesse Gold"
+     ]
+    }
+   },
+   {
+    "title": "Das dunkle Meer der Sterne 10 - Behemoth - Abridged",
+    "isbn": 4066339686090,
+    "authors": [
+     "Dane Rahlmeyer"
+    ],
+    "cover_url": "//covers.libro.fm/4066339686090_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Andreas Bötel",
+      "Karla König",
+      "Sabine Kuse",
+      "Tim Gössler",
+      "René Dawn-Claude",
+      "Daniela Thuar",
+      "Katja Kessler",
+      "Mathias Renneisen",
+      "Felix Würgler",
+      "Lucia Patricia Bayer"
+     ]
+    }
+   }
+  ],
+  "page": 38,
+  "total_pages": 38,
+  "sort_filter_content": {
+   "unfiltered_count": 909,
+   "filtered_count": 909,
+   "sorts": {
+    "relevance": "Relevance",
+    "bestselling": "Bestselling",
+    "pub_desc": "Publication date (New to old)",
+    "pub_asc": "Publication date (Old to new)",
+    "title_az": "Title (A-Z)",
+    "title_za": "Title (Z-A)",
+    "author_az": "Author (A-Z)",
+    "author_za": "Author (Z-A)",
+    "length_longest": "Length (Long to short)",
+    "length_shortest": "Length (Short to long)",
+    "series_desc": "Series (New to old)",
+    "series_asc": "Series (Old to new)"
+   },
+   "filters": {
+    "featured": {
+     "readable": "Featured",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "bookseller_recommended",
+       "readable": "Bookseller picks",
+       "count": 16
+      },
+      {
+       "id": "new_releases",
+       "readable": "New releases",
+       "count": 17
+      },
+      {
+       "id": "coming_soon",
+       "readable": "Coming soon",
+       "count": 9
+      },
+      {
+       "id": "on_sale",
+       "readable": "On sale",
+       "count": 2
+      }
+     ]
+    },
+    "genres": {
+     "readable": "Genres",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "genre_5",
+       "readable": "Fiction",
+       "count": 610
+      },
+      {
+       "id": "genre_10",
+       "readable": "Romance",
+       "count": 262
+      },
+      {
+       "id": "genre_13",
+       "readable": "Science Fiction",
+       "count": 159
+      },
+      {
+       "id": "genre_46",
+       "readable": "Nonfiction",
+       "count": 149
+      },
+      {
+       "id": "genre_7",
+       "readable": "Mystery & Thriller",
+       "count": 141
+      },
+      {
+       "id": "genre_28",
+       "readable": "Fantasy",
+       "count": 95
+      },
+      {
+       "id": "genre_21",
+       "readable": "Humor",
+       "count": 56
+      },
+      {
+       "id": "genre_14",
+       "readable": "Self-Improvement",
+       "count": 48
+      },
+      {
+       "id": "genre_3",
+       "readable": "Children's",
+       "count": 47
+      },
+      {
+       "id": "genre_1",
+       "readable": "Biography & Memoir",
+       "count": 43
+      },
+      {
+       "id": "genre_56",
+       "readable": "Fiction - Literary",
+       "count": 41
+      },
+      {
+       "id": "genre_57",
+       "readable": "Erotica",
+       "count": 39
+      },
+      {
+       "id": "genre_27",
+       "readable": "Historical Fiction",
+       "count": 38
+      },
+      {
+       "id": "genre_9",
+       "readable": "Religion",
+       "count": 32
+      },
+      {
+       "id": "genre_44",
+       "readable": "YA Fiction",
+       "count": 32
+      },
+      {
+       "id": "genre_40",
+       "readable": "Horror",
+       "count": 31
+      },
+      {
+       "id": "genre_4",
+       "readable": "Classics",
+       "count": 31
+      },
+      {
+       "id": "genre_6",
+       "readable": "History",
+       "count": 26
+      },
+      {
+       "id": "genre_29",
+       "readable": "LGBTQIA+ Fiction",
+       "count": 23
+      },
+      {
+       "id": "genre_43",
+       "readable": "Apocalyptic & Dystopian",
+       "count": 23
+      },
+      {
+       "id": "genre_2",
+       "readable": "Business",
+       "count": 21
+      },
+      {
+       "id": "genre_17",
+       "readable": "Art",
+       "count": 21
+      },
+      {
+       "id": "genre_60",
+       "readable": "Body, Mind, & Spirit",
+       "count": 20
+      },
+      {
+       "id": "genre_12",
+       "readable": "Science & Technology",
+       "count": 18
+      },
+      {
+       "id": "genre_20",
+       "readable": "Health",
+       "count": 18
+      },
+      {
+       "id": "genre_54",
+       "readable": "Social Science",
+       "count": 18
+      },
+      {
+       "id": "genre_23",
+       "readable": "Family & Relationships",
+       "count": 17
+      },
+      {
+       "id": "genre_53",
+       "readable": "Psychology",
+       "count": 13
+      },
+      {
+       "id": "genre_42",
+       "readable": "Essays",
+       "count": 13
+      },
+      {
+       "id": "genre_41",
+       "readable": "Short Stories",
+       "count": 12
+      },
+      {
+       "id": "genre_50",
+       "readable": "Literary Criticism",
+       "count": 8
+      },
+      {
+       "id": "genre_8",
+       "readable": "Politics & Economy",
+       "count": 7
+      },
+      {
+       "id": "genre_11",
+       "readable": "Sports & Recreation",
+       "count": 7
+      },
+      {
+       "id": "genre_19",
+       "readable": "Education",
+       "count": 6
+      },
+      {
+       "id": "genre_55",
+       "readable": "Environment & Nature",
+       "count": 5
+      },
+      {
+       "id": "genre_25",
+       "readable": "Travel",
+       "count": 5
+      },
+      {
+       "id": "genre_48",
+       "readable": "Westerns",
+       "count": 4
+      },
+      {
+       "id": "genre_58",
+       "readable": "Medicine",
+       "count": 4
+      },
+      {
+       "id": "genre_34",
+       "readable": "Philosophy",
+       "count": 4
+      },
+      {
+       "id": "genre_32",
+       "readable": "Performance",
+       "count": 4
+      },
+      {
+       "id": "genre_22",
+       "readable": "Language",
+       "count": 3
+      },
+      {
+       "id": "genre_59",
+       "readable": "Law",
+       "count": 3
+      },
+      {
+       "id": "genre_18",
+       "readable": "Cooking",
+       "count": 3
+      },
+      {
+       "id": "genre_24",
+       "readable": "Poetry",
+       "count": 3
+      },
+      {
+       "id": "genre_33",
+       "readable": "True Crime",
+       "count": 2
+      },
+      {
+       "id": "genre_16",
+       "readable": "YA Nonfiction",
+       "count": 2
+      },
+      {
+       "id": "genre_37",
+       "readable": "Music",
+       "count": 1
+      },
+      {
+       "id": "genre_30",
+       "readable": "LGBTQIA+ Nonfiction",
+       "count": 1
+      }
+     ]
+    },
+    "audience": {
+     "readable": "Audience",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "audience_general",
+       "readable": "General",
+       "count": 832
+      },
+      {
+       "id": "audience_childrens",
+       "readable": "Children",
+       "count": 31
+      },
+      {
+       "id": "audience_young_adult",
+       "readable": "Young adult",
+       "count": 25
+      }
+     ]
+    },
+    "length": {
+     "readable": "Length",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "length_l1",
+       "readable": "Less than 1 hour",
+       "count": 101
+      },
+      {
+       "id": "length_1t3",
+       "readable": "1 to 3 hours",
+       "count": 119
+      },
+      {
+       "id": "length_3t6",
+       "readable": "3 to 6 hours",
+       "count": 131
+      },
+      {
+       "id": "length_6t10",
+       "readable": "6 to 10 hours",
+       "count": 239
+      },
+      {
+       "id": "length_10t20",
+       "readable": "10 to 20 hours",
+       "count": 239
+      },
+      {
+       "id": "length_20p",
+       "readable": "20+ hours",
+       "count": 54
+      }
+     ]
+    },
+    "format": {
+     "readable": "Format",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "format_abridged",
+       "readable": "Abridged",
+       "count": 17
+      },
+      {
+       "id": "format_unabridged",
+       "readable": "Unabridged",
+       "count": 892
+      }
+     ]
+    },
+    "language": {
+     "readable": "Language",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "language_eng",
+       "readable": "English",
+       "count": 514
+      },
+      {
+       "id": "language_fre",
+       "readable": "French",
+       "count": 241
+      },
+      {
+       "id": "language_ger",
+       "readable": "German",
+       "count": 83
+      },
+      {
+       "id": "language_spa",
+       "readable": "Spanish",
+       "count": 62
+      },
+      {
+       "id": "language_dut",
+       "readable": "Dutch; Flemish",
+       "count": 6
+      },
+      {
+       "id": "language_pol",
+       "readable": "Polish",
+       "count": 1
+      },
+      {
+       "id": "language_fin",
+       "readable": "Finnish",
+       "count": 1
+      },
+      {
+       "id": "language_dan",
+       "readable": "Danish",
+       "count": 1
+      }
+     ]
+    }
+   }
+  },
+  "image_url": null,
+  "name": "Audiobooks",
+  "share_url": null,
+  "banner_color": null,
+  "description": null,
+  "ga_id": "audiobook_search"
+ }
+}

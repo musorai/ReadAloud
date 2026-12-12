@@ -42,10 +42,11 @@ both** (2026-12-12)
 ### Verified live (recorded in the investigation; the fixture baseline)
 
 - Anonymous catalogue on `https://libro.fm/api/v10` (search with
-  `page`/`total_pages`, first page observed at `page=1`; details **requiring**
-  `X-LibroFm-AppVer` - verified 404 without; curated playlists; covers
-  Coil-safe; samples with Range 206). No per-chapter streaming URLs - owned
-  playback is download-first by design.
+  `page`/`total_pages` - **observed page size 24, pages 1-based, `page=0`
+  clamped to the first page**; details **requiring** `X-LibroFm-AppVer` -
+  verified 404 without; curated playlists; covers Coil-safe; samples with
+  Range 206). No per-chapter streaming URLs - owned playback is
+  download-first by design.
 - Entitlement boundaries: `library` and `download-manifest` 401 anonymous;
   login failure is HTTP **400** with body `{"status_code":401}` (BadCredentials,
   never Expired). Website HTML is bot-gated - API only.
@@ -177,7 +178,7 @@ to existing provider behaviour; any new standalone screen.
 ### L0 - Fixtures and live verification spike (size: M)
 
 1. Anonymous captures into `app/src/test/fixtures/librofm/`: search pages
-   (first/middle/last, empty result, out-of-range page, exact-10 full page),
+   (first/middle/last, empty result, out-of-range page, exact-24 full page),
    details variants (unowned with reviews 0/1/5; `for_sale=false`;
    `ai_narrated=true`; `sample_url` absent; `requires_drm=true` if any title
    with one can be found - else labelled defensive coverage), playlist
@@ -213,9 +214,13 @@ to existing provider behaviour; any new standalone screen.
    tolerance); the corpus decisions + budgets written into the fixtures
    README as the source of truth for L1-L4.
 
-Acceptance: anonymous fixtures committed; the corpus decision recorded **with
-its L1.9 consequence if metadata-only**; budgets recorded as numbers;
-entitlement captures complete or explicitly blocked (L2/L3 gate on them).
+Acceptance (met 2026-12-12, `fixtures/librofm/README.md`): anonymous
+fixtures committed; corpus decision recorded - **all-available** (sample
+29/30; L1.9 marked N/A unless revisited); `requires_drm`/`ai_narrated`/
+`for_sale=false` not observed live (0/30 + probes) -> defensive
+code-constructed test shapes, no synthetic fixture files; budgets recorded
+as numbers; entitlement captures explicitly **blocked pending one real
+account** (L2/L3 gate on them).
 
 ### L1 - Provider foundation: anonymous tier (size: L)
 
@@ -253,8 +258,11 @@ entitlement captures complete or explicitly blocked (L2/L3 gate on them).
 6. `LibroFmBookRepository` (anonymous surface): mapping per design 6 with
    fixture assertions (incl. `trackCount` from details, language
    "eng"->"en", cover absolutisation, deep-link `url`); `search` with the
-   1-based conversion, full-page = 10 results AND `page < total_pages`,
-   exhaustion, out-of-range -> honest empty page; anonymous `getBookDetails`
+   1-based conversion (`apiPage = query.page + 1`; the server clamps
+   `page=0` to page-1 content - verified in L0 - so the app never sends 0),
+   full-page = **24 results (L0-observed page size)** AND
+   `page < total_pages`, exhaustion, out-of-range -> honest empty page;
+   anonymous `getBookDetails`
    (fresh tier, empty chapters, `trackCount`, reviews/rank/price/sampleUrl,
    **`cacheMetadataOnly`**); `getNewReleases` (pinned playlist per L0.4 or
    honest empty page). Federation participation asserted in

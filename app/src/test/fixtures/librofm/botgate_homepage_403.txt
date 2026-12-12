@@ -1,0 +1,11 @@
+HTTP 403
+Server: awselb/2.0
+Content-Type: text/html
+
+--- body head (2 KiB) ---
+<html>
+<head><title>403 Forbidden</title></head>
+<body>
+<center><h1>403 Forbidden</h1></center>
+</body>
+</html>

@@ -1,0 +1,507 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "data": {
+  "audiobook": {
+   "title": "Die to Love",
+   "isbn": 9780733655098,
+   "authors": [
+    "Penny Sunday"
+   ],
+   "cover_url": "//covers.libro.fm/9780733655098_1120.jpg",
+   "catalog_info": {
+    "bookseller_pick": false,
+    "new_release": false,
+    "coming_soon": true
+   },
+   "audiobook_info": {
+    "narrators": [],
+    "version_num": 0,
+    "tracks_updated_at": null,
+    "duration": 0,
+    "size_bytes": 0,
+    "track_count": 0,
+    "parts_count": 0,
+    "pdf_extras": [],
+    "audio_language": "eng",
+    "audio_language_display": "English",
+    "ai_narrated": false
+   },
+   "id": 1071444,
+   "subtitle": "Hearts & Heathens Book 2",
+   "publisher": "Hachette Australia",
+   "publication_date": "2027-01-05T00:00:00.000Z",
+   "created_at": "2026-11-20T06:10:08.578Z",
+   "updated_at": "2026-12-11T07:00:36.827Z",
+   "description": "<b>Two fated mates who can't deny their destiny - except that one of them is prepared to kill in order to keep the other away. Turns out the course of true love really doesn't run smooth ...</b><br><b></b><br><b>From the author of the outrageously unhinged dark rom com <i>Kill to Love</i> comes a sequel that will have you gasping in dismay and delight.</b><br><br>Slash Artery is the brother of Dig Graves, the MMC of <i>Kill to Love</i> and one of the most vicious killers ever to be found in the land of Uandra, a place where you either find your Soulmate by the time you turn 25 or you are deemed Soulless, likely to end your days not long after in one of the Execution Battles that are both Uandra's efficient way of culling the prison population <i>and</i> its most popular form of televised entertainment.<br><br> Slash has picked up his brother's mantle inside prison and during the battles, feared by many and hunted by others. No one loves Slash. Apart from Shay, his Soulmate.<br><br> Well, she says she's his Soulmate. But Slash is Soulless. He's sure of it. He's the Soulless King, after all. And Shay is sunshine and rainbows. She makes lollipops with a heart at the centre of them and gives them out to anyone who wants one.<br><br>Except when Shay ends up in the same Execution Battle as him, Slash isn't interested in killing her. He wants to protect her. And protect the truth about the two of them.<br><br>Then there's a killer twist (pun definitely intended) that you absolutely will not see coming and which will upend everything you thought you knew about this hilarious-yet-dark, spicy slow-burn romance that has you on the edge of your seat for all the right - and some very, very wrong - reasons.",
+   "genres": [
+    {
+     "id": 10,
+     "name": "Romance",
+     "html_name": "romance"
+    },
+    {
+     "id": 28,
+     "name": "Fantasy",
+     "html_name": "fantasy"
+    }
+   ],
+   "lead": null,
+   "abridged": false,
+   "series": null,
+   "series_num": null,
+   "recommendations": []
+  },
+  "sample_url": null,
+  "playlists": [],
+  "related_audiobooks": [
+   {
+    "title": "A Court of Thorns and Roses",
+    "isbn": 9781490676623,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781490676623_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jennifer Ikeda"
+     ]
+    }
+   },
+   {
+    "title": "The Sparrow",
+    "isbn": 9781423356318,
+    "authors": [
+     "Mary Doria Russell"
+    ],
+    "cover_url": "//covers.libro.fm/9781423356318_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "David Colacci"
+     ]
+    }
+   },
+   {
+    "title": "Reticence",
+    "isbn": 9781549175794,
+    "authors": [
+     "Gail Carriger"
+    ],
+    "cover_url": "//covers.libro.fm/9781549175794_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Moira Quirk"
+     ]
+    }
+   },
+   {
+    "title": "Kingdom of Exiles",
+    "isbn": 9781980039198,
+    "authors": [
+     "Maxym M. Martineau"
+    ],
+    "cover_url": "//covers.libro.fm/9781980039198_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jennifer O'Donnell",
+      "Brian Pallino"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Silver Flames",
+    "isbn": 9781980085720,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781980085720_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Stina Nielsen"
+     ]
+    }
+   },
+   {
+    "title": "The Midnight Bargain",
+    "isbn": 9781705011638,
+    "authors": [
+     "C.L. Polk"
+    ],
+    "cover_url": "//covers.libro.fm/9781705011638_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Moira Quirk"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Splintered Harmony",
+    "isbn": 9781980036135,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781980036135_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Elizabeth Evans"
+     ]
+    }
+   },
+   {
+    "title": "A Fate of Wrath and Flame",
+    "isbn": 9781666133141,
+    "authors": [
+     "K. A. Tucker"
+    ],
+    "cover_url": "//covers.libro.fm/9781666133141_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Elizabeth Klett"
+     ]
+    }
+   },
+   {
+    "title": "King of Battle and Blood",
+    "isbn": 9781666119947,
+    "authors": [
+     "Scarlett St. Clair"
+    ],
+    "cover_url": "//covers.libro.fm/9781666119947_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Lilly Drake",
+      "Curt Bonnem"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Thorns and Roses (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685082758,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781685082758_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Melody Muze",
+      "Henry W. Kramer",
+      "Gabriel Michael",
+      "Natalie Van Sistine",
+      "Debi Tinsley",
+      "Bradley Foster Smith",
+      "Karen Novack Alejandro Ruiz",
+      "Christopher Graybill",
+      "Julie Hoverson",
+      "Karen Foley",
+      "Eric Messner"
+     ]
+    }
+   },
+   {
+    "title": "Morning Glory Milking Farm",
+    "isbn": 9781666192926,
+    "authors": [
+     "C.M. Nascosta"
+    ],
+    "cover_url": "//covers.libro.fm/9781666192926_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Eva Caine"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Thorns and Roses (2 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685082772,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781685082772_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Melody Muze",
+      "Anthony Palmini",
+      "Henry W. Kramer",
+      "Ann Flandermeyer",
+      "Gabriel Michael",
+      "Debi Tinsley",
+      "Natalie Van Sistine",
+      "Karenna Foley",
+      "Scott McCormick",
+      "Bradley Foster Smith",
+      "Karen Novack"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Mist and Fury (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685085377,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781685085377_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Melody Muze",
+      "Anthony Palmini",
+      "Henry W. Kramer",
+      "Jon Vertullo",
+      "Amanda Forstrom",
+      "Nora Achrati",
+      "Gabriel Michael",
+      "Megan Dominy",
+      "Shawn K. Jain",
+      "Holly Adams",
+      "Natalie Van Sistine"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Mist and Fury (2 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685085391,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781685085391_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Melody Muze",
+      "Anthony Palmini",
+      "Amanda Forstrom",
+      "Nora Achrati",
+      "Jon Vertullo",
+      "Mike Carnes",
+      "Darius Johnson",
+      "Gabriel Michael",
+      "Dawn Ursula",
+      "Henry W. Kramer",
+      "Natalie Van Sistine"
+     ]
+    }
+   },
+   {
+    "title": "Rhapsodic",
+    "isbn": 9798212280150,
+    "authors": [
+     "Laura Thalassa"
+    ],
+    "cover_url": "//covers.libro.fm/9798212280150_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Chelsea Stephens"
+     ]
+    }
+   },
+   {
+    "title": "A Strange Hymn",
+    "isbn": 9798212280235,
+    "authors": [
+     "Laura Thalassa"
+    ],
+    "cover_url": "//covers.libro.fm/9798212280235_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Chelsea Stephens"
+     ]
+    }
+   },
+   {
+    "title": "A Court of Wings and Ruin (3 of 3) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685087425,
+    "authors": [
+     "Sarah J. Maas"
+    ],
+    "cover_url": "//covers.libro.fm/9781685087425_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Melody Muze",
+      "Anthony Palmini",
+      "Amanda Forstrom",
+      "Natalie Van Sistine",
+      "Jon Vertullo",
+      "Nora Achrati",
+      "Karenna Foley",
+      "Shawn K. Jain",
+      "Ryan Haugen",
+      "Alejandro Ruiz",
+      "Rayner Gabriel"
+     ]
+    }
+   },
+   {
+    "title": "Gild",
+    "isbn": 9781405955201,
+    "authors": [
+     "Raven Kennedy"
+    ],
+    "cover_url": "//covers.libro.fm/9781405955201_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Bella Sanby",
+      "Harlen Corvo"
+     ]
+    }
+   },
+   {
+    "title": "The Night Circus",
+    "isbn": 9781446482841,
+    "authors": [
+     "Erin Morgenstern"
+    ],
+    "cover_url": "//covers.libro.fm/9781446482841_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jim Dale"
+     ]
+    }
+   },
+   {
+    "title": "Emily Wilde's Encyclopaedia of Faeries",
+    "isbn": 9781405558433,
+    "authors": [
+     "Heather Fawcett"
+    ],
+    "cover_url": "//covers.libro.fm/9781405558433_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Ell Potter",
+      "Michael Dodds"
+     ]
+    }
+   }
+  ],
+  "purchase_info": {
+   "action_properties": {
+    "action_available": false,
+    "action_copy": null,
+    "action": "preorder",
+    "action_cost": null,
+    "action_primary_additional_copy": null,
+    "action_secondary_additional_copy": null
+   },
+   "publication_date": "January 05, 2027",
+   "bestseller_rank": null,
+   "best_genre_rank": null,
+   "credit_restricted": false,
+   "price": "24.14",
+   "for_sale": true,
+   "requires_drm": false,
+   "wishlist_status": false,
+   "owned": false,
+   "pending_preorder": false,
+   "bookseller_alc": false,
+   "publisher_alc": false,
+   "purchase_available": false,
+   "preorder_available": true
+  },
+  "gift_info": {
+   "action_available": false,
+   "action_copy": null,
+   "action": "preorder_gift",
+   "action_cost": null,
+   "action_primary_additional_copy": null,
+   "action_secondary_additional_copy": null
+  }
+ }
+}

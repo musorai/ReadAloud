@@ -1,0 +1,10 @@
+{
+ "browser_ua": {
+  "status": 200,
+  "content_type": "text/html; charset=utf-8"
+ },
+ "app_ua": {
+  "status": 403,
+  "content_type": "text/html"
+ }
+}

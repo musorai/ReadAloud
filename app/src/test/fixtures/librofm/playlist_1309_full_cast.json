@@ -1,0 +1,951 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "audiobook_collection": {
+  "audiobooks": [
+   {
+    "title": "Red Rising",
+    "isbn": 9781470380281,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781470380281_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Dune",
+    "isbn": 9781427201447,
+    "authors": [
+     "Frank Herbert"
+    ],
+    "cover_url": "//covers.libro.fm/9781427201447_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Scott Brick",
+      "Orlagh Cassidy",
+      "Euan Morton",
+      "Simon Vance",
+      "Ilyana Kadushin",
+      "Byron Jennings",
+      "David R. Gordon",
+      "Jason Culp",
+      "Kent Broadhurst",
+      "Oliver Wyman",
+      "Patricia Kilgarriff",
+      "Scott Sowers"
+     ]
+    }
+   },
+   {
+    "title": "Dark Age",
+    "isbn": 9781980000174,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781980000174_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds",
+      "John Curless",
+      "Moira Quirk",
+      "James Langton",
+      "Rendah Heywood"
+     ]
+    }
+   },
+   {
+    "title": "Network Effect",
+    "isbn": 9781980021711,
+    "authors": [
+     "Martha Wells"
+    ],
+    "cover_url": "//covers.libro.fm/9781980021711_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kevin R. Free"
+     ]
+    }
+   },
+   {
+    "title": "Fourth Wing (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9798890551030,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798890551030_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Full Cast",
+      "Khaya Fraites",
+      "Gabriel Michael",
+      "Torian Brackett",
+      "Taylor Coan",
+      "LaMont Ridgell",
+      "Robb Moreira",
+      "Laura C. Harris",
+      "David Cui Cui",
+      "Scott McCormick",
+      "Troy Allan",
+      "Jessica Lauren Ball"
+     ]
+    }
+   },
+   {
+    "title": "Victorious",
+    "isbn": 9781250468147,
+    "authors": [
+     "V. E. Schwab"
+    ],
+    "cover_url": "//covers.libro.fm/9781250468147_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jeremy Arthur"
+     ]
+    }
+   },
+   {
+    "title": "Iron Gold",
+    "isbn": 9781501959790,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781501959790_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds",
+      "John Curless",
+      "Julian Elfer",
+      "Aedin Moloney"
+     ]
+    }
+   },
+   {
+    "title": "Never Whistle at Night",
+    "isbn": 9780593789988,
+    "authors": [
+     "Shane Hawk",
+     "Theodore C. Van Alst Jr."
+    ],
+    "cover_url": "//covers.libro.fm/9780593789988_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Erin Tripp",
+      "Elle-Máijá Tailfeathers",
+      "Joelle Peters",
+      "Kaniehtiio Horn",
+      "Lisa Cromarty",
+      "Maika Harper",
+      "Shane Ghostkeeper",
+      "Sheldon Elter",
+      "Tara Sky"
+     ]
+    }
+   },
+   {
+    "title": "Black Sun",
+    "isbn": 9781508283065,
+    "authors": [
+     "Rebecca Roanhorse"
+    ],
+    "cover_url": "//covers.libro.fm/9781508283065_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Cara Gee",
+      "Nicole Lewis",
+      "Kaipo Schwab",
+      "Shaun Taylor-Corbett"
+     ]
+    }
+   },
+   {
+    "title": "Light Bringer",
+    "isbn": 9781980036074,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781980036074_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Charlotte's Web",
+    "isbn": 9781984843265,
+    "authors": [
+     "E. B. White"
+    ],
+    "cover_url": "//covers.libro.fm/9781984843265_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Meryl Streep",
+      "January LaVoy",
+      "Kirby Heyborne",
+      "MacLeod Andrews",
+      "Emily Rankin",
+      "Kimberly Farr",
+      "Mark Deakins",
+      "Lincoln Hoppe",
+      "Tavia Gilbert",
+      "Robin Miles",
+      "Cassandra Campbell",
+      "Danny Campbell",
+      "Full Cast"
+     ]
+    }
+   },
+   {
+    "title": "Iron Flame (2 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9798890552198,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798890552198_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Full Cast",
+      "Khaya Fraites",
+      "Gabriel Michael",
+      "LaMont Ridgell",
+      "Danny Gavigan",
+      "K’Lai Rivera",
+      "Laura C. Harris",
+      "Taylor Coan",
+      "Robb Moreira",
+      "Megan Poppy",
+      "Marni Penning",
+      "Torian Brackett"
+     ]
+    }
+   },
+   {
+    "title": "Red Rising (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685088781,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781685088781_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Stewart Crank",
+      "John Kielty",
+      "Richard Rohan",
+      "Stephanie Németh-Parker",
+      "Jenna Sharpe",
+      "Kay Elúvian",
+      "Jon Vertullo",
+      "Ian Russell",
+      "Alejandro Ruiz",
+      "Andrew Colford",
+      "Bradley Foster Smith"
+     ]
+    }
+   },
+   {
+    "title": "Onyx Storm (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9798890559753,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798890559753_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Full Cast",
+      "Khaya Fraites",
+      "Gabriel Michael",
+      "Robb Moreira",
+      "Taylor Coan",
+      "LaMont Ridgell",
+      "Laura C. Harris",
+      "Torian Brackett",
+      "Rayner Gabriel",
+      "Troy Allan",
+      "Megan Poppy",
+      "K'Lai Rivera"
+     ]
+    }
+   },
+   {
+    "title": "Fourth Wing (2 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9798890551054,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798890551054_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Full Cast",
+      "Khaya Fraites",
+      "Gabriel Michael",
+      "LaMont Ridgell",
+      "Taylor Coan",
+      "Torian Brackett",
+      "Rob McFadyen",
+      "Laura C. Harris",
+      "Jessica Lauren Ball",
+      "Robb Moreira",
+      "Megan Poppy",
+      "James Konicek"
+     ]
+    }
+   },
+   {
+    "title": "Threshing Day (Wing and Claw Collection)",
+    "isbn": 9798898859060,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798898859060_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Justis Bolding",
+      "Jake Bordeaux",
+      "Chase Brown",
+      "Frankie Corzo",
+      "Giordan Diaz",
+      "Teddy Hamilton",
+      "Laura Knight Keating",
+      "Zion Jang",
+      "Nick Mills",
+      "Robb Moreira",
+      "James Aaron Oh",
+      "Anthony Palmini",
+      "John Skelley",
+      "Jasmin Walker"
+     ]
+    }
+   },
+   {
+    "title": "Iron Flame (1 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9798890552150,
+    "authors": [
+     "Rebecca Yarros"
+    ],
+    "cover_url": "//covers.libro.fm/9798890552150_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Full Cast",
+      "Khaya Fraites",
+      "Gabriel Michael",
+      "Taylor Coan",
+      "LaMont Ridgell",
+      "Chris Davenport",
+      "Robb Moreira",
+      "Jessica Lauren Ball",
+      "Torian Brackett",
+      "Henry W. Kramer",
+      "Danny Gavigan",
+      "Amanda Forstrom"
+     ]
+    }
+   },
+   {
+    "title": "Sherlock Holmes: The Complete BBC Collection",
+    "isbn": 9781529902785,
+    "authors": [
+     "Arthur Conan Doyle",
+     "Bert Coules"
+    ],
+    "cover_url": "//covers.libro.fm/9781529902785_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Clive Merrison",
+      "Michael Williams",
+      "Brian Blessed",
+      "Judi Dench",
+      "Andrew Sachs",
+      "Robert Glenister",
+      "Harriet Walter",
+      "Full Cast"
+     ]
+    }
+   },
+   {
+    "title": "Thief Of Time",
+    "isbn": 9781473588387,
+    "authors": [
+     "Terry Pratchett"
+    ],
+    "cover_url": "//covers.libro.fm/9781473588387_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sian Clifford",
+      "Peter Serafinowicz",
+      "Bill Nighy"
+     ]
+    }
+   },
+   {
+    "title": "Red Rising (2 of 2) [Dramatized Adaptation] - Abridged",
+    "isbn": 9781685088804,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781685088804_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Stewart Crank",
+      "John Kielty",
+      "Richard Rohan",
+      "Stephanie Németh-Parker",
+      "Jenna Sharpe",
+      "Kay Elúvian",
+      "Jon Vertullo",
+      "Ian Russell",
+      "Andrew James Spooner",
+      "Alejandro Ruiz",
+      "Andrew Colford"
+     ]
+    }
+   },
+   {
+    "title": "Halo: The Fall of Reach (Full-Cast Dramatized Adaptation)",
+    "isbn": 9781668195826,
+    "authors": [
+     "Eric Nylund"
+    ],
+    "cover_url": "//covers.libro.fm/9781668195826_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Steve Downes",
+      "Jen Taylor",
+      "Tim Dadabo",
+      "Keith Silverstein",
+      "Britt Baron",
+      "Richard Cansino",
+      "Michelle Lukes",
+      "Travis Willingham",
+      "Ethan Sawyer",
+      "Matt Godfrey",
+      "Joy Osmanski",
+      "Jeremy Carlisle Parker",
+      "Jaime Lincoln Smith",
+      "Eric Yang",
+      "Patrick Zeller",
+      "Alexander Bello",
+      "Jacob Crespo",
+      "Eden Gross",
+      "Hanok Larson",
+      "Amare Tavarez"
+     ]
+    }
+   },
+   {
+    "title": "Dive Bar at the End of the Road",
+    "isbn": 9781250446695,
+    "authors": [
+     "Kelley Armstrong"
+    ],
+    "cover_url": "//covers.libro.fm/9781250446695_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Helen Laser",
+      "Sean Patrick Hopkins",
+      "Shane Ghostkeeper"
+     ]
+    }
+   },
+   {
+    "title": "The Lord Of The Rings: The Two Towers",
+    "isbn": 9781405646208,
+    "authors": [
+     "J.R.R. Tolkien"
+    ],
+    "cover_url": "//covers.libro.fm/9781405646208_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Ian Holm",
+      "Bill Nighy",
+      "Robert Stephens",
+      "Michael Hordern",
+      "Peter Woodthorpe",
+      "John McAndrew",
+      "David Collings",
+      "Douglas Livingstone",
+      "Richard O'Callaghan",
+      "Full cast"
+     ]
+    }
+   },
+   {
+    "title": "One of Us Is Dead",
+    "isbn": 9798200705993,
+    "authors": [
+     "Jeneva Rose"
+    ],
+    "cover_url": "//covers.libro.fm/9798200705993_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Andi Arndt",
+      "various narrators",
+      "Cassandra Campbell",
+      "Elizabeth Evans",
+      "Hillary Huber",
+      "Brittany Pressley"
+     ]
+    }
+   }
+  ],
+  "page": 1,
+  "total_pages": 8,
+  "sort_filter_content": {
+   "unfiltered_count": 177,
+   "filtered_count": 177,
+   "sorts": {
+    "relevance": "Relevance",
+    "bestselling": "Bestselling",
+    "pub_desc": "Publication date (New to old)",
+    "pub_asc": "Publication date (Old to new)",
+    "title_az": "Title (A-Z)",
+    "title_za": "Title (Z-A)",
+    "author_az": "Author (A-Z)",
+    "author_za": "Author (Z-A)",
+    "length_longest": "Length (Long to short)",
+    "length_shortest": "Length (Short to long)",
+    "series_desc": "Series (New to old)",
+    "series_asc": "Series (Old to new)"
+   },
+   "filters": {
+    "featured": {
+     "readable": "Featured",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "bookseller_recommended",
+       "readable": "Bookseller picks",
+       "count": 58
+      },
+      {
+       "id": "on_sale",
+       "readable": "On sale",
+       "count": 5
+      }
+     ]
+    },
+    "genres": {
+     "readable": "Genres",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "genre_5",
+       "readable": "Fiction",
+       "count": 103
+      },
+      {
+       "id": "genre_28",
+       "readable": "Fantasy",
+       "count": 44
+      },
+      {
+       "id": "genre_10",
+       "readable": "Romance",
+       "count": 33
+      },
+      {
+       "id": "genre_7",
+       "readable": "Mystery & Thriller",
+       "count": 30
+      },
+      {
+       "id": "genre_46",
+       "readable": "Nonfiction",
+       "count": 24
+      },
+      {
+       "id": "genre_3",
+       "readable": "Children's",
+       "count": 20
+      },
+      {
+       "id": "genre_56",
+       "readable": "Fiction - Literary",
+       "count": 20
+      },
+      {
+       "id": "genre_13",
+       "readable": "Science Fiction",
+       "count": 17
+      },
+      {
+       "id": "genre_44",
+       "readable": "YA Fiction",
+       "count": 12
+      },
+      {
+       "id": "genre_27",
+       "readable": "Historical Fiction",
+       "count": 11
+      },
+      {
+       "id": "genre_4",
+       "readable": "Classics",
+       "count": 10
+      },
+      {
+       "id": "genre_1",
+       "readable": "Biography & Memoir",
+       "count": 10
+      },
+      {
+       "id": "genre_40",
+       "readable": "Horror",
+       "count": 10
+      },
+      {
+       "id": "genre_54",
+       "readable": "Social Science",
+       "count": 8
+      },
+      {
+       "id": "genre_21",
+       "readable": "Humor",
+       "count": 7
+      },
+      {
+       "id": "genre_42",
+       "readable": "Essays",
+       "count": 7
+      },
+      {
+       "id": "genre_6",
+       "readable": "History",
+       "count": 7
+      },
+      {
+       "id": "genre_17",
+       "readable": "Art",
+       "count": 6
+      },
+      {
+       "id": "genre_43",
+       "readable": "Apocalyptic & Dystopian",
+       "count": 6
+      },
+      {
+       "id": "genre_41",
+       "readable": "Short Stories",
+       "count": 6
+      },
+      {
+       "id": "genre_37",
+       "readable": "Music",
+       "count": 5
+      },
+      {
+       "id": "genre_32",
+       "readable": "Performance",
+       "count": 5
+      },
+      {
+       "id": "genre_30",
+       "readable": "LGBTQIA+ Nonfiction",
+       "count": 4
+      },
+      {
+       "id": "genre_29",
+       "readable": "LGBTQIA+ Fiction",
+       "count": 4
+      },
+      {
+       "id": "genre_14",
+       "readable": "Self-Improvement",
+       "count": 3
+      },
+      {
+       "id": "genre_12",
+       "readable": "Science & Technology",
+       "count": 3
+      },
+      {
+       "id": "genre_11",
+       "readable": "Sports & Recreation",
+       "count": 2
+      },
+      {
+       "id": "genre_8",
+       "readable": "Politics & Economy",
+       "count": 2
+      },
+      {
+       "id": "genre_55",
+       "readable": "Environment & Nature",
+       "count": 1
+      },
+      {
+       "id": "genre_48",
+       "readable": "Westerns",
+       "count": 1
+      },
+      {
+       "id": "genre_51",
+       "readable": "Perspectives on Disability",
+       "count": 1
+      },
+      {
+       "id": "genre_24",
+       "readable": "Poetry",
+       "count": 1
+      },
+      {
+       "id": "genre_9",
+       "readable": "Religion",
+       "count": 1
+      },
+      {
+       "id": "genre_34",
+       "readable": "Philosophy",
+       "count": 1
+      },
+      {
+       "id": "genre_18",
+       "readable": "Cooking",
+       "count": 1
+      },
+      {
+       "id": "genre_50",
+       "readable": "Literary Criticism",
+       "count": 1
+      },
+      {
+       "id": "genre_16",
+       "readable": "YA Nonfiction",
+       "count": 1
+      }
+     ]
+    },
+    "audience": {
+     "readable": "Audience",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "audience_general",
+       "readable": "General",
+       "count": 142
+      },
+      {
+       "id": "audience_childrens",
+       "readable": "Children",
+       "count": 22
+      },
+      {
+       "id": "audience_young_adult",
+       "readable": "Young adult",
+       "count": 9
+      }
+     ]
+    },
+    "length": {
+     "readable": "Length",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "length_l1",
+       "readable": "Less than 1 hour",
+       "count": 4
+      },
+      {
+       "id": "length_1t3",
+       "readable": "1 to 3 hours",
+       "count": 11
+      },
+      {
+       "id": "length_3t6",
+       "readable": "3 to 6 hours",
+       "count": 19
+      },
+      {
+       "id": "length_6t10",
+       "readable": "6 to 10 hours",
+       "count": 63
+      },
+      {
+       "id": "length_10t20",
+       "readable": "10 to 20 hours",
+       "count": 71
+      },
+      {
+       "id": "length_20p",
+       "readable": "20+ hours",
+       "count": 7
+      }
+     ]
+    },
+    "format": {
+     "readable": "Format",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "format_abridged",
+       "readable": "Abridged",
+       "count": 29
+      },
+      {
+       "id": "format_unabridged",
+       "readable": "Unabridged",
+       "count": 148
+      }
+     ]
+    },
+    "language": {
+     "readable": "Language",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "language_eng",
+       "readable": "English",
+       "count": 171
+      },
+      {
+       "id": "language_ger",
+       "readable": "German",
+       "count": 4
+      },
+      {
+       "id": "language_spa",
+       "readable": "Spanish",
+       "count": 2
+      }
+     ]
+    }
+   }
+  },
+  "image_url": "https://att.libro.fm/qjbwg842otceqno478i4kyii9ets",
+  "name": "Full-cast audiobooks",
+  "share_url": "https://libro.fm/playlists/full-cast",
+  "banner_color": "f90b01",
+  "description": "Listen to these full-cast audiobooks on Libro.fm and support your local, independent bookstore. ",
+  "ga_id": "playlist_1309"
+ }
+}

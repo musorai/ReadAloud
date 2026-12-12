@@ -1,0 +1,12 @@
+{
+ "dune_total_pages": 38,
+ "page0_status": 200,
+ "page0_count": 24,
+ "page0_same_isbn_list_as_page1": true,
+ "out_of_range_page": 43,
+ "out_of_range_status": 200,
+ "out_of_range_count": 0,
+ "full_page_query_love_count": 24,
+ "observed_page_size": 10,
+ "verdict": "PIN IN README: 1-based iff page0_status!=200 or page0_count is empty/error"
+}

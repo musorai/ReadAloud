@@ -1,0 +1,735 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "data": {
+  "audiobook": {
+   "title": "Dune Messiah",
+   "isbn": 9781427202376,
+   "authors": [
+    "Frank Herbert"
+   ],
+   "cover_url": "//covers.libro.fm/9781427202376_1120.jpg",
+   "catalog_info": {
+    "bookseller_pick": false,
+    "new_release": false,
+    "coming_soon": false
+   },
+   "audiobook_info": {
+    "narrators": [
+     "Scott Brick",
+     "Euan Morton",
+     "Simon Vance",
+     "Katherine Kellgren"
+    ],
+    "version_num": 1,
+    "tracks_updated_at": "2024-04-26T17:15:12.336Z",
+    "duration": 32258,
+    "size_bytes": 256198845,
+    "track_count": 22,
+    "parts_count": 2,
+    "pdf_extras": [],
+    "audio_language": "eng",
+    "audio_language_display": "English",
+    "ai_narrated": false
+   },
+   "id": 3608,
+   "subtitle": "Book Two in the Dune Chronicles",
+   "publisher": "Macmillan Audio",
+   "publication_date": "2007-09-04T00:00:00.000Z",
+   "created_at": "2014-12-23T20:27:58.700Z",
+   "updated_at": "2026-11-24T21:40:07.410Z",
+   "description": "<p>The bestselling science fiction series of all time continues! Frank Herbert's second installment explores new developments on the desert planet Arrakis, with its intricate social order and its strange threatening environment. <i>Dune Messiah</i> picks up the story of the man known as Maud'dib, heir to a power unimaginable, bringing to fruition an ambition of unparalleled scale: the centuries-old scheme to create a superbeing who reigns not in the heavens but among men. But the question is: Do all paths of glory lead to the grave?</p>",
+   "genres": [
+    {
+     "id": 13,
+     "name": "Science Fiction",
+     "html_name": "science-fiction"
+    },
+    {
+     "id": 5,
+     "name": "Fiction",
+     "html_name": "fiction-literature"
+    }
+   ],
+   "lead": null,
+   "abridged": false,
+   "series": "Dune",
+   "series_num": null,
+   "recommendations": []
+  },
+  "sample_url": "https://samples.libro.fm/9781427202376_sample.m4a",
+  "playlists": [
+   {
+    "id": 11664,
+    "html_name": "audie-hall-of-fame",
+    "name": "Audie Hall of Fame Winners",
+    "image_url": "https://att.libro.fm/b0n1chbwuuourrkjgmzaa84obavi",
+    "banner_color": "222222",
+    "bookstore": null
+   },
+   {
+    "id": 15143,
+    "html_name": null,
+    "name": "Science Fiction",
+    "image_url": null,
+    "banner_color": "155a03",
+    "bookstore": {
+     "id": 5599,
+     "name": "Piragis Northwoods Company",
+     "location": "Ely, MN",
+     "path": "piragis",
+     "logo_file_name": "0rwlr9lragc91h061an3yrat3h9v",
+     "stripe_logo_file_name": "gc972wm7gflpkpcv66qfw3n17tsq",
+     "locations": [
+      {
+       "location_string": "105 N Central Ave Ely, mn 55731 United States",
+       "country": "US",
+       "city": "Ely",
+       "state": "MN",
+       "zip": "55731-1210"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14785,
+    "html_name": null,
+    "name": "Seen it? Now read it!",
+    "image_url": null,
+    "banner_color": "6c1d2f",
+    "bookstore": {
+     "id": 5530,
+     "name": "Subtext Bookstore, Cafe & Bar",
+     "location": "Atlanta, GA",
+     "path": "subtextatl",
+     "logo_file_name": "dikft79v8w7ekzz2l53rel3i0ej0",
+     "stripe_logo_file_name": "bhxc92aapxccwkd2sbsqllxggg3v",
+     "locations": [
+      {
+       "location_string": "342 Marietta Street NW #1 Atlanta, GA 30313 United States",
+       "country": "US",
+       "city": "Atlanta",
+       "state": "GA",
+       "zip": "30313-1643"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14201,
+    "html_name": null,
+    "name": "Cristina's Picks",
+    "image_url": "https://cdn.libro.fm/assets/website-images/default-bookseller-avatar.png",
+    "banner_color": "6c1d2f",
+    "bookstore": {
+     "id": 5530,
+     "name": "Subtext Bookstore, Cafe & Bar",
+     "location": "Atlanta, GA",
+     "path": "subtextatl",
+     "logo_file_name": "dikft79v8w7ekzz2l53rel3i0ej0",
+     "stripe_logo_file_name": "bhxc92aapxccwkd2sbsqllxggg3v",
+     "locations": [
+      {
+       "location_string": "342 Marietta Street NW #1 Atlanta, GA 30313 United States",
+       "country": "US",
+       "city": "Atlanta",
+       "state": "GA",
+       "zip": "30313-1643"
+      }
+     ]
+    }
+   },
+   {
+    "id": 12150,
+    "html_name": null,
+    "name": "Nook Classics",
+    "image_url": null,
+    "banner_color": "8f1111",
+    "bookstore": {
+     "id": 4869,
+     "name": "Quiet Nook Books",
+     "location": "Online-Only Bookshop",
+     "path": "quietnookbooks",
+     "logo_file_name": "7mrzkrzf3hzn0h3o2dm7whxlb9jo",
+     "stripe_logo_file_name": "o2g49d8hgtlxvjf2zbcv6vb2btkr",
+     "locations": [
+      {
+       "location_string": "Salinas, CA",
+       "country": "US",
+       "city": "Salinas",
+       "state": "CA",
+       "zip": ""
+      }
+     ]
+    }
+   },
+   {
+    "id": 11746,
+    "html_name": null,
+    "name": "Film Adaptations!",
+    "image_url": "https://att.libro.fm/xuqn6c80hy2ut6cpsvt60z4es8wv",
+    "banner_color": "dc0000",
+    "bookstore": {
+     "id": 1496,
+     "name": "Strand Bookstore",
+     "location": "New York, NY",
+     "path": "strandbooks",
+     "logo_file_name": "p5gqco58d4nq59ktijfkuyruuc0t",
+     "stripe_logo_file_name": "8fgtnfli1bh05j3gqf21gigzz0n2",
+     "locations": [
+      {
+       "location_string": "Central Park Kiosks at 60th Street &, 5th Ave, New York, NY 10065",
+       "country": "US",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10065"
+      },
+      {
+       "location_string": "2020 Broadway New York NY 10023",
+       "country": "US",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10023-0164"
+      },
+      {
+       "location_string": "450 Columbus Avenue New York, NY 10024",
+       "country": "US",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10024-5130"
+      },
+      {
+       "location_string": "828 Broadway at 12th Street New York, NY 10003",
+       "country": "US",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10003"
+      }
+     ]
+    }
+   },
+   {
+    "id": 11414,
+    "html_name": null,
+    "name": "Must Reads...in this economy",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 3294,
+     "name": "The Idle Reader",
+     "location": "Pensacola, FL",
+     "path": "theidlereader",
+     "logo_file_name": "2bjpi3i5snttszc1w0a8fi6sgbr6",
+     "stripe_logo_file_name": "7pnijf65ph4hu2qwm3kez2c519dq",
+     "locations": [
+      {
+       "location_string": "1449 w nine mile rd Pensacola, FL 3234 United States",
+       "country": "US",
+       "city": "Pensacola",
+       "state": "FL",
+       "zip": "32534-5382"
+      }
+     ]
+    }
+   },
+   {
+    "id": 8949,
+    "html_name": null,
+    "name": "Staff Picks",
+    "image_url": null,
+    "banner_color": "043032",
+    "bookstore": {
+     "id": 3685,
+     "name": "The Book Wyrm",
+     "location": "Douglasville, GA",
+     "path": "bookwyrm",
+     "logo_file_name": "v1iy1jq4oog4ola2ih5hb5s2r9n5",
+     "stripe_logo_file_name": "egxl0qt41ailvokciw9np0ay2r84",
+     "locations": [
+      {
+       "location_string": "7475 Douglas Blvd, Suite 108, Douglasville, GA, 30135",
+       "country": "US",
+       "city": "Douglasville",
+       "state": "GA",
+       "zip": "30135-1519"
+      }
+     ]
+    }
+   },
+   {
+    "id": 5115,
+    "html_name": null,
+    "name": "Sci/Fi and Fantasy",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 2544,
+     "name": "Beow's Books & Brews",
+     "location": "Raleigh, NC",
+     "path": "beowsbooks",
+     "logo_file_name": "731vbu72bcoocsip7sg0v0h1ulja",
+     "stripe_logo_file_name": "gv97rsorsaxsq6io9jk1bgteajug",
+     "locations": [
+      {
+       "location_string": "8111 Creedmoor Road Suite 153 Raleigh, NC 27613 United States",
+       "country": "US",
+       "city": "Raleigh",
+       "state": "NC",
+       "zip": "27613-1683"
+      }
+     ]
+    }
+   },
+   {
+    "id": 4974,
+    "html_name": null,
+    "name": "Our Favourite Science Fiction",
+    "image_url": null,
+    "banner_color": "575700",
+    "bookstore": {
+     "id": 2482,
+     "name": "Green House Books",
+     "location": "Online",
+     "path": "_removed_greenhousebooks",
+     "logo_file_name": "o83ixjuyc8i4oabfej6v397kitia",
+     "stripe_logo_file_name": "dljvidt9e2kr4p3ta0yfxgo3jk3j",
+     "locations": []
+    }
+   },
+   {
+    "id": 2206,
+    "html_name": null,
+    "name": "Barb Dwyer's Greatest Hits - October",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 1565,
+     "name": "Barbed Wire Books",
+     "location": "Longmont, CO",
+     "path": "barbedwirebooks",
+     "logo_file_name": "61a17962-1767-4425-a99d-92845a0c4236",
+     "stripe_logo_file_name": "fb28e215-852c-4d52-942b-79266ffca6de",
+     "locations": [
+      {
+       "location_string": "Barbed Wire Books 504 Main Street Longmont, CO 80501",
+       "country": "US",
+       "city": "Longmont",
+       "state": "CO",
+       "zip": "80501"
+      }
+     ]
+    }
+   }
+  ],
+  "related_audiobooks": [
+   {
+    "title": "Parasite",
+    "isbn": 9781619696754,
+    "authors": [
+     "Mira Grant"
+    ],
+    "cover_url": "//covers.libro.fm/9781619696754_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Christine Lakin"
+     ]
+    }
+   },
+   {
+    "title": "Dune",
+    "isbn": 9781427201447,
+    "authors": [
+     "Frank Herbert"
+    ],
+    "cover_url": "//covers.libro.fm/9781427201447_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Scott Brick",
+      "Orlagh Cassidy",
+      "Euan Morton",
+      "Simon Vance",
+      "Ilyana Kadushin",
+      "Byron Jennings",
+      "David R. Gordon",
+      "Jason Culp",
+      "Kent Broadhurst",
+      "Oliver Wyman",
+      "Patricia Kilgarriff",
+      "Scott Sowers"
+     ]
+    }
+   },
+   {
+    "title": "Ender's Game",
+    "isbn": 9781593974756,
+    "authors": [
+     "Orson Scott Card"
+    ],
+    "cover_url": "//covers.libro.fm/9781593974756_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Stefan Rudnicki",
+      "Harlan Ellison"
+     ]
+    }
+   },
+   {
+    "title": "Persona",
+    "isbn": 9781442380776,
+    "authors": [
+     "Genevieve Valentine"
+    ],
+    "cover_url": "//covers.libro.fm/9781442380776_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      " Justine Eyre"
+     ]
+    }
+   },
+   {
+    "title": "Golden Son",
+    "isbn": 9781470380410,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781470380410_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Red Rising",
+    "isbn": 9781470380281,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781470380281_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Behind the Throne",
+    "isbn": 9781478938477,
+    "authors": [
+     "K. B. Wagers"
+    ],
+    "cover_url": "//covers.libro.fm/9781478938477_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Angèle Masters"
+     ]
+    }
+   },
+   {
+    "title": "House of Suns",
+    "isbn": 9781400179626,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179626_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Chasm City",
+    "isbn": 9781400179565,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179565_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Revelation Space",
+    "isbn": 9781400179558,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179558_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Hell Divers",
+    "isbn": 9781504710374,
+    "authors": [
+     "Nicholas Sansbury Smith"
+    ],
+    "cover_url": "//covers.libro.fm/9781504710374_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "R. C. Bray"
+     ]
+    }
+   },
+   {
+    "title": "Bioshock: Rapture",
+    "isbn": 9781452678306,
+    "authors": [
+     "John Shirley"
+    ],
+    "cover_url": "//covers.libro.fm/9781452678306_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jeffrey Kafer"
+     ]
+    }
+   },
+   {
+    "title": "Into the Drowning Deep",
+    "isbn": 9781478923466,
+    "authors": [
+     "Mira Grant"
+    ],
+    "cover_url": "//covers.libro.fm/9781478923466_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Christine Lakin"
+     ]
+    }
+   },
+   {
+    "title": "Leviathan Wakes",
+    "isbn": 9781478998938,
+    "authors": [
+     "James S. A. Corey"
+    ],
+    "cover_url": "//covers.libro.fm/9781478998938_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jefferson Mays"
+     ]
+    }
+   },
+   {
+    "title": "The Oracle Year",
+    "isbn": 9780062799562,
+    "authors": [
+     "Charles Soule"
+    ],
+    "cover_url": "//covers.libro.fm/9780062799562_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Charlie Thurston"
+     ]
+    }
+   },
+   {
+    "title": "An Unkindness of Ghosts",
+    "isbn": 9781538475041,
+    "authors": [
+     "Rivers Solomon"
+    ],
+    "cover_url": "//covers.libro.fm/9781538475041_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Cherise Boothe"
+     ]
+    }
+   },
+   {
+    "title": "Morning Star",
+    "isbn": 9781501904417,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781501904417_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Ninefox Gambit",
+    "isbn": 9781501919381,
+    "authors": [
+     "Yoon Ha Lee"
+    ],
+    "cover_url": "//covers.libro.fm/9781501919381_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Emily Woo Zeller"
+     ]
+    }
+   },
+   {
+    "title": "All Systems Red",
+    "isbn": 9781501977824,
+    "authors": [
+     "Martha Wells"
+    ],
+    "cover_url": "//covers.libro.fm/9781501977824_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kevin R. Free"
+     ]
+    }
+   },
+   {
+    "title": "The Stars My Destination",
+    "isbn": 9781541484191,
+    "authors": [
+     "Alfred Bester"
+    ],
+    "cover_url": "//covers.libro.fm/9781541484191_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Gerard Doyle"
+     ]
+    }
+   }
+  ],
+  "purchase_info": {
+   "action_properties": {
+    "action_available": false,
+    "action_copy": null,
+    "action": "purchase",
+    "action_cost": null,
+    "action_primary_additional_copy": null,
+    "action_secondary_additional_copy": null
+   },
+   "publication_date": "September 04, 2007",
+   "bestseller_rank": null,
+   "best_genre_rank": {
+    "name": "Science Fiction",
+    "rank": 20
+   },
+   "credit_restricted": false,
+   "price": "28.25",
+   "for_sale": true,
+   "requires_drm": false,
+   "wishlist_status": false,
+   "owned": false,
+   "pending_preorder": false,
+   "bookseller_alc": false,
+   "publisher_alc": false,
+   "purchase_available": true,
+   "preorder_available": false
+  },
+  "gift_info": {
+   "action_available": false,
+   "action_copy": null,
+   "action": "gift",
+   "action_cost": null,
+   "action_primary_additional_copy": null,
+   "action_secondary_additional_copy": null
+  }
+ }
+}

@@ -1,0 +1,6 @@
+HTTP 200
+Content-Type: image/jpeg
+Content-Length: 77030
+Accept-Ranges: bytes
+Server: AmazonS3
+X-Cache: Hit from cloudfront

@@ -1,0 +1,874 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "audiobook_collection": {
+  "audiobooks": [
+   {
+    "title": "The Art of Language Invention",
+    "isbn": 9780698411333,
+    "authors": [
+     "David J. Peterson"
+    ],
+    "cover_url": "//covers.libro.fm/9780698411333_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "David J. Peterson"
+     ]
+    }
+   },
+   {
+    "title": "End Days",
+    "isbn": 9781580818070,
+    "authors": [
+     "Deborah Zoe Laufer"
+    ],
+    "cover_url": "//covers.libro.fm/9781580818070_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Dane DeHaan",
+      "Arye Gross",
+      "Josh Clark",
+      "Kenneth Houston",
+      "Shannon Cochran",
+      "Kate Rylie"
+     ]
+    }
+   },
+   {
+    "title": "Back to You",
+    "isbn": 9781490618531,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781490618531_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kate Turnbull"
+     ]
+    }
+   },
+   {
+    "title": "The Best Kind of Trouble",
+    "isbn": 9781490649405,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781490649405_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kate Turnbull"
+     ]
+    }
+   },
+   {
+    "title": "Broken Open",
+    "isbn": 9781470328306,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781470328306_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kate Turnbull"
+     ]
+    }
+   },
+   {
+    "title": "Blade on the Hunt",
+    "isbn": 9781488200571,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488200571_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Simone Lewis"
+     ]
+    }
+   },
+   {
+    "title": "At Blade's Edge",
+    "isbn": 9781488200724,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488200724_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Simone Lewis"
+     ]
+    }
+   },
+   {
+    "title": "Awakened by Her Desert Captor & Carrying the King's Pride",
+    "isbn": 9781488201356,
+    "authors": [
+     "Abby Green",
+     "Jennifer Hayward"
+    ],
+    "cover_url": "//covers.libro.fm/9781488201356_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Morag Sims",
+      "Saskia Maarleveld"
+     ]
+    }
+   },
+   {
+    "title": "The United States of Beer",
+    "isbn": 9780062471499,
+    "authors": [
+     "Dane Huckelbridge"
+    ],
+    "cover_url": "//covers.libro.fm/9780062471499_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Corey Snow"
+     ]
+    }
+   },
+   {
+    "title": "Wolf's Ascension",
+    "isbn": 9781488201486,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488201486_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Summer Morton"
+     ]
+    }
+   },
+   {
+    "title": "Lost in You",
+    "isbn": 9781452687810,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781452687810_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Aletha George"
+     ]
+    }
+   },
+   {
+    "title": "Once and Again",
+    "isbn": 9781452683805,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781452683805_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Aletha George"
+     ]
+    }
+   },
+   {
+    "title": "Making Chase",
+    "isbn": 9781452683799,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781452683799_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Aletha George"
+     ]
+    }
+   },
+   {
+    "title": "Taking Chase",
+    "isbn": 9781452683775,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781452683775_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Aletha George"
+     ]
+    }
+   },
+   {
+    "title": "Giving Chase",
+    "isbn": 9781452683768,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781452683768_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Aletha George"
+     ]
+    }
+   },
+   {
+    "title": "Sworn to the Wolf",
+    "isbn": 9781488201493,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488201493_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Summer Morton"
+     ]
+    }
+   },
+   {
+    "title": "Diablo Lake: Moonstruck",
+    "isbn": 9781488200939,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488200939_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Abby Craden"
+     ]
+    }
+   },
+   {
+    "title": "Christmas Grace",
+    "isbn": 9781518909139,
+    "authors": [
+     "Leslie Lynch"
+    ],
+    "cover_url": "//covers.libro.fm/9781518909139_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Carol Dines"
+     ]
+    }
+   },
+   {
+    "title": "We Are One",
+    "isbn": 9781490607986,
+    "authors": [
+     "Larry Dane Brimner"
+    ],
+    "cover_url": "//covers.libro.fm/9781490607986_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Peter Jay Fernandez"
+     ]
+    }
+   },
+   {
+    "title": "Say You're Sorry",
+    "isbn": 9781536662382,
+    "authors": [
+     "Melinda Leigh"
+    ],
+    "cover_url": "//covers.libro.fm/9781536662382_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Cris Dukehart"
+     ]
+    }
+   },
+   {
+    "title": "The Hermit",
+    "isbn": 9781504775786,
+    "authors": [
+     "Thomas Rydahl"
+    ],
+    "cover_url": "//covers.libro.fm/9781504775786_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Victor Bevine"
+     ]
+    }
+   },
+   {
+    "title": "Black Mike",
+    "isbn": 9781504786843,
+    "authors": [
+     "Wayne D. Overholser"
+    ],
+    "cover_url": "//covers.libro.fm/9781504786843_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Traber Burns",
+      "Jim Meskimen"
+     ]
+    }
+   },
+   {
+    "title": "Diablo Lake: Protected",
+    "isbn": 9781488201943,
+    "authors": [
+     "Lauren Dane"
+    ],
+    "cover_url": "//covers.libro.fm/9781488201943_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tatiana Sokolov"
+     ]
+    }
+   },
+   {
+    "title": "Cuentos del intramundo",
+    "isbn": 9788415597926,
+    "authors": [
+     "Alejandro Jodorowsky"
+    ],
+    "cover_url": "//covers.libro.fm/9788415597926_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Fernando Solís"
+     ]
+    }
+   }
+  ],
+  "page": 2,
+  "total_pages": 38,
+  "sort_filter_content": {
+   "unfiltered_count": 909,
+   "filtered_count": 909,
+   "sorts": {
+    "relevance": "Relevance",
+    "bestselling": "Bestselling",
+    "pub_desc": "Publication date (New to old)",
+    "pub_asc": "Publication date (Old to new)",
+    "title_az": "Title (A-Z)",
+    "title_za": "Title (Z-A)",
+    "author_az": "Author (A-Z)",
+    "author_za": "Author (Z-A)",
+    "length_longest": "Length (Long to short)",
+    "length_shortest": "Length (Short to long)",
+    "series_desc": "Series (New to old)",
+    "series_asc": "Series (Old to new)"
+   },
+   "filters": {
+    "featured": {
+     "readable": "Featured",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "bookseller_recommended",
+       "readable": "Bookseller picks",
+       "count": 16
+      },
+      {
+       "id": "new_releases",
+       "readable": "New releases",
+       "count": 17
+      },
+      {
+       "id": "coming_soon",
+       "readable": "Coming soon",
+       "count": 9
+      },
+      {
+       "id": "on_sale",
+       "readable": "On sale",
+       "count": 2
+      }
+     ]
+    },
+    "genres": {
+     "readable": "Genres",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "genre_5",
+       "readable": "Fiction",
+       "count": 610
+      },
+      {
+       "id": "genre_10",
+       "readable": "Romance",
+       "count": 262
+      },
+      {
+       "id": "genre_13",
+       "readable": "Science Fiction",
+       "count": 159
+      },
+      {
+       "id": "genre_46",
+       "readable": "Nonfiction",
+       "count": 149
+      },
+      {
+       "id": "genre_7",
+       "readable": "Mystery & Thriller",
+       "count": 141
+      },
+      {
+       "id": "genre_28",
+       "readable": "Fantasy",
+       "count": 95
+      },
+      {
+       "id": "genre_21",
+       "readable": "Humor",
+       "count": 56
+      },
+      {
+       "id": "genre_14",
+       "readable": "Self-Improvement",
+       "count": 48
+      },
+      {
+       "id": "genre_3",
+       "readable": "Children's",
+       "count": 47
+      },
+      {
+       "id": "genre_1",
+       "readable": "Biography & Memoir",
+       "count": 43
+      },
+      {
+       "id": "genre_56",
+       "readable": "Fiction - Literary",
+       "count": 41
+      },
+      {
+       "id": "genre_57",
+       "readable": "Erotica",
+       "count": 39
+      },
+      {
+       "id": "genre_27",
+       "readable": "Historical Fiction",
+       "count": 38
+      },
+      {
+       "id": "genre_9",
+       "readable": "Religion",
+       "count": 32
+      },
+      {
+       "id": "genre_44",
+       "readable": "YA Fiction",
+       "count": 32
+      },
+      {
+       "id": "genre_40",
+       "readable": "Horror",
+       "count": 31
+      },
+      {
+       "id": "genre_4",
+       "readable": "Classics",
+       "count": 31
+      },
+      {
+       "id": "genre_6",
+       "readable": "History",
+       "count": 26
+      },
+      {
+       "id": "genre_29",
+       "readable": "LGBTQIA+ Fiction",
+       "count": 23
+      },
+      {
+       "id": "genre_43",
+       "readable": "Apocalyptic & Dystopian",
+       "count": 23
+      },
+      {
+       "id": "genre_2",
+       "readable": "Business",
+       "count": 21
+      },
+      {
+       "id": "genre_17",
+       "readable": "Art",
+       "count": 21
+      },
+      {
+       "id": "genre_60",
+       "readable": "Body, Mind, & Spirit",
+       "count": 20
+      },
+      {
+       "id": "genre_12",
+       "readable": "Science & Technology",
+       "count": 18
+      },
+      {
+       "id": "genre_20",
+       "readable": "Health",
+       "count": 18
+      },
+      {
+       "id": "genre_54",
+       "readable": "Social Science",
+       "count": 18
+      },
+      {
+       "id": "genre_23",
+       "readable": "Family & Relationships",
+       "count": 17
+      },
+      {
+       "id": "genre_53",
+       "readable": "Psychology",
+       "count": 13
+      },
+      {
+       "id": "genre_42",
+       "readable": "Essays",
+       "count": 13
+      },
+      {
+       "id": "genre_41",
+       "readable": "Short Stories",
+       "count": 12
+      },
+      {
+       "id": "genre_50",
+       "readable": "Literary Criticism",
+       "count": 8
+      },
+      {
+       "id": "genre_8",
+       "readable": "Politics & Economy",
+       "count": 7
+      },
+      {
+       "id": "genre_11",
+       "readable": "Sports & Recreation",
+       "count": 7
+      },
+      {
+       "id": "genre_19",
+       "readable": "Education",
+       "count": 6
+      },
+      {
+       "id": "genre_55",
+       "readable": "Environment & Nature",
+       "count": 5
+      },
+      {
+       "id": "genre_25",
+       "readable": "Travel",
+       "count": 5
+      },
+      {
+       "id": "genre_48",
+       "readable": "Westerns",
+       "count": 4
+      },
+      {
+       "id": "genre_58",
+       "readable": "Medicine",
+       "count": 4
+      },
+      {
+       "id": "genre_34",
+       "readable": "Philosophy",
+       "count": 4
+      },
+      {
+       "id": "genre_32",
+       "readable": "Performance",
+       "count": 4
+      },
+      {
+       "id": "genre_22",
+       "readable": "Language",
+       "count": 3
+      },
+      {
+       "id": "genre_59",
+       "readable": "Law",
+       "count": 3
+      },
+      {
+       "id": "genre_18",
+       "readable": "Cooking",
+       "count": 3
+      },
+      {
+       "id": "genre_24",
+       "readable": "Poetry",
+       "count": 3
+      },
+      {
+       "id": "genre_33",
+       "readable": "True Crime",
+       "count": 2
+      },
+      {
+       "id": "genre_16",
+       "readable": "YA Nonfiction",
+       "count": 2
+      },
+      {
+       "id": "genre_37",
+       "readable": "Music",
+       "count": 1
+      },
+      {
+       "id": "genre_30",
+       "readable": "LGBTQIA+ Nonfiction",
+       "count": 1
+      }
+     ]
+    },
+    "audience": {
+     "readable": "Audience",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "audience_general",
+       "readable": "General",
+       "count": 832
+      },
+      {
+       "id": "audience_childrens",
+       "readable": "Children",
+       "count": 31
+      },
+      {
+       "id": "audience_young_adult",
+       "readable": "Young adult",
+       "count": 25
+      }
+     ]
+    },
+    "length": {
+     "readable": "Length",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "length_l1",
+       "readable": "Less than 1 hour",
+       "count": 101
+      },
+      {
+       "id": "length_1t3",
+       "readable": "1 to 3 hours",
+       "count": 119
+      },
+      {
+       "id": "length_3t6",
+       "readable": "3 to 6 hours",
+       "count": 131
+      },
+      {
+       "id": "length_6t10",
+       "readable": "6 to 10 hours",
+       "count": 239
+      },
+      {
+       "id": "length_10t20",
+       "readable": "10 to 20 hours",
+       "count": 239
+      },
+      {
+       "id": "length_20p",
+       "readable": "20+ hours",
+       "count": 54
+      }
+     ]
+    },
+    "format": {
+     "readable": "Format",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "format_abridged",
+       "readable": "Abridged",
+       "count": 17
+      },
+      {
+       "id": "format_unabridged",
+       "readable": "Unabridged",
+       "count": 892
+      }
+     ]
+    },
+    "language": {
+     "readable": "Language",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "language_eng",
+       "readable": "English",
+       "count": 514
+      },
+      {
+       "id": "language_fre",
+       "readable": "French",
+       "count": 241
+      },
+      {
+       "id": "language_ger",
+       "readable": "German",
+       "count": 83
+      },
+      {
+       "id": "language_spa",
+       "readable": "Spanish",
+       "count": 62
+      },
+      {
+       "id": "language_dut",
+       "readable": "Dutch; Flemish",
+       "count": 6
+      },
+      {
+       "id": "language_pol",
+       "readable": "Polish",
+       "count": 1
+      },
+      {
+       "id": "language_fin",
+       "readable": "Finnish",
+       "count": 1
+      },
+      {
+       "id": "language_dan",
+       "readable": "Danish",
+       "count": 1
+      }
+     ]
+    }
+   }
+  },
+  "image_url": null,
+  "name": "Audiobooks",
+  "share_url": null,
+  "banner_color": null,
+  "description": null,
+  "ga_id": "audiobook_search"
+ }
+}

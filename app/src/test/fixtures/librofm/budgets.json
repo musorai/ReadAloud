@@ -1,0 +1,7 @@
+{
+ "search_cold_ms": 1153,
+ "search_warm_ms": 975,
+ "details_ms": 962,
+ "manifest_anon_401_ms": 703,
+ "note": "latency_ms per corpus book in corpus_study.json; download-job budget pending L0.4 (account)"
+}

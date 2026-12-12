@@ -1,0 +1,786 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "data": {
+  "audiobook": {
+   "title": "Dune",
+   "isbn": 9781427201447,
+   "authors": [
+    "Frank Herbert"
+   ],
+   "cover_url": "//covers.libro.fm/9781427201447_1120.jpg",
+   "catalog_info": {
+    "bookseller_pick": true,
+    "new_release": false,
+    "coming_soon": false
+   },
+   "audiobook_info": {
+    "narrators": [
+     "Scott Brick",
+     "Orlagh Cassidy",
+     "Euan Morton",
+     "Simon Vance",
+     "Ilyana Kadushin",
+     "Byron Jennings",
+     "David R. Gordon",
+     "Jason Culp",
+     "Kent Broadhurst",
+     "Oliver Wyman",
+     "Patricia Kilgarriff",
+     "Scott Sowers"
+    ],
+    "version_num": 1,
+    "tracks_updated_at": "2024-09-20T21:15:15.878Z",
+    "duration": 75724,
+    "size_bytes": 600539135,
+    "track_count": 52,
+    "parts_count": 3,
+    "pdf_extras": [],
+    "audio_language": "eng",
+    "audio_language_display": "English",
+    "ai_narrated": false
+   },
+   "id": 3571,
+   "subtitle": "Book One in the Dune Chronicles",
+   "publisher": "Macmillan Audio",
+   "publication_date": "2007-05-29T00:00:00.000Z",
+   "created_at": "2014-12-23T20:27:53.374Z",
+   "updated_at": "2026-11-10T04:40:11.164Z",
+   "description": "<p><b>NOW A MAJOR MOTION PICTURE directed by Denis Villeneuve, starring Timothée Chalamet, Zendaya, Rebecca Ferguson, Javier Bardem, Josh Brolin, Austin Butler, Florence Pugh, Dave Bautista, Christopher Walken, Léa Seydoux,  Stellan Skarsgård, and Charlotte Rampling<br></b>     <br>Set on the desert planet Arrakis, Dune is the story of the boy Paul   Atreides, who would become the mysterious man known as Muad'dib. He would   avenge the traitorous plot against his noble family—and would bring to   fruition humankind's most ancient and unattainable dream.<br><br>A stunning blend of adventure and mysticism, environmentalism and politics,   Dune won the first Nebula Award, shared the Hugo Award, and formed the basis   of what is undoubtedly the grandest epic in science fiction. Frank Herbert's   death in 1986 was a tragic loss, yet the astounding legacy of his visionary   fiction will live forever.<br><br><b>Audie Award winner</b> <br><br><b>Longlisted, Audible.com Best of the Year<br><br>Longlisted, Audible.com 100 Audible Essentials<br><br></b></p>",
+   "genres": [
+    {
+     "id": 13,
+     "name": "Science Fiction",
+     "html_name": "science-fiction"
+    },
+    {
+     "id": 5,
+     "name": "Fiction",
+     "html_name": "fiction-literature"
+    }
+   ],
+   "lead": null,
+   "abridged": false,
+   "series": "Dune",
+   "series_num": null,
+   "recommendations": [
+    {
+     "review": "An incredible all-cast production! I felt truly submerged in the world of <em>Dune</em>, and this was my first encounter with the series. Highly recommend it if you are finding the physical book a hard read. ",
+     "reviewer": "Giovanna",
+     "org": "Good Company",
+     "org_logo_url": "https://att.libro.fm/25wdlz482fk4bhz0wqf3df06ax42"
+    },
+    {
+     "review": "Enjoyed listening to this audiobook with a full cast of narrators!",
+     "reviewer": "Anne",
+     "org": "Viewpoint Books",
+     "org_logo_url": "https://att.libro.fm/18287ee8-a9e6-42fc-9e96-cfa3cad76f89"
+    },
+    {
+     "review": "This is a classic for a reason. It has great world-building and interesting ideas; it is clear that many areas involving the natural world were deeply researched and echo real-life solutions. Not all of it stands up to modern standards, and must be viewed within the lens of its time (published 1965 by a man during the Cold War). That said, this audiobook in particular is lovingly done, beautifully achieved and is very entertaining. It deserves all the awards it has won!  ",
+     "reviewer": "Heather",
+     "org": "Byrd's Books",
+     "org_logo_url": "https://att.libro.fm/9lal4eetc1ycira4hgih0kz4np2e"
+    },
+    {
+     "review": "Set in the distant future in a feudal interstellar society in which noble houses, in control of individual planets, owe allegiance to the Padishah Emperor, <em>Dune</em> is the story of a young man whose family accepts the stewardship of the planet Arrakis, the only source of the 'spice' melange, the most important and valuable substance in the universe. Control of Arrakis is a dangerous undertaking. The story explores the interaction of politics, religion, ecology, technology, and human emotion, as the forces of the empire confront each other in a struggle for the control of Arrakis and its 'spice.'\r\n\r\n",
+     "reviewer": "Miranda",
+     "org": "Underground Books",
+     "org_logo_url": "https://att.libro.fm/4090e64d-b21f-4dda-9993-25371b8f580a"
+    },
+    {
+     "review": "I have wanted to read <em>Dune </em>for years and years but always found the physical book too overwhelming, now I have discovered audiobooks I am thrilled to finally be immersed in Frank Herbert's incredible world. The voice acting really brings the whole concept to life in a way that is so engaging and allows me to fully grasp all the ideas he built this universe with.",
+     "reviewer": "Charly",
+     "org": "The Folkestone Bookshop",
+     "org_logo_url": "https://att.libro.fm/fr9xrxc8mnwk559kxetzs301l93u"
+    }
+   ]
+  },
+  "sample_url": "https://samples.libro.fm/9781427201447_sample.m4a",
+  "playlists": [
+   {
+    "id": 1309,
+    "html_name": "full-cast",
+    "name": "Full-cast audiobooks",
+    "image_url": "https://att.libro.fm/qjbwg842otceqno478i4kyii9ets",
+    "banner_color": "f90b01",
+    "bookstore": null
+   },
+   {
+    "id": 11664,
+    "html_name": "audie-hall-of-fame",
+    "name": "Audie Hall of Fame Winners",
+    "image_url": "https://att.libro.fm/b0n1chbwuuourrkjgmzaa84obavi",
+    "banner_color": "222222",
+    "bookstore": null
+   },
+   {
+    "id": 1579,
+    "html_name": "fantasy",
+    "name": "Fantasy Books to Try on Audio",
+    "image_url": "https://att.libro.fm/idcniqlz9xjz0ylvy76b6x05kvxa",
+    "banner_color": "480849",
+    "bookstore": null
+   },
+   {
+    "id": 2555,
+    "html_name": null,
+    "name": "SciFi Bookscout Picks",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 1740,
+     "name": "The SciFi Bookscout",
+     "location": "Online",
+     "path": "scifibookscout",
+     "logo_file_name": "884qfypiy3jv60jujpchy8cfeb2y",
+     "stripe_logo_file_name": "13vbl1pgpswfjvze2puukq0yslsq",
+     "locations": []
+    }
+   },
+   {
+    "id": 15143,
+    "html_name": null,
+    "name": "Science Fiction",
+    "image_url": null,
+    "banner_color": "155a03",
+    "bookstore": {
+     "id": 5599,
+     "name": "Piragis Northwoods Company",
+     "location": "Ely, MN",
+     "path": "piragis",
+     "logo_file_name": "0rwlr9lragc91h061an3yrat3h9v",
+     "stripe_logo_file_name": "gc972wm7gflpkpcv66qfw3n17tsq",
+     "locations": [
+      {
+       "location_string": "105 N Central Ave Ely, mn 55731 United States",
+       "country": "US",
+       "city": "Ely",
+       "state": "MN",
+       "zip": "55731-1210"
+      }
+     ]
+    }
+   },
+   {
+    "id": 11771,
+    "html_name": null,
+    "name": "Fantasy & sci-fi at Readings",
+    "image_url": null,
+    "banner_color": "3a3a3a",
+    "bookstore": {
+     "id": 2387,
+     "name": "Readings",
+     "location": "Carlton, VIC",
+     "path": "readings",
+     "logo_file_name": "q053ja0e4a3n7oc40h67p34c875h",
+     "stripe_logo_file_name": "ff6prcnsn1pfq0y549gim7yamqlh",
+     "locations": [
+      {
+       "location_string": "Woi Wurrung Country, Emporium Melbourne, Shop 1-016/287 Lonsdale St, Melbourne VIC 3000",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3000"
+      },
+      {
+       "location_string": "Woi Wurrung Country, 315 Lygon St, Carlton 3053",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3053"
+      },
+      {
+       "location_string": "Woi Wurrung Country, Westfield Doncaster, 619 Doncaster Rd, Doncaster 3108",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3108"
+      },
+      {
+       "location_string": "Woi Wurrung Country, State Library Victoria, 285-321 Russell St, Melbourne 3000, Victoria",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3000"
+      },
+      {
+       "location_string": "Boonwurrung Country, 112 Acland St, St Kilda 3182",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3182"
+      },
+      {
+       "location_string": "Woi Wurrung Country, 185 Glenferrie Rd, Malvern 3144",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3144"
+      },
+      {
+       "location_string": "Woi Wurrung Country, 687 Glenferrie Rd, Hawthorn, Victoria, 3122",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3122"
+      },
+      {
+       "location_string": "309 Lygon St Carlton, VIC 3053 Australia",
+       "country": "AU",
+       "city": "Melbourne",
+       "state": "VIC",
+       "zip": "3053"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14929,
+    "html_name": null,
+    "name": "Science Fiction on Audio",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 3047,
+     "name": "Literary Cat Books",
+     "location": "Machynlleth, Wales",
+     "path": "literarycatbooks",
+     "logo_file_name": "3czurcp1a4m22gktqc9rw0dyyuuw",
+     "stripe_logo_file_name": "4qjno3rwtriicy831m7uv4auhhc7",
+     "locations": [
+      {
+       "location_string": "31 Heol Maengwyn Machynlleth, Powys, Cymru SY20 8EB United Kingdom",
+       "country": "GB",
+       "city": "Machynlleth",
+       "state": "WLS",
+       "zip": "SY20 8"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14785,
+    "html_name": null,
+    "name": "Seen it? Now read it!",
+    "image_url": null,
+    "banner_color": "6c1d2f",
+    "bookstore": {
+     "id": 5530,
+     "name": "Subtext Bookstore, Cafe & Bar",
+     "location": "Atlanta, GA",
+     "path": "subtextatl",
+     "logo_file_name": "dikft79v8w7ekzz2l53rel3i0ej0",
+     "stripe_logo_file_name": "bhxc92aapxccwkd2sbsqllxggg3v",
+     "locations": [
+      {
+       "location_string": "342 Marietta Street NW #1 Atlanta, GA 30313 United States",
+       "country": "US",
+       "city": "Atlanta",
+       "state": "GA",
+       "zip": "30313-1643"
+      }
+     ]
+    }
+   },
+   {
+    "id": 13738,
+    "html_name": null,
+    "name": "P2B Book Club: Penny For Your Thoughts",
+    "image_url": null,
+    "banner_color": "86619b",
+    "bookstore": {
+     "id": 182,
+     "name": "Page 2 Books",
+     "location": "Burien, WA",
+     "path": "page2books",
+     "logo_file_name": "dbc21c1d-e850-463f-8dca-a15b9ff290e5",
+     "stripe_logo_file_name": "d9934276-20f3-4417-bec2-9345480a7d83",
+     "locations": [
+      {
+       "location_string": "560 SW 152nd St. Burien, WA 98166",
+       "country": "US",
+       "city": "Burien",
+       "state": "WA",
+       "zip": "98166-2208"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14514,
+    "html_name": null,
+    "name": "Sci-Fi & Fantasy",
+    "image_url": null,
+    "banner_color": "c7009e",
+    "bookstore": {
+     "id": 5520,
+     "name": "Pulpfiction Bookstore",
+     "location": "Vancouver, BC",
+     "path": "pulpfiction",
+     "logo_file_name": "d185m4g82rvdijqnzya5wvajh2sm",
+     "stripe_logo_file_name": "ea2wd2wgv2uq49uakhq7fl94h6ma",
+     "locations": [
+      {
+       "location_string": "2422 Main Street (2ND LOCATION: 1744 Commercial Drive) Vancouver, BC V5T 3E2 Canada",
+       "country": "CA",
+       "city": "Vancouver",
+       "state": "BC",
+       "zip": "V5T 3E2"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14488,
+    "html_name": null,
+    "name": "Our Science Fiction Picks",
+    "image_url": null,
+    "banner_color": "1b2990",
+    "bookstore": {
+     "id": 5575,
+     "name": "Parchment & Potions",
+     "location": "PRATTVILLE, AL",
+     "path": "parchmentandpotions",
+     "logo_file_name": "ogx3ftp1ln1zjfelg9eded7hzasn",
+     "stripe_logo_file_name": "pzgjxe9zodmv6c54g77m5kczzawn",
+     "locations": [
+      {
+       "location_string": "119 1st St PRATTVILLE, Alabama 36067 United States",
+       "country": "US",
+       "city": "Prattville",
+       "state": "AL",
+       "zip": "36067-3934"
+      }
+     ]
+    }
+   },
+   {
+    "id": 14069,
+    "html_name": null,
+    "name": "Sci-Fi",
+    "image_url": null,
+    "banner_color": "385b49",
+    "bookstore": {
+     "id": 4309,
+     "name": "Nocterra Bookery",
+     "location": "Independence, MO",
+     "path": "nocterrabookery",
+     "logo_file_name": "qmkeqkt329ouoymdjx83d88njij0",
+     "stripe_logo_file_name": "t6x230l40wy8p9mkk4bn0weujl1j",
+     "locations": [
+      {
+       "location_string": "17201 E. US 40 HWY Ste 106, Independence MO 64055",
+       "country": "US",
+       "city": "Independence",
+       "state": "MO",
+       "zip": "64055-6429"
+      }
+     ]
+    }
+   }
+  ],
+  "related_audiobooks": [
+   {
+    "title": "Parasite",
+    "isbn": 9781619696754,
+    "authors": [
+     "Mira Grant"
+    ],
+    "cover_url": "//covers.libro.fm/9781619696754_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Christine Lakin"
+     ]
+    }
+   },
+   {
+    "title": "Dune Messiah",
+    "isbn": 9781427202376,
+    "authors": [
+     "Frank Herbert"
+    ],
+    "cover_url": "//covers.libro.fm/9781427202376_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Scott Brick",
+      "Euan Morton",
+      "Simon Vance",
+      "Katherine Kellgren"
+     ]
+    }
+   },
+   {
+    "title": "Ender's Game",
+    "isbn": 9781593974756,
+    "authors": [
+     "Orson Scott Card"
+    ],
+    "cover_url": "//covers.libro.fm/9781593974756_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Stefan Rudnicki",
+      "Harlan Ellison"
+     ]
+    }
+   },
+   {
+    "title": "Persona",
+    "isbn": 9781442380776,
+    "authors": [
+     "Genevieve Valentine"
+    ],
+    "cover_url": "//covers.libro.fm/9781442380776_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      " Justine Eyre"
+     ]
+    }
+   },
+   {
+    "title": "Golden Son",
+    "isbn": 9781470380410,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781470380410_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Red Rising",
+    "isbn": 9781470380281,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781470380281_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Behind the Throne",
+    "isbn": 9781478938477,
+    "authors": [
+     "K. B. Wagers"
+    ],
+    "cover_url": "//covers.libro.fm/9781478938477_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Angèle Masters"
+     ]
+    }
+   },
+   {
+    "title": "House of Suns",
+    "isbn": 9781400179626,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179626_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Chasm City",
+    "isbn": 9781400179565,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179565_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Revelation Space",
+    "isbn": 9781400179558,
+    "authors": [
+     "Alastair Reynolds"
+    ],
+    "cover_url": "//covers.libro.fm/9781400179558_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "John Lee"
+     ]
+    }
+   },
+   {
+    "title": "Hell Divers",
+    "isbn": 9781504710374,
+    "authors": [
+     "Nicholas Sansbury Smith"
+    ],
+    "cover_url": "//covers.libro.fm/9781504710374_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "R. C. Bray"
+     ]
+    }
+   },
+   {
+    "title": "Bioshock: Rapture",
+    "isbn": 9781452678306,
+    "authors": [
+     "John Shirley"
+    ],
+    "cover_url": "//covers.libro.fm/9781452678306_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jeffrey Kafer"
+     ]
+    }
+   },
+   {
+    "title": "Into the Drowning Deep",
+    "isbn": 9781478923466,
+    "authors": [
+     "Mira Grant"
+    ],
+    "cover_url": "//covers.libro.fm/9781478923466_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Christine Lakin"
+     ]
+    }
+   },
+   {
+    "title": "Leviathan Wakes",
+    "isbn": 9781478998938,
+    "authors": [
+     "James S. A. Corey"
+    ],
+    "cover_url": "//covers.libro.fm/9781478998938_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jefferson Mays"
+     ]
+    }
+   },
+   {
+    "title": "The Oracle Year",
+    "isbn": 9780062799562,
+    "authors": [
+     "Charles Soule"
+    ],
+    "cover_url": "//covers.libro.fm/9780062799562_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Charlie Thurston"
+     ]
+    }
+   },
+   {
+    "title": "An Unkindness of Ghosts",
+    "isbn": 9781538475041,
+    "authors": [
+     "Rivers Solomon"
+    ],
+    "cover_url": "//covers.libro.fm/9781538475041_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Cherise Boothe"
+     ]
+    }
+   },
+   {
+    "title": "Morning Star",
+    "isbn": 9781501904417,
+    "authors": [
+     "Pierce Brown"
+    ],
+    "cover_url": "//covers.libro.fm/9781501904417_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Tim Gerard Reynolds"
+     ]
+    }
+   },
+   {
+    "title": "Ninefox Gambit",
+    "isbn": 9781501919381,
+    "authors": [
+     "Yoon Ha Lee"
+    ],
+    "cover_url": "//covers.libro.fm/9781501919381_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Emily Woo Zeller"
+     ]
+    }
+   },
+   {
+    "title": "All Systems Red",
+    "isbn": 9781501977824,
+    "authors": [
+     "Martha Wells"
+    ],
+    "cover_url": "//covers.libro.fm/9781501977824_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kevin R. Free"
+     ]
+    }
+   },
+   {
+    "title": "The Stars My Destination",
+    "isbn": 9781541484191,
+    "authors": [
+     "Alfred Bester"
+    ],
+    "cover_url": "//covers.libro.fm/9781541484191_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Gerard Doyle"
+     ]
+    }
+   }
+  ],
+  "purchase_info": {
+   "action_properties": {
+    "action_available": false,
+    "action_copy": null,
+    "action": "purchase",
+    "action_cost": null,
+    "action_primary_additional_copy": null,
+    "action_secondary_additional_copy": null
+   },
+   "publication_date": "May 29, 2007",
+   "bestseller_rank": null,
+   "best_genre_rank": {
+    "name": "Science Fiction",
+    "rank": 16
+   },
+   "credit_restricted": false,
+   "price": "43.84",
+   "for_sale": true,
+   "requires_drm": false,
+   "wishlist_status": false,
+   "owned": false,
+   "pending_preorder": false,
+   "bookseller_alc": false,
+   "publisher_alc": false,
+   "purchase_available": true,
+   "preorder_available": false
+  },
+  "gift_info": {
+   "action_available": false,
+   "action_copy": null,
+   "action": "gift",
+   "action_cost": null,
+   "action_primary_additional_copy": null,
+   "action_secondary_additional_copy": null
+  }
+ }
+}

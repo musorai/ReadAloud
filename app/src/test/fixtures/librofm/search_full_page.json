@@ -1,0 +1,965 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "audiobook_collection": {
+  "audiobooks": [
+   {
+    "title": "Kill to Love",
+    "isbn": 9780733655067,
+    "authors": [
+     "Penny Sunday"
+    ],
+    "cover_url": "//covers.libro.fm/9780733655067_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Annabelle Tudor",
+      "Dominic Gruenewald",
+      "Jacob Morgan"
+     ]
+    }
+   },
+   {
+    "title": "All About Love",
+    "isbn": 9780063342699,
+    "authors": [
+     "bell hooks"
+    ],
+    "cover_url": "//covers.libro.fm/9780063342699_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "January LaVoy"
+     ]
+    }
+   },
+   {
+    "title": "Season of Love",
+    "isbn": 9781668612125,
+    "authors": [
+     "Helena Greer"
+    ],
+    "cover_url": "//covers.libro.fm/9781668612125_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Barrie Kreinik",
+      "Emily Lawrence"
+     ]
+    }
+   },
+   {
+    "title": "Snowed In",
+    "isbn": 9781511379816,
+    "authors": [
+     "Navessa Allen"
+    ],
+    "cover_url": "//covers.libro.fm/9781511379816_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sophie Daniels",
+      "Matt Mercurio"
+     ]
+    }
+   },
+   {
+    "title": "Die to Love",
+    "isbn": 9780733655098,
+    "authors": [
+     "Penny Sunday"
+    ],
+    "cover_url": "//covers.libro.fm/9780733655098_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": true
+    },
+    "audiobook_info": {
+     "narrators": []
+    }
+   },
+   {
+    "title": "Priest: A Love Story",
+    "isbn": 9781949364835,
+    "authors": [
+     "Sierra Simone"
+    ],
+    "cover_url": "//covers.libro.fm/9781949364835_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Jacob Morgan",
+      "Elena Wolfe"
+     ]
+    }
+   },
+   {
+    "title": "Butcher & Blackbird",
+    "isbn": 9798903820009,
+    "authors": [
+     "Brynne Weaver"
+    ],
+    "cover_url": "//covers.libro.fm/9798903820009_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": true
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Lucy Rivers",
+      "Joe Arden"
+     ]
+    }
+   },
+   {
+    "title": "Work Won't Love You Back",
+    "isbn": 9781549187407,
+    "authors": [
+     "Sarah Jaffe"
+    ],
+    "cover_url": "//covers.libro.fm/9781549187407_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Sarah Jaffe"
+     ]
+    }
+   },
+   {
+    "title": "Love Machines",
+    "isbn": 9780571401925,
+    "authors": [
+     "James Muldoon"
+    ],
+    "cover_url": "//covers.libro.fm/9780571401925_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "James Muldoon"
+     ]
+    }
+   },
+   {
+    "title": "Twisted Love",
+    "isbn": 9781666183221,
+    "authors": [
+     "Ana Huang"
+    ],
+    "cover_url": "//covers.libro.fm/9781666183221_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Cindy Kay",
+      "Aiden Snow"
+     ]
+    }
+   },
+   {
+    "title": "Roll for Love",
+    "isbn": 9798228366213,
+    "authors": [
+     "M. K. England"
+    ],
+    "cover_url": "//covers.libro.fm/9798228366213_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Mary Helen Gallucci",
+      "André Santana",
+      "Natalie Naudus"
+     ]
+    }
+   },
+   {
+    "title": "Communion",
+    "isbn": 9780063481909,
+    "authors": [
+     "bell hooks"
+    ],
+    "cover_url": "//covers.libro.fm/9780063481909_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "January LaVoy"
+     ]
+    }
+   },
+   {
+    "title": "Into the Blue",
+    "isbn": 9781398730441,
+    "authors": [
+     "Emma Brodie"
+    ],
+    "cover_url": "//covers.libro.fm/9781398730441_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Julia Whelan"
+     ]
+    }
+   },
+   {
+    "title": "Lovely One",
+    "isbn": 9780593913376,
+    "authors": [
+     "Ketanji Brown Jackson"
+    ],
+    "cover_url": "//covers.libro.fm/9780593913376_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Ketanji Brown Jackson"
+     ]
+    }
+   },
+   {
+    "title": "Love and Other Words",
+    "isbn": 9781508212669,
+    "authors": [
+     "Christina Lauren"
+    ],
+    "cover_url": "//covers.libro.fm/9781508212669_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Erin Mallon"
+     ]
+    }
+   },
+   {
+    "title": "Geek Love",
+    "isbn": 9781428199071,
+    "authors": [
+     "Katherine Dunn"
+    ],
+    "cover_url": "//covers.libro.fm/9781428199071_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Christina Moore"
+     ]
+    }
+   },
+   {
+    "title": "A Good Puck",
+    "isbn": 9781997016014,
+    "authors": [
+     "Rochelle Wolf"
+    ],
+    "cover_url": "//covers.libro.fm/9781997016014_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Robin Amanda",
+      "Ann Dahlia"
+     ]
+    }
+   },
+   {
+    "title": "Truly, Madly, Deeply",
+    "isbn": 9781666670066,
+    "authors": [
+     "L.J. Shen"
+    ],
+    "cover_url": "//covers.libro.fm/9781666670066_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Lila Winters",
+      "Teddy Hamilton"
+     ]
+    }
+   },
+   {
+    "title": "Kate & Frida",
+    "isbn": 9798217011759,
+    "authors": [
+     "Kim Fay"
+    ],
+    "cover_url": "//covers.libro.fm/9798217011759_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Kelsey Jaffer",
+      "Ines del Castillo"
+     ]
+    }
+   },
+   {
+    "title": "Next Level Love",
+    "isbn": 9781668654262,
+    "authors": [
+     "Shameez Patel"
+    ],
+    "cover_url": "//covers.libro.fm/9781668654262_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Shahjehan Khan",
+      "Jensen Olaya"
+     ]
+    }
+   },
+   {
+    "title": "In My Hockey Era",
+    "isbn": 9798349107009,
+    "authors": [
+     "Kendall Ryan"
+    ],
+    "cover_url": "//covers.libro.fm/9798349107009_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "J.F. Harding",
+      "Savannah Peachwood"
+     ]
+    }
+   },
+   {
+    "title": "How Girls Are Made",
+    "isbn": 9780063370722,
+    "authors": [
+     "Mindy McGinnis"
+    ],
+    "cover_url": "//covers.libro.fm/9780063370722_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Brittany Pressley",
+      "Emily Ellet",
+      "Emma Marion Love"
+     ]
+    }
+   },
+   {
+    "title": "A Novel Love Story",
+    "isbn": 9780008644307,
+    "authors": [
+     "Ashley Poston"
+    ],
+    "cover_url": "//covers.libro.fm/9780008644307_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Dorothy Dillingham Blue"
+     ]
+    }
+   },
+   {
+    "title": "The Ornithologist's Field Guide to Love",
+    "isbn": 9781405962360,
+    "authors": [
+     "India Holton"
+    ],
+    "cover_url": "//covers.libro.fm/9781405962360_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": true,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Elizabeth Knowelden"
+     ]
+    }
+   }
+  ],
+  "page": 1,
+  "total_pages": 367,
+  "sort_filter_content": {
+   "unfiltered_count": 8792,
+   "filtered_count": 8792,
+   "sorts": {
+    "relevance": "Relevance",
+    "bestselling": "Bestselling",
+    "pub_desc": "Publication date (New to old)",
+    "pub_asc": "Publication date (Old to new)",
+    "title_az": "Title (A-Z)",
+    "title_za": "Title (Z-A)",
+    "author_az": "Author (A-Z)",
+    "author_za": "Author (Z-A)",
+    "length_longest": "Length (Long to short)",
+    "length_shortest": "Length (Short to long)",
+    "series_desc": "Series (New to old)",
+    "series_asc": "Series (Old to new)"
+   },
+   "filters": {
+    "featured": {
+     "readable": "Featured",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "bookseller_recommended",
+       "readable": "Bookseller picks",
+       "count": 77
+      },
+      {
+       "id": "new_releases",
+       "readable": "New releases",
+       "count": 82
+      },
+      {
+       "id": "coming_soon",
+       "readable": "Coming soon",
+       "count": 64
+      },
+      {
+       "id": "on_sale",
+       "readable": "On sale",
+       "count": 50
+      }
+     ]
+    },
+    "genres": {
+     "readable": "Genres",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "genre_5",
+       "readable": "Fiction",
+       "count": 5752
+      },
+      {
+       "id": "genre_10",
+       "readable": "Romance",
+       "count": 5439
+      },
+      {
+       "id": "genre_46",
+       "readable": "Nonfiction",
+       "count": 1211
+      },
+      {
+       "id": "genre_21",
+       "readable": "Humor",
+       "count": 1047
+      },
+      {
+       "id": "genre_14",
+       "readable": "Self-Improvement",
+       "count": 701
+      },
+      {
+       "id": "genre_23",
+       "readable": "Family & Relationships",
+       "count": 627
+      },
+      {
+       "id": "genre_27",
+       "readable": "Historical Fiction",
+       "count": 601
+      },
+      {
+       "id": "genre_9",
+       "readable": "Religion",
+       "count": 591
+      },
+      {
+       "id": "genre_7",
+       "readable": "Mystery & Thriller",
+       "count": 546
+      },
+      {
+       "id": "genre_29",
+       "readable": "LGBTQIA+ Fiction",
+       "count": 466
+      },
+      {
+       "id": "genre_28",
+       "readable": "Fantasy",
+       "count": 369
+      },
+      {
+       "id": "genre_1",
+       "readable": "Biography & Memoir",
+       "count": 332
+      },
+      {
+       "id": "genre_3",
+       "readable": "Children's",
+       "count": 325
+      },
+      {
+       "id": "genre_44",
+       "readable": "YA Fiction",
+       "count": 273
+      },
+      {
+       "id": "genre_60",
+       "readable": "Body, Mind, & Spirit",
+       "count": 255
+      },
+      {
+       "id": "genre_57",
+       "readable": "Erotica",
+       "count": 246
+      },
+      {
+       "id": "genre_56",
+       "readable": "Fiction - Literary",
+       "count": 242
+      },
+      {
+       "id": "genre_12",
+       "readable": "Science & Technology",
+       "count": 182
+      },
+      {
+       "id": "genre_53",
+       "readable": "Psychology",
+       "count": 132
+      },
+      {
+       "id": "genre_54",
+       "readable": "Social Science",
+       "count": 114
+      },
+      {
+       "id": "genre_20",
+       "readable": "Health",
+       "count": 110
+      },
+      {
+       "id": "genre_41",
+       "readable": "Short Stories",
+       "count": 101
+      },
+      {
+       "id": "genre_24",
+       "readable": "Poetry",
+       "count": 88
+      },
+      {
+       "id": "genre_6",
+       "readable": "History",
+       "count": 88
+      },
+      {
+       "id": "genre_2",
+       "readable": "Business",
+       "count": 87
+      },
+      {
+       "id": "genre_4",
+       "readable": "Classics",
+       "count": 73
+      },
+      {
+       "id": "genre_13",
+       "readable": "Science Fiction",
+       "count": 73
+      },
+      {
+       "id": "genre_37",
+       "readable": "Music",
+       "count": 59
+      },
+      {
+       "id": "genre_17",
+       "readable": "Art",
+       "count": 58
+      },
+      {
+       "id": "genre_8",
+       "readable": "Politics & Economy",
+       "count": 46
+      },
+      {
+       "id": "genre_34",
+       "readable": "Philosophy",
+       "count": 42
+      },
+      {
+       "id": "genre_58",
+       "readable": "Medicine",
+       "count": 35
+      },
+      {
+       "id": "genre_11",
+       "readable": "Sports & Recreation",
+       "count": 33
+      },
+      {
+       "id": "genre_19",
+       "readable": "Education",
+       "count": 31
+      },
+      {
+       "id": "genre_42",
+       "readable": "Essays",
+       "count": 30
+      },
+      {
+       "id": "genre_33",
+       "readable": "True Crime",
+       "count": 28
+      },
+      {
+       "id": "genre_18",
+       "readable": "Cooking",
+       "count": 28
+      },
+      {
+       "id": "genre_16",
+       "readable": "YA Nonfiction",
+       "count": 27
+      },
+      {
+       "id": "genre_32",
+       "readable": "Performance",
+       "count": 25
+      },
+      {
+       "id": "genre_25",
+       "readable": "Travel",
+       "count": 23
+      },
+      {
+       "id": "genre_43",
+       "readable": "Apocalyptic & Dystopian",
+       "count": 22
+      },
+      {
+       "id": "genre_51",
+       "readable": "Perspectives on Disability",
+       "count": 22
+      },
+      {
+       "id": "genre_30",
+       "readable": "LGBTQIA+ Nonfiction",
+       "count": 22
+      },
+      {
+       "id": "genre_55",
+       "readable": "Environment & Nature",
+       "count": 20
+      },
+      {
+       "id": "genre_50",
+       "readable": "Literary Criticism",
+       "count": 19
+      },
+      {
+       "id": "genre_40",
+       "readable": "Horror",
+       "count": 16
+      },
+      {
+       "id": "genre_48",
+       "readable": "Westerns",
+       "count": 14
+      },
+      {
+       "id": "genre_22",
+       "readable": "Language",
+       "count": 12
+      },
+      {
+       "id": "genre_59",
+       "readable": "Law",
+       "count": 7
+      }
+     ]
+    },
+    "audience": {
+     "readable": "Audience",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "audience_general",
+       "readable": "General",
+       "count": 8250
+      },
+      {
+       "id": "audience_childrens",
+       "readable": "Children",
+       "count": 239
+      },
+      {
+       "id": "audience_young_adult",
+       "readable": "Young adult",
+       "count": 188
+      }
+     ]
+    },
+    "length": {
+     "readable": "Length",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "length_l1",
+       "readable": "Less than 1 hour",
+       "count": 708
+      },
+      {
+       "id": "length_1t3",
+       "readable": "1 to 3 hours",
+       "count": 840
+      },
+      {
+       "id": "length_3t6",
+       "readable": "3 to 6 hours",
+       "count": 1794
+      },
+      {
+       "id": "length_6t10",
+       "readable": "6 to 10 hours",
+       "count": 3293
+      },
+      {
+       "id": "length_10t20",
+       "readable": "10 to 20 hours",
+       "count": 1829
+      },
+      {
+       "id": "length_20p",
+       "readable": "20+ hours",
+       "count": 78
+      }
+     ]
+    },
+    "format": {
+     "readable": "Format",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "format_abridged",
+       "readable": "Abridged",
+       "count": 94
+      },
+      {
+       "id": "format_unabridged",
+       "readable": "Unabridged",
+       "count": 8698
+      }
+     ]
+    },
+    "language": {
+     "readable": "Language",
+     "tooltip": null,
+     "type": "checkbox",
+     "choices": [
+      {
+       "id": "language_eng",
+       "readable": "English",
+       "count": 7839
+      },
+      {
+       "id": "language_ger",
+       "readable": "German",
+       "count": 712
+      },
+      {
+       "id": "language_fre",
+       "readable": "French",
+       "count": 70
+      },
+      {
+       "id": "language_ita",
+       "readable": "Italian",
+       "count": 38
+      },
+      {
+       "id": "language_spa",
+       "readable": "Spanish",
+       "count": 28
+      },
+      {
+       "id": "language_tha",
+       "readable": "Thai",
+       "count": 20
+      },
+      {
+       "id": "language_ind",
+       "readable": "Indonesian",
+       "count": 17
+      },
+      {
+       "id": "language_swe",
+       "readable": "Swedish",
+       "count": 12
+      },
+      {
+       "id": "language_chi",
+       "readable": "Chinese",
+       "count": 11
+      },
+      {
+       "id": "language_rus",
+       "readable": "Russian",
+       "count": 7
+      },
+      {
+       "id": "language_hin",
+       "readable": "Hindi",
+       "count": 7
+      },
+      {
+       "id": "language_dut",
+       "readable": "Dutch; Flemish",
+       "count": 7
+      },
+      {
+       "id": "language_kor",
+       "readable": "Korean",
+       "count": 5
+      },
+      {
+       "id": "language_mar",
+       "readable": "Marathi",
+       "count": 4
+      },
+      {
+       "id": "language_por",
+       "readable": "Portuguese",
+       "count": 3
+      },
+      {
+       "id": "language_fin",
+       "readable": "Finnish",
+       "count": 2
+      },
+      {
+       "id": "language_ara",
+       "readable": "Arabic",
+       "count": 2
+      },
+      {
+       "id": "language_kan",
+       "readable": "Kannada",
+       "count": 2
+      },
+      {
+       "id": "language_guj",
+       "readable": "Gujarati",
+       "count": 1
+      },
+      {
+       "id": "language_tel",
+       "readable": "Telugu",
+       "count": 1
+      },
+      {
+       "id": "language_arm",
+       "readable": "Armenian",
+       "count": 1
+      },
+      {
+       "id": "language_pol",
+       "readable": "Polish",
+       "count": 1
+      },
+      {
+       "id": "language_heb",
+       "readable": "Hebrew",
+       "count": 1
+      },
+      {
+       "id": "language_tam",
+       "readable": "Tamil",
+       "count": 1
+      }
+     ]
+    }
+   }
+  },
+  "image_url": null,
+  "name": "Audiobooks",
+  "share_url": null,
+  "banner_color": null,
+  "description": null,
+  "ga_id": "audiobook_search"
+ }
+}

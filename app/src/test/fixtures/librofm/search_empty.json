@@ -1,0 +1,35 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "audiobook_collection": {
+  "audiobooks": [],
+  "page": 1,
+  "total_pages": 0,
+  "sort_filter_content": {
+   "unfiltered_count": 0,
+   "filtered_count": 0,
+   "sorts": {
+    "relevance": "Relevance",
+    "bestselling": "Bestselling",
+    "pub_desc": "Publication date (New to old)",
+    "pub_asc": "Publication date (Old to new)",
+    "title_az": "Title (A-Z)",
+    "title_za": "Title (Z-A)",
+    "author_az": "Author (A-Z)",
+    "author_za": "Author (Z-A)",
+    "length_longest": "Length (Long to short)",
+    "length_shortest": "Length (Short to long)",
+    "series_desc": "Series (New to old)",
+    "series_asc": "Series (Old to new)"
+   },
+   "filters": {}
+  },
+  "image_url": null,
+  "name": "Audiobooks",
+  "share_url": null,
+  "banner_color": null,
+  "description": null,
+  "ga_id": "audiobook_search"
+ }
+}

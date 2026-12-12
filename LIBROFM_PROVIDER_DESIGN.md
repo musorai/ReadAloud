@@ -445,14 +445,16 @@ persisted - only the token is (next key).
 
 ## 8. Search, discovery and new releases
 
-- **Search:** `explore/search` with the pagination contract pinned here:
-  API pages are **1-based** (`page=1` verified returning the first page);
-  the app's zero-based `SearchQuery.page` converts as `apiPage =
-  query.page + 1` (K0 asserts page=0 is not a valid synonym). A source page
-  is **full** when the returned audiobook count equals the observed page
-  size (10) AND `page < total_pages`; exhaustion is `page >= total_pages`.
-  Out-of-range pages return the honest empty page; duplicate books across
-  page boundaries fall through the existing merge dedup by source-scoped id.
+- **Search:** `explore/search` with the pagination contract pinned by L0:
+  API pages are **1-based** and the server clamps `page=0` to the first page
+  (verified: identical content); the app's zero-based `SearchQuery.page`
+  converts as `apiPage = query.page + 1` and therefore never sends 0. The
+  **observed page size is 24** ("dune": 24/38 pages; "love": 24/367) - a
+  source page is **full** when the returned count equals 24 AND
+  `page < total_pages`; exhaustion is `page >= total_pages`. Out-of-range
+  pages return the honest empty page (verified: 200, empty list, `page`
+  echoed, `total_pages` preserved); duplicate books across page boundaries
+  fall through the existing merge dedup by source-scoped id.
 - **Federation:** standard fan-out participation; malformed payloads or
   bot-gate responses degrade to `FAILED`, never a crash, and partial results
   name the source (existing merge behaviour).
@@ -705,14 +707,20 @@ not):
    download-first either way.
 4. **New-releases playlist id** - pins `getNewReleases` (and lifts the
    `addedAt`/genre-browse deferrals); honest-empty until then.
-5. **Deep-link canonical URL** - ANSWERED at the shape level (both
-   `/audiobooks/{isbn}` and `/audiobooks/{isbn}-{slug}` return 200 with a
-   browser UA, 2026-12-11); K0 fixture-pins the canonical form.
+5. **Deep-link canonical URL** - ANSWERED (L0): both `/audiobooks/{isbn}`
+   and `/audiobooks/{isbn}-{slug}` return 200 **with a browser UA**; with
+   the app UA the same URLs 403 (the bot gate). The deep link is
+   browser-only - the buy row opens an Intent; the app's HTTP client never
+   fetches product pages.
 6. **Version pin drift** - v10 vs v12 shape differences (per-track
    durations); pin v10, DTOs tolerant of additive fields.
-7. **Corpus decisions** - card-level default (sample_url presence),
-   DRM prevalence, `audio_language` sweep. Decides predeclared defaults,
-   not open design.
+7. **Corpus decisions** - ANSWERED (L0, `fixtures/librofm/README.md`):
+   `sample_url` 29/30 -> card-level default **all-available** (per-book
+   classification impossible; absent-sample minority renders honestly at
+   detail; L1.9 routing stays N/A unless revisited); `requires_drm` and
+   `ai_narrated` 0/30 observed -> defensive unit-test shapes, no synthetic
+   fixture files; `audio_language` = `eng` only -> "eng"->"en" map;
+   `tracks_updated_at` stable 5/5 -> staleness derivation viable.
 
 ## 13. Risks
 

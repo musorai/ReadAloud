@@ -1,0 +1,263 @@
+{
+ "user_info": {
+  "signed_in": false
+ },
+ "data": {
+  "audiobook": {
+   "title": "In the Weeds",
+   "isbn": 9781666615050,
+   "authors": [
+    "B.K. Borison"
+   ],
+   "cover_url": "//covers.libro.fm/9781666615050_1120.jpg",
+   "catalog_info": {
+    "bookseller_pick": true,
+    "new_release": false,
+    "coming_soon": false
+   },
+   "audiobook_info": {
+    "narrators": [
+     "Pippa Jayne",
+     "Dane Anderson"
+    ],
+    "version_num": 3,
+    "tracks_updated_at": "2024-06-27T09:15:19.139Z",
+    "duration": 38786,
+    "size_bytes": 307931271,
+    "track_count": 25,
+    "parts_count": 2,
+    "pdf_extras": [],
+    "audio_language": "eng",
+    "audio_language_display": "English",
+    "ai_narrated": false
+   },
+   "id": 305614,
+   "subtitle": "",
+   "publisher": "Dreamscape Media",
+   "publication_date": "2022-09-20T00:00:00.000Z",
+   "created_at": "2022-05-27T14:40:03.816Z",
+   "updated_at": "2024-08-08T10:38:00.820Z",
+   "description": "One incredible weekend in Maine, and Beckett Porter is officially a distracted man. He’s not unfamiliar with hot and heavy flings. He knows how it goes. But Evie wove some sort of magic over him during their tumble in the sheets. He can’t stop thinking about her laugh, her hand pressed flat against his chest, her smiling mouth at his neck, her eyes, her legs. So when she suddenly appears on his farm as part of a social media contest, he is confused. He had no idea that the sweet and sexy woman he met at a bar is actually a global phenomenon: social media influencer Evelyn St. James. When she disappears again, Beckett resolves to finally forget her and move on. But Evelyn St. James has a problem. Feeling disconnected from her work and increasingly unhappy, she’s trying to find her way back to something real. She returns to the last place she was happy, Lovelight Farms and the tiny town of Inglewild. It has absolutely nothing to do with the hot farmer she spent two incredible nights with—nothing at all. In The Weeds is a sweet and steamy second-chance romance about finding your happiness. It features a grumpy farmer, a no-nonsense social media influencer, a small town of busybodies, and four very cute kittens. This is the second book in a series of interconnected standalones following the three Lovelight owners.",
+   "genres": [],
+   "lead": null,
+   "abridged": false,
+   "series": "Lovelight Farms",
+   "series_num": 2,
+   "recommendations": [
+    {
+     "review": "This was such a vast improvement from Lovelight Farms. Granted I read Lovelight about 1.5 years ago but I remember feeling like it was pretty mid. It was cute for a holiday time read but it didn’t particularly stand out. Determined to read the series within the intended seasons, I missed <em>In the Weeds</em> last Spring and was pleased to be able to squeeze it in this year. I tend to put a little more stock in the MMCs of a Romance than I do the FMCs. Beckett Porter lived up to my standards. I loved everything about his character from his vulnerability to his idiosyncrasies to his interpersonal relationships. However, BK also made me fall in love with Evelyn too. She was so endearing and I loved the way her and Beckett fit together. I mean c’mon the whole “did you find your happy today” check in was swoon worthy. Love love loved this one!",
+     "reviewer": "Kristina",
+     "org": "Afterglow Books",
+     "org_logo_url": "https://att.libro.fm/w2jfscorbp9clizdgarv2gzd17om"
+    }
+   ]
+  },
+  "sample_url": "https://samples.libro.fm/9781666615050_sample.m4a",
+  "playlists": [
+   {
+    "id": 14361,
+    "html_name": null,
+    "name": "Kristina Muffoletto’s Picks",
+    "image_url": "https://att.libro.fm/82btcryarsp7wmydyzttw89ghaqz",
+    "banner_color": null,
+    "bookstore": {
+     "id": 3403,
+     "name": "Afterglow Books",
+     "location": "Buffalo, NY",
+     "path": "afterglowbooks",
+     "logo_file_name": "spxl5bkq76b85tb24zrawgbxw2m8",
+     "stripe_logo_file_name": "w2jfscorbp9clizdgarv2gzd17om",
+     "locations": [
+      {
+       "location_string": "19 Allen St, Buffalo, NY 14202",
+       "country": "US",
+       "city": "Buffalo",
+       "state": "NY",
+       "zip": "14202-1407"
+      }
+     ]
+    }
+   },
+   {
+    "id": 12783,
+    "html_name": null,
+    "name": "B. K. Borison List",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 876,
+     "name": "Charm City Books",
+     "location": "Baltimore, MD",
+     "path": "charmcitybooks",
+     "logo_file_name": "c078ec11-e3bd-4671-9da6-323c6c1af3d9",
+     "stripe_logo_file_name": "ea96466d-e6bc-4539-bf65-755b925ac111",
+     "locations": [
+      {
+       "location_string": "Baltimore, MD",
+       "country": "US",
+       "city": "Baltimore",
+       "state": "MD",
+       "zip": ""
+      }
+     ]
+    }
+   },
+   {
+    "id": 12477,
+    "html_name": null,
+    "name": "Cozy",
+    "image_url": null,
+    "banner_color": "222222",
+    "bookstore": {
+     "id": 4835,
+     "name": "The Raven’s Heart",
+     "location": "Sayre , PA",
+     "path": "theravensheart",
+     "logo_file_name": "5f04jy40awacu1aywk50lduepm31",
+     "stripe_logo_file_name": "z8ck4x7exmptkuk1atxmg4w7ix5e",
+     "locations": [
+      {
+       "location_string": "114 W Packer Ave Sayre , PA 18840 United States",
+       "country": "US",
+       "city": "Sayre",
+       "state": "PA",
+       "zip": "18840-2010"
+      }
+     ]
+    }
+   },
+   {
+    "id": 11597,
+    "html_name": null,
+    "name": "Small Town Romance",
+    "image_url": null,
+    "banner_color": "711011",
+    "bookstore": {
+     "id": 4618,
+     "name": "Tension, Tales, & Pages Bookstore",
+     "location": "Versailles, IN",
+     "path": "tensiontalesandpages",
+     "logo_file_name": "7409f42os5qzh3j8yuzl306lvlqm",
+     "stripe_logo_file_name": "mdtcmn03qoqxvlhzwn6r3unn1qda",
+     "locations": [
+      {
+       "location_string": "833 S Adams St, Versailles, IN, 47042",
+       "country": "US",
+       "city": "Versailles",
+       "state": "IN",
+       "zip": "47042-9422"
+      }
+     ]
+    }
+   },
+   {
+    "id": 9454,
+    "html_name": null,
+    "name": "Summer Rom-Com Reads",
+    "image_url": null,
+    "banner_color": "6a0ca3",
+    "bookstore": {
+     "id": 3937,
+     "name": "Book Lovers Bookshop",
+     "location": "Edinburgh, Scotland",
+     "path": "bookloversbookshop",
+     "logo_file_name": "fx9vax2sb0ubm801ies8ij034zoy",
+     "stripe_logo_file_name": "x0wronwnvm74xynzka1fd246ly0x",
+     "locations": [
+      {
+       "location_string": "6 Melville Terrace EDINBURGH, unit 8 EH9 1ND United Kingdom",
+       "country": "GB",
+       "city": "Edinburgh",
+       "state": "SCT",
+       "zip": "EH9 1ND"
+      }
+     ]
+    }
+   },
+   {
+    "id": 9288,
+    "html_name": null,
+    "name": "The Secret Garden Bookery Playlist",
+    "image_url": null,
+    "banner_color": "9539aa",
+    "bookstore": {
+     "id": 3734,
+     "name": "The Secret Garden Bookery",
+     "location": "Online-Only Bookshop",
+     "path": "thesecretgardenbookery",
+     "logo_file_name": "jytg12dxoth5nome05q61w5249as",
+     "stripe_logo_file_name": "jim8164m8leara4ctetlxapaquxi",
+     "locations": []
+    }
+   },
+   {
+    "id": 7739,
+    "html_name": "cozy-romance-audiobooks-autumn",
+    "name": "Cozy Romance Audiobooks",
+    "image_url": "https://att.libro.fm/alplqpupz47w0b7dkt5uuc4ug6g9",
+    "banner_color": "784141",
+    "bookstore": null
+   },
+   {
+    "id": 5065,
+    "html_name": "breas-library",
+    "name": "@Breas.Library: My Favourite books",
+    "image_url": "https://att.libro.fm/fw5sd0khjadcsmbljug6osokgkoi",
+    "banner_color": "420428",
+    "bookstore": null
+   }
+  ],
+  "related_audiobooks": [
+   {
+    "title": "Lovelight Farms",
+    "isbn": 9781666615685,
+    "authors": [
+     "B.K. Borison"
+    ],
+    "cover_url": "//covers.libro.fm/9781666615685_1120.jpg",
+    "catalog_info": {
+     "bookseller_pick": false,
+     "new_release": false,
+     "coming_soon": false
+    },
+    "audiobook_info": {
+     "narrators": [
+      "Pippa Jayne"
+     ]
+    }
+   }
+  ],
+  "purchase_info": {
+   "action_properties": {
+    "action_available": false,
+    "action_copy": null,
+    "action": "purchase",
+    "action_cost": null,
+    "action_primary_additional_copy": null,
+    "action_secondary_additional_copy": null
+   },
+   "publication_date": "September 20, 2022",
+   "bestseller_rank": null,
+   "best_genre_rank": null,
+   "credit_restricted": false,
+   "price": "26.45",
+   "for_sale": true,
+   "requires_drm": false,
+   "wishlist_status": false,
+   "owned": false,
+   "pending_preorder": false,
+   "bookseller_alc": false,
+   "publisher_alc": false,
+   "purchase_available": true,
+   "preorder_available": false
+  },
+  "gift_info": {
+   "action_available": false,
+   "action_copy": null,
+   "action": "gift",
+   "action_cost": null,
+   "action_primary_additional_copy": null,
+   "action_secondary_additional_copy": null
+  }
+ }
+}
