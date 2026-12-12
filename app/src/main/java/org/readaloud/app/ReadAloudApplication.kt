@@ -25,6 +25,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     lateinit var absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap
 
     @Inject
+    lateinit var libroFmSessionBootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap
+
+    @Inject
     lateinit var downloadRepository: DownloadRepository
 
     @Inject
@@ -50,6 +53,13 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         // crash the app at startup (minor 7).
         appScope.launch {
             catching { absSessionBootstrap.awaitReady() }
+        }
+        // LIBROFM plan L2.2: the libro.fm session restores eagerly too (the
+        // download/copy workers and the repository owned paths await the
+        // same bootstrap in their own processes). Idempotent; a storage
+        // failure degrades to no session.
+        appScope.launch {
+            catching { libroFmSessionBootstrap.awaitReady() }
         }
         // Phase 15: the updates scan is periodic, network-constrained work;
         // KEEP keeps a single scheduled scan across launches. The digest

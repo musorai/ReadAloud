@@ -26,6 +26,15 @@ enum class SecretKey(val storageKey: Preferences.Key<String>) {
      * slots. Sign-out deletes exactly this key.
      */
     YANDEX_BOOKS_TOKEN(stringPreferencesKey("yandex_books_token")),
+
+    /**
+     * The libro.fm bearer token (LIBROFM provider design 9, plan L2.1): a
+     * namespaced slot of its own - never the ABS or Yandex slots. Sign-out
+     * deletes exactly this key. No refresh token exists (L0.4: the grant
+     * returns access_token only) - the 401->Expired->re-login ladder is the
+     * lifetime mechanism.
+     */
+    LIBRO_FM_TOKEN(stringPreferencesKey("libro_fm_token")),
 }
 
 /** Outcome of a keyed secret read; [Corrupt] means the blob was already deleted. */
