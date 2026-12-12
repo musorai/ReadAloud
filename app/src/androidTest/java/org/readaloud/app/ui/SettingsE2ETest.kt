@@ -203,6 +203,7 @@ class SettingsE2ETest {
     @Test
     fun narrationPreferencePersists() {
         goToSettings()
+        composeRule.onRoot().printToLog("SETTINGS_DIAG") // TEMP-L3-DIAG
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.narrationPreference ==
