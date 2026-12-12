@@ -17,7 +17,7 @@ import org.readaloud.app.data.remote.librofm.dto.LibroFmSearchResponse
  * the owned surface (L2.4) needs no transport change.
  */
 @Singleton
-class LibroFmApi @Inject constructor(
+class LibroFmApi(
     private val httpClient: LibroFmHttpClient,
     private val json: Json,
 ) {
@@ -34,6 +34,12 @@ class LibroFmApi @Inject constructor(
      *  URLs straight to Coil/the player, never through this client). */
     var baseUrl: String = "https://libro.fm"
         private set
+
+    /** Test-only base override (the instrumented E2E points the API at the
+     *  MockWebServer; internal = same-module test source sets). */
+    internal fun useTestBaseUrl(url: String) {
+        baseUrl = url
+    }
 
     /**
      * Explore search. [page] is the 1-BASED API page (the repository converts

@@ -320,6 +320,12 @@ class LibroFmBookRepository @Inject constructor(
 
     private var libraryCache: Pair<Long, Set<Long>>? = null
 
+    /** Test hook: drop the owned-ISBN cache (the transition tests simulate a
+     *  revocation immediately; production expires via the 5-minute TTL). */
+    internal fun clearOwnedLibraryCache() {
+        libraryCache = null
+    }
+
     private suspend fun timeSleep() =
         kotlinx.coroutines.delay(200) // polite pacing between library pages
 

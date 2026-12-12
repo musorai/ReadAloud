@@ -180,6 +180,42 @@ class SettingsE2ETest {
     }
 
     @Test
+    fun libroFmOptInRoundTrip() {
+        // LIBROFM provider design 4 (the Knigavuhe/Yandex opt-in pattern):
+        // off by default; enabling persists an explicit list; disabling
+        // removes it from the list and the scope.
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.LIBRO_FM,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        goToSettings()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "LIBRO_FM" in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        assertTrue(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.LIBRO_FM,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            "LIBRO_FM" !in FakeHolder.settingsRepository.state.value.enabledSources
+        }
+        assertFalse(
+            org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
+                org.readaloud.app.domain.model.BookSource.LIBRO_FM,
+                FakeHolder.settingsRepository.state.value,
+            ),
+        )
+    }
+
+    @Test
     fun languageSelectionPersists() {
         // Default is all languages (empty preferred set).
         assertTrue(FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty())

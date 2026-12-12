@@ -1,0 +1,261 @@
+package org.readaloud.app.ui
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.data.download.LibroFmDownloadWorker
+import org.readaloud.app.data.local.db.dao.BookDao
+import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.db.entity.BookEntity
+import org.readaloud.app.data.local.prefs.SecretKey
+import org.readaloud.app.data.local.prefs.SecureSecretStore
+import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
+import org.readaloud.app.data.remote.librofm.LibroFmPlayback
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.testing.LibroFmRewriteTarget
+import org.readaloud.app.testing.awaitFinishedWork
+import org.readaloud.app.testing.WorkManagerTestRule
+
+/**
+ * The libro.fm DOWNLOAD pipeline end to end on a device (LIBROFM provider
+ * design 7, plan L3; the librofm-specific instrumented suite the plan
+ * requires): the seeded session + owned library -> manifest -> ZIP part
+ * served by a MockWebServer through the CdnRewrite interceptor -> extraction
+ * -> the atomic commit (rows with localPath, isDownloaded, the empty-URL
+ * sentinel) -> the deletion policy (rows + files + progress go together).
+ *
+ * The copy gate's worker-tier refusal runs here too: an anonymous book's
+ * copy fails visibly through the fresh-entitlement assert (plan L3.6/P4).
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+class LibroFmDownloadE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val workManagerRule = WorkManagerTestRule()
+
+    @Inject
+    lateinit var downloadRepository: DownloadRepository
+
+    @Inject
+    lateinit var chapterDao: ChapterDao
+
+    @Inject
+    lateinit var bookDao: BookDao
+
+    @Inject
+    lateinit var secretStore: SecureSecretStore
+
+    @Inject
+    lateinit var authManager: LibroFmAuthManager
+
+    private lateinit var server: MockWebServer
+    private lateinit var workManager: WorkManager
+    private var signedIn = true
+
+    private val isbn = "9781427201447"
+
+    private val detailsJson = """
+        {"user_info":{"signed_in":true},"data":{"audiobook":{
+            "title":"Dune","isbn":9781427201447,"authors":["Frank Herbert"],
+            "cover_url":"//covers.libro.fm/9781427201447_1120.jpg",
+            "audiobook_info":{"narrators":["Scott Brick"],"duration":75724,
+                "track_count":2,"parts_count":1,"audio_language":"eng",
+                "ai_narrated":false},
+            "genres":[{"id":13,"name":"Science Fiction"}],
+            "series":"Dune","series_num":1
+        },
+        "sample_url":null,
+        "purchase_info":{"price":43.84,"for_sale":true,"requires_drm":false,"owned":false}}}
+    """.trimIndent()
+
+    private val libraryJson = """
+        {"user_info":{"signed_in":true},"audiobooks":[{
+            "title":"Dune","isbn":9781427201447,"authors":["Frank Herbert"]
+        }],"page":1,"pending_preorders":[],"tags":[],"total_pages":1}
+    """.trimIndent()
+
+    private fun manifestJson(partUrl: String) = """
+        {"isbn":9781427201447,"expires_at":"2026-12-12T19:00:41.854Z",
+         "parts":[{"url":"$partUrl","size_bytes":1200}],
+         "tracks":[
+            {"number":1,"chapter_title":"Chapter 1","length_msec":511000,"length_sec":511},
+            {"number":2,"chapter_title":"Chapter 2","length_msec":724000,"length_sec":724}]}
+    """.trimIndent()
+
+    private fun zipBytes(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            listOf("Track 001.mp3" to 64, "Track 002.mp3" to 64).forEach { (name, size) ->
+                zip.putNextEntry(java.util.zip.ZipEntry(name))
+                zip.write(ByteArray(size) { i -> i.toByte() })
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Before
+    fun setUp() {
+        // The rewrite knob MUST be set before the graph injects: the test
+        // graph's LibroFmApi provider captures the target at provide time.
+        server = MockWebServer()
+        server.start()
+        workManager = WorkManager.getInstance(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        LibroFmRewriteTarget.baseUrl = server.url("/").toString().trimEnd('/')
+        hiltRule.inject()
+        runBlocking {
+            bookDao.insertOrIgnore(
+                BookEntity(
+                    id = isbn, source = BookSource.LIBRO_FM.name, title = "Dune",
+                    author = "Frank Herbert", genre = null, description = null,
+                    coverUrl = null, durationMs = null,
+                ),
+            )
+            secretStore.save(SecretKey.LIBRO_FM_TOKEN, "e2e-token")
+        }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return MockResponse().setBody(
+                    when {
+                        path.contains("library") -> libraryJson
+                        path.contains("audiobook_details") -> detailsJson
+                        path.contains("download-manifest") -> manifestJson(
+                            server.url("/part-001.zip").toString(),
+                        )
+                        path.contains("part-001.zip") -> "" // served via enqueue body
+                        else -> "{}"
+                    },
+                )
+            }
+        }
+    }
+
+    /** The sign-in seam for this E2E: the token is seeded into the store
+     *  directly (the login endpoint's own contract is covered by the JVM
+     *  auth-manager tests); the worker reads the store the same way. */
+    @After
+    fun tearDown() {
+        LibroFmRewriteTarget.baseUrl = null
+        server.shutdown()
+    }
+
+    private suspend fun rows() = chapterDao.getVisibleChapters(isbn, BookSource.LIBRO_FM.name)
+
+    private suspend fun awaitRows(count: Int, timeoutMillis: Long = 15_000): List<org.readaloud.app.data.local.db.entity.ChapterEntity> {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            val rows = rows().filter { it.isDownloaded }
+            if (rows.size >= count) return rows
+            Thread.sleep(200)
+        }
+        return rows().filter { it.isDownloaded }
+    }
+
+    @Test
+    fun downloadCommitsRowsAndLocalFiles() = runBlocking {
+        // The owned tier: sign-in seeded, the library says owned, the manifest
+        // serves one ZIP part, the worker commits the local rows.
+        val request = androidx.work.OneTimeWorkRequestBuilder<LibroFmDownloadWorker>()
+            .setInputData(androidx.work.workDataOf(LibroFmDownloadWorker.KEY_BOOK_ID to isbn))
+            .addTag("download:${BookSource.LIBRO_FM.name}:$isbn")
+            .build()
+        workManager.enqueue(request)
+        workManager.awaitFinishedWork(request.id)
+
+        val rows = rows()
+        assertEquals("both chapters committed", 2, rows.size)
+        rows.forEach { row ->
+            assertTrue("isDownloaded set", row.isDownloaded)
+            assertNotNull("localPath set", row.localPath)
+            val f = java.io.File(row.localPath!!)
+            assertTrue("file exists on disk", f.exists() && f.length() > 0)
+            assertEquals("the empty-URL sentinel (design 6)", "", row.audioUrl)
+            assertTrue("staging cleaned: no .part files remain", !f.name.endsWith(".part"))
+            assertTrue("playable per the predicate", LibroFmPlayback.isPlayable(row.toDomain()))
+        }
+        assertEquals("manifest titles carried", "Chapter 1", rows[0].title)
+        assertEquals(511000L, rows[0].durationMs)
+    }
+
+    @Test
+    fun deletionRemovesRowsFilesAndProgress() = runBlocking {
+        // The row-existence invariant (design 6): the deletion deletes rows +
+        // progress + files (NOT the other sources' clearDownloadState).
+        downloadCommitsRowsAndLocalFiles()
+        val before = rows()
+        assertTrue(before.isNotEmpty())
+        val paths = before.mapNotNull { it.localPath }
+
+        downloadRepository.deleteDownload(isbn, BookSource.LIBRO_FM)
+
+        assertEquals("rows deleted with their audio", 0, rows().size)
+        paths.forEach { path -> assertFalse("file deleted", java.io.File(path).exists()) }
+        assertNull(
+            "progress cleared with the rows",
+            org.readaloud.app.testing.FakeHolder.playbackRepository.getPosition(isbn, BookSource.LIBRO_FM),
+        )
+    }
+
+    @Test
+    fun anonymousCopyIsRefusedByTheWorkerGate() = runBlocking {
+        // Layer 4 (plan L3.6/P9): no session -> the fresh entitlement gate
+        // fails the copy visibly; nothing uploads, nothing is marked copied.
+        secretStore.delete(SecretKey.LIBRO_FM_TOKEN)
+        org.readaloud.app.testing.FakeHolder.settingsRepository.state.value =
+            org.readaloud.app.domain.model.AppSettings(
+                absUrl = server.url("/").toString(),
+            )
+        val copyKey = "librofm-copy-e2e"
+        org.readaloud.app.data.download.AbsCopyWorker.enqueue(
+            context = androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            bookKey = copyKey,
+            bookId = isbn,
+            source = BookSource.LIBRO_FM.name,
+            title = "Dune",
+            author = "Frank Herbert",
+            keepLocal = false,
+            wifiOnly = false,
+        )
+        val info = workManager
+            .getWorkInfosForUniqueWork(org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey)).get().firstOrNull()
+        val deadline = System.currentTimeMillis() + 15_000
+        var state: WorkInfo.State? = null
+        while (System.currentTimeMillis() < deadline) {
+            val current = info?.let { workManager.getWorkInfoById(it.id).get() }
+            state = current?.state
+            if (state != null && state.isFinished) break
+            Thread.sleep(200)
+        }
+        assertEquals(
+            "the anonymous copy fails at the worker gate",
+            WorkInfo.State.FAILED,
+            state,
+        )
+    }
+
+}

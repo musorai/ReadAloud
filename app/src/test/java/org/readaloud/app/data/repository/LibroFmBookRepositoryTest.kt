@@ -26,6 +26,12 @@ import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
 import org.readaloud.app.data.remote.librofm.LibroFmHttpClient
 import org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.repository.BookRepository
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.testing.FakeBookCache
@@ -50,6 +56,22 @@ class LibroFmBookRepositoryTest {
     private val fakeCache = FakeSearchCacheDao()
 
     /** The search-cache fake: the shared set has none (search caching is per-source). */
+
+    /** The router's cached-read slot: the shared Room tables via any delegate. */
+    private inner class CachedReadRepository : BookRepository {
+        override suspend fun search(query: SearchQuery) = error("unused")
+        override suspend fun getNewReleases(source: BookSource, page: Int, languageOverride: List<String>?) = error("unused")
+        override suspend fun getBookDetails(bookId: String, source: BookSource) = error("unused")
+        override fun getBookmarks() = kotlinx.coroutines.flow.flowOf(emptyList<Book>())
+        override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {}
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? =
+            fakeBooks.getById(bookId, source.name)?.toDomain()
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? {
+            val b = fakeBooks.getById(bookId, source.name)?.toDomain() ?: return null
+            return BookDetails(b, fakeChapters.getVisibleChapters(bookId, source.name).map { it.toDomain() })
+        }
+    }
+
     private class FakeSearchCacheDao : org.readaloud.app.data.local.db.dao.SearchCacheDao {
         val cache = mutableMapOf<String, org.readaloud.app.data.local.db.entity.SearchCacheEntity>()
         override suspend fun getFresh(key: String, minCachedAt: Long) =
@@ -339,6 +361,64 @@ class LibroFmBookRepositoryTest {
         assertEquals(0, fakeChapters.getChapters("9781427201447", BookSource.LIBRO_FM.name).size)
         // The download row's size = sum(manifest parts[].size_bytes) (P7).
         assertEquals(600539135L, details.downloadSizeBytes)
+    }
+
+    /**
+     * The owned->unowned transition through the ROUTER (plan L2.6): the
+     * library stops listing the book (revocation/revoked-session
+     * simulation) - the fresh tier stands (owned=false) while the downloaded
+     * rows survive through the router's merge (durable offline ownership,
+     * decision 2.5). Asserted through BookRepositoryRouter, not the delegate.
+     */
+    @Test
+    fun ownedToUnownedKeepsDownloadsAndFlipsTheFreshTier() = runBlocking {
+        signIn()
+        // OWNED phase: the manifest serves the ephemeral track list.
+        val owned = repository.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+        assertEquals(true, owned.owned)
+        assertEquals(3, owned.chapters.size)
+
+        // The worker's commit shape: rows with local audio.
+        fakeChapters.cacheChapters(
+            "9781427201447", BookSource.LIBRO_FM.name,
+            owned.chapters.map { chapter ->
+                org.readaloud.app.data.local.db.entity.ChapterEntity(
+                    id = chapter.id, bookId = chapter.bookId,
+                    bookSource = chapter.bookSource.name, position = chapter.position,
+                    title = chapter.title, audioUrl = "",
+                    durationMs = chapter.durationMs,
+                    localPath = "/downloads/${chapter.id}.mp3", isDownloaded = true,
+                )
+            },
+        )
+
+        // UNOWNED phase: the library answers empty; the fresh tier stands and
+        // the ROUTER merges the downloaded rows into the fresh details.
+        // (The owned-ISBN cache drops via the test hook - production expires
+        // it through the 5-minute TTL.)
+        repository.clearOwnedLibraryCache()
+        libraryEmpty = true
+        val networkMonitor = object : org.readaloud.app.data.remote.NetworkMonitor {
+            override val isOnline: kotlinx.coroutines.flow.Flow<Boolean> =
+                kotlinx.coroutines.flow.flowOf(true)
+            override val isOnWifiFlow: kotlinx.coroutines.flow.Flow<Boolean> =
+                kotlinx.coroutines.flow.flowOf(true)
+            override fun isCurrentlyOnline(): Boolean = true
+            override fun isOnWifi(): Boolean = true
+        }
+        val router = BookRepositoryRouter(
+            CachedReadRepository(), // the router's cached-read slot (shared tables)
+            CachedReadRepository(), CachedReadRepository(), CachedReadRepository(),
+            CachedReadRepository(), CachedReadRepository(),
+            repository,
+            networkMonitor,
+        )
+        val details = router.getBookDetails("9781427201447", BookSource.LIBRO_FM)
+        assertEquals(false, details.owned) // the fresh tier stands
+        assertEquals(3, details.chapters.size) // the downloaded rows survive
+        assertTrue(details.chapters.all { it.localPath != null })
+        assertFalse(details.fromCache)
+        libraryEmpty = false
     }
 
     @Test
