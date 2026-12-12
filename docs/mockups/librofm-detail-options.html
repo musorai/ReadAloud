@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Страница книги libro.fm — варианты</title>
+<style>
+  :root {
+    --m3-primary: #6750A4;
+    --m3-on-primary: #FFFFFF;
+    --m3-primary-container: #EADDFF;
+    --m3-on-primary-container: #21005D;
+    --m3-surface: #FEF7FF;
+    --m3-surface-variant: #E7E0EC;
+    --m3-on-surface: #1D1B20;
+    --m3-on-surface-variant: #49454F;
+    --m3-outline: #79747E;
+    --m3-secondary-container: #E8DEF8;
+    --m3-on-secondary-container: #1D192B;
+    --m3-error: #B3261E;
+    --m3-green: #386A20;
+    --amber-bg: #FFF6E0;
+    --amber-border: #E8C96A;
+    --amber-text: #7A5C00;
+    --libro: #3E6B4F;
+    --libro-bg: #E7F0E6;
+    --libro-border: #A7C7A4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif;
+    background: #ECE6F0; color: var(--m3-on-surface);
+    padding: 28px 20px 60px;
+  }
+  h1 { font-size: 26px; font-weight: 600; margin-bottom: 6px; }
+  .context { color: var(--m3-on-surface-variant); font-size: 14px; max-width: 1000px; margin-bottom: 8px; line-height: 1.5; }
+  .context b { color: var(--m3-on-surface); }
+  .factbox { max-width: 1000px; background: #FEF7FF; border: 1px solid #E0D7EC; border-radius: 14px; padding: 12px 16px; font-size: 13px; line-height: 1.5; color: var(--m3-on-surface-variant); margin-bottom: 26px; }
+  .factbox b { color: var(--m3-on-surface); }
+  .options { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .option { flex: 1 1 340px; max-width: 900px; }
+  .option-title { font-size: 18px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+  .badge { background: var(--m3-primary); color: #fff; border-radius: 999px; min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .option-sub { color: var(--m3-on-surface-variant); font-size: 13px; margin-bottom: 14px; line-height: 1.45; max-width: 850px; }
+  .frames { display: flex; gap: 14px; flex-wrap: wrap; }
+  .phone {
+    width: 258px; background: var(--m3-surface); border-radius: 22px;
+    border: 1px solid #D9D2E3; box-shadow: 0 6px 18px rgba(60,40,120,.14);
+    overflow: hidden; flex-shrink: 0; position: relative;
+  }
+  .statusbar { height: 22px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 10px; color: var(--m3-on-surface-variant); }
+  .phonebody { padding: 4px 16px 14px; }
+  .title { font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .subtitle { font-size: 11.5px; color: var(--m3-on-surface-variant); margin-top: 2px; }
+  .authorrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .authorrow .name { flex: 1; font-size: 14px; }
+  .narrrow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .narrrow .name { flex: 1; font-size: 12.5px; color: var(--m3-on-surface-variant); }
+  .genre { font-size: 12.5px; color: var(--m3-on-surface-variant); margin-top: 6px; }
+  .cover { width: 64px; height: 64px; border-radius: 10px; background: linear-gradient(135deg, #D37B31, #8F231C); flex-shrink: 0; }
+  .head { display: flex; gap: 12px; margin-top: 8px; }
+  .head .texts { flex: 1; min-width: 0; }
+  .chiprow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; }
+  .chip.src-l { background: var(--libro-bg); color: var(--libro); border: 1px solid var(--libro-border); }
+  .chip.rank { background: #FFF3D6; color: var(--amber-text); border: 1px solid var(--amber-border); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  /* счётчик глав (некупленная) */
+  .trackcount { margin-top: 12px; padding: 9px 12px; border-radius: 12px; background: var(--m3-surface-variant); font-size: 12.5px; color: var(--m3-on-surface-variant); display: flex; align-items: center; gap: 8px; }
+  /* строки-швы */
+  .seamrow { margin-top: 10px; border-radius: 14px; border: 1px solid #E4DDEA; padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+  .seamrow .ic { width: 32px; height: 32px; border-radius: 50%; background: var(--m3-primary-container); color: var(--m3-on-primary-container); display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+  .seamrow .t { flex: 1; font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.35; }
+  .seamrow .t b { display: block; font-size: 12.5px; color: var(--m3-on-surface); }
+  .seamrow.buy { background: var(--libro-bg); border-color: var(--libro-border); }
+  .seamrow.buy .ic { background: var(--libro); color: #fff; }
+  .seamrow .pricebtn { background: var(--libro); color: #fff; border-radius: 999px; font-size: 11.5px; font-weight: 700; padding: 7px 12px; white-space: nowrap; }
+  .badge-s { font-size: 10px; font-weight: 700; letter-spacing: .4px; color: var(--m3-primary); border: 1px solid var(--m3-primary); border-radius: 999px; padding: 2px 7px; text-transform: uppercase; }
+  /* большая кнопка загрузки */
+  .bigbtn { margin-top: 12px; background: var(--m3-primary); color: var(--m3-on-primary); border-radius: 14px; padding: 12px 14px; font-size: 13px; font-weight: 600; text-align: center; }
+  .bigbtn .sub { display: block; font-size: 11px; font-weight: 400; opacity: .85; margin-top: 2px; }
+  .bigbtn.secondary { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+  /* список глав */
+  .chapters { margin-top: 12px; border-top: 1px solid #E4DDEA; }
+  .ch { display: flex; align-items: center; gap: 9px; padding: 8px 2px; border-bottom: 1px solid #F0EAF5; font-size: 12.5px; }
+  .ch .pl { width: 22px; height: 22px; border-radius: 50%; background: var(--m3-primary-container); color: var(--m3-on-primary-container); display: flex; align-items: center; justify-content: center; font-size: 10px; flex-shrink: 0; }
+  .ch .n { flex: 1; }
+  .ch .d { color: var(--m3-on-surface-variant); font-size: 11.5px; }
+  .ch.dim { opacity: .45; }
+  .ch.dim .pl { background: var(--m3-surface-variant); color: var(--m3-on-surface-variant); }
+  .chmore { padding: 7px 2px; font-size: 11.5px; color: var(--m3-on-surface-variant); }
+  /* обновление треков */
+  .stale { margin-top: 10px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: 12px; padding: 8px 11px; font-size: 11.5px; line-height: 1.4; }
+  /* отзывы */
+  .revlabel { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--m3-primary); margin-top: 14px; text-transform: uppercase; }
+  .review { margin-top: 8px; border-left: 3px solid var(--libro-border); padding: 2px 0 2px 10px; font-size: 11.5px; color: var(--m3-on-surface-variant); line-height: 1.45; }
+  .review .who { display: block; margin-top: 3px; font-size: 11px; color: var(--m3-on-surface); font-weight: 600; }
+  /* кнопка копирования */
+  .copyrow { margin-top: 10px; display: flex; align-items: center; gap: 8px; border: 1px dashed var(--libro-border); border-radius: 12px; padding: 8px 11px; font-size: 12px; color: var(--libro); }
+  .copyrow .ic { font-size: 13px; }
+  .copyrow .n { flex: 1; }
+  .desclabel { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--m3-primary); margin-top: 14px; text-transform: uppercase; }
+  .desc { font-size: 12px; color: var(--m3-on-surface-variant); line-height: 1.5; margin-top: 6px; }
+  /* плюсы/минусы */
+  .pros { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 850px; }
+  .pros .p { font-size: 12.5px; display: flex; gap: 8px; line-height: 1.4; }
+  .pros .plus::before { content: '+'; font-weight: 700; color: var(--m3-green); }
+  .pros .minus::before { content: '−'; font-weight: 700; color: var(--m3-error); }
+  .pros .p span b { font-weight: 600; }
+  .footer-note { max-width: 1000px; margin-top: 34px; background: var(--m3-surface); border: 1px solid #E0D7EC; border-radius: 16px; padding: 16px 20px; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant); }
+  .footer-note b { color: var(--m3-on-surface); }
+</style>
+</head>
+<body>
+
+<h1>Страница книги libro.fm — три состояния, три варианта</h1>
+<div class="context">
+  У libro.fm <b>нет стриминга глав</b>: аудио приходит ZIP-частями после входа, а бесплатный сэмпл
+  магазина играет прямо со страницы. Поэтому у книги три состояния — <b>не куплена</b> (сэмпл + покупка),
+  <b>куплена, не скачана</b> (список треков из манифеста + «скачать»), <b>куплена, скачана</b> (обычные главы + копия на сервер).
+  Ниже — три варианта раскладки этих состояний.
+</div>
+<div class="factbox">
+  <b>Проверенные факты (заложены в макеты):</b><br>
+  • Звёздных оценок у магазина <b>нет</b> (проверено сканом полного payload) — вместо них строка ранга «№16 в фантастике»
+  (<code>best_genre_rank</code>) и отзывы буксторов (<code>recommendations[]</code>, 0–5 штук на книгу).<br>
+  • Сэмпл — <code>sample_url</code> на S3/CloudFront, играет анонимно (Range 206 проверен).<br>
+  • Манифест с треками отдаётся <b>только после входа</b> (анонимно — 401), поэтому у некупленной книги —
+  только счётчик «52 главы · 21 ч 02 мин» (решение 2.6).<br>
+  • Размер: сжатые части ~ указанного <code>size_bytes</code>; в макете — «600 МБ».<br>
+  • «Аудио обновлено» — янтарная строка для случая, когда манифест изменился после скачивания (<code>tracks_updated_at</code>).
+</div>
+
+<div class="options">
+
+  <!-- ============ OPTION A ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">A</span> Строки у шва — как у Яндекса</div>
+    <div class="option-sub">Сэмпл и покупка рендерятся там же, где платёжная строка Яндекса: <b>под областью глав</b>.
+      Некупленная — счётчик глав + две строки-шва; купленная — список глав и одна строка-шва
+      («скачать» либо «сервер»). Рецензии — свёрнутый блок под карточкой источника.</div>
+    <div class="frames">
+      <!-- A1: не куплена -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="subtitle">Книга первая цикла «Хроники Дюны»</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+              <div class="narrrow"><span class="name">Читают: Скотт Брик, Юэн Мортон, Симон Вэнс…</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm</span>
+            <span class="chip rank">№16 в фантастике</span>
+          </div>
+          <div class="genre">Фантастика · Macmillan Audio · 2007</div>
+          <div class="trackcount">📖&nbsp; 52 главы · 21 ч 02 мин</div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Роман, положивший начало великой саге… Победитель первой премии «Небьюла».</div>
+          <div class="seamrow">
+            <div class="ic">▶</div>
+            <div class="t"><b>Образец <span class="badge-s">сэмпл</span></b>5 мин 12 с · играет анонимно</div>
+          </div>
+          <div class="seamrow buy">
+            <div class="ic">🛒</div>
+            <div class="t"><b>43,60 $</b>или 1 кредит · откроется в libro.fm</div>
+            <div class="pricebtn">Купить</div>
+          </div>
+          <div class="revlabel">Отзывы буксторов (5) ▸</div>
+        </div>
+      </div>
+
+      <!-- A2: куплена, не скачана -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+              <div class="narrrow"><span class="name">Читают: Скотт Брик, Юэн Мортон…</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm · куплено</span>
+          </div>
+          <div class="bigbtn">⬇&nbsp; Скачать для прослушивания<span class="sub">52 главы · ~600 МБ · по частям, с докачкой</span></div>
+          <div class="chapters">
+            <div class="ch dim"><div class="pl">▶</div><div class="n">Глава 1</div><div class="d">8:31</div></div>
+            <div class="ch dim"><div class="pl">▶</div><div class="n">Глава 2</div><div class="d">12:04</div></div>
+            <div class="ch dim"><div class="pl">▶</div><div class="n">Глава 3</div><div class="d">9:47</div></div>
+            <div class="chmore">… и ещё 49 глав после скачивания</div>
+          </div>
+          <div class="stale" style="display:none"></div>
+        </div>
+      </div>
+
+      <!-- A3: куплена, скачана (обновлено) -->
+      <div class="phone">
+        <div class="statusbar"><span>12:32</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm · скачано</span>
+          </div>
+          <div class="stale">⟳ Аудио обновлено издателем — рекомендуется повторная загрузка. Скачанные главы продолжают играть.</div>
+          <div class="chapters">
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 1</div><div class="d">8:31</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 2</div><div class="d">12:04</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 3</div><div class="d">9:47</div></div>
+          </div>
+          <div class="copyrow"><span class="ic">⇪</span><span class="n">Скопировать на сервер Audiobookshelf</span>52 файла</div>
+          <div class="revlabel">Отзывы буксторов (5) ▸</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Ноль новых паттернов</b>: шов Яндекса уже существует, состояние читается сверху вниз (шапка → главы → шов).</span></div>
+      <div class="p plus"><span>Одна и та же зона обслуживает все три состояния — меняются только строки.</span></div>
+      <div class="p minus"><span>Некупленная: покупка внизу экрана — дорабатывать скролл.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION B ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">B</span> Карточка сэмпла под шапкой</div>
+    <div class="option-sub">Сэмпл — <b>крупная карточка сразу под шапкой</b> (это единственное, что играет
+      без покупки), покупка — заполненная кнопка в самом низу. Рецензии развёрнуты над описанием.
+      Купленная книга выглядит как в A, но без шва: кнопки загрузки/сервера вместо карточки сэмпла.</div>
+    <div class="frames">
+      <!-- B1: не куплена -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="subtitle">Книга первая цикла «Хроники Дюны»</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+              <div class="narrrow"><span class="name">Читают: Скотт Брик, Юэн Мортон…</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm</span>
+            <span class="chip rank">№16 в фантастике</span>
+          </div>
+          <div class="bigbtn" style="background: var(--libro);">▶&nbsp; Послушать образец · 5:12<span class="sub">бесплатно, без аккаунта</span></div>
+          <div class="trackcount">📖&nbsp; Полная версия: 52 главы · 21 ч 02 мин</div>
+          <div class="revlabel">Отзывы буксторов</div>
+          <div class="review">«Невероятная постановка полным составом! Погрузилась в мир с головой…»<span class="who">Джованна · Good Company</span></div>
+          <div class="review">«Наслаждалась аудиокнигой с полным составом чтецов!»<span class="who">Энн · Viewpoint Books</span></div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Роман, положивший начало великой саге…</div>
+          <div class="bigbtn" style="margin-top:14px;">🛒&nbsp; Купить за 43,60 $ на libro.fm<span class="sub">или использовать кредит · откроется приложение/сайт</span></div>
+        </div>
+      </div>
+
+      <!-- B2: куплена, скачана -->
+      <div class="phone">
+        <div class="statusbar"><span>12:32</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm · скачано</span>
+          </div>
+          <div class="stale">⟳ Аудио обновлено издателем — рекомендуется повторная загрузка. Скачанные главы продолжают играть.</div>
+          <div class="chapters">
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 1</div><div class="d">8:31</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 2</div><div class="d">12:04</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 3</div><div class="d">9:47</div></div>
+          </div>
+          <div class="copyrow"><span class="ic">⇪</span><span class="n">Скопировать на сервер Audiobookshelf</span>52 файла</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Сэмпл — главный герой</b> некупленного экрана: бесплатный слух — это витрина магазина.</span></div>
+      <div class="p plus"><span>Рецензии развёрнуты — социальное доказательство рядом с описанием.</span></div>
+      <div class="p minus"><span>Две «большие кнопки» на экране (сэмпл + покупка) спорят за иерархию.</span></div>
+      <div class="p minus"><span>Карточка сэмпла съедает высоту у купленных книг — её место приходится заменять.</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION C ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">C</span> Компактный баннер «сэмпл + цена»</div>
+    <div class="option-sub">Всё платное — в <b>одну строку-баннер</b> под счётчиком глав: play-чип сэмпла,
+      цена и кнопка «Купить». Рецензии — одна цитата-строка. Самый плотный вариант.</div>
+    <div class="frames">
+      <!-- C1: не куплена -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="subtitle">Книга первая цикла «Хроники Дюны»</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+              <div class="narrrow"><span class="name">Читают: Скотт Брик, Юэн Мортон…</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm</span>
+            <span class="chip rank">№16 в фантастике</span>
+          </div>
+          <div class="trackcount">📖&nbsp; 52 главы · 21 ч 02 мин</div>
+          <div class="seamrow" style="margin-top:8px;">
+            <div class="ic">▶</div>
+            <div class="t"><b>Образец · 5:12</b>«Невероятная постановка!» — Джованна, Good Company</div>
+            <div class="pricebtn">43,60 $</div>
+          </div>
+          <div class="desclabel">Описание</div>
+          <div class="desc">Роман, положивший начало великой саге… Победитель первой премии «Небьюла».</div>
+        </div>
+      </div>
+
+      <!-- C2: куплена, скачана -->
+      <div class="phone">
+        <div class="statusbar"><span>12:32</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="head">
+            <div class="cover"></div>
+            <div class="texts">
+              <div class="title">Дюна</div>
+              <div class="authorrow"><span class="name">Фрэнк Герберт</span></div>
+            </div>
+          </div>
+          <div class="chiprow">
+            <span class="chip src-l"><span class="dot"></span>libro.fm · скачано</span>
+          </div>
+          <div class="stale">⟳ Аудио обновлено издателем — рекомендуется повторная загрузка.</div>
+          <div class="chapters">
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 1</div><div class="d">8:31</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 2</div><div class="d">12:04</div></div>
+            <div class="ch"><div class="pl">▶</div><div class="n">Глава 3</div><div class="d">9:47</div></div>
+          </div>
+          <div class="copyrow"><span class="ic">⇪</span><span class="n">Скопировать на сервер</span>52 файла</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Самый компактный</b>: одно состояние — одна строка, страница не разъезжается.</span></div>
+      <div class="p plus"><span>Цитата букстора в баннере даёт социальное доказательство без отдельного блока.</span></div>
+      <div class="p minus"><span>Три действия в одной строке на узком экране — тесно; длинная цитата не влезает.</span></div>
+      <div class="p minus"><span>Сэмпл теряет заметность (чип вместо строки) — а это единственный бесплатный слух.</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer-note">
+  <b>Рекомендация дизайна — вариант A</b> («строки у шва»): он переиспользует платёжный шов Яндекса
+  (уже существующий паттерн с тест-тегами и e2e), обслуживает все три состояния одной зоной и не создаёт
+  конкуренции иерархий на купленных книгах. Вариант B имеет смысл, если сэмпл станет центральным
+  элементом витрины магазина; C — если важнее плотность. Независимо от варианта: некупленная книга
+  показывает только счётчик глав (манифест — 401 без входа), «Аудио обновлено» — янтарная строка,
+  рецензии и ранг едут в карточке источника. Детали — LIBROFM_PROVIDER_DESIGN.md, разделы 3 и 6.
+</div>
+
+</body>
+</html>

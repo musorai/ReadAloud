@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки: аккаунт libro.fm — варианты</title>
+<style>
+  :root {
+    --m3-primary: #6750A4;
+    --m3-on-primary: #FFFFFF;
+    --m3-primary-container: #EADDFF;
+    --m3-on-primary-container: #21005D;
+    --m3-surface: #FEF7FF;
+    --m3-surface-variant: #E7E0EC;
+    --m3-on-surface: #1D1B20;
+    --m3-on-surface-variant: #49454F;
+    --m3-outline: #79747E;
+    --m3-secondary-container: #E8DEF8;
+    --m3-on-secondary-container: #1D192B;
+    --m3-error: #B3261E;
+    --m3-error-container: #F9DEDC;
+    --m3-on-error-container: #410E0B;
+    --m3-green: #386A20;
+    --amber-bg: #FFF6E0;
+    --amber-border: #E8C96A;
+    --amber-text: #7A5C00;
+    --libro: #3E6B4F;
+    --libro-bg: #E7F0E6;
+    --libro-border: #A7C7A4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', Roboto, 'Helvetica Neue', system-ui, sans-serif;
+    background: #ECE6F0; color: var(--m3-on-surface);
+    padding: 28px 20px 60px;
+  }
+  h1 { font-size: 26px; font-weight: 600; margin-bottom: 6px; }
+  .context { color: var(--m3-on-surface-variant); font-size: 14px; max-width: 1000px; margin-bottom: 8px; line-height: 1.5; }
+  .context b { color: var(--m3-on-surface); }
+  .factbox { max-width: 1000px; background: #FEF7FF; border: 1px solid #E0D7EC; border-radius: 14px; padding: 12px 16px; font-size: 13px; line-height: 1.5; color: var(--m3-on-surface-variant); margin-bottom: 26px; }
+  .factbox b { color: var(--m3-on-surface); }
+  .options { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .option { flex: 1 1 340px; max-width: 900px; }
+  .option-title { font-size: 18px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 10px; }
+  .badge { background: var(--m3-primary); color: #fff; border-radius: 999px; min-width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .option-sub { color: var(--m3-on-surface-variant); font-size: 13px; margin-bottom: 14px; line-height: 1.45; max-width: 850px; }
+  .frames { display: flex; gap: 14px; flex-wrap: wrap; }
+  .phone {
+    width: 258px; background: var(--m3-surface); border-radius: 22px;
+    border: 1px solid #D9D2E3; box-shadow: 0 6px 18px rgba(60,40,120,.14);
+    overflow: hidden; flex-shrink: 0; position: relative;
+  }
+  .statusbar { height: 22px; display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 10px; color: var(--m3-on-surface-variant); }
+  .phonebody { padding: 4px 16px 14px; }
+  .sectionlabel { font-size: 11px; font-weight: 700; letter-spacing: .5px; color: var(--m3-primary); text-transform: uppercase; margin-top: 10px; }
+  /* строки источников */
+  .srcrow { display: flex; align-items: center; gap: 10px; padding: 11px 2px; border-bottom: 1px solid #F0EAF5; }
+  .srcrow .n { flex: 1; font-size: 13.5px; }
+  .srcrow .note { font-size: 11px; color: var(--m3-on-surface-variant); }
+  .switch { width: 34px; height: 20px; border-radius: 999px; background: var(--m3-outline); position: relative; flex-shrink: 0; }
+  .switch.on { background: var(--m3-primary); }
+  .switch::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; }
+  .switch.on::after { left: 16px; }
+  /* чипы-состояния (option C паттерн) */
+  .statechip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+  .statechip.ok { background: var(--libro-bg); color: var(--libro); border: 1px solid var(--libro-border); }
+  .statechip::after { content: '▸'; font-size: 10px; }
+  /* аккордеон аккаунта */
+  .acc { margin: 4px 0 10px; border: 1px solid #E4DDEA; border-radius: 14px; background: #FBF5FF; overflow: hidden; }
+  .acc-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 12.5px; font-weight: 600; }
+  .acc-head .logo { width: 24px; height: 24px; border-radius: 7px; background: var(--libro); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+  .acc-head .st { flex: 1; font-weight: 400; color: var(--m3-on-surface-variant); font-size: 11.5px; }
+  .acc-body { padding: 2px 12px 12px; border-top: 1px solid #EFE8F3; }
+  .field { margin-top: 8px; }
+  .field label { display: block; font-size: 10.5px; color: var(--m3-on-surface-variant); margin-bottom: 3px; }
+  .field .input { border: 1px solid var(--m3-outline); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; color: var(--m3-on-surface); background: var(--m3-surface); }
+  .field .input.err { border-color: var(--m3-error); background: var(--m3-error-container); }
+  .signin { margin-top: 10px; background: var(--m3-primary); color: var(--m3-on-primary); border-radius: 999px; padding: 9px 0; text-align: center; font-size: 12.5px; font-weight: 600; }
+  .signin.busy { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+  .hint { margin-top: 8px; font-size: 10.5px; color: var(--m3-on-surface-variant); line-height: 1.45; }
+  .errline { margin-top: 8px; background: var(--m3-error-container); color: var(--m3-on-error-container); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; }
+  .amberline { margin-top: 8px; background: var(--amber-bg); border: 1px solid var(--amber-border); color: var(--amber-text); border-radius: 10px; padding: 7px 10px; font-size: 11.5px; }
+  .signout { margin-top: 8px; font-size: 12px; color: var(--m3-error); font-weight: 600; }
+  /* диалог (вариант B) */
+  .dialogwrap { position: relative; }
+  .dialogwrap .dim { position: absolute; inset: 0; background: rgba(29,27,32,.45); border-radius: 22px; }
+  .dialog { position: absolute; left: 14px; right: 14px; top: 46px; background: var(--m3-surface); border-radius: 18px; padding: 14px; box-shadow: 0 10px 26px rgba(0,0,0,.28); }
+  .dialog .dtitle { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+  .dialog .row2 { display: flex; gap: 10px; margin-top: 10px; }
+  .dialog .btn { flex: 1; border-radius: 999px; padding: 8px 0; text-align: center; font-size: 12px; font-weight: 600; }
+  .dialog .btn.ghost { color: var(--m3-primary); border: 1px solid var(--m3-primary); }
+  .dialog .btn.fill { background: var(--m3-primary); color: var(--m3-on-primary); }
+  /* статус покупки (вариант C) */
+  .entrow { display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid #F0EAF5; font-size: 12px; }
+  .entrow .k { color: var(--m3-on-surface-variant); }
+  /* плюсы/минусы */
+  .pros { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 850px; }
+  .pros .p { font-size: 12.5px; display: flex; gap: 8px; line-height: 1.4; }
+  .pros .plus::before { content: '+'; font-weight: 700; color: var(--m3-green); }
+  .pros .minus::before { content: '−'; font-weight: 700; color: var(--m3-error); }
+  .pros .p span b { font-weight: 600; }
+  .footer-note { max-width: 1000px; margin-top: 34px; background: var(--m3-surface); border: 1px solid #E0D7EC; border-radius: 16px; padding: 16px 20px; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant); }
+  .footer-note b { color: var(--m3-on-surface); }
+</style>
+</head>
+<body>
+
+<h1>Настройки: аккаунт libro.fm — варианты аккордеона</h1>
+<div class="context">
+  libro.fm — новый opt-in источник. По паттерну «option C» (коммит bf53f2a) аккаунт живёт
+  <b>в аккордеоне рядом со своим переключателем</b>: раскрыт, пока нужен вход; свернут в чип-состояние, когда вход выполнен.
+  Вопрос этого макета — <b>как выглядит сам вход</b>: у Яндекса был WebView-OAuth, у libro.fm вход — форма email+пароль
+  внутри приложения (как у Audiobookshelf), потому что это простой POST парольного grant.
+</div>
+<div class="factbox">
+  <b>Проверенные факты (заложены в макеты):</b><br>
+  • Вход: <code>POST /oauth/token</code> — JSON <code>{grant_type:"password", username, password}</code> → <code>access_token</code>.
+  Пароль отправляется <b>один раз</b> по TLS и не хранится; хранится только токен (SecureSecretStore / AndroidKeyStore, отдельный слот).<br>
+  • Ошибка входа проверена живым запросом: HTTP <b>400</b> с телом <code>{"status_code":401}</code> →
+  в UI это <b>«Неверный email или пароль»</b>, а НЕ «сессия истекла» (ревью поймало эту путаницу).<br>
+  • Состояния: не входил → подключение → неверные данные → вход выполнен → сессия истекла (401 на запросе API).<br>
+  • Часть аудио-функций требует живой сессии (манифест/библиотека — 401 анонимно), но уже скачанные книги
+  продолжают играть после выхода (решение 2.5 — «офлайн-владение»).
+</div>
+
+<div class="options">
+
+  <!-- ============ OPTION A ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">A</span> Точное зеркало Яндекса — форма в аккордеоне</div>
+    <div class="option-sub">Аккордеон под переключателем источника: раскрыт с формой email+пароль, пока входа нет
+      (или он истёк/ошибочен); после входа сворачивается в чип «Вход выполнен ▸». Ровно тот же скелет, что у
+      Яндекс-блока и ABS-блока (YandexSourceBlock / AbsSourceBlock → новый LibroFmSourceBlock).</div>
+    <div class="frames">
+      <!-- A1: раскрыт, форма -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">Книга в ухе<div class="note">Opt-in; по умолчанию выключен</div></div><div class="switch"></div></div>
+          <div class="srcrow"><div class="n">Яндекс Книги<div class="note">Opt-in; по умолчанию выключен</div></div><div class="switch on"></div></div>
+          <div class="srcrow"><div class="n">Вход выполнен <span class="statechip ok" style="margin-left:6px;">Яндекс</span></div></div>
+          <div class="srcrow"><div class="n">libro.fm<div class="note">Opt-in; по умолчанию выключен</div></div><div class="switch on"></div></div>
+          <div class="acc">
+            <div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">Не входил</div></div>
+            <div class="acc-body">
+              <div class="field"><label>Email</label><div class="input">reader@example.com</div></div>
+              <div class="field"><label>Пароль</label><div class="input">••••••••••</div></div>
+              <div class="signin">Войти</div>
+              <div class="hint">Пароль отправляется один раз в libro.fm и не сохраняется — на устройстве хранится только токен входа. Найденные книги появятся в поиске сразу; купленные — после входа.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- A2: вход выполнен, чип -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">Книга в ухе</div><div class="switch"></div></div>
+          <div class="srcrow"><div class="n">Яндекс Книги</div><div class="switch on"></div></div>
+          <div class="srcrow"><div class="n">Вход выполнен <span class="statechip ok" style="margin-left:6px;">Яндекс</span></div></div>
+          <div class="srcrow"><div class="n">libro.fm</div><div class="switch on"></div></div>
+          <div class="srcrow"><div class="n">Вход выполнен <span class="statechip ok" style="margin-left:6px;">libro.fm</span></div><div class="note" style="text-align:right;">нажмите,<br>чтобы раскрыть</div></div>
+          <div class="acc" style="display:none;"></div>
+          <div class="hint" style="margin-top:2px;">Чип виден, даже если поиск источника выключен — аккаунтом можно управлять всегда (паттерн bf53f2a).</div>
+        </div>
+      </div>
+
+      <!-- A3: истекла / неверные данные -->
+      <div class="phone">
+        <div class="statusbar"><span>12:32</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">libro.fm</div><div class="switch on"></div></div>
+          <div class="acc">
+            <div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">Сессия истекла</div></div>
+            <div class="acc-body">
+              <div class="amberline">Сессия истекла — войдите снова, чтобы скачивать и синхронизировать покупки. Уже скачанные книги продолжают играть.</div>
+              <div class="field"><label>Email</label><div class="input">reader@example.com</div></div>
+              <div class="field"><label>Пароль</label><div class="input">••••••••••</div></div>
+              <div class="signin">Войти снова</div>
+              <div class="signout">Выйти</div>
+            </div>
+          </div>
+          <div class="acc">
+            <div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">Неверные данные</div></div>
+            <div class="acc-body">
+              <div class="errline">Неверный email или пароль. Проверьте данные и попробуйте ещё раз.</div>
+              <div class="field"><label>Email</label><div class="input err">reader@exmaple.com</div></div>
+              <div class="field"><label>Пароль</label><div class="input err">•••••</div></div>
+              <div class="signin">Войти</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span><b>Ноль нового обучения</b>: третий блок на странице с тем же скелетом (Яндекс и ABS уже так работают) — общий код и общие e2e-паттерны.</span></div>
+      <div class="p plus"><span>Все состояния (вход/чип/истёк/ошибка) уже оттестированы на Яндекс-блоке — тест-теги повторяются.</span></div>
+      <div class="p minus"><span>Форма в списке настроек делает секцию источников длиннее (как у ABS — там уже смирились).</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION B ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">B</span> Компактный чип + диалог входа</div>
+    <div class="option-sub">Аккордеон держит только статус и кнопку «Войти»; сама форма открывается
+      <b>модальным диалогом</b>. Список настроек остаётся коротким, вход — отдельным жестом.</div>
+    <div class="frames">
+      <!-- B1: компактный аккордеон -->
+      <div class="phone">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">libro.fm</div><div class="switch on"></div></div>
+          <div class="acc">
+            <div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">Не входил</div></div>
+            <div class="acc-body" style="padding-bottom:10px;">
+              <div class="signin">Войти в libro.fm</div>
+              <div class="hint">Нужен аккаунт libro.fm с покупками. Пароль не сохраняется.</div>
+            </div>
+          </div>
+          <div class="srcrow"><div class="n">Яндекс Книги</div><div class="switch on"></div></div>
+          <div class="srcrow"><div class="n">Вход выполнен <span class="statechip ok" style="margin-left:6px;">Яндекс</span></div></div>
+        </div>
+      </div>
+
+      <!-- B2: диалог -->
+      <div class="phone dialogwrap">
+        <div class="statusbar"><span>12:30</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">libro.fm</div><div class="switch on"></div></div>
+          <div class="acc"><div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">Вход…</div></div></div>
+        </div>
+        <div class="dim"></div>
+        <div class="dialog">
+          <div class="dtitle">Вход в libro.fm</div>
+          <div class="field"><label>Email</label><div class="input">reader@example.com</div></div>
+          <div class="field"><label>Пароль</label><div class="input">••••••••••</div></div>
+          <div class="row2"><div class="btn ghost">Отмена</div><div class="btn fill">Войти</div></div>
+          <div class="hint">Пароль отправляется один раз и не сохраняется — хранится только токен.</div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span>Список источников остаётся коротким даже в состоянии «нет входа».</span></div>
+      <div class="p plus"><span>Диалог — привычное место для ввода пароля (знакомо по другим приложениям).</span></div>
+      <div class="p minus"><span><b>Выпадает из паттерна страницы</b>: ABS-блок уже инлайн, Яндекс-блок уже инлайн — третий блок «про диалог» ломает единообразие и добавляет второй слой.</span></div>
+      <div class="p minus"><span>Ошибка входа требует перехода диалог↔аккордеон — лишний шаг на частой ошибке (опечатка в пароле).</span></div>
+    </div>
+  </div>
+
+  <!-- ============ OPTION C ============ -->
+  <div class="option">
+    <div class="option-title"><span class="badge">C</span> Аккордеон + состояние библиотеки</div>
+    <div class="option-sub">Как A, но вошедший аккордеон разворачивается в <b>мини-дэшборд</b>: сколько книг куплено,
+      когда библиотека синхронизировалась в последний раз, и кнопки «Обновить библиотеку» / «Выйти».</div>
+    <div class="frames">
+      <!-- C: вошедший дэшборд -->
+      <div class="phone">
+        <div class="statusbar"><span>12:31</span><span>▮▮▮</span></div>
+        <div class="phonebody">
+          <div class="sectionlabel">Источники</div>
+          <div class="srcrow"><div class="n">libro.fm</div><div class="switch on"></div></div>
+          <div class="acc">
+            <div class="acc-head"><div class="logo">lf</div>Аккаунт libro.fm<div class="st">reader@example.com</div></div>
+            <div class="acc-body" style="padding-top:8px;">
+              <div class="entrow"><span class="k">Куплено книг</span><span>47</span></div>
+              <div class="entrow"><span class="k">Скачано на устройство</span><span>3 · 1,8 ГБ</span></div>
+              <div class="entrow"><span class="k">Библиотека обновлена</span><span>сегодня, 09:14</span></div>
+              <div class="signin busy" style="background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);">Обновить библиотеку</div>
+              <div class="hint">Скачанные книги продолжают играть, даже если выйти из аккаунта.</div>
+              <div class="signout">Выйти</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="pros">
+      <div class="p plus"><span>Видно <b>зачем</b> вход: число покупок и свежесть библиотеки объясняют ценность источника.</span></div>
+      <div class="p plus"><span>«Обновить библиотеку» — явный ручной контроль вместо фоновых опросов (минимальный объём запросов).</span></div>
+      <div class="p minus"><span>Дэшборд требует запроса библиотеки при каждом открытии настроек — лишний трафик и точка отказа (дизайн: минимум запросов).</span></div>
+      <div class="p minus"><span>Число купленных книг дублирует то, что и так видно в разделе загрузок/библиотеки.</span></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="footer-note">
+  <b>Рекомендация дизайна — вариант A</b> (зеркало Яндекса, как и записано в разделе 3 дизайна): третий блок
+  на странице с тем же скелетом — минимальный новый UI-код, общий test-tag/e2e-паттерн и предсказуемые
+  состояния из ревью (BadCredentials ≠ «сессия истекла» — форма показывает их по-разному). Вариант B ломает
+  единообразие страницы; C можно добавить <b>позже</b> как расширение A, если счётчик покупок окажется
+  востребован (тогда — с явной кнопкой обновления, без автоматических фоновых запросов). Детали —
+  LIBROFM_PROVIDER_DESIGN.md, разделы 3 и 9.
+</div>
+
+</body>
+</html>
