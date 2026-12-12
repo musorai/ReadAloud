@@ -119,6 +119,14 @@ class AbsCopyWorker @AssistedInject constructor(
         val author = inputData.getString(KEY_AUTHOR) ?: ""
         val keepLocal = inputData.getBoolean(KEY_KEEP_LOCAL, false)
 
+        // Defensive layer 4 (LIBROFM provider design 7, plan L1.5/P9): the
+        // UI/resolver/enqueue gates deny LIBRO_FM from the anonymous tier -
+        // a worker run reaching this point means a gate was bypassed. The
+        // owned+downloaded gate + the real LIBRO_FM branch arrive in L3.6.
+        if (source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name) {
+            return@withContext failure(bookKey, CopyStatus.FAILED)
+        }
+
         // F3.1 (H10): restore the stored session in this process before the
         // first ABS request; no-op when the app process already did it.
         absSessionBootstrap.awaitReady()

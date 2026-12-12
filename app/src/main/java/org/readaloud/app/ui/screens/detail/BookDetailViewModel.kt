@@ -211,8 +211,18 @@ class BookDetailViewModel @Inject constructor(
             _uiState.value.details?.chapters?.count { it.locked } ?: 0
         } else 0
 
-    /** Copy-to-server is offered only for entitled Yandex books (decision 6.3). */
-    fun yandexCopyAllowed(): Boolean = source != BookSource.YANDEX_BOOKS || yandexEntitled
+    /**
+     * Copy-to-server is offered only for entitled Yandex books (decision 6.3),
+     * and for owned+downloaded libro.fm books (design 2.3) - the latter gate
+     * arrives with L3.6 (plan L1.5, P9): LIBRO_FM is DEFAULT-DENY from the
+     * anonymous tier, at every layer that consults this (detail button,
+     * remembered SERVER/BOTH resolver, enqueueCopy).
+     */
+    fun yandexCopyAllowed(): Boolean = when (source) {
+        BookSource.YANDEX_BOOKS -> yandexEntitled
+        BookSource.LIBRO_FM -> false
+        else -> true
+    }
 
     fun onYandexSignIn() {
         val url = yandexAuthManager.buildAuthorizeUrl()
