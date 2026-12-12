@@ -6,10 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.printToLog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.rule.GrantPermissionRule
@@ -205,7 +203,6 @@ class SettingsE2ETest {
     @Test
     fun narrationPreferencePersists() {
         goToSettings()
-        composeRule.onRoot().printToLog("SETTINGS_DIAG") // TEMP-L3-DIAG
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.narrationPreference ==

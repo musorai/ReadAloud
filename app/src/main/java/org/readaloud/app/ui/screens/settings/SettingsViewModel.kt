@@ -148,11 +148,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {
-        android.util.Log.d("LIBROFM-DIAG", "narration write: $preference")
-        viewModelScope.launch {
-            settingsRepository.setNarrationPreference(preference)
-            android.util.Log.d("LIBROFM-DIAG", "narration persisted: $preference")
-        }
+        viewModelScope.launch { settingsRepository.setNarrationPreference(preference) }
     }
 
     fun onPlaybackSpeed(speed: Float) {
