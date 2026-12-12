@@ -9,15 +9,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.data.remote.librofm.LibroFmEntitlement
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.service.sendPlayPreview
 import org.readaloud.app.util.catching
 import javax.inject.Inject
 
@@ -99,6 +102,20 @@ class BookDetailViewModel @Inject constructor(
             }
         }
         load()
+        // The sample-preview channel (LIBROFM provider design 3, plan L1.7):
+        // a HELD connection (F2 finding 13 - one-shot controllers kill the
+        // service mid-load); it lives for this ViewModel, released onCleared.
+        if (source == BookSource.LIBRO_FM) {
+            viewModelScope.launch {
+                previewController = catching {
+                    val token = androidx.media3.session.SessionToken(
+                        context,
+                        android.content.ComponentName(context, org.readaloud.app.service.PlaybackService::class.java),
+                    )
+                    androidx.media3.session.MediaController.Builder(context, token).buildAsync().await()
+                }.getOrNull()
+            }
+        }
         // F2.6 (H4): the Resume affordance reflects the LATEST position -
         // a DAO-backed Flow, so returning from the player shows where
         // playback actually got to, not the position of screen entry.
@@ -204,6 +221,41 @@ class BookDetailViewModel @Inject constructor(
             val chapters = _uiState.value.details?.chapters ?: return false
             return chapters.isNotEmpty() && chapters.none { it.locked || it.fullDurationMs != null }
         }
+
+    private var previewController: androidx.media3.session.MediaController? = null
+
+    /**
+     * The sample row (LIBROFM provider design 3, plan L1.7): streams the
+     * store's own anonymous sample through the ephemeral preview path -
+     * gated by the entitlement/DRM gate (a DRM-flagged title gets no inline
+     * audio at all); the service bypasses every real-book bookkeeping
+     * surface.
+     */
+    fun onPlaySample() {
+        val details = _uiState.value.details ?: return
+        val url = details.sampleUrl ?: return
+        val tier = LibroFmEntitlement.Tier(
+            owned = details.owned ?: false,
+            forSale = details.forSale ?: false,
+            requiresDrm = details.requiresDrm ?: false,
+        )
+        if (!LibroFmEntitlement.allowsSample(tier)) return
+        viewModelScope.launch {
+            val c = previewController ?: return@launch
+            c.sendPlayPreview(
+                title = details.book.title,
+                author = details.book.author,
+                url = url,
+                artworkUrl = details.book.coverUrl,
+            )
+        }
+    }
+
+    override fun onCleared() {
+        previewController?.release()
+        previewController = null
+        super.onCleared()
+    }
 
     /** Locked chapter rows: the entitlement boundary the paywall UI renders. */
     val yandexLockedCount: Int

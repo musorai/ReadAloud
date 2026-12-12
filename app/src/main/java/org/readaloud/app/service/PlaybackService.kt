@@ -147,6 +147,9 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_TAG_BOOK_ID = "tag_book_id"
         const val EXTRA_TAG_SOURCE = "tag_source"
         const val EXTRA_TAG_CHAPTER_ID = "tag_chapter_id"
+        /** The libro.fm sample marker (design 3): present on preview items only. */
+        const val EXTRA_PREVIEW = "tag_preview"
+        const val PREVIEW_MEDIA_ID = "librofm-preview"
 
         /**
          * The most recently created instance (review remediation plan F2.9):
@@ -241,6 +244,7 @@ class PlaybackService : MediaSessionService() {
             defaultSessionCommands()
                 .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK))
                 .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_STOP))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_PREVIEW))
                 .build(),
             defaultPlayerCommands(),
         )
@@ -280,6 +284,18 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
 
+                PlaybackCommands.COMMAND_PLAY_PREVIEW -> {
+                    val url = args.getString(PlaybackCommands.ARG_PREVIEW_URL)
+                    if (!url.isNullOrBlank()) {
+                        playPreview(
+                            title = args.getString(PlaybackCommands.ARG_PREVIEW_TITLE).orEmpty(),
+                            author = args.getString(PlaybackCommands.ARG_PREVIEW_AUTHOR).orEmpty(),
+                            url = url,
+                            artworkUrl = args.getString(PlaybackCommands.ARG_PREVIEW_ARTWORK),
+                        )
+                    }
+                }
+
                 PlaybackCommands.COMMAND_STOP -> stopPlayback()
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -304,6 +320,44 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    /**
+     * The libro.fm ephemeral sample (LIBROFM provider design 3, plan L1.7):
+     * ONE media item, tagged [EXTRA_PREVIEW]. Deliberately bypasses the
+     * real-book bookkeeping - the session holder is cleared (a preview is
+     * not a book: the mini-player and Continue Listening must not show it),
+     * the position saver never starts (and `positionSnapshot` would return
+     * null for these extras anyway), and nothing touches `lastPlayed`.
+     * Starting a real book (loadAndPlay) replaces the item wholesale.
+     */
+    private fun playPreview(title: String, author: String, url: String, artworkUrl: String?) {
+        val player = mediaSession?.player ?: return
+        playbackErrorHolder.clear()
+        retriedCurrentItem = false
+        consecutiveErrors = 0
+        recoveryPositionMs = C.TIME_UNSET
+        loadJob?.cancel()
+        positionSaveJob?.cancel()
+        positionSaveJob = null
+        playbackSessionHolder.clear()
+        val item = MediaItem.Builder()
+            .setUri(url)
+            .setMediaId(PREVIEW_MEDIA_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Sample — $title")
+                    .setArtist(author)
+                    .setArtworkUri(artworkUrl?.toUriOrNull())
+                    .setExtras(
+                        bundleOf(EXTRA_PREVIEW to true) as Bundle,
+                    )
+                    .build(),
+            )
+            .build()
+        player.setMediaItem(item)
+        player.prepare()
+        player.playWhenReady = true
     }
 
     private fun loadAndPlay(

@@ -27,6 +27,13 @@ object PlaybackCommands {
 
     const val COMMAND_PLAY_BOOK = "org.readaloud.app.command.PLAY_BOOK"
     const val COMMAND_STOP = "org.readaloud.app.command.STOP"
+    /**
+     * The libro.fm ephemeral sample (LIBROFM provider design 3, plan L1.7):
+     * a single-item queue that bypasses real-book bookkeeping - no progress
+     * rows, no Continue Listening, no session holder. The service accepts it
+     * only from this app's own controllers (the same grant as PLAY_BOOK).
+     */
+    const val COMMAND_PLAY_PREVIEW = "org.readaloud.app.command.PLAY_PREVIEW"
 
     // Argument keys inside the per-call bundle of sendCustomCommand.
     const val ARG_BOOK_ID = "arg_book_id"
@@ -34,6 +41,10 @@ object PlaybackCommands {
     const val ARG_CHAPTER_ID = "arg_chapter_id"
     const val ARG_POSITION_MS = "arg_position_ms"
     const val ARG_PLAY_WHEN_READY = "arg_play_when_ready"
+    const val ARG_PREVIEW_TITLE = "arg_preview_title"
+    const val ARG_PREVIEW_AUTHOR = "arg_preview_author"
+    const val ARG_PREVIEW_URL = "arg_preview_url"
+    const val ARG_PREVIEW_ARTWORK = "arg_preview_artwork"
 
     fun sessionCommand(action: String): SessionCommand = SessionCommand(action, Bundle.EMPTY)
 
@@ -71,6 +82,24 @@ suspend fun MediaController.sendStop() {
     sendCustomCommand(
         PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_STOP),
         Bundle.EMPTY,
+    ).await()
+}
+
+/** Sends `PLAY_PREVIEW` through THIS controller (the caller's own connection). */
+suspend fun MediaController.sendPlayPreview(
+    title: String,
+    author: String,
+    url: String,
+    artworkUrl: String? = null,
+) {
+    sendCustomCommand(
+        PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_PREVIEW),
+        Bundle().apply {
+            putString(PlaybackCommands.ARG_PREVIEW_TITLE, title)
+            putString(PlaybackCommands.ARG_PREVIEW_AUTHOR, author)
+            putString(PlaybackCommands.ARG_PREVIEW_URL, url)
+            putString(PlaybackCommands.ARG_PREVIEW_ARTWORK, artworkUrl)
+        },
     ).await()
 }
 

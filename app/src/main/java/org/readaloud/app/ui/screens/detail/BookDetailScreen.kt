@@ -39,12 +39,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.ui.components.YandexAuthDialog
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.ui.screens.search.sourceLabelRes
@@ -73,6 +75,8 @@ object BookDetailTags {
     const val AVAILABLE_RECORDINGS = "detail.availableRecordings"
     const val YANDEX_PAYWALL = "detail.yandexPaywall"
     const val SOURCE_ATTRIBUTION = "detail.sourceAttribution"
+    const val LIBROFM_SAMPLE = "detail.librofmSample"
+    const val LIBROFM_BUY = "detail.librofmBuy"
     const val YANDEX_AUTH = "detail.yandexAuth"
     const val AVAILABLE_RECORDING_ROW = "detail.availableRecordingRow"
 }
@@ -371,6 +375,24 @@ fun BookDetailScreen(
                         // publishes a rating, listener/review counts for Yandex.
                         SourceAttributionCard(book = book)
 
+                        // libro.fm: the merchandising rank line + bookseller
+                        // reviews (LIBROFM provider design 3) - they ride the
+                        // details payload, so they render at zero extra cost.
+                        if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
+                            state.details?.rankText?.let { rank ->
+                                Text(
+                                    text = rank,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            val reviews = state.details?.reviews.orEmpty()
+                            if (reviews.isNotEmpty()) {
+                                LibroFmReviewsBlock(reviews = reviews)
+                            }
+                        }
+
                         book.description?.let { html ->
                             Text(
                                 text = html.toAnnotatedString(),
@@ -469,11 +491,19 @@ fun BookDetailScreen(
                             }
                         }
 
-                        Text(
-                            text = stringResource(R.string.detail_chapters_count, details.chapters.size),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-                        )
+                        // The chapter-list header: libro.fm books have NO
+                        // chapter rows pre-download (the manifest is 401-gated,
+                        // design 2.6) - the count line renders in the seam
+                        // rows instead, from BookDetails.trackCount.
+                        if (viewModel.source != org.readaloud.app.domain.model.BookSource.LIBRO_FM ||
+                            details.chapters.isNotEmpty()
+                        ) {
+                            Text(
+                                text = stringResource(R.string.detail_chapters_count, details.chapters.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                            )
+                        }
                     }
                 }
 
@@ -504,6 +534,21 @@ fun BookDetailScreen(
                             onSignIn = viewModel::onYandexSignIn,
                             onReSignIn = viewModel::onYandexReSignIn,
                             openExternally = { openExternalUrl(context, it) },
+                        )
+                    }
+                }
+
+                // libro.fm seam rows (mockup option A, LIBROFM provider
+                // design 3): the track-count / sample / buy rows render at
+                // the SAME seam as the Yandex paywall - one zone, three
+                // states. A DRM-flagged title gets no inline audio at all.
+                if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
+                    item(key = "librofm-seam") {
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        LibroFmSeamRows(
+                            details = details,
+                            onPlaySample = viewModel::onPlaySample,
+                            onBuy = { url -> openExternalUrl(context, url) },
                         )
                     }
                 }
@@ -727,6 +772,161 @@ private fun String.toAnnotatedString(): AnnotatedString =
     } catch (e: Exception) {
         AnnotatedString(this)
     }
+
+/**
+ * The libro.fm seam rows (mockup option A, LIBROFM provider design 3):
+ * rendered at the paywall seam, below the chapter area - one zone that
+ * serves all three states:
+ * - **unowned**: track-count line (from [BookDetails.trackCount], never
+ *   `chapters.size` - design 2.6), the sample row (streams the store's own
+ *   anonymous sample), and the buy row (USD price + deep link out - the app
+ *   never transacts),
+ * - **owned, not downloaded**: the download row arrives with L3 (the worker),
+ * - **downloaded**: ordinary chapters above; the copy affordance per its
+ *   own gate.
+ * A DRM-flagged title renders NO sample row (design 3: no inline audio at
+ * all - card + link-out only).
+ */
+@Composable
+private fun LibroFmSeamRows(
+    details: BookDetails,
+    onPlaySample: () -> Unit,
+    onBuy: (String) -> Unit,
+) {
+    val book = details.book
+    // Track-count line (decision 2.6): count from the carrier, not the rows.
+    details.trackCount?.let { count ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.detail_librofm_track_count, count),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    // Sample row: only when the payload carries one AND the title is not
+    // DRM-flagged (the entitlement/DRM gate, design 7 - P8).
+    val sampleAllowed = details.requiresDrm != true && details.sampleUrl != null
+    if (sampleAllowed) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            TextButton(
+                onClick = onPlaySample,
+                modifier = Modifier.testTag(BookDetailTags.LIBROFM_SAMPLE),
+            ) {
+                Text(stringResource(R.string.detail_librofm_sample))
+            }
+            Text(
+                text = stringResource(R.string.detail_librofm_sample_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+    // Buy row: link-out only - the app never transacts (design 10).
+    if (details.forSale == true && details.owned != true) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = details.priceText
+                        ?: stringResource(R.string.detail_librofm_buy),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.detail_librofm_buy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val url = book.url
+            if (url != null) {
+                TextButton(
+                    onClick = { onBuy(url) },
+                    modifier = Modifier.testTag(BookDetailTags.LIBROFM_BUY),
+                ) {
+                    Text(stringResource(R.string.detail_librofm_buy))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The bookseller reviews block (LIBROFM provider design 3, investigation
+ * 1.5): editorial quotes from independent bookstores - reviewer first name,
+ * bookstore org, logo. Absent-state: the block does not render (0..5 per
+ * title). Rendered beside the attribution card, capped at three entries so
+ * the detail page stays balanced.
+ */
+@Composable
+private fun LibroFmReviewsBlock(reviews: List<org.readaloud.app.domain.model.SourceReview>) {
+    Text(
+        text = stringResource(R.string.detail_librofm_reviews),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 14.dp),
+    )
+    reviews.take(3).forEach { review ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = review.reviewer,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    review.org?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = review.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
 
 /**
  * The paywall row (design section 3): two actions, never an error - sign in
