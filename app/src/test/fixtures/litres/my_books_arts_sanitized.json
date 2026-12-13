@@ -1,0 +1,40 @@
+{
+ "books": [
+  {
+   "id": 72498007,
+   "title": "Дом с мезонином",
+   "art_type": 1,
+   "is_free": true,
+   "is_drm": false,
+   "status": 1,
+   "purchased_at": "2026-12-13T15:58:18",
+   "is_subscription_art": false,
+   "is_available_with_subscription": false,
+   "art_subscription_status_for_user": "no_subscription"
+  },
+  {
+   "id": 6595485,
+   "title": "Пять апельсиновых зернышек (спектакль)",
+   "art_type": 1,
+   "is_free": true,
+   "is_drm": false,
+   "status": 1,
+   "purchased_at": "2026-12-13T15:57:35",
+   "is_subscription_art": false,
+   "is_available_with_subscription": true,
+   "art_subscription_status_for_user": "no_subscription"
+  },
+  {
+   "id": 73447793,
+   "title": "Друид. Том 1. Жизнь взаймы",
+   "art_type": 1,
+   "is_free": true,
+   "is_drm": false,
+   "status": 1,
+   "purchased_at": "2026-12-13T15:56:37",
+   "is_subscription_art": false,
+   "is_available_with_subscription": true,
+   "art_subscription_status_for_user": "no_subscription"
+  }
+ ]
+}

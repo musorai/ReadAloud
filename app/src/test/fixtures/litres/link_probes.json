@@ -1,0 +1,8 @@
+{
+ "paid_anon_link": {
+  "status": 401
+ },
+ "paid_session_link_unentitled": {
+  "status": 401
+ }
+}

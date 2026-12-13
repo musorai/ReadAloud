@@ -105,13 +105,59 @@ pending - see "Blocked" below).
 ### Still unknown (requires entitlements on the account)
 
 - The purchased/active-subscription flag conjunction against actual audio
-  success (the LI4 gate's core input).
+  success (the LI4 gate's core input) - PARTIALLY RESOLVED below.
 - The purchased-book download URL variant.
-- Free-book chapter delivery (anonymous or entitled) - the corpus held no
-  free audio books.
 - Subscription-token consumption behaviour (`tokens_left` decrements).
 
-Activating the subscription trial or buying a book is a REAL-WORLD
-purchase on the owner's account - an owner action, never automated. Until
-then LI4/LI5 stay gated per the plan (the anonymous tier LI1-LI3 is
-unblocked; a split release would need the owner's explicit sign-off).
+### ADDENDUM 2026-12-13 (later the same day): the audio delivery contract
+### and free books - fully pinned
+
+The owner added free books to the test account and identified the free
+collection. Fresh captures complete the contract:
+
+- **The chapter streaming endpoint** (what the web player calls, captured
+  live during a real play):
+  `GET api.litres.ru/foundation/api/arts/files/{fileId}/link` -> 
+  `{link: "https://content.litres.ru/download_book?real_url=/mp3/.../{fileId}/{fileId}.bin&expires=...&art_id=...&file_id=...&md5=...&mimetype=audio/mpeg&fname=01.mp3"}`
+  - The link endpoint **requires the `session-id` HEADER** (the `data.sid`
+    from login; the SPA sends it on every API call) - cookies alone answer
+    401. **The session credential is the sid HEADER, not (only) cookies** -
+    design 7's "cookie attachment" is corrected: the entitled player data
+    source attaches the `session-id` header.
+  - The signed URL serves **206 audio/mpeg with `Accept-Ranges: bytes`**
+    (ExoPlayer-ready) and expires in **~19 minutes** - the per-chapter link
+    is fetched per play, and a stale link refreshes by re-fetching the link
+    endpoint (the rotation model, the Yandex signed-URL shape).
+  - Entitlement boundary VERIFIED: an anonymous/unentitled `link` fetch on a
+    paid chapter answers **401 with detail "Anonymous user can access to
+    fragment file_id=..."** - fragments are the anonymous offer.
+  - **FREE books play through the same endpoint with the session** (the
+    owner's free books streamed this way live). Free books are ACQUIRED
+    (added to my-books with `purchased_at` set, price 0) - the app's free
+    tier acquires then plays, or streams after acquisition.
+- **The trial has a second, session-shaped endpoint**:
+  `GET /foundation/api/arts/{bookId}/files/trial-link` -> `{link: signed
+  trial URL}` (the anonymous `get_mp3_trial` also still works - verified
+  206; iteration 1 keeps `get_mp3_trial` for the anonymous tier).
+- **FREE-BOOKS DISCOVERY (the owner's feature request):** the free
+  collection's API is a clean anonymous JSON endpoint:
+  `GET api.litres.ru/foundation/api/collections/collections/besplatnie-knigi/arts/facets?art_types=audiobook&limit=24&o=popular&offset=N`
+  -> 24 items per page, **every item `is_free: true`, `art_type: 1`,
+  trial present** (fixture `collection_free_audiobooks_offset0.json`), the
+  same relative `next_page` cursor pattern (the `/api` alias rule applies).
+  This drives a "Бесплатные аудиокниги" browse lane and the free-filter
+  feature. The SEARCH endpoint has NO free filter (`is_free=true`,
+  `price_max=0`, `collections=` params are ignored - probed); plain search
+  does not surface free books organically (0 in classic-author samples).
+- **Card/detail series drift recorded:** 75090982's search card carried
+  `series: []` while its detail payload carries a full series block -
+  cards and details disagree; the mapper never invents series identity on
+  a card.
+- **The my-books listing endpoint** (evidence-only, deferred):
+  `GET /foundation/api/users/me/arts?limit=24` (the page's own call; a
+  same-origin CORS-fenced fetch 403s from a script - the app reads the
+  entitled tier per book through the session-scoped metadata instead).
+
+Activating the subscription trial or buying a PAID book remains an owner
+action (the free-book captures above already pin the session->link->signed
+-URL->Range flow end to end on a real entitlement).

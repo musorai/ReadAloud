@@ -1,0 +1,21 @@
+{
+ "free_owned_meta_diff": {
+  "differing": [
+   "alisa_url"
+  ],
+  "diffs": {
+   "alisa_url": {
+    "anon": "https://dialogs.yandex.ru/sharing/doc?button_text=%D0%A1%D0%BB%D1%83%D1%88%D0%B0%D1%82%D1%8C&image_url=https%3A%2F%2Fcv0.litres.ru%2Fpub%2Fc%2Fcover%2F72498007.jpg&payload=%7B+%22sharing_user_data%22%3A+%7B+%22user%22%3A+%22None%22%2C+%22art%22%3A+72498007%2C+%22time%22%3A+1797167018%2C+%22signature%22%3A+%2232037df467b58a1d4b6b8b3305445ec3b33054503d2cf355abd7a2e0fb1d8cb1%22+%7D%7D%27&skill_id=689f64c4-3134-42ba-8685-2b7cd8f06f4d&subtitle_text=%D0%90%D0%BD%D1%82%D0%BE%D0%BD+%D0%A7%D0%B5%D1%85%D0%BE%D0%B2&title_text=%D0%94%D0%BE%D0%BC+%D1%81+%D0%BC%D0%B5%D0%B7%D0%BE%D0%BD%D0%B8%D0%BD%D0%BE%D0%BC&signature=n%2FRd5tLMQn7BjQoPPru31vV7dOmRlzJR3aThcA7nZok%3D&required_interfaces=audio_player&utm_campaign=litres",
+    "sess": "https://dialogs.yandex.ru/sharing/doc?button_text=%D0%A1%D0%BB%D1%83%D1%88%D0%B0%D1%82%D1%8C&image_url=https%3A%2F%2Fcv0.litres.ru%2Fpub%2Fc%2Fcover%2F72498007.jpg&payload=%7B+%22sharing_user_data%22%3A+%7B+%22user%22%3A+%22None%22%2C+%22art%22%3A+72498007%2C+%22time%22%3A+1797167017%2C+%22signature%22%3A+%2224ce76437be59a5f0f480ac6c45575f5a732fe3f17ba6d3f6e9e81e257cc1176%22+%7D%7D%27&skill_id=689f64c4-3134-42ba-8685-2b7cd8f06f4d&subtitle_text=%D0%90%D0%BD%D1%82%D0%BE%D0%BD+%D0%A7%D0%B5%D1%85%D0%BE%D0%B2&title_text=%D0%94%D0%BE%D0%BC+%D1%81+%D0%BC%D0%B5%D0%B7%D0%BE%D0%BD%D0%B8%D0%BD%D0%BE%D0%BC&signature=9ABvGTk4YR4LExxV9om0q3a5dc3HpWBC2OyBz1%2FNODo%3D&required_interfaces=audio_player&utm_campaign=litres"
+   }
+  }
+ },
+ "free_owned_audio_session": {
+  "status": 403,
+  "ct": "text/html; charset=utf-8",
+  "cr": null
+ },
+ "free_owned_audio_anon": {
+  "status": 403
+ }
+}
