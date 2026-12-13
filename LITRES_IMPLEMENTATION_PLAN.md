@@ -1,14 +1,18 @@
 # Litres Provider - Implementation Plan
 
-**Status (2026-12-13): LI0 COMPLETE (anonymous fixtures + corpus decisions;
-the entitlement session stage is BLOCKED - the provided LITRES_USER does not
-resolve to a Litres account: `login` answers 401 `Incorrect user data` and
-`login-available` says the identifier is unregistered; the login API shape is
-verified and pinned in `fixtures/litres/README.md`). LI1 COMPLETE - all unit
-suites green. LI2 landed early inside LI1's commit (the anonymous repository
-surface - pulled forward for compilability; its pagination/overlay tests are
-in). LI3-LI7 pending; LI4/LI5 stay gated on a working account (plan
-LI0.4/default no split release).
+**Status (2026-12-13, end of the implementation session): LI0-LI7 COMPLETE
+on `feat/litres` - the anonymous AND entitled tiers implemented, the full
+unit suite green (incl. the privacy-capture and policy matrices). The
+entitled tier rides the LI0.4 live contract (the session-id header + the
+per-chapter signed URLs + free-book acquisition, all browser/session
+-verified on the owner's test account; the earlier "unregistered
+identifier" finding was the anti-bot edge rejecting the scripted client -
+the real browser login works, which is why the app uses WebView sign-in).
+REMAINING before a release: (a) the device-tier E2E suites
+(SettingsE2E/BookDetailE2E/LitresCopy extensions) - no emulator in the
+implementation session; (b) the LI7.5 live smoke on a signed APK; (c) the
+release itself - blocked on the release-signing keys (the same blocker as
+the pending 0.5.0).**
 **Date:** 12 December 2026 (rev 2 same day, after the independent Kimi K3.1
 Pro plan review: 22 findings - 1 blocker, 15 majors, 6 minors - all
 incorporated; the phases are renumbered LI0-LI7 because the review showed
