@@ -158,9 +158,9 @@ class LitresBookRepository @Inject constructor(
             throw LitresUnavailableException("Litres details failed for $bookId: ${e.message}")
         }
         val (chapterFiles, chapterCount, trialFileId) = try {
-            val grouped = api.filesGrouped(artId)
-            val chapters = grouped.data.firstOrNull { it.fileType == "standard_quality_mp3" }?.files.orEmpty()
-            val trial = grouped.data.firstOrNull { it.fileType == "introductory_fragment_mp3" }?.files?.firstOrNull()?.id
+            val groups = api.filesGrouped(artId)
+            val chapters = groups.firstOrNull { it.fileType == "standard_quality_mp3" }?.files.orEmpty()
+            val trial = groups.firstOrNull { it.fileType == "introductory_fragment_mp3" }?.files?.firstOrNull()?.id
             Triple(chapters, chapters.size, trial)
         } catch (e: LitresHttpClient.LitresException) {
             throw LitresUnavailableException("Litres files failed for $bookId: ${e.message}")

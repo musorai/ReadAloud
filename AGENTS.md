@@ -1,0 +1,95 @@
+# AGENTS.md — notes for AI sessions working on ReadAloud
+
+ReadAloud is an Android audiobook app (Kotlin, Jetpack Compose, Hilt, Room,
+Media3/ExoPlayer, Retrofit/OkHttp, Coil). minSdk 29, JDK 17. Multiple
+catalogue sources federate behind one router: LibriVox, Internet Archive,
+akniga.org, Knigavuhe, Yandex Books, libro.fm, Litres, plus the user's own
+Audiobookshelf server. `README.md` is the product overview; this file is the
+working guide.
+
+## Build / test / release
+
+```bash
+./gradlew assembleDebug              # debug APK (applicationId .debug suffix)
+./gradlew testDebugUnitTest          # the full JVM suite - run before every commit
+./gradlew assembleRelease            # signed release (needs the release key, see below)
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+- Signing: the release key + its four properties live in `local.properties`
+  (`release.storeFile/storePassword/keyAlias/keyPassword`, never committed;
+  the keystore is backed up off-machine). The published certificate is pinned
+  — releases must keep cert SHA-256 `20f75ba9…` or existing users cannot
+  update. Never sign a release with the debug keystore (`~/.android` gets
+  regenerated and has ALREADY changed cert once — the old cert is gone).
+- Instrumented (E2E) tests need a device/emulator; two AVDs usually run
+  (`emulator-5554/5556`). `docs/e2e-testing.md` is the test guide, control
+  matrix and release checklist. The mandatory pre-publish step is a runtime
+  smoke of the exact release APK: install → launch → `adb logcat -b crash -d`
+  empty → walk Home/Settings.
+- Emulator recipes: `adb shell cmd uimode night yes` (dark screenshots);
+  UI drives via `uiautomator dump` + `input tap` on parsed bounds.
+- Releases: bump `versionCode`/`versionName` in `app/build.gradle.kts`,
+  commit "Release X.Y.Z (versionCode N)", build+smoke, tag `vX.Y.Z`,
+  `gh release create vX.Y.Z <apk>` with notes.
+
+## Architecture and per-source contracts
+
+MVVM + repository. Each catalogue source is a `BookSource` enum value with a
+`BookRepository` delegate behind `BookRepositoryRouter`, a
+`SourceCapabilityRegistry` entry (declared honestly — an unsupported filter
+is never simulated), a `DiscoveryScope.OPT_IN_SOURCES` membership for
+commercial/scraped sources (off by default), and per-source download/copy
+behaviour. `DESIGN.md`-level provider contracts moved out of the repo (see
+"Internal docs" below) — the authoritative contracts now live in the code's
+KDoc: every class named below carries its provider's rules.
+
+Adding or touching a source means ALL of these (the compiler catches the
+first group, never the second):
+
+- `BookSource` enum (appended last — entry order drives fan-out),
+  `BookRepositoryRouter` (when + constructor), `SourceCapabilityRegistry`,
+  `DiscoveryScope`, the three label `when`s in
+  SearchDialogs/FollowingScreen/SavedSearchesScreen,
+  `UpdateScanner.addedAtPrecision`, `EntitySearchRepositoryImpl` (+ its
+  uncovered `genreSuggestions` fallback), `DetailErrorKind` **and the
+  explicit screen mapping** (the screen has an `else` arm — new kinds are
+  silently misc labelled without it), Settings toggle row + account
+  accordion, strings in BOTH locales, `BookRepositoryRouterTest` (a stub per
+  constructor slot), R8 keeps for new DTOs in `app/proguard-rules.pro`.
+- Entitlement-bearing sources (Litres/libro.fm/Yandex): the tier is
+  recomputed on EVERY detail load and never persisted; a per-source
+  playability predicate gates play/download/copy (see `LitresPlayback`,
+  `LibroFmPlayback`); download entry points re-verify; copy runs a
+  marker-first ordering (UPLOAD_SENT/FAILED_PENDING_SCAN rows poll-only,
+  never overwritten); failures carry failure KINDS, not generic errors.
+- Cache rules: anonymous/pre-entitlement loads write metadata only
+  (`BookCache.cacheMetadataOnly`) and never return the read-back verbatim;
+  rating/review fields are not Room-persisted — overlay the fresh values
+  after every cache read (the Yandex overlay precedent).
+- Search pagination: `SourcePage.fullPage` is the RAW source page's own
+  verdict (never `books.size >= pageSize`); text-edition contamination and
+  over-fetch budgets are per-source contracts (Litres: 4 raw pages/call,
+  offset = the numeric continuation verbatim).
+- Privacy: the anonymous HTTP client is structurally cookie-free; session
+  credentials are scoped to their own host family and stripped on
+  cross-authority redirects; failures from protection edges degrade to the
+  per-source unavailability ladder — never a crash, never bypassed.
+
+## Internal docs are NOT in this repo
+
+Provider designs, investigations and implementation plans live outside the
+repo at `../readaloud-internal-docs/` (this machine). Do not re-commit them;
+do not block work on reading them — the code KDocs + this file carry the
+load-bearing contracts. `docs/` keeps only: `akniga-token-flow.md`
+(akniga playback flow), `e2e-testing.md` (test guide + release checklist),
+`logo.png`, `screenshots/`.
+
+## Secrets and accounts
+
+- `.env` one level above the repo holds test-account credentials
+  (LIBROFM_*, LITRES_*). Read at runtime; never print, never commit, never
+  put in argv. The Litres edge rejects scripted logins — use the real
+  WebView (the harvest flow in `LitresAuthManager`), not HTTP.
+- Release keystore: `~/.readaloud/readaloud-release.keystore`, passwords in
+  `local.properties`. Never print them; never copy the keystore into the repo.

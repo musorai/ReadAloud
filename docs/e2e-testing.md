@@ -188,6 +188,21 @@ History: v0.0.1 shipped without INTERNET in the manifest and crashed on every
 launch (SecurityException from DNS on a background dispatcher). Caught only when
 a user reported it; reproduced by installing the release APK on the emulator.
 
+## Litres provider matrix (feat/litres)
+
+| Screen | Control | Test | Level |
+|---|---|---|---|
+| Settings | Litres opt-in round-trip (the Knigavuhe/Yandex/librofm pattern) | SettingsE2ETest extensions (device-tier; the JVM DiscoveryScopeTest covers the scope contract) | L1 |
+| Settings | Litres account accordion states (WebView sign-in / chip / expired) | SettingsE2ETest extensions (mocked WebView seam) | L1 |
+| Search | Litres cards: Fragment chip + rating badge + DRM flag | SearchE2ETest extensions (fixtures) | L1 |
+| Detail | Anonymous: count line + trial row + buy row; the trial plays as the ephemeral preview (no progress rows, no Continue Listening) | BookDetailE2ETest extensions | L1 |
+| Detail | Entitled: chapter list + streaming; expired: re-login row; downloaded chapters keep playing after sign-out | BookDetailE2ETest extensions (mocked session) | L1 |
+| Detail | Reviews: lazy first page, cursor load-more, bounded per session | BookDetailE2ETest extensions | L1 |
+| Downloads | Entitlement gate + failure kinds (session-expired / not-entitled) | ChapterDownloadWorkerTest extensions (unit) | unit |
+| Copy | Marker-first + currently-entitled gate at four layers | LibraryAbsE2ETest harness extensions | L1 |
+| Privacy | The anonymous client carries no cookies signed-in-or-not; session cookies only to *.litres.ru; three-store sign-out | LitresPrivacyCaptureTest (unit-side interceptor fixtures) | unit |
+| Player | Chapter-link URLs resolve to signed content URLs per open | LitresDtoTest + the media-client interceptor unit tests | unit |
+
 ## libro.fm provider matrix (0.6.0)
 
 | Surface | Control | Test | Level |

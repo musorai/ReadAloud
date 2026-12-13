@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.readaloud.app.data.remote.litres.dto.LitresArt
 import org.readaloud.app.data.remote.litres.dto.LitresEnvelope
-import org.readaloud.app.data.remote.litres.dto.LitresFilesGrouped
+import org.readaloud.app.data.remote.litres.dto.LitresFileGroup
 import org.readaloud.app.data.remote.litres.dto.LitresPagination
 import org.readaloud.app.data.remote.litres.dto.LitresReviewsPage
 import org.readaloud.app.data.remote.litres.dto.LitresSearchPage
@@ -61,10 +61,15 @@ class LitresApi @Inject constructor(
     }
 
     /** The chapter/file listing (anonymous; the entitled BYTES need the session client). */
-    suspend fun filesGrouped(bookId: Long): LitresFilesGrouped {
+    suspend fun filesGrouped(bookId: Long): List<LitresFileGroup> {
         val (data, _) = envelope(httpClient.getAnonymous("$baseUrl/foundation/api/arts/$bookId/files/grouped"))
+        // `payload.data` is the GROUP ARRAY (decoding it into the wrapper
+        // object broke the release build - the LitresDtoTest decodes the
+        // element lists directly, which is why the JVM suite missed it; the
+        // MockWebServer regression test now covers the envelope path).
         return json.decodeFromString(
-            LitresFilesGrouped.serializer(),
+            kotlinx.serialization.builtins.ListSerializer(
+                org.readaloud.app.data.remote.litres.dto.LitresFileGroup.serializer()),
             json.encodeToString(JsonElement.serializer(), data),
         )
     }
@@ -92,11 +97,13 @@ class LitresApi @Inject constructor(
         val url = "$baseUrl/foundation/api/collections/collections/besplatnie-knigi/arts/facets" +
             "?art_types=audiobook&is_for_pda=false&limit=24&o=popular&offset=$offset"
         val (data, pagination) = envelope(httpClient.getAnonymous(url))
-        val page = json.decodeFromString(
-            LitresSearchPage.serializer(),
+        // `payload.data` is the ART ARRAY (the release bug: it was decoded
+        // into the wrapper OBJECT - the emulator smoke caught it live).
+        val arts = json.decodeFromString(
+            kotlinx.serialization.builtins.ListSerializer(LitresArt.serializer()),
             json.encodeToString(JsonElement.serializer(), data),
         )
-        return page to pagination
+        return LitresSearchPage(data = arts) to pagination
     }
 
     /**

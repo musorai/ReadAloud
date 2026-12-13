@@ -30,6 +30,10 @@ full background playback. Light and dark themes follow the system setting.
     <td align="center"><img src="docs/screenshots/dark/11-destination-sheet.png" width="300" alt="Destination sheet with device, server, both" /><br /><sub>Per-download destination: device, server, or both</sub></td>
     <td align="center"><img src="docs/screenshots/dark/12-copy-queue.png" width="300" alt="Copy jobs queue in the library" /><br /><sub>Library: copy jobs queue with cancel</sub></td>
   </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/dark/13-litres-detail.png" width="300" alt="Litres book page: fragment, price, buy hand-off" /><br /><sub>Litres: fragment + buy rows (anonymous tier)</sub></td>
+    <td align="center"><img src="docs/screenshots/dark/14-litres-settings.png" width="300" alt="Litres settings: opt-in toggle and account accordion" /><br /><sub>Litres: opt-in toggle + WebView sign-in accordion</sub></td>
+  </tr>
 </table>
 
 ## Features
@@ -43,6 +47,13 @@ full background playback. Light and dark themes follow the system setting.
   field, genre chips, and a filter sheet: sources, languages, duration,
   listening status, narration, and sort. Type tabs (books, authors, series,
   narrators) open entity pages; series pages show the ordered instalments.
+- **Litres (opt-in store source)** - the Russian audiobook store: search and
+  browse the catalogue anonymously, with a dedicated **free-audiobooks
+  lane**, Fragment/rating badges on cards, and per-book customer reviews and
+  ratings. Every book plays the store's own fragment free; free books play
+  in full; sign in via the in-app WebView (the app never sees your password)
+  to stream and download your purchased and subscription books - durable
+  offline ownership, and copy-to-server for currently-entitled books.
 - **Expanded discovery** - opt-in metadata search on Open Library: works
   without recordings in your sources, plus a work page with a "Find
   audiobook" hand-off back into search. Off by default and per query;
@@ -141,12 +152,20 @@ composes every enabled source, and per-source outcomes keep one failing
 source from hiding the others.
 
 - **LibriVox** - official REST API (`librivox.org/api/feed/audiobooks`), audio hosted
-  on archive.org. See `IMPLEMENTATION_PLAN.md` for verified API quirks.
+  on archive.org.
 - **akniga.org** - no public API. The app uses the site's own player token flow
   (session cookies + security key + encrypted URL blob), implemented from reverse
   engineering - see `docs/akniga-token-flow.md`. Personal use only, minimal request
   volume, no content redistribution. The site can rotate its keys; when that happens
   the app falls back to opening the book in a browser.
+- **Litres** (`litres.ru`) - the Russian commercial store, opt-in: anonymous
+  discovery over the store's own JSON API (search, the free-audiobooks
+  collection lane, ratings and reviews), every book plays the store's own
+  anonymous fragment, free books (400k+ titles) play in full after the free
+  acquisition, and purchased/subscription books stream and download with the
+  account session. Sign-in is an in-app WebView (the app never sees the
+  password; session cookies never leave the Litres domain). Personal use
+  only, entitlements re-verified at every load, no redistribution.
 - **Knigavuhe** (`knigavuhe.org`) - Russian catalogue, opt-in: it joins
   discovery only when explicitly enabled in Settings. Search, series pages and
   entity pages are scraped and validated against the live site within a
@@ -164,7 +183,7 @@ source from hiding the others.
 - **Audiobookshelf** - your own self-hosted server, optional. The app speaks its
   REST API (login, libraries, items, covers, progress, upload). The server password
   is stored encrypted with an AndroidKeyStore key; the auth header is only sent to
-  the host you configured. See `DESIGN.md` ("Audiobookshelf Integration").
+  the host you configured.
 - **Open Library** - enrichment, not a source: an opt-in metadata lookup that
   links a book to its work and surfaces other recordings of the same work.
   With the setting off (default) no request is ever made; when on, only the
@@ -174,7 +193,6 @@ source from hiding the others.
 
 | File | Contents |
 |---|---|
-| `DESIGN.md` | Architecture, data models, screen designs |
-| `IMPLEMENTATION_PLAN.md` | Phase-by-phase plan, status, risks |
+| `AGENTS.md` | Working guide for AI sessions: architecture contracts, per-source rules, build/release flow |
 | `docs/akniga-token-flow.md` | Reverse-engineered akniga audio access flow |
 | `docs/e2e-testing.md` | Test guide, control matrix, release verification procedure |

@@ -261,7 +261,16 @@ fun BookDetailScreen(
                             }
                         }
 
-                        Row(
+                        // LI4.4 (the playability predicate at the header):
+                        // an unentitled Litres book has no chapter rows - the
+                        // generic Play/Download affordances are replaced by
+                        // the seam rows (trial/buy) below; Play/Resume render
+                        // only when the fresh tier is entitled or a downloaded
+                        // file exists (durable ownership, decision 2.5).
+                        val litresHideGenericActions =
+                            viewModel.source == org.readaloud.app.domain.model.BookSource.LITRES &&
+                                details.litresEntitled != true
+                        if (!litresHideGenericActions) Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 16.dp),
@@ -529,7 +538,8 @@ fun BookDetailScreen(
                         // chapter rows pre-download (the manifest is 401-gated,
                         // design 2.6) - the count line renders in the seam
                         // rows instead, from BookDetails.trackCount.
-                        if (viewModel.source != org.readaloud.app.domain.model.BookSource.LIBRO_FM ||
+                        if (viewModel.source != org.readaloud.app.domain.model.BookSource.LIBRO_FM &&
+                            viewModel.source != org.readaloud.app.domain.model.BookSource.LITRES ||
                             details.chapters.isNotEmpty()
                         ) {
                             Text(
