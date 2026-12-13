@@ -45,6 +45,15 @@ object PlaybackCommands {
     const val ARG_PREVIEW_AUTHOR = "arg_preview_author"
     const val ARG_PREVIEW_URL = "arg_preview_url"
     const val ARG_PREVIEW_ARTWORK = "arg_preview_artwork"
+    /** LI3.1 (LITRES_PROVIDER_DESIGN 3, the review's finding 6): the
+     *  preview gains identity - source, book id, the per-book media id and
+     *  the notification label. Replacement comes from `setMediaItem` (a
+     *  new preview item replaces the old wholesale); the identity exists
+     *  so queue rebuilds and restore paths can recognise previews. */
+    const val ARG_PREVIEW_SOURCE = "arg_preview_source"
+    const val ARG_PREVIEW_BOOK_ID = "arg_preview_book_id"
+    const val ARG_PREVIEW_MEDIA_ID = "arg_preview_media_id"
+    const val ARG_PREVIEW_LABEL = "arg_preview_label"
 
     fun sessionCommand(action: String): SessionCommand = SessionCommand(action, Bundle.EMPTY)
 
@@ -91,6 +100,10 @@ suspend fun MediaController.sendPlayPreview(
     author: String,
     url: String,
     artworkUrl: String? = null,
+    source: String = "LIBRO_FM",
+    bookId: String = "",
+    mediaId: String = "librofm-preview",
+    label: String = "Sample",
 ) {
     sendCustomCommand(
         PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_PREVIEW),
@@ -99,6 +112,10 @@ suspend fun MediaController.sendPlayPreview(
             putString(PlaybackCommands.ARG_PREVIEW_AUTHOR, author)
             putString(PlaybackCommands.ARG_PREVIEW_URL, url)
             putString(PlaybackCommands.ARG_PREVIEW_ARTWORK, artworkUrl)
+            putString(PlaybackCommands.ARG_PREVIEW_SOURCE, source)
+            putString(PlaybackCommands.ARG_PREVIEW_BOOK_ID, bookId)
+            putString(PlaybackCommands.ARG_PREVIEW_MEDIA_ID, mediaId)
+            putString(PlaybackCommands.ARG_PREVIEW_LABEL, label)
         },
     ).await()
 }

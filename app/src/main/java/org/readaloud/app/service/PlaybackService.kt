@@ -97,6 +97,9 @@ class PlaybackService : MediaSessionService() {
     @Inject @AbsQualified
     lateinit var absOkHttpClient: OkHttpClient
 
+    @Inject
+    lateinit var litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient
+
     @Inject lateinit var absClient: AbsClient
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
@@ -197,7 +200,9 @@ class PlaybackService : MediaSessionService() {
             // file source. The interceptor is host-scoped.
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(this)
-                    .setDataSourceFactory(ReadAloudDataSourceFactory(this, absOkHttpClient)),
+                    .setDataSourceFactory(
+                        ReadAloudDataSourceFactory(this, absOkHttpClient, litresHttpClient.mediaClient),
+                    ),
             )
             .build()
 
@@ -293,6 +298,10 @@ class PlaybackService : MediaSessionService() {
                             author = args.getString(PlaybackCommands.ARG_PREVIEW_AUTHOR).orEmpty(),
                             url = url,
                             artworkUrl = args.getString(PlaybackCommands.ARG_PREVIEW_ARTWORK),
+                            mediaId = args.getString(PlaybackCommands.ARG_PREVIEW_MEDIA_ID)
+                                ?: PREVIEW_MEDIA_ID,
+                            label = args.getString(PlaybackCommands.ARG_PREVIEW_LABEL)
+                                ?: "Sample",
                         )
                     }
                 }
@@ -332,7 +341,14 @@ class PlaybackService : MediaSessionService() {
      * null for these extras anyway), and nothing touches `lastPlayed`.
      * Starting a real book (loadAndPlay) replaces the item wholesale.
      */
-    private fun playPreview(title: String, author: String, url: String, artworkUrl: String?) {
+    private fun playPreview(
+        title: String,
+        author: String,
+        url: String,
+        artworkUrl: String?,
+        mediaId: String = PREVIEW_MEDIA_ID,
+        label: String = "Sample",
+    ) {
         val player = mediaSession?.player ?: return
         playbackErrorHolder.clear()
         retriedCurrentItem = false
@@ -344,10 +360,10 @@ class PlaybackService : MediaSessionService() {
         playbackSessionHolder.clear()
         val item = MediaItem.Builder()
             .setUri(url)
-            .setMediaId(PREVIEW_MEDIA_ID)
+            .setMediaId(mediaId)
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle("Sample — $title")
+                    .setTitle("$label — $title")
                     .setArtist(author)
                     .setArtworkUri(artworkUrl?.toUriOrNull())
                     .setExtras(

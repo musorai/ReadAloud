@@ -114,6 +114,8 @@ fun BookDetailScreen(
                             DetailErrorKind.YANDEX_SESSION_EXPIRED -> R.string.detail_error_yandex_session_expired
                             DetailErrorKind.LIBROFM_UNAVAILABLE -> R.string.detail_error_libro_fm
                             DetailErrorKind.LIBROFM_SESSION_EXPIRED -> R.string.detail_error_libro_fm_session_expired
+                            DetailErrorKind.LITRES_UNAVAILABLE -> R.string.detail_error_litres
+                            DetailErrorKind.LITRES_SESSION_EXPIRED -> R.string.detail_error_litres_session_expired
                             else -> R.string.detail_error_generic
                         }
                     ),
@@ -394,6 +396,37 @@ fun BookDetailScreen(
                             }
                         }
 
+                        // Litres: the rating line + the customer-reviews
+                        // section (mockup 5, decision 2.4): lazy first page
+                        // on expand, cursor load-more, bounded per session.
+                        if (viewModel.source == org.readaloud.app.domain.model.BookSource.LITRES) {
+                            val litresDetails = state.details
+                            litresDetails?.book?.reviewCount?.let { count ->
+                                Text(
+                                    text = stringResource(R.string.detail_litres_reviews_count, count),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            if (state.litresReviews.isNotEmpty()) {
+                                LitresReviewsBlock(
+                                    reviews = state.litresReviews,
+                                    loading = state.litresReviewsLoading,
+                                    exhausted = state.litresReviewsExhausted,
+                                    error = state.litresReviewsError,
+                                    onLoadMore = viewModel::loadMoreLitresReviews,
+                                )
+                            } else if (!state.litresReviewsLoading) {
+                                androidx.compose.material3.TextButton(
+                                    onClick = viewModel::expandLitresReviews,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) {
+                                    Text(stringResource(R.string.detail_litres_reviews_expand))
+                                }
+                            }
+                        }
+
                         book.description?.let { html ->
                             Text(
                                 text = html.toAnnotatedString(),
@@ -543,6 +576,54 @@ fun BookDetailScreen(
                             onReSignIn = viewModel::onYandexReSignIn,
                             openExternally = { openExternalUrl(context, it) },
                         )
+                    }
+                }
+
+                // Litres seam rows (mockups 1-4, LITRES_PROVIDER_DESIGN 3):
+                // the SAME seam, four states - unentitled (count line +
+                // trial + buy), entitled (ordinary chapters + copy), expired
+                // (re-login row; downloaded chapters keep playing), DRM (no
+                // inline audio at all). The trial plays as the ephemeral
+                // preview - never a chapter (design 3).
+                if (viewModel.source == org.readaloud.app.domain.model.BookSource.LITRES) {
+                    item(key = "litres-seam") {
+                        val details2 = details
+                        val context = androidx.compose.ui.platform.LocalContext.current
+                        val expired = details2.litresSessionExpired == true
+                        val entitled = details2.litresEntitled == true
+                        val isDrm = details2.litresIsDrm == true
+                        when {
+                            isDrm -> {
+                                LitresDrmRow()
+                            }
+                            entitled -> Unit // ordinary chapters already render
+                            else -> {
+                                if (expired) {
+                                    LitresExpiredRow(onSignIn = viewModel::onLitresSignIn)
+                                }
+                                details2.trackCount?.let { count ->
+                                    Text(
+                                        text = stringResource(R.string.detail_litres_chapters_count, count),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                                    )
+                                }
+                                details2.trialUrl?.let { url ->
+                                    LitresTrialRow(
+                                        onPlay = viewModel::onPlayLitresTrial,
+                                    )
+                                }
+                                if (details2.litresForSale != false) {
+                                    details2.priceText?.let { price ->
+                                        LitresBuyRow(
+                                            price = price,
+                                            url = details2.book.url,
+                                            openExternally = { openExternalUrl(context, it) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1031,5 +1112,206 @@ private fun openExternalUrl(context: android.content.Context, url: String) {
         context.startActivity(
             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)),
         )
+    }
+}
+// ---- Litres seam rows (LITRES_PROVIDER_DESIGN 3, mockups 1-4) ----
+
+/** The trial row: streams the store's own anonymous fragment (the
+ *  ephemeral preview; never a chapter). */
+@androidx.compose.runtime.Composable
+private fun LitresTrialRow(onPlay: () -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+        onClick = onPlay,
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "▶",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Column {
+                Text(
+                    text = stringResource(R.string.detail_litres_trial),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = stringResource(R.string.detail_litres_trial_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+            }
+        }
+    }
+}
+
+/** The buy row: the RUB price + "open in Litres" deep link - the app never
+ *  transacts (design 2.3). */
+@androidx.compose.runtime.Composable
+private fun LitresBuyRow(price: String, url: String?, openExternally: (String) -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = price,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.detail_litres_buy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            url?.let { link ->
+                androidx.compose.material3.Button(onClick = { openExternally(link) }) {
+                    Text(stringResource(R.string.detail_litres_buy))
+                }
+            }
+        }
+    }
+}
+
+/** The session-expired row: re-login; downloaded chapters keep playing
+ *  (decision 2.5) - a designed state, never an error (review finding 4). */
+@androidx.compose.runtime.Composable
+private fun LitresExpiredRow(onSignIn: () -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.detail_litres_expired),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                    text = stringResource(R.string.detail_litres_expired_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
+            androidx.compose.material3.TextButton(onClick = onSignIn) {
+                Text(stringResource(R.string.detail_litres_relogin))
+            }
+        }
+    }
+}
+
+/** The DRM row: the store's own boundary - no inline audio anywhere
+ *  (design 3; observed rarely, LI0 1/30 - policy, not speculation). */
+@androidx.compose.runtime.Composable
+private fun LitresDrmRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.detail_litres_drm),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+
+/** The Litres customer-reviews block (mockup 5, decision 2.4): reviewer,
+ *  stars, date, likes, text - cursor load-more, bounded per session. */
+@androidx.compose.runtime.Composable
+private fun LitresReviewsBlock(
+    reviews: List<org.readaloud.app.domain.model.SourceReview>,
+    loading: Boolean,
+    exhausted: Boolean,
+    error: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    androidx.compose.material3.Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.detail_litres_reviews_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            reviews.forEach { review ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (review.rating != null) {
+                        Text(
+                            text = "★".repeat(review.rating.coerceIn(1, 5)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Text(
+                        text = review.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = buildString {
+                            append(review.reviewer)
+                            review.likesCount?.let { append("  ·  👍 $it") }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            when {
+                loading -> Text(
+                    text = stringResource(R.string.detail_litres_reviews_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                exhausted -> Unit
+                error -> androidx.compose.material3.TextButton(onClick = onLoadMore) {
+                    Text(stringResource(R.string.detail_litres_reviews_retry))
+                }
+                else -> androidx.compose.material3.TextButton(onClick = onLoadMore) {
+                    Text(stringResource(R.string.detail_litres_reviews_load_more))
+                }
+            }
+        }
     }
 }

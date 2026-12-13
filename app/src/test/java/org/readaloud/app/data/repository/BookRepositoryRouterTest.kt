@@ -89,6 +89,7 @@ class BookRepositoryRouterTest {
         StubRepository(throwOnDetails = RuntimeException("unused")),
         StubRepository(throwOnDetails = RuntimeException("unused")),
         StubRepository(throwOnDetails = RuntimeException("unused")),
+        StubRepository(throwOnDetails = RuntimeException("unused")),
         monitor,
     )
 
@@ -240,6 +241,7 @@ class BookRepositoryRouterTest {
             knigavuhe,
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
         )
 
@@ -271,6 +273,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             knigavuhe,
+            StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
@@ -311,6 +314,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             libroFm,
+            StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
         )
 
@@ -335,6 +339,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             libroFm,
+            StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
         )
 
@@ -355,6 +360,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             knigavuhe,
+            StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),

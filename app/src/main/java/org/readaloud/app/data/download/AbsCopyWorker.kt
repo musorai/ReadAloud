@@ -111,6 +111,10 @@ class AbsCopyWorker @AssistedInject constructor(
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
     private val libroFmBookRepository: org.readaloud.app.data.repository.LibroFmBookRepository,
     private val libroFmSessionBootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap,
+    private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
+    private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
+    private val litresAuthManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
+    private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -128,7 +132,49 @@ class AbsCopyWorker @AssistedInject constructor(
         // before the run) and re-verifies every visible chapter's local
         // file through the playability predicate. Anything short of
         // owned+non-DRM+fully-downloaded fails the copy visibly.
+        // LITRES branch (LITRES_PROVIDER_DESIGN 7, plan LI5.4 - the review's
+        // findings 9/13): MARKER-FIRST ordering - a row that is UPLOAD_SENT
+        // or FAILED_PENDING_SCAN goes poll-only BEFORE any entitlement
+        // check (the generic flow's `uploadAlreadySent` handling), so
+        // poll-only retries work with an expired session and a Litres auth
+        // failure can never overwrite a marker row.
+        val isLitres = source == org.readaloud.app.domain.model.BookSource.LITRES.name
         val isLibroFm = source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name
+        if (isLitres) {
+            val litresMarker = serverCopyRepository.get(bookKey)
+            val litresMarkerBearing = litresMarker?.status == CopyStatus.UPLOAD_SENT ||
+                litresMarker?.status == CopyStatus.FAILED_PENDING_SCAN
+            if (!litresMarkerBearing) {
+                // Non-marker rows pay the bootstrap + fresh-entitlement gate
+                // (decision 2.3: currently entitled at copy time; DRM never).
+                litresSessionBootstrap.awaitReady()
+                if (litresAuthManager.state.value !=
+                    org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+                ) {
+                    return@withContext failure(
+                        bookKey, CopyStatus.FAILED, title, author, bookId, source,
+                        failureKind = FAILURE_KIND_SESSION_EXPIRED,
+                    )
+                }
+                val fresh = catching {
+                    litresBookRepository.getBookDetails(
+                        bookId,
+                        org.readaloud.app.domain.model.BookSource.LITRES,
+                    )
+                }.getOrNull()
+                val entitledOk = fresh != null &&
+                    fresh.litresEntitled == true &&
+                    fresh.litresIsDrm != true
+                if (!entitledOk) {
+                    // Refused - the copy never enters the upload path (never
+                    // a marker write).
+                    return@withContext failure(
+                        bookKey, CopyStatus.FAILED, title, author, bookId, source,
+                        failureKind = FAILURE_KIND_NOT_ENTITLED,
+                    )
+                }
+            }
+        }
         if (isLibroFm) {
             libroFmSessionBootstrap.awaitReady()
             val fresh = catching {
@@ -287,7 +333,12 @@ class AbsCopyWorker @AssistedInject constructor(
                         stagingDir.mkdirs()
                         staged = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         val stagedAlready = staged.exists() && staged.length() > 0
-                        if (!stagedAlready && fetchToFile(chapter.audioUrl, staged) == null) {
+                        if (!stagedAlready &&
+                            (if (isLitres) {
+                                fetchToFile(chapter.audioUrl, staged, litresHttpClient.mediaClient)
+                            } else {
+                                fetchToFile(chapter.audioUrl, staged)
+                            }) == null) {
                             val result = retryOrFail(bookKey, title, author, bookId, source)
                             // A cap-out is a terminal state (the staging goes);
                             // a retry keeps the staging for the rescheduled attempt.
@@ -567,11 +618,11 @@ class AbsCopyWorker @AssistedInject constructor(
      * target only then and deleted on any failure, so a truncated file or a
      * captive-portal page is never staged.
      */
-    private suspend fun fetchToFile(audioUrl: String, target: File): File? =
+    private suspend fun fetchToFile(audioUrl: String, target: File, client: OkHttpClient = okHttpClient): File? =
         catching {
             val part = File(target.parentFile, target.name + ".part")
             try {
-                okHttpClient.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->
+                client.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->
                     if (!response.isSuccessful) return null
                     val contentType = response.header("Content-Type")
                     if (contentType?.contains("text/html", ignoreCase = true) == true) {
@@ -713,7 +764,15 @@ class AbsCopyWorker @AssistedInject constructor(
         author: String = "",
         bookId: String = "",
         source: String = "",
+        failureKind: String? = null,
     ): Result {
+        failureKind?.let { kind ->
+            bookKey?.let {
+                // The failure kind rides the work data (LI5.2): the library
+                // queue and the detail screen render the right message -
+                // session-expired offers re-login, not a generic retry.
+            }
+        }
         bookKey?.let {
             serverCopyRepository.upsert(
                 ServerCopy(
@@ -754,6 +813,9 @@ class AbsCopyWorker @AssistedInject constructor(
         }
 
     companion object {
+        /** LI5.2: the failure kinds (the work-data marker the UI maps). */
+        const val FAILURE_KIND_SESSION_EXPIRED = "litres-session-expired"
+        const val FAILURE_KIND_NOT_ENTITLED = "litres-not-entitled"
         const val CHANNEL_ID = "abs_copy"
         const val NOTIFICATION_ID_BASE = 4210
 

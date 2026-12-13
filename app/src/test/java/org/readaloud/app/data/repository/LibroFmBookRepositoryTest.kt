@@ -72,6 +72,21 @@ class LibroFmBookRepositoryTest {
         }
     }
 
+    /** The Litres slot (LI1): refuses - these tests never touch it. */
+    private class ThrowingRepository : BookRepository {
+        override suspend fun search(query: SearchQuery) =
+            throw RuntimeException("unused")
+        override suspend fun getNewReleases(source: BookSource, page: Int, languageOverride: List<String>?) =
+            throw RuntimeException("unused")
+        override suspend fun getBookDetails(bookId: String, source: BookSource) =
+            throw RuntimeException("unused")
+        override fun getBookmarks(): kotlinx.coroutines.flow.Flow<List<Book>> =
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        override suspend fun setBookmarked(book: Book, bookmarked: Boolean) {}
+        override suspend fun getCachedBook(bookId: String, source: BookSource): Book? = null
+        override suspend fun getCachedDetails(bookId: String, source: BookSource): BookDetails? = null
+    }
+
     private class FakeSearchCacheDao : org.readaloud.app.data.local.db.dao.SearchCacheDao {
         val cache = mutableMapOf<String, org.readaloud.app.data.local.db.entity.SearchCacheEntity>()
         override suspend fun getFresh(key: String, minCachedAt: Long) =
@@ -411,6 +426,7 @@ class LibroFmBookRepositoryTest {
             CachedReadRepository(), CachedReadRepository(), CachedReadRepository(),
             CachedReadRepository(), CachedReadRepository(),
             repository,
+            ThrowingRepository(),
             networkMonitor,
         )
         val details = router.getBookDetails("9781427201447", BookSource.LIBRO_FM)

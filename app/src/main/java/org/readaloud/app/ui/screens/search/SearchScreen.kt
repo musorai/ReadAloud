@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.search
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -501,6 +502,10 @@ fun SearchScreen(
     ExpansionDialogs(state = state, viewModel = viewModel)
 }
 
+/** One card-badge entry (mockup A): [text] + whether it renders as a
+ *  warning (DRM) or as an availability/quality chip (Fragment, rating). */
+private data class SearchBadgeData(val text: String, val isWarning: Boolean)
+
 @Composable
 private fun BookRow(
     book: Book,
@@ -548,6 +553,53 @@ private fun BookRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            // The badges row (mockup A): the Fragment chip (the store's own
+            // trial - Litres only), the rating (Litres/aggregated sources),
+            // and the DRM flag when the source publishes it (absence is
+            // UNKNOWN, never proof of non-DRM - design 3).
+            val badges = buildList {
+                if (book.source == BookSource.LITRES) {
+                    // The Fragment chip (mockup A): the corpus static default
+                    // (LI0: 30/30 trials) - every Litres card renders it
+                    // unless the card carries the DRM flag (then DRM shows
+                    // and the fragment is unavailable).
+                    if (book.requiresDrm != true) {
+                        add(SearchBadgeData(stringResource(R.string.card_badge_fragment), false))
+                    } else {
+                        add(SearchBadgeData(stringResource(R.string.card_badge_drm), true))
+                    }
+                }
+                if (book.rating != null) {
+                    add(SearchBadgeData(
+                        stringResource(R.string.card_badge_rating, book.rating, book.ratingCount ?: 0),
+                        false,
+                    ))
+                }
+            }
+            if (badges.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    badges.forEach { badge ->
+                        Text(
+                            text = badge.text,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (badge.isWarning) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .border(
+                                    1.dp,
+                                    if (badge.isWarning) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.primary,
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
         }
         IconButton(

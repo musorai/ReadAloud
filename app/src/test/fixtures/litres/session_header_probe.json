@@ -1,0 +1,10 @@
+{
+ "link_status": 200,
+ "ttl_s": 1142,
+ "range": {
+  "status": 206,
+  "ct": "audio/mpeg",
+  "cr": "bytes 0-1023/5084485",
+  "accept_ranges": "bytes"
+ }
+}
