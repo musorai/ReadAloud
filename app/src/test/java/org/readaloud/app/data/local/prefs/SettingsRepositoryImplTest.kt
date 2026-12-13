@@ -114,4 +114,42 @@ class SettingsRepositoryImplTest {
         assertEquals(org.readaloud.app.domain.model.DownloadDestination.ASK, settings.downloadDestination)
         assertEquals(false, settings.rememberDownloadDestination)
     }
+
+    // --- Discovery personalization settings (discovery design "Settings and
+    // migration"): documented defaults for installs that predate the feature,
+    // single-edit persistence, and a re-decode that mirrors a restart. ---
+
+    @Test
+    fun discoverySettingsCarryDocumentedDefaults() = runBlocking {
+        val settings = repository().settings.first()
+        assertTrue(settings.discoveryInterestGenreIds.isEmpty())
+        assertEquals(false, settings.discoveryInterestSetupDone)
+        assertEquals(false, settings.includeExternalInRecommendations)
+        assertEquals(true, settings.searchExternalServices)
+        assertEquals(false, settings.externalSearchDisclosureSeen)
+        assertEquals("AUTO", settings.discoveryStorefront)
+    }
+
+    @Test
+    fun discoverySettingsPersistThroughRestartDecode() = runBlocking {
+        val store = org.readaloud.app.testing.InMemoryPreferencesDataStore()
+        val writer = SettingsRepositoryImpl(store)
+        writer.setDiscoveryInterestGenreIds(listOf("fantasy_scifi", "detective_thriller"))
+        writer.setDiscoveryInterestSetupDone(true)
+        writer.setIncludeExternalInRecommendations(true)
+        writer.setSearchExternalServices(false)
+        writer.setExternalSearchDisclosureSeen(true)
+        writer.setDiscoveryStorefront("US")
+
+        // A fresh repository over the SAME store = a process restart: the
+        // values decode back with the stored, not the default, meanings.
+        val restarted = SettingsRepositoryImpl(store)
+        val settings = restarted.settings.first()
+        assertEquals(listOf("fantasy_scifi", "detective_thriller"), settings.discoveryInterestGenreIds)
+        assertEquals(true, settings.discoveryInterestSetupDone)
+        assertEquals(true, settings.includeExternalInRecommendations)
+        assertEquals(false, settings.searchExternalServices)
+        assertEquals(true, settings.externalSearchDisclosureSeen)
+        assertEquals("US", settings.discoveryStorefront)
+    }
 }

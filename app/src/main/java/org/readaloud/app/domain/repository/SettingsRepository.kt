@@ -84,6 +84,27 @@ interface SettingsRepository {
     suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest)
     suspend fun setNarrationPreference(preference: NarrationPreference)
 
+    // --- Discovery personalization (discovery design "Settings and migration").
+    // Each setter is ONE edit, matching the M29 single-edit rule. ---
+
+    /** Persists the selected canonical genre IDs ([DiscoveryGenres]). */
+    suspend fun setDiscoveryInterestGenreIds(ids: List<String>)
+
+    /** Save OR explicit Skip completes the interests invitation (design 1). */
+    suspend fun setDiscoveryInterestSetupDone(done: Boolean)
+
+    /** Mixed mode: external-only titles may appear in For you (default off). */
+    suspend fun setIncludeExternalInRecommendations(enabled: Boolean)
+
+    /** The single external-search switch for submitted searches (default on). */
+    suspend fun setSearchExternalServices(enabled: Boolean)
+
+    /** Set only by an explicit search-scope choice (design settings table). */
+    suspend fun setExternalSearchDisclosureSeen(seen: Boolean)
+
+    /** Manual marketplace scope override; "AUTO" resolves from the device region. */
+    suspend fun setDiscoveryStorefront(storefront: String)
+
     /**
      * Epoch ms of the last digest notification the worker delivered (H22),
      * or null when none was delivered yet. The digest worker skips a run

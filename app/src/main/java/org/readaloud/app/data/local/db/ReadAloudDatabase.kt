@@ -15,6 +15,8 @@ import org.readaloud.app.data.local.db.dao.ScanSeenDao
 import org.readaloud.app.data.local.db.dao.SearchCacheDao
 import org.readaloud.app.data.local.db.dao.ServerCopyDao
 import org.readaloud.app.data.local.db.dao.TrackedWorkDao
+import org.readaloud.app.data.local.db.dao.RecommendationFeedbackDao
+import org.readaloud.app.data.local.db.dao.ProviderObservationDao
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.db.entity.ChapterEntity
 import org.readaloud.app.data.local.db.entity.FollowEntity
@@ -29,6 +31,8 @@ import org.readaloud.app.data.local.db.entity.ScanSeenEntity
 import org.readaloud.app.data.local.db.entity.SearchCacheEntity
 import org.readaloud.app.data.local.db.entity.ServerCopyEntity
 import org.readaloud.app.data.local.db.entity.TrackedWorkEntity
+import org.readaloud.app.data.local.db.entity.RecommendationFeedbackEventEntity
+import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
 
 @Database(
     entities = [
@@ -46,8 +50,10 @@ import org.readaloud.app.data.local.db.entity.TrackedWorkEntity
         EnrichmentEntity::class,
         TrackedWorkEntity::class,
         ScanSeenEntity::class,
+        RecommendationFeedbackEventEntity::class,
+        ProviderObservationEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
@@ -64,6 +70,8 @@ abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun enrichmentDao(): EnrichmentDao
     abstract fun trackedWorkDao(): TrackedWorkDao
     abstract fun scanSeenDao(): ScanSeenDao
+    abstract fun recommendationFeedbackDao(): RecommendationFeedbackDao
+    abstract fun providerObservationDao(): ProviderObservationDao
 
     companion object {
         const val NAME = "readaloud.db"

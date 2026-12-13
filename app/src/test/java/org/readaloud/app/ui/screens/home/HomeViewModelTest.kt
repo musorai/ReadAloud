@@ -159,6 +159,12 @@ class HomeViewModelTest {
             state.update { it.copy(preferredLanguages = languages) }
         }
         override suspend fun setNarrationPreference(preference: NarrationPreference) = Unit
+        override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) = Unit
+        override suspend fun setDiscoveryInterestSetupDone(done: Boolean) = Unit
+        override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) = Unit
+        override suspend fun setSearchExternalServices(enabled: Boolean) = Unit
+        override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) = Unit
+        override suspend fun setDiscoveryStorefront(storefront: String) = Unit
         override suspend fun setSkippedSeriesIds(ids: List<String>) = Unit
         override suspend fun addDismissedRecommendation(key: String) = Unit
         override suspend fun removeDismissedRecommendation(key: String) = Unit

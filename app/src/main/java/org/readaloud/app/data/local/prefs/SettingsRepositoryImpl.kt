@@ -96,6 +96,16 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             updateDigest = prefs[KEY_UPDATE_DIGEST]
                 ?.let { org.readaloud.app.domain.model.UpdateDigest.fromStored(it) }
                 ?: org.readaloud.app.domain.model.UpdateDigest.OFF,
+            discoveryInterestGenreIds = prefs[KEY_DISCOVERY_INTEREST_GENRES]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty(),
+            discoveryInterestSetupDone = prefs[KEY_DISCOVERY_INTEREST_SETUP] ?: false,
+            includeExternalInRecommendations = prefs[KEY_DISCOVERY_EXTERNAL_IN_RECS] ?: false,
+            searchExternalServices = prefs[KEY_DISCOVERY_SEARCH_EXTERNAL] ?: true,
+            externalSearchDisclosureSeen = prefs[KEY_DISCOVERY_DISCLOSURE_SEEN] ?: false,
+            discoveryStorefront = prefs[KEY_DISCOVERY_STOREFRONT] ?: "AUTO",
         )
 
     override suspend fun setEnabledSources(sources: List<String>) {
@@ -332,6 +342,30 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_LAST_DIGEST_AT] = epochMs }
     }
 
+    override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) {
+        dataStore.edit { it[KEY_DISCOVERY_INTEREST_GENRES] = ids.joinToString(",") }
+    }
+
+    override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {
+        dataStore.edit { it[KEY_DISCOVERY_INTEREST_SETUP] = done }
+    }
+
+    override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) {
+        dataStore.edit { it[KEY_DISCOVERY_EXTERNAL_IN_RECS] = enabled }
+    }
+
+    override suspend fun setSearchExternalServices(enabled: Boolean) {
+        dataStore.edit { it[KEY_DISCOVERY_SEARCH_EXTERNAL] = enabled }
+    }
+
+    override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) {
+        dataStore.edit { it[KEY_DISCOVERY_DISCLOSURE_SEEN] = seen }
+    }
+
+    override suspend fun setDiscoveryStorefront(storefront: String) {
+        dataStore.edit { it[KEY_DISCOVERY_STOREFRONT] = storefront }
+    }
+
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source") // legacy, decoded but unused
         val KEY_ENABLED_SOURCES = stringPreferencesKey("enabled_sources")
@@ -358,5 +392,11 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_MUTED_UPDATE_TYPES = stringPreferencesKey("muted_update_types")
         val KEY_UPDATE_DIGEST = stringPreferencesKey("update_digest")
         val KEY_LAST_DIGEST_AT = longPreferencesKey("last_digest_at")
+        val KEY_DISCOVERY_INTEREST_GENRES = stringPreferencesKey("discovery_interest_genre_ids")
+        val KEY_DISCOVERY_INTEREST_SETUP = booleanPreferencesKey("discovery_interest_setup_done")
+        val KEY_DISCOVERY_EXTERNAL_IN_RECS = booleanPreferencesKey("include_external_in_recommendations")
+        val KEY_DISCOVERY_SEARCH_EXTERNAL = booleanPreferencesKey("search_external_services")
+        val KEY_DISCOVERY_DISCLOSURE_SEEN = booleanPreferencesKey("external_search_disclosure_seen")
+        val KEY_DISCOVERY_STOREFRONT = stringPreferencesKey("discovery_storefront")
     }
 }

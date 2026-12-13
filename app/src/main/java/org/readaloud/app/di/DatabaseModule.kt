@@ -257,11 +257,39 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * Discovery personalization storage (discovery design sections 2/8).
+     * Two additive tables; nothing existing is touched.
+     *
+     * recommendation_feedback_events: dismissals as events so Undo removes
+     * exactly its event and the ranking re-derives weights from the rest.
+     *
+     * provider_observations: the public-observation cache with per-row
+     * expiry (15-min no-match, 7-day ambiguous by matcher version, 24-h
+     * listings/charts, 6-h prices). Account-dependent access never lands
+     * here.
+     */
+    val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recommendation_feedback_events` (`id` TEXT NOT NULL, " +
+                    "`targetKind` TEXT NOT NULL, `targetKey` TEXT NOT NULL, `reasonGroupId` TEXT, " +
+                    "`recordedAt` INTEGER NOT NULL, `legacyImport` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `provider_observations` (`providerId` TEXT NOT NULL, " +
+                    "`market` TEXT NOT NULL, `entityKind` TEXT NOT NULL, `entityId` TEXT NOT NULL, " +
+                    "`payloadJson` TEXT NOT NULL, `observedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, " +
+                    "`matcherVersion` TEXT, PRIMARY KEY(`providerId`, `market`, `entityKind`, `entityId`))",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): ReadAloudDatabase =
         Room.databaseBuilder(context, ReadAloudDatabase::class.java, ReadAloudDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
             .build()
 
     @Provides
@@ -305,4 +333,12 @@ object DatabaseModule {
 
     @Provides
     fun provideScanSeenDao(database: ReadAloudDatabase): ScanSeenDao = database.scanSeenDao()
+
+    @Provides
+    fun provideRecommendationFeedbackDao(database: ReadAloudDatabase): org.readaloud.app.data.local.db.dao.RecommendationFeedbackDao =
+        database.recommendationFeedbackDao()
+
+    @Provides
+    fun provideProviderObservationDao(database: ReadAloudDatabase): org.readaloud.app.data.local.db.dao.ProviderObservationDao =
+        database.providerObservationDao()
 }

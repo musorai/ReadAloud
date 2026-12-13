@@ -113,6 +113,20 @@ data class AppSettings(
      * setting). Audiobookshelf additionally requires a configured server.
      */
     val enabledSources: List<String> = emptyList(),
+    /**
+     * Discovery personalization (discovery design "Settings and migration").
+     * Canonical genre IDs from [DiscoveryGenres], the interests-setup marker,
+     * the recommendation mode, the external-search switch and its disclosure
+     * marker, and the manual marketplace storefront ("AUTO" resolves from the
+     * device region). All defaults keep existing behaviour for installs that
+     * predate the feature.
+     */
+    val discoveryInterestGenreIds: List<String> = emptyList(),
+    val discoveryInterestSetupDone: Boolean = false,
+    val includeExternalInRecommendations: Boolean = false,
+    val searchExternalServices: Boolean = true,
+    val externalSearchDisclosureSeen: Boolean = false,
+    val discoveryStorefront: String = "AUTO",
 ) {
     companion object {
         // M30: decimal gigabytes, the SAME unit the Settings chips use, so the

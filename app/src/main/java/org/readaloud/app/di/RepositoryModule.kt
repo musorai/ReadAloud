@@ -139,6 +139,18 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindRecommendationFeedbackRepository(
+        impl: org.readaloud.app.data.repository.RoomRecommendationFeedbackRepository,
+    ): org.readaloud.app.domain.repository.RecommendationFeedbackRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindProviderObservationRepository(
+        impl: org.readaloud.app.data.repository.RoomProviderObservationRepository,
+    ): org.readaloud.app.domain.repository.ProviderObservationRepository
+
+    @Binds
+    @Singleton
     abstract fun bindSeriesRepository(
         impl: org.readaloud.app.data.repository.RoomSeriesRepository,
     ): org.readaloud.app.domain.repository.SeriesRepository

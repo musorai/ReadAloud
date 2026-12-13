@@ -100,6 +100,12 @@ class ExpandedDiscoveryTest {
         override suspend fun setMutedUpdateTypes(types: List<String>) {}
         override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {}
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {}
+        override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) {}
+        override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {}
+        override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) {}
+        override suspend fun setSearchExternalServices(enabled: Boolean) {}
+        override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) {}
+        override suspend fun setDiscoveryStorefront(storefront: String) {}
         override suspend fun lastDigestAt(): Long? = null
         override suspend fun setLastDigestAt(epochMs: Long) {}
     }
