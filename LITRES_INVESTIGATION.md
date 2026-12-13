@@ -1,7 +1,8 @@
 # Litres Provider - Investigation
 
 **Date:** 7 December 2026
-**Status:** Investigation complete; awaiting owner decisions (section 6) before design.
+**Status:** Investigation complete; design written - `LITRES_PROVIDER_DESIGN.md`
+(2026-12-12; owner decisions 2.1-2.5 adopted there, supersedes section 6 below).
 **Question:** can litres.ru (ЛитРес) be added as an audiobook source, and via which
 access model?
 
