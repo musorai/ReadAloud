@@ -68,16 +68,50 @@ pending - see "Blocked" below).
 
 ## Blocked (LI0.4 - entitlement session captures)
 
-The provided `LITRES_USER` does not resolve to an account:
-`POST /foundation/api/auth/login` answers 401 `Incorrect user data`, and the
-public `POST /foundation/api/auth/login-available` says the login is
-AVAILABLE (no account registered for it) - the login identifier looks like a
-typo or the account uses a different identifier. The login API shape is
-verified and pinned in the plan: `POST /foundation/api/auth/login` with
-`{login, password}` -> `payload.data.sid` + session cookie; the auth
-endpoint inventory was mined from the site's own bundles
-(`/foundation/api/auth/*`, `/foundation/api/users/me*`).
+### Captured (2026-12-13, real-browser session)
 
-LI4/LI5 stay gated per the plan (default: no split release) until a working
-account identifier is provided. Everything through LI3 (the anonymous tier)
-is unblocked.
+- **Login contract (browser-verified):** `POST api.litres.ru/foundation/api/auth/login`
+  with `{login, password}` -> `payload.data.sid` + session cookies
+  (`SID`, `domain_sid`, `auth_type`, `was_authorized`,
+  `__Secure-session_context`). **A real browser engine passes; the plain
+  HTTP client gets a bogus 401 `Incorrect user data` on the SAME
+  credentials** - the anti-bot edge fingerprints the client. Consequence:
+  the app's WebView sign-in flow (design 7) is not just the robust choice,
+  it is the ONLY working choice; scripted non-browser logins are rejected.
+  The auth endpoint inventory (mined from the site's own bundles):
+  `/foundation/api/auth/{login, login-available, authentication-method,
+  captcha-check, send-otp, logout, socials, ...}`.
+- **Session metadata diff (unentitled account):** for a book the account
+  does not own, the session-scoped metadata differs from anonymous in
+  essentially nothing entitlement-relevant (only the `alisa_url` sharing
+  signature). Entitlement flags do NOT flip without an entitlement - the
+  tier function's session branch can only be pinned on an entitled account.
+- **Account state shapes:** `users/me/subscriptions/detailed` ->
+  `is_active` / `is_trial_available` / `is_ever_subscribed` /
+  `tokens_left` / `token_max_price` / `token_refresh_at` (the subscription
+  is TOKEN-BASED: N books per period up to a price cap) /
+  `auto_renew_status`; `users/me/abonement/detailed` -> `is_active` /
+  `active_subscription` / `available_plans`. `users/me` answered 403 on the
+  browser session (different guard) - recorded, unused.
+- **Stale-session shape (the failure matrix input):** an invalid `SID`
+  cookie on the AUDIO host answers **403 text/html** (never a JSON error,
+  never a redirect) while metadata endpoints stay anonymously usable - the
+  worker/ladder distinguishes session-expiry from unentitled by HOST + the
+  session context, per design 7.
+- **The test account owns NOTHING:** `/my-books/` renders its empty state
+  (no purchases, no subscription - `is_active: false`,
+  `is_ever_subscribed: false`, trial only AVAILABLE). 
+
+### Still unknown (requires entitlements on the account)
+
+- The purchased/active-subscription flag conjunction against actual audio
+  success (the LI4 gate's core input).
+- The purchased-book download URL variant.
+- Free-book chapter delivery (anonymous or entitled) - the corpus held no
+  free audio books.
+- Subscription-token consumption behaviour (`tokens_left` decrements).
+
+Activating the subscription trial or buying a book is a REAL-WORLD
+purchase on the owner's account - an owner action, never automated. Until
+then LI4/LI5 stay gated per the plan (the anonymous tier LI1-LI3 is
+unblocked; a split release would need the owner's explicit sign-off).
