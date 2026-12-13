@@ -72,6 +72,9 @@ class LibroFmDownloadE2ETest {
     @Inject
     lateinit var playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository
 
+    @Inject
+    lateinit var database: org.readaloud.app.data.local.db.ReadAloudDatabase
+
     @dagger.hilt.android.qualifiers.ApplicationContext
     @Inject
     lateinit var appContext: android.content.Context
@@ -80,17 +83,22 @@ class LibroFmDownloadE2ETest {
      *  graph's DownloadRepository binding is the FakeDownloadRepository -
      *  the fake records calls instead of running the LIBROFM lifecycle, so
      *  the download/deletion policy must be exercised through the real
-     *  impl directly, the ChapterDownloadWorkerTest pattern). */
-    private fun realRepository(): org.readaloud.app.data.download.DownloadRepositoryImpl =
-        org.readaloud.app.data.download.DownloadRepositoryImpl(
+     *  impl directly, the ChapterDownloadWorkerTest pattern). The Litres
+     *  collaborators are constructor-required but dormant (DormantLitresStack). */
+    private fun realRepository(): org.readaloud.app.data.download.DownloadRepositoryImpl {
+        val litres = org.readaloud.app.testing.DormantLitresStack.over(database)
+        return org.readaloud.app.data.download.DownloadRepositoryImpl(
             chapterDao,
             bookDao,
             org.readaloud.app.testing.FakeHolder.settingsRepository,
             org.readaloud.app.service.PlaybackSessionHolder(),
             org.readaloud.app.data.download.DownloadLocks(),
             playbackRepository,
+            litres.bookRepository,
+            litres.sessionBootstrap,
             appContext,
         )
+    }
 
     private lateinit var server: MockWebServer
     private lateinit var workManager: WorkManager

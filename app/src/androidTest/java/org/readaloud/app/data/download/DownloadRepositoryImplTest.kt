@@ -103,6 +103,7 @@ class DownloadRepositoryImplTest {
         server.start()
         sessionHolder = PlaybackSessionHolder()
         downloadLocks = DownloadLocks()
+        val litres = org.readaloud.app.testing.DormantLitresStack.over(database)
         repository = DownloadRepositoryImpl(
             database.chapterDao(),
             database.bookDao(),
@@ -110,6 +111,8 @@ class DownloadRepositoryImplTest {
             sessionHolder,
             downloadLocks,
             org.readaloud.app.testing.FakePlaybackRepository(),
+            litres.bookRepository,
+            litres.sessionBootstrap,
             context,
         )
         cleanOwnBookDirs()

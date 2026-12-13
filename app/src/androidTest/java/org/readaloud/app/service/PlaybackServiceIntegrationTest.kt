@@ -1725,6 +1725,7 @@ class PlaybackServiceIntegrationTest {
                 ThrowingBookRepository(),
                 ThrowingBookRepository(),
                 ThrowingBookRepository(), // LIBRO_FM (plan L1.1)
+                ThrowingBookRepository(), // LITRES (router grew the slot; dormant here)
                 monitor,
             )
             FakeHolder.bookRepository.detailsDelegate = router

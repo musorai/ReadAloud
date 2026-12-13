@@ -191,16 +191,23 @@ class ChapterDownloadWorkerTest {
         }
     }
 
-    /** The repository path for whole-book downloads (F4.1 downloadBook). */
-    private fun repository(): DownloadRepositoryImpl = DownloadRepositoryImpl(
-        database.chapterDao(),
-        database.bookDao(),
-        FakeHolder.settingsRepository,
-        PlaybackSessionHolder(),
-        DownloadLocks(),
-        org.readaloud.app.testing.FakePlaybackRepository(),
-        context,
-    )
+    /** The repository path for whole-book downloads (F4.1 downloadBook). The
+     *  Litres collaborators are constructor-required but dormant here: these
+     *  tests drive LIBRO_FM/akniga paths only (DormantLitresStack). */
+    private fun repository(): DownloadRepositoryImpl {
+        val litres = org.readaloud.app.testing.DormantLitresStack.over(database)
+        return DownloadRepositoryImpl(
+            database.chapterDao(),
+            database.bookDao(),
+            FakeHolder.settingsRepository,
+            PlaybackSessionHolder(),
+            DownloadLocks(),
+            org.readaloud.app.testing.FakePlaybackRepository(),
+            litres.bookRepository,
+            litres.sessionBootstrap,
+            context,
+        )
+    }
 
     private fun bytesResponse(body: ByteArray): MockResponse =
         MockResponse().setResponseCode(200).setBody(Buffer().write(body))
