@@ -111,7 +111,10 @@ class LitresHttpClient @Inject constructor(
      */
     private val linkResolvingInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
-        val isLinkFetch = request.url.host.endsWith("litres.ru") &&
+        // The path shape is unique to the chapter-link endpoint (production
+        // scoping: litres.ru hosts; tests: the MockWebServer host - hence
+        // the path check, not a host check).
+        val isLinkFetch = request.url.encodedPath.contains("/arts/files/") &&
             request.url.encodedPath.endsWith("/link")
         if (!isLinkFetch) {
             return@Interceptor chain.proceed(request)
@@ -190,12 +193,25 @@ class LitresHttpClient @Inject constructor(
                     }
                     when {
                         entitled && code in 300..399 && location != null -> {
-                            // Manual redirect: the cookie jar never attaches to
-                            // the next hop here - a login redirect IS the stale
-                            // -session shape, whatever the target authority.
-                            throw LitresUnauthorizedException(
-                                "Redirect to $location at ${current.url} - session no longer valid",
-                            )
+                            // Manual redirect (LI5.2's failure matrix): a
+                            // SAME-authority redirect is followed WITH the
+                            // session credential; a CROSS-authority redirect
+                            // is the login-redirect shape - never followed,
+                            // surfaced as Unauthorized (the review's finding
+                            // 4: a 200-HTML portal must never be replayed).
+                            val next = current.url.resolve(location)
+                                ?: throw LitresUnavailableException(
+                                    "Unresolvable redirect at ${current.url}",
+                                )
+                            if (next.host != current.url.host) {
+                                throw LitresUnauthorizedException(
+                                    "Cross-authority redirect to $next - session no longer valid",
+                                )
+                            }
+                            current = builder.url(next)
+                                .header("Accept", "application/json")
+                                .build()
+                            continue
                         }
                         code in 200..299 -> {
                             if (looksLikeHtml(body)) {
