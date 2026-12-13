@@ -123,6 +123,13 @@ fun SettingsScreen(
     var absManualExpand by remember { mutableStateOf(false) }
     var libroFmManualExpand by remember { mutableStateOf(false) }
     val libroFmAuthState by viewModel.libroFmState.collectAsStateWithLifecycle()
+    val litresAuthState by viewModel.litresState.collectAsStateWithLifecycle()
+    var litresManualExpand by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+    var litresDialogOpen by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
     val libroFmLoginOutcome by viewModel.libroFmLoginOutcome.collectAsStateWithLifecycle()
     val context = LocalContext.current
     // Read the installed version from the package so the About section can never
@@ -244,6 +251,35 @@ fun SettingsScreen(
                 loginOutcome = libroFmLoginOutcome,
                 expanded = libroFmManualExpand || libroFmNeedsSetup,
                 onToggleExpand = { libroFmManualExpand = !libroFmManualExpand },
+            )
+        }
+        // Litres account accordion (settings-source-ux option C, the
+        // Yandex/librofm skeleton): expanded while Connecting/SignedOut/
+        // Expired with the WebView sign-in button; a state chip once
+        // SignedIn. Visible while signed in even when the source is off.
+        val litresEnabled = DiscoveryScope.isEnabled(BookSource.LITRES, settings)
+        if (litresEnabled || litresAuthState != org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedOut) {
+            val litresNeedsSetup =
+                litresAuthState != org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+            LitresSourceBlock(
+                state = litresAuthState,
+                expanded = litresManualExpand || litresNeedsSetup,
+                onToggleExpand = { litresManualExpand = !litresManualExpand },
+                onSignIn = {
+                    litresDialogOpen = true
+                    viewModel.onLitresSignIn()
+                },
+                onSignOut = viewModel::onLitresSignOut,
+            )
+        }
+        if (litresDialogOpen) {
+            org.readaloud.app.ui.components.LitresAuthDialog(
+                authState = litresAuthState,
+                onAuthenticated = { litresDialogOpen = false },
+                onDismiss = {
+                    litresDialogOpen = false
+                    viewModel.onLitresSignInCancelled()
+                },
             )
         }
         SourceToggleRow(
@@ -756,6 +792,91 @@ private fun org.readaloud.app.domain.model.UpdateDigest.labelRes(): Int = when (
  * a generic failure stays SignedOut with a form error; Connecting disables
  * the button. The password is used once and never stored (only the token).
  */
+/**
+ * The Litres account accordion (LITRES_PROVIDER_DESIGN 9, mockups B/C/D):
+ * the Yandex/librofm skeleton with the WebView sign-in button - the app
+ * never handles credentials (LI0.4: scripted logins are rejected by the
+ * store's edge; a real browser engine is the only working flow). The
+ * licence/policy line is this block's footer (the review's finding 21:
+ * the registry's `licenseNote` gains its first UI consumer).
+ */
+@androidx.compose.runtime.Composable
+private fun LitresSourceBlock(
+    state: org.readaloud.app.data.remote.litres.LitresAuthManager.State,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val signedIn = state == org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+    androidx.compose.material3.Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.search_source_litres),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.TextButton(onClick = onToggleExpand) {
+                    Text(
+                        stringResource(
+                            if (signedIn) R.string.settings_litres_signed_in_chip
+                            else R.string.settings_litres_expand,
+                        ),
+                    )
+                }
+            }
+            if (expanded) {
+                when (state) {
+                    org.readaloud.app.data.remote.litres.LitresAuthManager.State.Expired -> Text(
+                        text = stringResource(R.string.settings_litres_expired),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    org.readaloud.app.data.remote.litres.LitresAuthManager.State.Connecting -> Text(
+                        text = stringResource(R.string.settings_litres_connecting),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    else -> Unit
+                }
+                if (!signedIn) {
+                    androidx.compose.material3.Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.settings_litres_sign_in))
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_litres_webview_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    androidx.compose.material3.TextButton(onClick = onSignOut) {
+                        Text(stringResource(R.string.settings_litres_sign_out))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_litres_licence),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LibroFmSourceBlock(
     viewModel: SettingsViewModel,

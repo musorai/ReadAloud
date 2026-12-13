@@ -239,6 +239,16 @@ data class SourceReview(
     val orgLogoUrl: String?,
     /** Review text, inline HTML stripped by the mapper. */
     val text: String,
+    // --- Litres customer-review extensions (LITRES_PROVIDER_DESIGN 3,
+    // decision 2.4; defaulted so other sources construct unchanged) ---
+    /** The reviewer's own star rating (item_rating, 1-5). */
+    val rating: Int? = null,
+    /** Helpful-vote count (likes_count). */
+    val likesCount: Int? = null,
+    /** Creation timestamp (epoch millis). */
+    val createdAt: Long? = null,
+    /** Avatar URL (absolutised by the mapper). */
+    val avatarUrl: String? = null,
 )
 
 /**

@@ -23,6 +23,7 @@ class SettingsViewModel @Inject constructor(
     private val digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler,
     private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
     private val libroFmAuthManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
+    private val litresAuthManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
 ) : ViewModel() {
 
     /** Yandex Books session (plan Y2.5): restored at init, exposed to the account row. */
@@ -34,6 +35,12 @@ class SettingsViewModel @Inject constructor(
      *  the flow mirrors the manager's state machine for the account accordion. */
     val libroFmState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State> =
         libroFmAuthManager.state
+
+    /** Litres session (LITRES_PROVIDER_DESIGN 9, plan LI4.3): restored at
+     *  app start by the LitresSessionBootstrap; the flow mirrors the state
+     *  machine for the account accordion. */
+    val litresState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.litres.LitresAuthManager.State> =
+        litresAuthManager.state
 
     /** The last sign-in outcome (the error row's input); null once consumed. */
     private val _libroFmLoginOutcome =
@@ -70,6 +77,17 @@ class SettingsViewModel @Inject constructor(
     /** Consumes the sign-in outcome (the form clears its error row). */
     fun onLibroFmLoginOutcomeConsumed() {
         _libroFmLoginOutcome.value = null
+    }
+
+    /** The Litres sign-in opens the in-app WebView (the auth page); the
+     *  manager harvests the session cookies on completion (LI4.1). */
+    fun onLitresSignIn() = litresAuthManager.beginSignIn()
+
+    /** The WebView dialog dismissed without completing the sign-in. */
+    fun onLitresSignInCancelled() = litresAuthManager.cancelSignIn()
+
+    fun onLitresSignOut() {
+        viewModelScope.launch { litresAuthManager.signOut() }
     }
 
     fun onLibroFmSignOut() {

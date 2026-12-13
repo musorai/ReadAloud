@@ -62,6 +62,8 @@ class DownloadRepositoryImpl @Inject constructor(
     private val playbackSessionHolder: PlaybackSessionHolder,
     private val downloadLocks: DownloadLocks,
     private val playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository,
+    private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
+    private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
     @ApplicationContext private val context: Context,
 ) : DownloadRepository {
 
@@ -84,10 +86,22 @@ class DownloadRepositoryImpl @Inject constructor(
             LibroFmDownloadWorker.enqueue(context, bookId)
             return
         }
-        if (chapters.isEmpty()) return
+        // LITRES fresh-tier gate (plan LI5.2, the review's blocker fix):
+        // BEFORE any row insert - the entitlement is re-verified live (the
+        // bootstrap restores the session in this process; the fresh
+        // details re-enter the entitled tier or refuse). Unentitled books
+        // enqueue nothing and insert no rows.
+        var effectiveChapters = chapters
+        if (source == BookSource.LITRES) {
+            litresSessionBootstrap.awaitReady()
+            val fresh = litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
+            if (fresh.litresEntitled != true) return
+            effectiveChapters = fresh.chapters
+        }
+        if (effectiveChapters.isEmpty()) return
         // Rows only, never rewrites: an existing row keeps its state (the
         // book's chapters come from the persisted details, so they exist).
-        chapters.forEach { chapter -> chapterDao.insertOrIgnore(chapter.toEntity()) }
+        effectiveChapters.forEach { chapter -> chapterDao.insertOrIgnore(chapter.toEntity()) }
         // Server-cached books are pinned by default (settled decision): auto-
         // cleanup must not evict what the user explicitly cached from their
         // server. The size limit keeps applying to everything else.
@@ -109,6 +123,13 @@ class DownloadRepositoryImpl @Inject constructor(
         if (chapter.bookSource == BookSource.LIBRO_FM) return
         // Entitlement gate (plan R2): a locked chapter is never enqueueable.
         if (chapter.locked) return
+        // LITRES fresh-tier gate (plan LI5.2): the chapter enqueue verifies
+        // the live entitlement before the row insert.
+        if (chapter.bookSource == BookSource.LITRES) {
+            litresSessionBootstrap.awaitReady()
+            val fresh = litresBookRepository.getBookDetails(chapter.bookId, BookSource.LITRES)
+            if (fresh.litresEntitled != true) return
+        }
         chapterDao.insertOrIgnore(chapter.toEntity())
         // H13: a single-chapter download never chains. The unit key comes from
         // the STORED VISIBLE rows (F2's stale marker hides replaced ids), so
@@ -223,6 +244,14 @@ class DownloadRepositoryImpl @Inject constructor(
         if (source == BookSource.LIBRO_FM) {
             LibroFmDownloadWorker.enqueue(context, bookId, replaced = true)
             return
+        }
+        // LITRES fresh-tier gate (plan LI5.2): a Retry re-verifies the live
+        // entitlement before the re-enqueue - a lapsed subscription never
+        // re-downloads licensed audio.
+        if (source == BookSource.LITRES) {
+            litresSessionBootstrap.awaitReady()
+            val fresh = litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
+            if (fresh.litresEntitled != true) return
         }
         val rows = chapterDao.getVisibleChapters(bookId, source.name)
         val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }

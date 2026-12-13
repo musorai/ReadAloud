@@ -35,5 +35,5 @@ object LitresNetworkModule {
     @Provides
     @Singleton
     fun provideLitresApi(httpClient: LitresHttpClient, json: Json): LitresApi =
-        LitresApi(anonymousClient = httpClient, json = json)
+        LitresApi(httpClient = httpClient, json = json)
 }

@@ -123,6 +123,15 @@ class LitresCookieStore @Inject constructor(
         clearPersisted()
     }
 
+    /**
+     * The session credential for the `session-id` HEADER (LI0.4): the value
+     * of the `SID` cookie the login set - the login response's `data.sid`
+     * and the SID cookie carry the same value. Null when signed out.
+     */
+    fun sidValue(): String? = synchronized(cookies) {
+        cookies.firstOrNull { it.name == "SID" }?.value
+    }
+
     private suspend fun clearPersisted() {
         secretStore.delete(SecretKey.LITRES_COOKIES)
     }

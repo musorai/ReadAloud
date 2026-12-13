@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -49,6 +50,28 @@ class LitresHttpClient @Inject constructor(
         .cookieJar(CookieJar.NO_COOKIES)
         .build()
 
+    /**
+     * The session credential is the **`session-id` HEADER** (LI0.4: the SPA
+     * sends `session-id: {data.sid from login}` on every API call - cookies
+     * alone answer 401). The interceptor reads the SID cookie from the jar
+     * (its value IS the login response's sid) and attaches it to foundation
+     * API requests on the litres.ru hosts.
+     */
+    private val sessionIdInterceptor = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        val host = request.url.host
+        val isFoundationApi = host.endsWith("litres.ru") &&
+            request.url.encodedPath.startsWith("/foundation/")
+        if (!isFoundationApi) return@Interceptor chain.proceed(request)
+        val sid = cookieStore.sidValue()
+        val withSession = if (sid != null) {
+            request.newBuilder().header("session-id", sid).build()
+        } else {
+            request
+        }
+        chain.proceed(withSession)
+    }
+
     private val sessionClient: OkHttpClient = base.newBuilder()
         .followRedirects(false)
         .cookieJar(object : CookieJar {
@@ -59,7 +82,72 @@ class LitresHttpClient @Inject constructor(
             override fun loadForRequest(url: okhttp3.HttpUrl): List<Cookie> =
                 cookieStore.loadForRequest(url)
         })
+        .addInterceptor(sessionIdInterceptor)
         .build()
+
+    /**
+     * The PLAYER's client (plan LI3.2/LI5.1): the session client plus an
+     * interceptor that RESOLVES chapter-link URLs - a request to the link
+     * endpoint (`.../arts/files/{fileId}/link`) fetches the JSON envelope and
+     * is rewritten to the signed `content.litres.ru` URL (LI0.4: ~19-min
+     * TTL, Range 206). Range headers pass through the rewrite; the signed
+     * fetch carries no credentials (the signature IS the authorization).
+     * A 401/403 on the link fetch surfaces as
+     * [LitresUnauthorizedException] -> the player's re-login affordance.
+     */
+    val mediaClient: OkHttpClient by lazy {
+        sessionClient.newBuilder()
+            .addInterceptor(linkResolvingInterceptor)
+            .build()
+    }
+
+    /**
+     * Rewrites a chapter-link request (`.../arts/files/{fileId}/link`) into
+     * the signed `content.litres.ru` URL the endpoint returns (LI0.4:
+     * ~19-min TTL, Range 206 on the signed host). The link fetch carries
+     * the session credential; the signed fetch carries none - the
+     * signature IS the authorization. A 401/403 on the link fetch is the
+     * stale-session shape -> [LitresUnauthorizedException].
+     */
+    private val linkResolvingInterceptor = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        val isLinkFetch = request.url.host.endsWith("litres.ru") &&
+            request.url.encodedPath.endsWith("/link")
+        if (!isLinkFetch) {
+            return@Interceptor chain.proceed(request)
+        }
+        val linkRequest = request.newBuilder()
+            .header("Accept", "application/json")
+            .removeHeader("Range")
+            .build()
+        val response = chain.proceed(linkRequest)
+        val body = try {
+            response.body?.string() ?: ""
+        } finally {
+            response.close()
+        }
+        if (response.code == 401 || response.code == 403) {
+            throw LitresUnauthorizedException(
+                "Link fetch ${response.code} at ${request.url} - session no longer valid",
+            )
+        }
+        if (response.code != 200) {
+            throw LitresUnavailableException(
+                "Link fetch ${response.code} at ${request.url}",
+            )
+        }
+        val link = Regex("\"link\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.getOrNull(1)
+            ?: throw LitresUnavailableException(
+                "Link response without a link at ${request.url}",
+            )
+        val signed = link.toHttpUrlOrNull()
+            ?: throw LitresUnavailableException("Unresolvable signed link")
+        val rewritten = request.newBuilder()
+            .url(signed)
+            .header("Accept", "*/*")
+            .build()
+        chain.proceed(rewritten)
+    }
 
     /** Anonymous GET: search, reviews, trial, covers, anonymous metadata. */
     suspend fun getAnonymous(url: String, range: String? = null): String =

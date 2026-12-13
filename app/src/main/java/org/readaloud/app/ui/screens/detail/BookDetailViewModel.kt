@@ -40,6 +40,13 @@ data class BookDetailUiState(
     val fallbackUrl: String? = null,
     /** A server URL is configured; copy-to-server becomes available. */
     val serverConfigured: Boolean = false,
+    /** LI6 (LITRES_PROVIDER_DESIGN 3, decision 2.4): the customer-reviews
+     *  section - lazy first page on expand, cursor load-more, bounded at
+     *  5 pages per session (review finding 7: a real seam, not a wish). */
+    val litresReviews: List<org.readaloud.app.domain.model.SourceReview> = emptyList(),
+    val litresReviewsLoading: Boolean = false,
+    val litresReviewsExhausted: Boolean = false,
+    val litresReviewsError: Boolean = false,
     val showDestinationSheet: Boolean = false,
     /** Copy state of this book on the server, null when never copied. */
     val copyStatus: org.readaloud.app.domain.model.CopyStatus? = null,
@@ -79,6 +86,8 @@ class BookDetailViewModel @Inject constructor(
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao,
     private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
     private val libroFmAuthManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
+    private val litresAuthManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
+    private val litresRepository: org.readaloud.app.data.repository.LitresBookRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -106,7 +115,7 @@ class BookDetailViewModel @Inject constructor(
         // The sample-preview channel (LIBROFM provider design 3, plan L1.7):
         // a HELD connection (F2 finding 13 - one-shot controllers kill the
         // service mid-load); it lives for this ViewModel, released onCleared.
-        if (source == BookSource.LIBRO_FM) {
+        if (source == BookSource.LIBRO_FM || source == BookSource.LITRES) {
             viewModelScope.launch {
                 previewController = catching {
                     val token = androidx.media3.session.SessionToken(
@@ -179,6 +188,9 @@ class BookDetailViewModel @Inject constructor(
             org.readaloud.app.domain.model.FollowEntityType.AUTHOR,
             org.readaloud.app.domain.model.FollowEntityType.NARRATOR,
         )
+
+        /** The request-volume bound (plan LI2 design 11): 5 pages/session. */
+        const val REVIEWS_PAGE_BUDGET = 5
     }
 
     /**
@@ -217,6 +229,9 @@ class BookDetailViewModel @Inject constructor(
     val libroFmAuthState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State>
         get() = libroFmAuthManager.state
 
+    val litresAuthState: kotlinx.coroutines.flow.StateFlow<org.readaloud.app.data.remote.litres.LitresAuthManager.State>
+        get() = litresAuthManager.state
+
     /** True for a Yandex book whose session is signed in and every chapter is fully playable. */
     val yandexEntitled: Boolean
         get() {
@@ -254,6 +269,92 @@ class BookDetailViewModel @Inject constructor(
                 url = url,
                 artworkUrl = details.book.coverUrl,
             )
+        }
+    }
+
+    /**
+     * The Litres trial row (mockups 1, LITRES_PROVIDER_DESIGN 3): streams
+     * the store's own anonymous fragment through the ephemeral preview
+     * path - gated by the DRM/trial rules; the service bypasses every
+     * real-book bookkeeping surface. The per-book preview media id and the
+     * "Fragment" label ride the generalized command (the review's finding
+     * 6 fix; replacement itself comes from `setMediaItem`).
+     */
+    fun onPlayLitresTrial() {
+        val details = _uiState.value.details ?: return
+        val url = details.trialUrl ?: return
+        if (details.litresIsDrm == true) return
+        viewModelScope.launch {
+            val c = previewController ?: return@launch
+            c.sendPlayPreview(
+                title = details.book.title,
+                author = details.book.author,
+                url = url,
+                artworkUrl = details.book.coverUrl,
+                source = BookSource.LITRES.name,
+                bookId = details.book.id,
+                mediaId = "litres-preview-${details.book.id}",
+                label = "Fragment",
+            )
+        }
+    }
+
+    /** The Litres re-login action (mockup 3): opens the WebView dialog. */
+    fun onLitresSignIn() {
+        litresAuthManager.beginSignIn()
+    }
+
+    /** The Litres dialog dismissal (cancelled sign-in). */
+    fun onLitresSignInCancelled() {
+        litresAuthManager.cancelSignIn()
+    }
+
+    // ---- LI6: the reviews section (cursor-paginated; the concrete
+    // repository seam injected beside the generic one - review finding 18) ----
+
+    private var litresReviewsCursor: String? = null
+    private var litresReviewsPagesLoaded = 0
+
+    /** First expand: fetch page 1 (10 reviews). */
+    fun expandLitresReviews() {
+        if (source != BookSource.LITRES) return
+        if (_uiState.value.litresReviews.isNotEmpty() || _uiState.value.litresReviewsLoading) return
+        loadLitresReviewsPage(afterCursor = null, replace = true)
+    }
+
+    /** "Load more": follows the cursor verbatim; bounded at 5 pages/session. */
+    fun loadMoreLitresReviews() {
+        if (source != BookSource.LITRES) return
+        val state = _uiState.value
+        if (state.litresReviewsLoading || state.litresReviewsExhausted) return
+        if (litresReviewsPagesLoaded >= REVIEWS_PAGE_BUDGET) {
+            _uiState.update { it.copy(litresReviewsExhausted = true) }
+            return
+        }
+        loadLitresReviewsPage(afterCursor = litresReviewsCursor, replace = false)
+    }
+
+    private fun loadLitresReviewsPage(afterCursor: String?, replace: Boolean) {
+        _uiState.update { it.copy(litresReviewsLoading = true, litresReviewsError = false) }
+        viewModelScope.launch {
+            val outcome = catching {
+                litresRepository.reviewsPage(bookId, afterCursor)
+            }
+            outcome.onSuccess { (reviews, nextCursor) ->
+                litresReviewsCursor = nextCursor
+                litresReviewsPagesLoaded++
+                _uiState.update { s ->
+                    s.copy(
+                        litresReviews = if (replace) reviews else s.litresReviews + reviews,
+                        litresReviewsLoading = false,
+                        litresReviewsExhausted = nextCursor == null,
+                    )
+                }
+            }.onFailure {
+                _uiState.update { s ->
+                    s.copy(litresReviewsLoading = false, litresReviewsError = true)
+                }
+            }
         }
     }
 

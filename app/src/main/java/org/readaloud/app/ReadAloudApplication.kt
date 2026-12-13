@@ -28,6 +28,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
     lateinit var libroFmSessionBootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap
 
     @Inject
+    lateinit var litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap
+
+    @Inject
     lateinit var downloadRepository: DownloadRepository
 
     @Inject
@@ -60,6 +63,13 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         // failure degrades to no session.
         appScope.launch {
             catching { libroFmSessionBootstrap.awaitReady() }
+        }
+        // LITRES plan LI4.2: the Litres session restores eagerly too (the
+        // download/copy workers and the repository entitled paths await the
+        // same bootstrap in their own processes). Idempotent; a storage
+        // failure degrades to no session.
+        appScope.launch {
+            catching { litresSessionBootstrap.awaitReady() }
         }
         // Phase 15: the updates scan is periodic, network-constrained work;
         // KEEP keeps a single scheduled scan across launches. The digest

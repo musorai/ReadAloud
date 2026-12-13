@@ -74,6 +74,9 @@ class LitresBookRepository @Inject constructor(
     private val chapterDao: ChapterDao,
     private val searchCacheDao: SearchCacheDao,
     private val bookCache: BookCache,
+    private val cookieStore: org.readaloud.app.data.remote.litres.LitresCookieStore,
+    private val authManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
+    private val bootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
 ) : BookRepository {
 
     class LitresUnavailableException(message: String) : IOException(message)
@@ -145,43 +148,117 @@ class LitresBookRepository @Inject constructor(
         }
         val artId = bookId.toLongOrNull()
             ?: throw LitresUnavailableException("Malformed Litres book id $bookId")
+        // The session restores first (a cold-started process cannot rely on
+        // a settings screen having run - the AbsSessionBootstrap pattern).
+        bootstrap.awaitReady()
+        val signedIn = cookieStore.sidValue() != null
         val art = try {
             api.art(artId)
         } catch (e: LitresHttpClient.LitresException) {
             throw LitresUnavailableException("Litres details failed for $bookId: ${e.message}")
         }
-        val (chapterCount, trialFileId) = try {
+        val (chapterFiles, chapterCount, trialFileId) = try {
             val grouped = api.filesGrouped(artId)
-            val chapters = grouped.data.firstOrNull { it.fileType == "standard_quality_mp3" }?.files
+            val chapters = grouped.data.firstOrNull { it.fileType == "standard_quality_mp3" }?.files.orEmpty()
             val trial = grouped.data.firstOrNull { it.fileType == "introductory_fragment_mp3" }?.files?.firstOrNull()?.id
-            (chapters?.size ?: 0) to trial
+            Triple(chapters, chapters.size, trial)
         } catch (e: LitresHttpClient.LitresException) {
             throw LitresUnavailableException("Litres files failed for $bookId: ${e.message}")
         }
         val book = art.toCardBook()
-        // Metadata-only write (design 6): the anonymous tier persists NO
-        // chapter rows - their cookie-gated URLs are session-bound dead
-        // weight. The read-back is discarded (never returned as fresh); the
-        // rating overlay rides on the FRESH book.
-        bookCache.cacheMetadataOnly(book)
+        val bookIsFree = art.isFree ?: false
+        val isDrm = art.isDrm ?: false
+
+        // The entitled tier (LI0.4 contract): a signed-in user's ownership
+        // is verified by the LINK ENDPOINT itself - the runtime oracle (a
+        // 200 means the session may stream this book's chapters; 401 means
+        // unentitled and the payload carries the "fragment" hint). Free
+        // books acquired at price 0 answer 200 (verified live); the probe
+        // costs one request per detail load. A DRM-flagged title never
+        // probes (design 3: no inline audio anywhere).
+        var entitled = false
+        var sessionExpired = false
+        if (signedIn && !isDrm && chapterFiles.isNotEmpty()) {
+            when (val st = try {
+                api.chapterLinkBody(chapterFiles.first().id).let { 200 }
+            } catch (e: LitresHttpClient.LitresUnauthorizedException) {
+                401
+            } catch (e: LitresHttpClient.LitresException) {
+                null
+            }) {
+                200 -> entitled = true
+                401 -> {
+                    // Unentitled - and if the ACCOUNT itself went stale the
+                    // next entitled call fails the same way; the auth manager
+                    // is flipped so the accordion shows the expired state.
+                    authManager.markExpired()
+                    sessionExpired = authManager.state.value ==
+                        org.readaloud.app.data.remote.litres.LitresAuthManager.State.Expired
+                }
+            }
+        }
+
+        val bookEnriched = book
         val tier = LitresEntitlement.Tier(
-            entitled = false, // the purchased/subscription conjunction lands in LI4 (K0-gated)
-            isDrm = art.isDrm ?: false,
-            isFree = art.isFree ?: false,
+            entitled = entitled,
+            isDrm = isDrm,
+            isFree = bookIsFree,
             forSale = art.availability == 1,
             hasTrial = trialFileId != null,
         )
-        return BookDetails(
-            book = book,
-            chapters = emptyList(), // rows exist only for entitled loads (LI4)
-            fromCache = false,
-            litresEntitled = LitresEntitlement.allowsFullAudio(tier),
-            trialUrl = if (LitresEntitlement.allowsTrial(tier)) api.trialUrl(artId) else null,
-            litresIsDrm = tier.isDrm,
-            litresForSale = tier.forSale,
+
+        // UNENTITLED / signed-out / expired: the anonymous shape - NO chapter
+        // rows (their link URLs are session-bound), the count carrier, the
+        // trial, the buy row. `cacheMetadataOnly`; the read-back is never
+        // returned as fresh; the rating overlay rides on the fresh book.
+        if (!entitled) {
+            val persisted = bookCache.cacheMetadataOnly(bookEnriched)
+            return persisted.copy(
+                book = persisted.book.copy(
+                    rating = book.rating,
+                    ratingCount = book.ratingCount,
+                    reviewCount = book.reviewCount,
+                ),
+                litresEntitled = false,
+                trialUrl = if (LitresEntitlement.allowsTrial(tier)) api.trialUrl(artId) else null,
+                litresIsDrm = isDrm,
+                litresSessionExpired = sessionExpired,
+                litresForSale = tier.forSale,
+                trackCount = chapterCount.takeIf { it > 0 },
+                fromCache = false,
+            )
+        }
+
+        // ENTITLED: full chapter rows; `audioUrl` is the chapter-link
+        // endpoint URL (design 6 rev-2) - the player's Litres media client
+        // resolves it to the signed content URL per play (~19-min TTL, the
+        // rotation model). Rows are cached normally (the read-back keeps
+        // them); downloaded chapters keep playing from localPath.
+        val chapters = chapterFiles.mapIndexed { index, f ->
+            Chapter(
+                id = "litres-$bookId-f${f.id}",
+                bookId = bookId,
+                bookSource = BookSource.LITRES,
+                position = index + 1,
+                title = f.filename ?: "Chapter ${index + 1}",
+                audioUrl = api.chapterLinkUrl(f.id),
+                durationMs = (f.seconds ?: 0).takeIf { it > 0 }?.times(1000),
+            )
+        }
+        val persisted = bookCache.cache(bookEnriched, chapters)
+        return persisted.copy(
+            book = persisted.book.copy(
+                rating = book.rating,
+                ratingCount = book.ratingCount,
+                reviewCount = book.reviewCount,
+            ),
+            litresEntitled = true,
+            trialUrl = null,
+            litresIsDrm = false,
             litresSessionExpired = false,
-            priceText = art.prices?.finalPrice?.let { "${formatPrice(it)} ₽" },
-            trackCount = chapterCount.takeIf { it > 0 },
+            litresForSale = art.availability == 1,
+            trackCount = chapters.size,
+            fromCache = false,
         )
     }
 
@@ -193,10 +270,63 @@ class LitresBookRepository @Inject constructor(
         require(source == BookSource.LITRES) {
             "LitresBookRepository cannot list $source releases"
         }
-        // Design 8: no anonymous new-releases surface is verified (LI0.3
-        // probe deferred) - the honest empty page, never a fabricated list;
-        // `addedAtPrecision` maps NONE (the scanner never sees additions).
-        return SourcePage(books = emptyList(), fullPage = false, nextCursor = null)
+        // The free-collection lane (the owner's feature request, LI0.4
+        // addendum): the site's own free-audiobook collection, anonymous,
+        // popularity-sorted, 24 per page. The continuation is the raw
+        // offset (the federation's numeric cursor); a short page ends the
+        // lane honestly. `addedAtPrecision` stays NONE: the collection
+        // payload carries no catalogue-addition dates.
+        val offset = page * FREE_PAGE_SIZE
+        val (pageData, pagination) = try {
+            api.freeCollectionArts(offset)
+        } catch (e: LitresHttpClient.LitresException) {
+            throw LitresUnavailableException("Litres free collection failed at offset $offset: ${e.message}")
+        }
+        val books = pageData.data
+            .filter { it.artType == 1 }
+            .map { it.toCardBook() }
+        val fullPage = pageData.data.size >= FREE_PAGE_SIZE
+        val nextRaw = api.resolveCursor(pagination?.nextPage)
+        val nextOffset = nextRaw?.substringAfterLast("offset=")?.toIntOrNull()
+        val nextCursor = if (fullPage && nextOffset != null) nextOffset.toString() else null
+        return SourcePage(books = books, fullPage = fullPage, nextCursor = nextCursor)
+    }
+
+    /**
+     * One reviews page (LI6, design 3): moderation-removed entries dropped,
+     * HTML stripped, the reviewer facts mapped onto SourceReview's defaulted
+     * extensions. The cursor is the API's own `after` value verbatim (LI0:
+     * the relative next_page path resolves by the /api alias rule - the
+     * repository never re-joins the base path onto it).
+     */
+    suspend fun reviewsPage(
+        bookId: String,
+        afterCursor: String?,
+    ): Pair<List<org.readaloud.app.domain.model.SourceReview>, String?> {
+        val artId = bookId.toLongOrNull()
+            ?: throw LitresUnavailableException("Malformed Litres book id $bookId")
+        val (page, pagination) = try {
+            api.reviews(artId, afterCursor)
+        } catch (e: LitresHttpClient.LitresException) {
+            throw LitresUnavailableException("Litres reviews failed for $bookId: ${e.message}")
+        }
+        val reviews = page.data
+            .filter { it.isRemovedByModerator != true }
+            .mapNotNull { r ->
+                val reviewer = r.userDisplayName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val text = r.text?.let { stripHtml(it) }?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                org.readaloud.app.domain.model.SourceReview(
+                    reviewer = reviewer,
+                    org = null,
+                    orgLogoUrl = null,
+                    text = text,
+                    rating = r.itemRating,
+                    likesCount = r.likesCount,
+                    createdAt = r.createdAt?.parseInstant(),
+                    avatarUrl = r.userAvatarUrl?.let { absolutise(it) },
+                )
+            }
+        return reviews to pagination?.nextPage
     }
 
     override fun getBookmarks(): Flow<List<Book>> =
@@ -267,6 +397,7 @@ class LitresBookRepository @Inject constructor(
         /** The "Литрес Авточтец" synthetic-narrator marker (design 6). */
         const val AUTO_SPEECH_MARKER = "Литрес Авточтец"
         const val UNKNOWN_PERSON = "Неизвестный автор"
+        const val FREE_PAGE_SIZE = 24
         const val RAW_PAGE_SIZE = 10
         const val MAX_RAW_PAGES = 4
         const val RAW_PAGE_GAP_MS = 300L

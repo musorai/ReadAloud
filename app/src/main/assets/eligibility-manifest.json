@@ -1,6 +1,6 @@
 {
  "manifestVersion": 2,
- "generatedAt": "2026-12-06",
+ "generatedAt": "2026-12-13",
  "comment": "Reviewable eligibility manifest for new public-source providers (DESIGN.md, product doc section 8). A collection is searched/played/downloaded only when it is listed here with evidence and verifiedAt, and the specific action is enabled. The wildcard id \"*\" approves ALL collections of its source. Unknown rights never imply permission unless the owner explicitly approved the expansion below. To remove or correct an entry, edit this file; user progress and unrelated data are never affected.",
  "collections": [
   {
@@ -53,6 +53,23 @@
    },
    "verifiedAt": "2026-12-12",
    "notes": "Audio is DRM-free by the store's own design (L0.4: requires_drm=false observed; DRM-flagged titles are link-out-only). Copy requires owned AND fully-downloaded state with a live session, re-asserted in AbsCopyWorker with fresh entitlement data. Never redistributed beyond the user's own server."
+  },
+  {
+   "id": "*",
+   "source": "LITRES",
+   "name": "Litres owned/free books (owner-approved, 2026-12-12)",
+   "evidenceUrl": "https://litres.ru/",
+   "evidenceQuote": "Owner decision 2026-12-12 (LITRES_PROVIDER_DESIGN 2.1/2.3): the user's own DRM-free acquisitions (purchased, active-subscription token books, and free books acquired at price 0) may be streamed, downloaded locally, and copied to their own Audiobookshelf server for personal use. Currently-entitled gate enforced at four layers (design 7): anonymous, trial and DRM content never copies; marker rows poll-only.",
+   "license": "licensed-drm-free-personal-use",
+   "territory": null,
+   "attribution": "Litres (litres.ru); publisher and rightsholder metadata remains attributed per title",
+   "actions": {
+    "play": true,
+    "download": true,
+    "copyToServer": true
+   },
+   "verifiedAt": "2026-12-13",
+   "notes": "Chapter audio is DRM-free MP3 by the store's own delivery (LI0.4: is_drm observed 1/30 and honoured as a hard no-audio boundary). Session credential = the sid header from the WebView sign-in (scripted logins are edge-rejected). Entitlement re-verified live at every detail load, download entry and copy run; DRM-flagged titles get no inline audio at all."
   }
  ]
 }

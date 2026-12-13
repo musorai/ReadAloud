@@ -96,6 +96,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val absSessionBootstrap: org.readaloud.app.data.remote.abs.AbsSessionBootstrap,
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
     private val yandexBookRepository: org.readaloud.app.data.repository.YandexBookRepository,
+    private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
+    private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
     private val downloadRepository: DownloadRepository,
     private val downloadLocks: DownloadLocks,
     private val foregroundStarter: DownloadForegroundStarter,
@@ -113,7 +115,13 @@ class ChapterDownloadWorker @AssistedInject constructor(
         RETRY,
     }
 
-    private data class FetchOutcome(val result: FetchResult, val contentType: String?)
+    private data class FetchOutcome(
+        val result: FetchResult,
+        val contentType: String?,
+        /** LI5.2: the Litres entitlement boundary kind (session-expired /
+         *  not-entitled) - the caller turns it into the failure output. */
+        val failureKind: String? = null,
+    )
 
     private var lastProgressAt = 0L
 
@@ -211,7 +219,12 @@ class ChapterDownloadWorker @AssistedInject constructor(
             return@withContext when (outcome.result) {
                 FetchResult.STOPPED -> Result.success()
                 FetchResult.RETRY -> retryOrFail(unit.key, chain)
-                else -> failure(unit.key, chain, "deterministic download failure")
+                else -> failure(
+                    unit.key, chain,
+                    outcome.failureKind?.let { "Litres entitlement: $it" }
+                        ?: "deterministic download failure",
+                    failureKind = outcome.failureKind,
+                )
             }
         }
 
@@ -241,10 +254,21 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
     /** The failure output names the unit AND the chain flag (minor 2): Retry must
      *  re-enqueue a single-chapter failure as single, a book chain as a chain. */
-    private fun failure(unitKey: String?, chain: Boolean, message: String): Result = Result.failure(
+    private fun failure(
+        unitKey: String?,
+        chain: Boolean,
+        message: String,
+        failureKind: String? = null,
+    ): Result = Result.failure(
         when (unitKey) {
-            null -> workDataOf(KEY_ERROR to message, KEY_CHAIN to chain)
-            else -> workDataOf(KEY_UNIT_KEY to unitKey, KEY_ERROR to message, KEY_CHAIN to chain)
+            null -> workDataOf(
+                KEY_ERROR to message, KEY_CHAIN to chain,
+                *(if (failureKind != null) arrayOf(KEY_FAILURE_KIND to failureKind) else emptyArray()),
+            )
+            else -> workDataOf(
+                KEY_UNIT_KEY to unitKey, KEY_ERROR to message, KEY_CHAIN to chain,
+                *(if (failureKind != null) arrayOf(KEY_FAILURE_KIND to failureKind) else emptyArray()),
+            )
         },
     )
 
@@ -306,9 +330,19 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (source == BookSource.YANDEX_BOOKS.name && url.endsWith(".m3u8")) {
             url = resolveYandexVariantM4a(url) ?: return FetchOutcome(FetchResult.FAIL, null)
         }
+        // LITRES (plan LI5.2, design 7): the chapter `audioUrl` is the LINK
+        // ENDPOINT - the litres media client resolves it to the signed
+        // content URL transparently (the session-id header rides the link
+        // fetch; the signed fetch is credential-free).
+        val client = if (source == BookSource.LITRES.name) {
+            litresHttpClient.mediaClient
+        } else {
+            okHttpClient
+        }
         var rangeStart: Long? = if (part.exists()) part.length() else null
         var reRequestedWithoutRange = false
         var rotationRefreshed = false
+        var litresFailureKind: String? = null
         while (true) {
             if (isStopped) return FetchOutcome(FetchResult.STOPPED, null)
             val request = buildRequest(url, rangeStart)
@@ -317,7 +351,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             // failed execute. The partial file is KEPT, so the next attempt
             // resumes from it with a Range header.
             val response = try {
-                okHttpClient.newCall(request).execute()
+                client.newCall(request).execute()
             } catch (e: IOException) {
                 return FetchOutcome(FetchResult.RETRY, null)
             }
@@ -415,6 +449,37 @@ class ChapterDownloadWorker @AssistedInject constructor(
                                     loop = true
                                 }
                             }
+                            // LITRES (plan LI5.2, design 7): a 401/403 on the
+                            // chapter link IS the entitlement boundary - one
+                            // entitlement refresh (fresh details re-enter the
+                            // entitled tier when the account state changed),
+                            // then fail with the kind. Never a retry loop:
+                            // the store's own boundary is not transient.
+                            else if (source == BookSource.LITRES.name && !rotationRefreshed) {
+                                rotationRefreshed = true
+                                val freshDetails = catching {
+                                    litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
+                                }.getOrNull()
+                                val entitledNow = freshDetails?.litresEntitled == true
+                                if (entitledNow) {
+                                    val fresh = freshDetails?.chapters?.firstOrNull {
+                                        it.id == unit.key
+                                    }?.audioUrl
+                                    if (fresh != null) {
+                                        url = fresh
+                                        loop = true
+                                    }
+                                } else {
+                                    // The kind surfaces AFTER the response body
+                                    // closes (the use{} lambda is non-suspend -
+                                    // failure() is suspend).
+                                    litresFailureKind = when {
+                                        freshDetails == null -> null
+                                        freshDetails.litresSessionExpired == true -> FAILURE_KIND_SESSION_EXPIRED
+                                        else -> FAILURE_KIND_NOT_ENTITLED
+                                    }
+                                }
+                            }
                             if (!loop) {
                                 // Client errors will not fix themselves on retry
                                 outcome = FetchOutcome(FetchResult.FAIL, contentType = null)
@@ -423,12 +488,20 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         else -> outcome = FetchOutcome(FetchResult.RETRY, contentType)
                     }
                 }
+            } catch (e: org.readaloud.app.data.remote.litres.LitresHttpClient.LitresUnauthorizedException) {
+                // LI5.2 (design 7): the link fetch answered 401/403 - the
+                // entitlement boundary. Not transient: fail with the kind.
+                val kind = litresFailureKind ?: FAILURE_KIND_SESSION_EXPIRED
+                return FetchOutcome(FetchResult.FAIL, null, failureKind = kind)
             } catch (e: IOException) {
                 // `use` already closed the response; the partial file on disk
                 // stays for the Range resume on the next attempt.
                 return FetchOutcome(FetchResult.RETRY, null)
             }
             if (loop) continue
+            outcome?.failureKind?.let { kind ->
+                return outcome.copy(failureKind = kind)
+            }
             return outcome ?: FetchOutcome(FetchResult.RETRY, null)
         }
     }
@@ -667,6 +740,12 @@ class ChapterDownloadWorker @AssistedInject constructor(
     }
 
     companion object {
+        /** LI5.2: the failure kinds (the work-data marker the UI maps:
+         *  session-expired offers re-login, not-entitled offers the
+         *  buy/trial state; neither is a generic retry). */
+        const val KEY_FAILURE_KIND = "litres_failure_kind"
+        const val FAILURE_KIND_SESSION_EXPIRED = "litres-session-expired"
+        const val FAILURE_KIND_NOT_ENTITLED = "litres-not-entitled"
         const val KEY_BOOK_ID = "book_id"
         const val KEY_SOURCE = "source"
         /** The STABLE unit key (lowest chapter id of the shared-file group). Never the URL. */

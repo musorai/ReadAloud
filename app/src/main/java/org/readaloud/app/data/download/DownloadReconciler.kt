@@ -57,6 +57,8 @@ class DownloadReconcilerWorker @AssistedInject constructor(
     private val chapterDao: ChapterDao,
     private val bookRepository: BookRepository,
     private val okHttpClient: OkHttpClient,
+    private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
+    private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
     private val reporter: DownloadReconcileReporter,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -196,10 +198,26 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 unverified = true
                 continue
             }
-            val total = verifyRemoteTotal(freshChapter.audioUrl)
+            // LITRES (plan LI5.3, review finding 10): the reconciler's
+            // ranged probe must never become an unentitled audio probe. A
+            // signed-in, currently-entitled book verifies through the
+            // Litres media client (the link URL resolves + session-id);
+            // anything else SKIPS remote verification and keeps the file
+            // (durable offline ownership, decision 2.5).
+            // The repository contract guarantees `freshChapter` exists only
+            // for an ENTITLED load (unentitled details carry no chapter
+            // rows) - so this verify is entitlement-backed by construction,
+            // and the Litres media client resolves the link URL with the
+            // session credential. Never an unentitled audio probe.
+            val total = if (details.book.source == BookSource.LITRES) {
+                verifyRemoteTotal(freshChapter.audioUrl, litresClient = litresHttpClient.mediaClient)
+            } else {
+                verifyRemoteTotal(freshChapter.audioUrl)
+            }
             if (total == null) {
                 // Verification cannot run (offline, server down, captive
-                // portal): keep the file and retry later (A14).
+                // portal, or the Litres entitlement gate): keep the file and
+                // retry later (A14).
                 unverified = true
                 continue
             }
@@ -238,8 +256,9 @@ class DownloadReconcilerWorker @AssistedInject constructor(
      * cannot run: any IO failure, a non-2xx answer (stale URL, server down)
      * or an HTML answer (captive portal).
      */
-    private fun verifyRemoteTotal(url: String): Long? = try {
-        okHttpClient.newCall(
+    private fun verifyRemoteTotal(url: String, litresClient: OkHttpClient? = null): Long? = try {
+        val client = litresClient ?: okHttpClient
+        client.newCall(
             Request.Builder().url(url).header("Range", "bytes=0-0").build(),
         ).execute().use { response ->
             val contentType = response.header("Content-Type")

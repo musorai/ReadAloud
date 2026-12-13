@@ -67,12 +67,13 @@ class LitresDtoTest {
         )
     }
 
-    private fun litresApi(): LitresApi = LitresApi(
-        anonymousClient = LitresHttpClient(
+    private fun litresApi(): LitresApi {
+        val client = LitresHttpClient(
             LitresCookieStore(SecureSecretStore(org.readaloud.app.testing.InMemoryPreferencesDataStore(), JvmSecretCipher())),
-        ),
-        json = json,
-    ).also { it.useTestBaseUrl("https://api.litres.ru") }
+        )
+        return LitresApi(httpClient = client, json = json)
+            .also { it.useTestBaseUrl("https://api.litres.ru") }
+    }
 
     @Test
     fun searchPageDecodesAndCarriesTheContaminationFilterInputs() {

@@ -27,19 +27,28 @@ import okhttp3.OkHttpClient
 class ReadAloudDataSourceFactory(
     context: Context,
     private val okHttpClient: OkHttpClient,
+    /** LI3.2/LI5.1 (LITRES_PROVIDER_DESIGN 7): the Litres media client -
+     *  cookie jar + `session-id` header + the chapter-link resolver. The
+     *  Litres chapter `audioUrl` is the LINK ENDPOINT; this client fetches
+     *  the JSON and rewrites the request to the signed content URL
+     *  (~19-min TTL) transparently, with the Range header preserved. */
+    private val litresMediaClient: OkHttpClient? = null,
 ) : DataSource.Factory {
 
     private val defaultFactory = DefaultDataSource.Factory(context)
     private val okHttpFactory = OkHttpDataSource.Factory(okHttpClient)
+    private val litresFactory = litresMediaClient?.let { OkHttpDataSource.Factory(it) }
 
     override fun createDataSource(): DataSource = DispatchingDataSource(
         defaultFactory.createDataSource(),
         okHttpFactory.createDataSource(),
+        litresFactory?.createDataSource(),
     )
 
     private class DispatchingDataSource(
         private val delegate: DataSource,
         private val okHttp: DataSource,
+        private val litres: DataSource?,
     ) : DataSource {
         private var active: DataSource = delegate
         private var pendingListener: TransferListener? = null
@@ -51,7 +60,19 @@ class ReadAloudDataSourceFactory(
         override fun getUri(): android.net.Uri? = active.getUri()
 
         override fun open(dataSpec: DataSpec): Long {
-            active = if (dataSpec.uri.scheme == "file") delegate else okHttp
+            val isFile = dataSpec.uri.scheme == "file"
+            // The Litres chapter `audioUrl` is the chapter-link endpoint:
+            // the litres media client resolves it to the signed content URL
+            // per open (LI0.4: ~19-min TTL; a stale link answers 401 -> the
+            // player's rebuild refetches the details, design 7).
+            val isLitresChapter = litres != null &&
+                dataSpec.uri.host?.endsWith("litres.ru") == true &&
+                dataSpec.uri.encodedPath?.endsWith("/link") == true
+            active = when {
+                isFile -> delegate
+                isLitresChapter -> litres!!
+                else -> okHttp
+            }
             pendingListener?.let { active.addTransferListener(it) }
             pendingListener = null
             return active.open(dataSpec)
