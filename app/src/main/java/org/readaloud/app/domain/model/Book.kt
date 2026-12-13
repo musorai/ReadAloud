@@ -41,6 +41,15 @@ enum class BookSource {
     // after YANDEX_BOOKS: entry order drives firstEnabled, fan-out order
     // and the round-robin merge position.
     LIBRO_FM,
+    // Litres (litres.ru, ЛИТРЕС): Russian commercial audiobook store,
+    // OPT-IN only (the KNIGAVUHE/YANDEX/LIBRO_FM pattern - never part of
+    // the empty-list default). Tiered entitlement (LITRES_PROVIDER_DESIGN
+    // 2/3): anonymous discovery over the foundation JSON API + the store's
+    // own trial fragment as an ephemeral preview; entitled (purchased or
+    // active-subscription) chapter streaming/downloads behind session
+    // cookies. Appended after LIBRO_FM: entry order drives firstEnabled,
+    // fan-out order and the round-robin merge position.
+    LITRES,
     ;
 
     companion object {
@@ -84,6 +93,11 @@ data class Book(
     val seriesPosition: String? = null,
     /** Original literary publication year (distinct from recording/catalogue dates). */
     val publishedYear: Int? = null,
+    /** The store's own DRM flag when the source publishes it (Litres carries
+     *  `is_drm` on search cards, LI0 1/30): true = no inline audio anywhere
+     *  (card + link-out only). Null = the source does not publish it or it
+     *  was not captured - NEVER proof of non-DRM (design 3, review finding 11). */
+    val requiresDrm: Boolean? = null,
     /** Recording release date, epoch millis, when known. */
     val releaseDate: Long? = null,
     /** Provider catalogue addition date, epoch millis. */
@@ -196,6 +210,22 @@ data class BookDetails(
     /** Download size estimate = sum(manifest parts[].size_bytes) - the
      *  download-to-play row and the free-space pre-check input (design 7). */
     val downloadSizeBytes: Long? = null,
+
+    // --- Litres entitlement extensions (LITRES_PROVIDER_DESIGN 6, rev 2;
+    // defaulted so every other source keeps constructing BookDetails
+    // unchanged; never Room-persisted - recomputed per detail load) ---
+    /** Purchased or active subscription, non-DRM, live session (the full
+     *  audio gate; null: not a Litres detail load). */
+    val litresEntitled: Boolean? = null,
+    /** The store's own anonymous fragment (`get_mp3_trial`) when one exists. */
+    val trialUrl: String? = null,
+    /** The DRM policy boundary: no inline audio at all (design 3). */
+    val litresIsDrm: Boolean? = null,
+    /** A stale session on an entitled flow -> the re-login row, distinct
+     *  from unentitled (design 3; review finding 4). */
+    val litresSessionExpired: Boolean? = null,
+    /** `availability == 1`: gates the buy row honestly (design 6). */
+    val litresForSale: Boolean? = null,
 )
 
 /**

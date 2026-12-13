@@ -72,6 +72,10 @@
     <string name="settings_source_libro_fm_note">Opt-in source; off by default</string>
     <string name="detail_error_libro_fm">libro.fm is unavailable right now.</string>
     <string name="detail_error_libro_fm_session_expired">Your libro.fm session has expired - sign in again from Settings. Downloaded books keep playing.</string>
+    <string name="search_source_litres">Литрес</string>
+    <string name="settings_source_litres_note">Opt-in source; off by default</string>
+    <string name="detail_error_litres">Litres is unavailable right now.</string>
+    <string name="detail_error_litres_session_expired">Your Litres session has expired - sign in again. Downloaded books keep playing.</string>
     <string name="detail_librofm_sample">Sample</string>
     <string name="detail_librofm_sample_note">Plays right away - no account needed</string>
     <string name="detail_librofm_buy">Buy at libro.fm</string>

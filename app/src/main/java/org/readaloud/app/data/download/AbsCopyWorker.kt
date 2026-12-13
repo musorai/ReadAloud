@@ -128,6 +128,13 @@ class AbsCopyWorker @AssistedInject constructor(
         // before the run) and re-verifies every visible chapter's local
         // file through the playability predicate. Anything short of
         // owned+non-DRM+fully-downloaded fails the copy visibly.
+        // LITRES default-deny (plan LI1.6, layer 4): a Litres copy job can
+        // only exist if a pre-LI5 build enqueued it - refuse visibly rather
+        // than uploading licensed audio ungated. LI5.4 replaces this with
+        // the marker-first + currently-entitled branch.
+        if (source == org.readaloud.app.domain.model.BookSource.LITRES.name) {
+            return@withContext failure(bookKey, CopyStatus.FAILED)
+        }
         val isLibroFm = source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name
         if (isLibroFm) {
             libroFmSessionBootstrap.awaitReady()

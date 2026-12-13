@@ -27,7 +27,7 @@ import javax.inject.Inject
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE, LIBROFM_SESSION_EXPIRED }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE, LIBROFM_SESSION_EXPIRED, LITRES_UNAVAILABLE, LITRES_SESSION_EXPIRED }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -280,6 +280,11 @@ class BookDetailViewModel @Inject constructor(
     fun copyAllowed(): Boolean = when (source) {
         BookSource.YANDEX_BOOKS -> yandexEntitled
         BookSource.LIBRO_FM -> libroFmCopyAllowed()
+        // LITRES default-deny (plan LI1.6): no entitled surface exists yet -
+        // LI5.4 relaxes this to the currently-entitled gate (decision 2.3).
+        // The deny must exist from the first Litres commit: the generic
+        // `else -> true` would expose copy on the anonymous tier.
+        BookSource.LITRES -> false
         else -> true
     }
 
@@ -480,7 +485,7 @@ class BookDetailViewModel @Inject constructor(
                     // carry the canonical URL (finding 12: without this branch
                     // a Knigavuhe outage renders a bare network error).
                     val fallback = if (source == BookSource.AKNINGA || source == BookSource.KNIGAVUHE ||
-                        source == BookSource.YANDEX_BOOKS
+                        source == BookSource.YANDEX_BOOKS || source == BookSource.LITRES
                     ) {
                         catching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
                     } else {
@@ -500,6 +505,12 @@ class BookDetailViewModel @Inject constructor(
                                     DetailErrorKind.YANDEX_SESSION_EXPIRED
                                 e is org.readaloud.app.data.repository.LibroFmBookRepository.LibroFmUnavailableException ->
                                     DetailErrorKind.LIBROFM_UNAVAILABLE
+                                e is org.readaloud.app.data.repository.LitresBookRepository.LitresUnavailableException ->
+                                    DetailErrorKind.LITRES_UNAVAILABLE
+                                e is org.readaloud.app.data.repository.LitresBookRepository.LitresSessionExpiredException ->
+                                    // LI4 wires the auth-manager flip; the row
+                                    // offers re-login via the Litres dialog.
+                                    DetailErrorKind.LITRES_SESSION_EXPIRED
                                 e is org.readaloud.app.data.repository.LibroFmBookRepository.LibroFmSessionExpiredException -> {
                                     // The repository already flipped the auth state
                                     // (L0-verified 401 shape) - the row offers re-login

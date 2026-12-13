@@ -218,6 +218,17 @@ fun SettingsScreen(
             toggleEnabled = true,
             onToggle = { viewModel.onSourceToggled(BookSource.LIBRO_FM, it) },
         )
+        // Opt-in source (LITRES_PROVIDER_DESIGN 4, same pattern): never part
+        // of the empty-list default. The account accordion arrives with LI4
+        // (the auth surface); the toggle gates the anonymous tier alone.
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_litres),
+            tagSuffix = BookSource.LITRES.name,
+            description = stringResource(R.string.settings_source_litres_note),
+            enabled = DiscoveryScope.isEnabled(BookSource.LITRES, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.LITRES, it) },
+        )
         // libro.fm account accordion (settings-source-ux option C): expanded
         // while setup is needed (signed out / connecting / bad credentials /
         // expired) with the email+password form; a state chip once signed in.

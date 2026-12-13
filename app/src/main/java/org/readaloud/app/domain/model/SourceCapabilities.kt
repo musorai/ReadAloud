@@ -114,6 +114,26 @@ object SourceCapabilityRegistry {
                 "account, entitlements respected, personal use, no content " +
                 "redistribution.",
         )
+        BookSource.LITRES -> SourceCapabilities(
+            source = source,
+            // LI0 corpus: language_code is ru on every sampled book - the
+            // catalogue is ru-first; per-book language still normalises.
+            supportsLanguageFilter = false,
+            // Series name/position are display-only (design 6: seriesId is
+            // not mapped - a dead link until a verified listing lands).
+            supportsSeries = false,
+            supportsAuthorBrowse = false,
+            supportsNarratorBrowse = false,
+            supportsGenreBrowse = false,
+            supportsEntitySearch = false,
+            // Downloads and copy exist only for currently-entitled books -
+            // the runtime gates live in LitresEntitlement/LitresPlayback
+            // (the static flag alone enforces nothing).
+            supportsDownload = true,
+            supportsCopyToServer = true,
+            licenseNote = "Litres (litres.ru): commercial store; personal " +
+                "use, entitlements respected at every load, no redistribution.",
+        )
         BookSource.LIBRO_FM -> SourceCapabilities(
             source = source,
             // Search cards carry no language; only details does (L0 corpus) -

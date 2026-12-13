@@ -35,6 +35,16 @@ enum class SecretKey(val storageKey: Preferences.Key<String>) {
      * lifetime mechanism.
      */
     LIBRO_FM_TOKEN(stringPreferencesKey("libro_fm_token")),
+
+    /**
+     * The Litres session cookie document (LITRES_PROVIDER_DESIGN 7, plan
+     * LI1.3): a versioned JSON array of whole cookies (name, value, domain,
+     * path, expiresAt, secure, hostOnly) - a single string blob like every
+     * other slot, namespaced so Litres sign-out deletes exactly this key.
+     * Malformed or unsupported-version reads discard the document (the
+     * session is simply gone; the Expired ladder re-authenticates).
+     */
+    LITRES_COOKIES(stringPreferencesKey("litres_cookies")),
 }
 
 /** Outcome of a keyed secret read; [Corrupt] means the blob was already deleted. */

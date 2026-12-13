@@ -114,6 +114,8 @@ fun BookDetailScreen(
                             DetailErrorKind.YANDEX_SESSION_EXPIRED -> R.string.detail_error_yandex_session_expired
                             DetailErrorKind.LIBROFM_UNAVAILABLE -> R.string.detail_error_libro_fm
                             DetailErrorKind.LIBROFM_SESSION_EXPIRED -> R.string.detail_error_libro_fm_session_expired
+                            DetailErrorKind.LITRES_UNAVAILABLE -> R.string.detail_error_litres
+                            DetailErrorKind.LITRES_SESSION_EXPIRED -> R.string.detail_error_litres_session_expired
                             else -> R.string.detail_error_generic
                         }
                     ),

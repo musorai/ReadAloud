@@ -141,6 +141,10 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // libro.fm: genre browse is deferred (design 8/10 - the curated
         // playlist mapping is unpinned). Explicit branch (plan L1.1): the
         // `else` below must never silently stand in for a decided case.
+        BookSource.LITRES -> emptyList()
+        // Litres: genre lanes are deferred (design 8 - the genre tree is a
+        // display vocabulary until a verified lane query lands). Explicit
+        // branch (plan LI1.1): the `else` below must never silently stand in.
         BookSource.LIBRO_FM -> emptyList()
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()

@@ -72,6 +72,10 @@
     <string name="settings_source_libro_fm_note">Включается отдельно; по умолчанию выключен</string>
     <string name="detail_error_libro_fm">libro.fm временно недоступен.</string>
     <string name="detail_error_libro_fm_session_expired">Сессия libro.fm истекла - войдите снова в настройках. Скачанные книги продолжают играть.</string>
+    <string name="search_source_litres">Литрес</string>
+    <string name="settings_source_litres_note">Опциональный источник; по умолчанию выключен</string>
+    <string name="detail_error_litres">Литрес временно недоступен.</string>
+    <string name="detail_error_litres_session_expired">Сессия Литрес истекла - войдите снова. Скачанные книги продолжают играть.</string>
     <string name="detail_librofm_sample">Образец</string>
     <string name="detail_librofm_sample_note">Играет сразу - аккаунт не нужен</string>
     <string name="detail_librofm_buy">Купить на libro.fm</string>
