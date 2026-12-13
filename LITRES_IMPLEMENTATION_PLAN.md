@@ -1,5 +1,14 @@
 # Litres Provider - Implementation Plan
 
+**Status (2026-12-13): LI0 COMPLETE (anonymous fixtures + corpus decisions;
+the entitlement session stage is BLOCKED - the provided LITRES_USER does not
+resolve to a Litres account: `login` answers 401 `Incorrect user data` and
+`login-available` says the identifier is unregistered; the login API shape is
+verified and pinned in `fixtures/litres/README.md`). LI1 COMPLETE - all unit
+suites green. LI2 landed early inside LI1's commit (the anonymous repository
+surface - pulled forward for compilability; its pagination/overlay tests are
+in). LI3-LI7 pending; LI4/LI5 stay gated on a working account (plan
+LI0.4/default no split release).
 **Date:** 12 December 2026 (rev 2 same day, after the independent Kimi K3.1
 Pro plan review: 22 findings - 1 blocker, 15 majors, 6 minors - all
 incorporated; the phases are renumbered LI0-LI7 because the review showed
