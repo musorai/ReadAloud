@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -196,9 +197,15 @@ class HomeShelvesE2ETest {
             ),
         )
 
-        // The failed remote lane carries its own retry affordance; the home
-        // list composes it as the second shelf item (the personal lane is
-        // first), so it is composed without scrolling on the test screen.
+        // The failed remote lane carries its own retry affordance. The
+        // interests invitation (discovery design 1) sits above the lanes, so
+        // the CONTINUE_SERIES section may sit below the fold: scroll it into
+        // view, then await its retry affordance.
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            runCatching {
+                composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES").performScrollTo()
+            }.isSuccess
+        }
         composeRule.awaitTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES")
         // ... while the personal lane keeps its card ...
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")

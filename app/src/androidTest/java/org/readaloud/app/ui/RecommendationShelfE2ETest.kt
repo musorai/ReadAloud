@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -122,6 +123,9 @@ class RecommendationShelfE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        // The interests invitation sits above the lanes (discovery design 1);
+        // scroll the card's skip affordance fully into view before tapping.
+        composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performScrollTo()
         composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performClick()
         // Dismissed: the lane row is gone (and persisted in settings).
         composeRule.waitUntil(timeoutMillis = 8000) {

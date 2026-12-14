@@ -19,11 +19,11 @@ import androidx.room.migration.Migration
 /**
  * Migration safety (review remediation plan F1.7/T4, F8.4): ONE
  * MigrationTestHelper case per SHIPPED starting version (1, 2, 3, 8, 9, 10,
- * 11 - versions 4-7 were never in a release), each seeding EVERY table that
+ * 11, 13 - versions 4-7 were never in a release), each seeding EVERY table that
  * exists at that version with user-owned data, migrating the full remaining
- * chain to 13 and asserting the rows survive and read back through the DAOs.
+ * chain to 14 and asserting the rows survive and read back through the DAOs.
  * runMigrationsAndValidate checks the post-migration schema against the
- * exported 13.json, so any migration/entity mismatch fails here rather than
+ * exported 14.json, so any migration/entity mismatch fails here rather than
  * at runtime.
  */
 @RunWith(AndroidJUnit4::class)
@@ -43,7 +43,14 @@ class MigrationChainTest {
 
     // --- Seeding: explicit column lists valid at every version that has the table ---
 
-    private fun seedCoreTables(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+    private fun seedCoreTables(db: androidx.sqlite.db.SupportSQLiteDatabase, from: Int = 1) {
+        // v11 adds is_stale (NOT NULL DEFAULT 0); v12 adds locked (NOT NULL)
+        // and full_duration_ms. The seeded chapter insert carries the
+        // version's NOT NULL columns explicitly.
+        val staleColumn = if (from >= 11) ", is_stale" else ""
+        val staleValue = if (from >= 11) ", 0" else ""
+        val lockedColumns = if (from >= 12) ", locked, full_duration_ms" else ""
+        val lockedValues = if (from >= 12) ", 0, NULL" else ""
         db.execSQL(
             "INSERT INTO books (id, source, title, author, genre, description, cover_url, " +
                 "duration_ms, source_url, is_bookmarked, is_pinned, last_played_at, cached_at) " +
@@ -53,9 +60,11 @@ class MigrationChainTest {
         // chapters WITH download state: the data the F1 write paths must protect.
         db.execSQL(
             "INSERT INTO chapters (id, book_id, book_source, position, title, audio_url, " +
-                "duration_ms, start_offset_ms, is_downloaded, local_path, downloaded_at, url_resolved_at) " +
+                "duration_ms, start_offset_ms, is_downloaded, local_path, downloaded_at, url_resolved_at" +
+                "$staleColumn$lockedColumns) " +
                 "VALUES ('ch1', 'b1', 'LIBRIVOX', 1, 'Chapter One', 'https://example.test/ch1.mp3', " +
-                "60000, 0, 1, '/data/downloads/ch1.mp3', 500, 700)",
+                "60000, 0, 1, '/data/downloads/ch1.mp3', 500, 700" +
+                "$staleValue$lockedValues)",
         )
         db.execSQL(
             "INSERT INTO playback_positions (book_id, book_source, chapter_id, position_ms, updated_at) " +
@@ -133,6 +142,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_10_11,
         DatabaseModule.MIGRATION_11_12,
         DatabaseModule.MIGRATION_12_13,
+        DatabaseModule.MIGRATION_13_14,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -150,7 +160,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 13, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 14, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -363,7 +373,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 13, true, DatabaseModule.MIGRATION_12_13)
+        helper.runMigrationsAndValidate(name, 14, true, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14)
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -399,7 +409,8 @@ class MigrationChainTest {
         seedVersionedTables(db, 11)
         db.close()
         helper.runMigrationsAndValidate(
-            name, 13, true, DatabaseModule.MIGRATION_11_12, DatabaseModule.MIGRATION_12_13,
+            name, 14, true,
+            DatabaseModule.MIGRATION_11_12, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14,
         )
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
@@ -407,6 +418,51 @@ class MigrationChainTest {
             val chapters = room.chapterDao().getVisibleChapters("b1", "LIBRIVOX")
             assertEquals("the seeded chapter is visible after the migration", 1, chapters.size)
             assertTrue("unmarked rows are never stale", !chapters.first().isStale)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun fromVersion13GainsTheDiscoveryTables() = runBlocking {
+        // The 13 -> 14 step (discovery design sections 2/8): two ADDITIVE
+        // tables. Migrated installs start with both empty, and the DAOs
+        // round-trip on the migrated schema.
+        val name = "migration-chain-from-13"
+        val db = helper.createDatabase(name, 13)
+        seedCoreTables(db, from = 13)
+        seedVersionedTables(db, 13)
+        db.close()
+        helper.runMigrationsAndValidate(name, 14, true, DatabaseModule.MIGRATION_13_14)
+
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
+            .addMigrations(*allMigrations().toTypedArray())
+            .build()
+        try {
+            // The feedback store round-trips (event semantics: undo-exactly-one).
+            val feedbackDao = room.recommendationFeedbackDao()
+            feedbackDao.insert(
+                org.readaloud.app.data.local.db.entity.RecommendationFeedbackEventEntity(
+                    id = "evt-1", targetKind = "CONNECTED_RECORDING", targetKey = "LIBRIVOX:b1",
+                    reasonGroupId = "author:Herbert", recordedAt = 1000, legacyImport = false,
+                ),
+            )
+            assertEquals(1, feedbackDao.all().size)
+            feedbackDao.deleteById("evt-1")
+            assertEquals(0, feedbackDao.all().size)
+
+            // The observation cache round-trips with its expiry columns.
+            val observationDao = room.providerObservationDao()
+            observationDao.upsert(
+                org.readaloud.app.data.local.db.entity.ProviderObservationEntity(
+                    providerId = "AUDIBLE", market = "US", entityKind = "LISTING",
+                    entityId = "B0001", payloadJson = "{}", observedAt = 1000,
+                    expiresAt = 2000, matcherVersion = null,
+                ),
+            )
+            assertEquals(1, observationDao.getFreshPartition("AUDIBLE", "US", "LISTING", 1500).size)
+            assertEquals(0, observationDao.getFreshPartition("AUDIBLE", "US", "LISTING", 2500).size)
+            assertCoreDataSurvived(room)
         } finally {
             room.close()
         }

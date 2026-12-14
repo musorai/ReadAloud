@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -265,7 +266,9 @@ class ContinueSeriesE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        // Explicit skip: the row disappears.
+        // Explicit skip: the row disappears. The interests invitation sits
+        // above the lanes; scroll the skip affordance into view first.
+        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performScrollTo()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")

@@ -97,6 +97,11 @@ internal fun buildHomeShelves(
         )
     }
     val shelves = buildList {
+        // Construction order = the discovery design's DEFAULT Home order
+        // (design section 1): Continue listening, For you (RECOMMENDED),
+        // Popular across services, Continue your series, Recently available,
+        // Saved searches. The settings' explicit order (or hidden shelves)
+        // re-sorts/filters BELOW; an empty stored order keeps THIS sequence.
         if (inputs.continueItems.isNotEmpty()) {
             add(
                 Shelf(
@@ -109,26 +114,6 @@ internal fun buildHomeShelves(
                         )
                     },
                     state = ShelfState.SUCCESS,
-                ),
-            )
-        }
-        val recentState = when {
-            inputs.newReleases.isNotEmpty() -> ShelfState.SUCCESS
-            inputs.newReleasesError -> ShelfState.ERROR
-            inputs.newReleasesLoading -> ShelfState.LOADING
-            else -> ShelfState.EMPTY
-        }
-        // Show the lane while loading/errored/empty too, so its state is
-        // visible and retryable; hide only a genuinely empty success.
-        if (inputs.newReleases.isNotEmpty() || inputs.newReleasesLoading || inputs.newReleasesError) {
-            add(
-                Shelf(
-                    type = ShelfType.RECENTLY_AVAILABLE,
-                    items = inputs.newReleases.map { ShelfItem(book = it) },
-                    state = recentState,
-                    // The feed is paginated; the lane shows a bounded
-                    // page, so it is the one lane with a See all target.
-                    seeAll = true,
                 ),
             )
         }
@@ -171,22 +156,6 @@ internal fun buildHomeShelves(
                 ),
             )
         }
-        inputs.pinnedShelves.forEach { pinned ->
-            add(
-                Shelf(
-                    type = ShelfType.SAVED_SEARCH,
-                    items = pinned.books.map { ShelfItem(book = it) },
-                    state = when {
-                        pinned.books.isNotEmpty() -> ShelfState.SUCCESS
-                        pinned.error -> ShelfState.ERROR
-                        pinned.loading -> ShelfState.LOADING
-                        else -> ShelfState.EMPTY
-                    },
-                    savedSearchId = pinned.search.id,
-                    titleOverride = pinned.search.name,
-                ),
-            )
-        }
         if (inputs.continueSeries.isNotEmpty() || inputs.continueSeriesLoading || inputs.continueSeriesError) {
             add(
                 Shelf(
@@ -203,6 +172,42 @@ internal fun buildHomeShelves(
                         inputs.continueSeriesError -> ShelfState.ERROR
                         else -> ShelfState.LOADING
                     },
+                ),
+            )
+        }
+        val recentState = when {
+            inputs.newReleases.isNotEmpty() -> ShelfState.SUCCESS
+            inputs.newReleasesError -> ShelfState.ERROR
+            inputs.newReleasesLoading -> ShelfState.LOADING
+            else -> ShelfState.EMPTY
+        }
+        // Show the lane while loading/errored/empty too, so its state is
+        // visible and retryable; hide only a genuinely empty success.
+        if (inputs.newReleases.isNotEmpty() || inputs.newReleasesLoading || inputs.newReleasesError) {
+            add(
+                Shelf(
+                    type = ShelfType.RECENTLY_AVAILABLE,
+                    items = inputs.newReleases.map { ShelfItem(book = it) },
+                    state = recentState,
+                    // The feed is paginated; the lane shows a bounded
+                    // page, so it is the one lane with a See all target.
+                    seeAll = true,
+                ),
+            )
+        }
+        inputs.pinnedShelves.forEach { pinned ->
+            add(
+                Shelf(
+                    type = ShelfType.SAVED_SEARCH,
+                    items = pinned.books.map { ShelfItem(book = it) },
+                    state = when {
+                        pinned.books.isNotEmpty() -> ShelfState.SUCCESS
+                        pinned.error -> ShelfState.ERROR
+                        pinned.loading -> ShelfState.LOADING
+                        else -> ShelfState.EMPTY
+                    },
+                    savedSearchId = pinned.search.id,
+                    titleOverride = pinned.search.name,
                 ),
             )
         }
