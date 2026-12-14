@@ -224,6 +224,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
             }
         }
         val filteredAll = applyLocalFacets(merged, query)
+        // Raw per-recording preservation (discovery design section 4): the
+        // full row set through federation and append, facet-filtered per
+        // recording. A valid alternate survives filters even when the deduped
+        // representative did not match; grouping runs on this list later.
+        val rawRecordings = applyLocalFacets(bookFetches.flatMap { it.books }, query)
         val filtered = when (query.sort) {
             DiscoverySort.TITLE -> filteredAll.sortedBy { it.title.lowercase() }
             DiscoverySort.AUTHOR -> filteredAll.sortedBy { it.author.lowercase() }
@@ -239,6 +244,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
         val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
         return DiscoveryResults(
             books = filtered,
+            rawRecordings = rawRecordings,
             authors = entityRefs.filter { it.kind == EntityPageKind.AUTHOR }
                 .distinctBy { "${it.source.name}:${it.id}" }.take(ENTITY_GROUP_CAP),
             series = entityRefs.filter { it.kind == EntityPageKind.SERIES }

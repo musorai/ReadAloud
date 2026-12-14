@@ -202,6 +202,15 @@ data class DiscoveryQuery(
  */
 data class DiscoveryResults(
     val books: List<Book> = emptyList(),
+    /**
+     * The preserved per-recording rows (discovery design section 4): every
+     * raw matched option through federation and page append, facet-filtered
+     * per recording so a valid alternate survives even when the work-deduped
+     * representative did not match. The legacy [books] projection stays for
+     * existing callers. Grouping into works happens AFTER filtering, on
+     * verified evidence only.
+     */
+    val rawRecordings: List<Book> = emptyList(),
     val authors: List<EntityRef> = emptyList(),
     val series: List<EntityRef> = emptyList(),
     val narrators: List<EntityRef> = emptyList(),

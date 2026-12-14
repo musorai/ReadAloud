@@ -20,6 +20,7 @@ import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.EntitySearchResults
+import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.BookRepository
@@ -935,5 +936,47 @@ class DiscoveryFederationTest {
         val results = unified.search(DiscoveryQuery(text = "author"))
         assertEquals(1, results.authors.size)
         assertEquals("Some Author", results.authors[0].name)
+    }
+
+    @Test
+    fun rawRecordingsPreserveEveryOptionAcrossWorkDedup() = runTest {
+        // Discovery design section 4: per-recording rows survive federation
+        // and append for the new presentation consumer, while the legacy
+        // work-deduped projection keeps its existing callers' behaviour.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv1", BookSource.LIBRIVOX, workKey = "OL123W")),
+            BookSource.INTERNET_ARCHIVE to
+                listOf(book("ia1", BookSource.INTERNET_ARCHIVE, workKey = "OL123W")),
+        )
+
+        val results = discovery.search(DiscoveryQuery(text = "title"))
+
+        // Legacy projection: work-deduped, first (highest-ranked) copy wins.
+        assertEquals(listOf("lv1"), results.books.map { it.id })
+        // Preserved rows: BOTH recordings of the same work survive.
+        assertEquals(setOf("lv1", "ia1"), results.rawRecordings.map { it.id }.toSet())
+    }
+
+    @Test
+    fun rawRecordingsKeepAlternatesThatFiltersWouldOtherwiseHide() = runTest {
+        // Design: grouping runs AFTER recording-specific filtering, so a valid
+        // alternate survives even when the deduped representative did not.
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("lv1", BookSource.LIBRIVOX, workKey = "OL9W"),
+                book("lv2", BookSource.LIBRIVOX, workKey = "OL9W"),
+            ),
+        )
+
+        val results = discovery.search(
+            DiscoveryQuery(text = "title", narration = NarrationType.HUMAN),
+        )
+
+        // Both rows are HUMAN-unknown (kept by the explicit-unknown rule) and
+        // both are preserved for grouping; the deduped list shows one.
+        assertEquals(1, results.books.size)
+        assertEquals(2, results.rawRecordings.size)
     }
 }
