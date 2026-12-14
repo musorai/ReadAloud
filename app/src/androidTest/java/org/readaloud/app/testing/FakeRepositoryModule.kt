@@ -230,6 +230,40 @@ object FakeRepositoryModule {
         override fun isCurrentlyOnline(): Boolean = true
         override fun isOnWifi(): Boolean = FakeHolder.wifiOn.value
     }
+
+    // --- Discovery stores and external adapters (discovery design 3/8): the
+    // REAL Room implementations over the pinned in-memory database, and an
+    // EMPTY external-provider set — no networked provider exists in the
+    // deterministic E2E graph unless a test installs a scripted fake. ---
+
+    @Provides
+    @Singleton
+    fun provideRecommendationFeedbackRepository(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.domain.repository.RecommendationFeedbackRepository =
+        org.readaloud.app.data.repository.RoomRecommendationFeedbackRepository(
+            database.recommendationFeedbackDao(),
+            object : org.readaloud.app.util.DiscoveryClock {
+                override fun nowEpochMs(): Long = System.currentTimeMillis()
+            },
+        )
+
+    @Provides
+    @Singleton
+    fun provideProviderObservationRepository(
+        database: org.readaloud.app.data.local.db.ReadAloudDatabase,
+    ): org.readaloud.app.domain.repository.ProviderObservationRepository =
+        org.readaloud.app.data.repository.RoomProviderObservationRepository(
+            database.providerObservationDao(),
+            object : org.readaloud.app.util.DiscoveryClock {
+                override fun nowEpochMs(): Long = System.currentTimeMillis()
+            },
+        )
+
+    @Provides
+    @Singleton
+    fun provideExternalCatalogRepositories(): Set<org.readaloud.app.domain.repository.ExternalCatalogRepository> =
+        emptySet()
 }
 
 /**

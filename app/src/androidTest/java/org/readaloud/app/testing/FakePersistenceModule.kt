@@ -103,6 +103,16 @@ object FakePersistenceModule {
     fun provideScanSeenDao(database: ReadAloudDatabase): ScanSeenDao =
         database.scanSeenDao()
 
+    // Discovery stores (discovery design sections 2/8): the real Room
+    // implementations over the pinned in-memory database.
+    @Provides
+    fun provideRecommendationFeedbackDao(database: ReadAloudDatabase): org.readaloud.app.data.local.db.dao.RecommendationFeedbackDao =
+        database.recommendationFeedbackDao()
+
+    @Provides
+    fun provideProviderObservationDao(database: ReadAloudDatabase): org.readaloud.app.data.local.db.dao.ProviderObservationDao =
+        database.providerObservationDao()
+
     @Provides
     @Singleton
     @UpdatesDataStore
