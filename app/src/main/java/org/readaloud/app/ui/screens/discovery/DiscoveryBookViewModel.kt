@@ -28,6 +28,8 @@ import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.domain.model.WorkIdentity
 import org.readaloud.app.domain.repository.ProviderObservationRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.domain.model.AttributedRating
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.repository.ObservationKind
 
 /** The resolved content of the shared book view (discovery design section 5). */
@@ -146,8 +148,13 @@ class DiscoveryBookViewModel @Inject constructor(
     }
 
     private suspend fun loadExternal(key: DiscoveryItemKey.ExternalListing) {
+        // Search-retained listings ride the LISTING kind; chart rows (the
+        // Popular lane's provider-published feeds) are retained under the
+        // reserved CHART kind — resolve either, LISTING first.
         val observation = observations.fresh(
             key.provider.name, key.storefront, ObservationKind.LISTING, key.listingId,
+        ) ?: observations.fresh(
+            key.provider.name, key.storefront, ObservationKind.CHART, key.listingId,
         )
         val listing = observation?.let { decodeListing(key, it.payloadJson) }
         // Local candidates: cached recordings whose title matches and the
@@ -184,20 +191,49 @@ class DiscoveryBookViewModel @Inject constructor(
             listingId = key.listingId,
             title = payload.title,
             author = payload.author,
-            narrator = null,
-            coverUrl = null,
+            // Chart-row payloads carry the card's published evidence; the
+            // search-retained shape leaves these null. Absent stays absent.
+            narrator = payload.narrator,
+            coverUrl = payload.coverUrl,
             detailUrl = payload.detailUrl,
             price = null,
             currency = null,
-            rating = null,
+            rating = payload.ratingScore?.let { score ->
+                AttributedRating(
+                    provider = providerDisplayLabel(key.provider),
+                    score = score,
+                    scale = payload.ratingScale ?: 5.0,
+                    voteCount = payload.ratingVotes,
+                    scope = RatingScope.RECORDING,
+                )
+            },
             language = null,
         )
     } catch (_: Exception) {
         null
     }
 
+    /** The provider's display label for a retained listing's rating. */
+    private fun providerDisplayLabel(provider: org.readaloud.app.domain.model.ExternalProviderId): String =
+        when (provider) {
+            org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
+            org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
+        }
+
     @kotlinx.serialization.Serializable
-    internal data class ListingPayload(val title: String, val author: String?, val detailUrl: String)
+    internal data class ListingPayload(
+        val title: String,
+        val author: String?,
+        val detailUrl: String,
+        // Chart-row extras (the loader's ChartListingPayload); absent on the
+        // search-retained shape — an absent field stays unavailable, never
+        // guessed.
+        val narrator: String? = null,
+        val coverUrl: String? = null,
+        val ratingScore: Double? = null,
+        val ratingScale: Double? = null,
+        val ratingVotes: Int? = null,
+    )
 
     /**
      * Offer sorting (design section 5): an in-progress or locally available

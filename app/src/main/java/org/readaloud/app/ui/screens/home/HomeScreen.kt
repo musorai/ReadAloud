@@ -49,6 +49,7 @@ import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.ui.components.BookCard
+import org.readaloud.app.ui.components.BookCover
 import kotlinx.coroutines.launch
 
 object HomeTags {
@@ -346,6 +347,7 @@ private fun ShelfLane(
                     if (external != null) {
                         ExternalShelfCard(
                             listing = external,
+                            measureLabelRes = item.reasonLabelRes,
                             onClick = { onListingClick(external) },
                             modifier = Modifier.testTag(
                                 "${HomeTags.CARD}.${shelf.type.name}.EXT." +
@@ -399,13 +401,16 @@ private fun ShelfLane(
 }
 
 /**
- * One mixed-mode external card in the For-you lane (discovery design
- * section 1): a verified offer that cannot start in ReadAloud yet, labeled
- * as an external listing action and opening the shared book view.
+ * One mixed-mode external card (discovery design section 1 + the Popular
+ * chart rows): a verified offer that cannot start in ReadAloud yet, rendered
+ * with its real cover, published rating (when the provider exposes one —
+ * never a fabricated score), narrator, the measure label that placed it, and
+ * the provider label. Opens the shared book view.
  */
 @Composable
 private fun ExternalShelfCard(
     listing: org.readaloud.app.domain.model.ExternalListing,
+    measureLabelRes: Int?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -414,20 +419,12 @@ private fun ExternalShelfCard(
             .clickable { onClick() }
             .width(150.dp),
     ) {
-        Box(
+        BookCover(
+            coverUrl = listing.coverUrl,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(200.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = stringResource(R.string.external_listing_open),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+                .height(200.dp),
+        )
         Text(
             text = listing.title,
             style = MaterialTheme.typography.bodyMedium,
@@ -437,9 +434,40 @@ private fun ExternalShelfCard(
         )
         if (!listing.author.isNullOrBlank()) {
             Text(
-                text = listing.author,
+                text = listing.author!!,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!listing.narrator.isNullOrBlank()) {
+            Text(
+                text = listing.narrator!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // Published rating (card ratings contract): the provider's own
+        // attributed score + vote count. Absent when none is published.
+        listing.rating?.let { rating ->
+            Text(
+                text = buildString {
+                    append(String.format("★ %.1f", rating.score))
+                    rating.voteCount?.let { append(" · %,d".format(it)) }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        measureLabelRes?.let { labelRes ->
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

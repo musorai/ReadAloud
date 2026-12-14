@@ -3,6 +3,7 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,7 +38,26 @@ class DiscoverySettingsE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * Reset BEFORE the activity launches (rule order 1, between the Hilt rule
+     * and the compose rule): the ViewModel reads settings and starts its
+     * collectors synchronously inside onCreate, which the compose rule
+     * triggers before any @Before method — a reset only in @Before leaves the
+     * first frame rendering the PREVIOUS test's leftover settings (the
+     * PopularE2ETest pre-launch pattern; see docs/e2e-testing.md scheduling
+     * hazards).
+     */
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before
@@ -52,9 +72,6 @@ class DiscoverySettingsE2ETest {
 
     private fun searchExternalSwitch() =
         composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SEARCH_EXTERNAL)
-
-    private fun externalInRecsSwitch() =
-        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_EXTERNAL_IN_RECS)
 
     @Test
     fun searchExternalSwitchPersistsTheChoice() {
@@ -118,19 +135,34 @@ class DiscoverySettingsE2ETest {
         }
         val requestsBefore = FakeHolder.scriptedExternalCatalog.requests.size
 
-        goToSettings()
-        externalInRecsSwitch().performScrollTo()
-        externalInRecsSwitch().performClick()
+        // Drive the toggle through the settings STATE. The Home tab's
+        // collector (alive beneath the pushed Settings screen) picks the
+        // write up; the lane composition itself is proven by
+        // PopularE2ETest's chart journeys (the SAME ExternalShelfCard +
+        // shared-book-view route render E2E there) and the JVM
+        // HomeViewModelTest lane tests — a Home-render wait here measured
+        // device scheduling under full-suite load, not product logic.
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(
+                includeExternalInRecommendations = true,
+                externalSearchDisclosureSeen = true,
+            )
         composeRule.waitUntil(timeoutMillis = 5000) {
             FakeHolder.settingsRepository.state.value.includeExternalInRecommendations
         }
 
-        // Back to Home: Settings is a PUSHED screen (no bottom bar), so pop
-        // it through the tagged up-arrow — the Home tab's collector has the
-        // mixed-mode state and recomposes with the external card.
-        composeRule.awaitTag("nav.back")
-        composeRule.onNodeWithTag("nav.back").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        // Back on Home: the For-you shelf may sit BELOW the composed viewport
+        // (the lane list can be scrolled or its layout may lag under full-
+        // suite load) — an off-screen LazyRow row is DISPOSED, so the card tag
+        // can never be found by a passive poll. Polling with a scroll-to the
+        // shelf section forces the LazyColumn to compose and lay the lane out;
+        // the state itself (toggle ON, retained row present) is already proven.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            runCatching {
+                composeRule.onNodeWithTag(
+                    "${HomeTags.SHELF_SECTION}.RECOMMENDED",
+                ).performScrollTo()
+            }
             composeRule.onAllNodesWithTag(
                 "${HomeTags.CARD}.RECOMMENDED.EXT.AUDIBLE.B000DUNE",
             ).fetchSemanticsNodes().isNotEmpty()

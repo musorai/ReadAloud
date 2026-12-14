@@ -3,16 +3,20 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
@@ -34,7 +38,26 @@ class PopularE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    /**
+     * Reset BEFORE the activity launches (rule order 1, between the Hilt rule
+     * and the compose rule): the activity's ViewModel reads the settings and
+     * starts its collectors synchronously inside onCreate, which the compose
+     * rule triggers before any @Before method — a reset only in @Before would
+     * leave the first collect reading the previous test's leftover state,
+     * and body-driven settings writes could conflate against it (StateFlow
+     * compares full data-class equality).
+     */
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Before
@@ -103,5 +126,94 @@ class PopularE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.POPULAR")
                 .fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    // --- Provider-published chart rows (English popularity, Audible charts) ---
+
+    private val chartBestCard = "${HomeTags.CARD}.POPULAR.EXT.AUDIBLE.B0BEST001"
+    private val chartTopCard = "${HomeTags.CARD}.POPULAR.EXT.AUDIBLE.B0TOPR001"
+
+    private fun enableExternalCharts() {
+        val current = FakeHolder.settingsRepository.state.value
+        // OFF then ON: the activity launches BEFORE the @Before reset, so the
+        // VM's first collect may already have processed includeExternal=true
+        // (the previous test's leftover). A body write whose FULL value is
+        // data-class equal to that processed value never re-emits (StateFlow
+        // compares full equality), so the ON state also flips a field the
+        // chart journeys do not assert on, making the emission distinct.
+        FakeHolder.settingsRepository.state.value =
+            current.copy(includeExternalInRecommendations = false)
+        FakeHolder.settingsRepository.state.value =
+            current.copy(
+                includeExternalInRecommendations = true,
+                externalSearchDisclosureSeen = true,
+            )
+    }
+
+    @Test
+    fun chartRowsJoinThePopularLaneWithMeasureLabelsAndRatings() {
+        seedFeed(
+            listOf(
+                book("listened", BookSource.YANDEX_BOOKS, listeners = 914_000),
+            ),
+        )
+        val searchesBefore = FakeHolder.scriptedExternalCatalog.requests.size
+
+        enableExternalCharts()
+
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.POPULAR")
+        composeRule.awaitTag(listenedCard)
+        composeRule.awaitTag(chartBestCard)
+        composeRule.awaitTag(chartTopCard)
+
+        // Ordering inside the row: the local listener count (concrete
+        // published value) first, then the provider's chart rows in the
+        // provider's own order (feed-level tier).
+        assertTrue(cardLeft(listenedCard) < cardLeft(chartBestCard))
+        assertTrue(cardLeft(chartBestCard) < cardLeft(chartTopCard))
+
+        // The chart cards carry the PUBLISHED rating (Audible's own) and the
+        // measure labels that placed them — never a fabricated score.
+        composeRule.onNodeWithText(
+            String.format("★ %.1f", 4.7) + " · " + String.format("%,d", 8321),
+        ).assertExists()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(R.string.popular_measure_audible_best),
+        ).assertExists()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(R.string.popular_measure_audible_top),
+        ).assertExists()
+
+        // Privacy: chart fetches are QUERY-LESS (no query parameter exists on
+        // the chart surface). No SEARCH request fired from the Home path.
+        assertEquals(searchesBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+    }
+
+    @Test
+    fun chartCardOpensTheSharedBookView() {
+        seedFeed(listOf(book("unp", BookSource.LIBRIVOX)))
+        enableExternalCharts()
+
+        composeRule.awaitTag(chartBestCard)
+        composeRule.onNodeWithTag(chartBestCard).performClick()
+
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.TITLE)
+    }
+
+    @Test
+    fun aChartOutageKeepsTheLocalPopularLane() {
+        seedFeed(listOf(book("listened", BookSource.YANDEX_BOOKS, listeners = 900)))
+        // Two pending failures: a pre-test VM-init load (the activity launches
+        // before the @Before reset) may consume one; the test body's own load
+        // must still hit the outage. A failed fetch is never cached, so the
+        // lane settles with local content only.
+        FakeHolder.scriptedExternalCharts.pendingFailures = 2
+
+        enableExternalCharts()
+
+        // The local proof-bearing lane still renders; no chart cards land.
+        composeRule.awaitTag(listenedCard)
+        composeRule.onNodeWithTag(chartBestCard).assertDoesNotExist()
+        composeRule.onNodeWithTag(chartTopCard).assertDoesNotExist()
     }
 }

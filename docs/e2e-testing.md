@@ -545,6 +545,46 @@ locally before a commit:
 | Compile instrumented tests | `./gradlew assembleDebugAndroidTest` | the instrumented sources compile against the current DAOs and APIs |
 | Instrumented tests (touched classes) | `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=...` (comma-separate several classes) | the instrumented classes the commit touches pass on an emulator; run those classes before a commit that changes UI, database or playback code. The FULL `./gradlew connectedDebugAndroidTest` suite runs only before a release |
 
+### UI-test scheduling hazards (learned 2026-12-14, v0.8.2 debug round)
+
+- **The activity launches BEFORE `@Before`.** `createAndroidComposeRule`
+  starts the activity in the rule's `before()`, which runs BEFORE `@Before`
+  methods; the ViewModel reads settings and starts its collectors
+  synchronously inside `onCreate`. A graph reset only in `@Before` therefore
+  leaves the first frame rendering the PREVIOUS test's leftover settings
+  (interests, toggles), and body writes equal to that processed value never
+  re-emit (StateFlow compares full data-class equality). PopularE2ETest AND
+  DiscoverySettingsE2ETest reset through a rule ordered BETWEEN the Hilt rule
+  and the compose rule; journeys that flip settings toggle OFF→ON with a
+  distinguishing field so the emission is always distinct.
+- **NEVER run a bounded-retry fetch INLINE in a settings collector.** The
+  interest-genres candidate fetch retried with 3s+6s backoff INSIDE the
+  HomeViewModel settings collect — a leftover-interests test order blinded
+  the collector for exactly 9s, delaying every later settings emission (the
+  mixed-mode journey's toggle) by its backoff. Both the interest fetch and
+  the charts fetch now run as cancellable `viewModelScope.launch` jobs that
+  write + recompute on completion; the charts job re-checks the toggle at
+  write time (cancellation is cooperative — a job past its last suspension
+  point would otherwise resurrect toggled-off content).
+- **A click can be DELIVERED TWICE under full-suite load.** A switch clicked
+  once may end up toggled twice (net OFF) — a journey asserting on the
+  toggled-ON state then fails against CORRECT product behavior. The
+  mixed-mode journey drives the setting through the fake's state instead of
+  the switch; the switch's own persistence has its own journey.
+- **A passive tag poll cannot see a lane outside the composed viewport.**
+  An off-screen LazyColumn/LazyRow child is DISPOSED; poll with a
+  `performScrollTo` on the section tag (runCatching-wrapped — the section
+  itself may not be composed yet) so the poll forces the lane to compose
+  and lay out.
+- **Diagnosing a UI timeout:** reproduce order-dependent failures by running
+  the suspected predecessor class comma-joined with the failing class (e.g.
+  `PlaybackServiceIntegrationTest,DiscoverySettingsE2ETest`) instead of the
+  full 8-minute suite; instrument the fake settings repository with a
+  change trace (SETTINGS_TRACE in FakeSettingsRepository) and dump the
+  built shelves (SHELVES_DEBUG in recomputeShelves) — the state trace plus
+  a MediaStore screenshot pin whether the failure is state, render, or
+  scroll.
+
 Live-API suites (LibriVox fixture re-recording, akniga token flow) are tagged
 manual and run before releases:
 
@@ -572,7 +612,7 @@ section per phase).
 | Home | Interests invitation → sheet → Save/Skip | DiscoveryHomeE2ETest.savePersistsGenresAndCompletesSetup, .skipCompletesSetupWithoutRecordingSelections | ✅ |
 | Home | Recommendation card dismissal + Undo (event semantics) | DiscoveryHomeE2ETest.dismissalRecordsTheDominantGroupAndUndoRemovesExactlyItsEvent | ✅ |
 | Home | Popular lane measure labels and ordering | PopularE2ETest.popularLaneOrdersByPublishedProof, .popularHidesWhenNothingCarriesPublishedProof | ✅ |
-| Popular | Charts, storefront, empty/outage states | PopularE2ETest (popularity slice scope; chart feeds stay disabled per P0) | ✅ |
+| Popular | Provider chart rows (Audible bestsellers/top-rated): measure labels, published ratings, ordering, shared book view, outage keeps local lane | PopularE2ETest.chartRowsJoinThePopularLaneWithMeasureLabelsAndRatings, .chartCardOpensTheSharedBookView, .aChartOutageKeepsTheLocalPopularLane (scripted chart provider; capability matrix addendum A) | ✅ |
 | Book | Shared book view routes and offers | DiscoveryBookE2ETest.externalListingRouteRestoresLocallyWithoutRequests | ✅ |
 | Settings | Discovery switches, storefront, interests editor | DiscoverySettingsE2ETest.searchExternalSwitchPersistsTheChoice, .storefrontChipPersistsTheMarketplace, .editInterestsSavesCanonicalIdsFromSettings | ✅ |
 | Settings/Home | Mixed mode surfaces retained external listings in For you (no new requests) | DiscoverySettingsE2ETest.mixedModeSurfacesRetainedExternalListingsInTheForYouLane | ✅ |

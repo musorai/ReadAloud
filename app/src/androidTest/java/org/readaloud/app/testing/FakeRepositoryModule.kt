@@ -264,6 +264,23 @@ object FakeRepositoryModule {
     @Singleton
     fun provideExternalCatalogRepositories(): Set<org.readaloud.app.domain.repository.ExternalCatalogRepository> =
         setOf(FakeHolder.scriptedExternalCatalog)
+
+    @Provides
+    @Singleton
+    @dagger.multibindings.IntoSet
+    fun provideScriptedExternalChartRepository(): org.readaloud.app.domain.repository.ExternalChartRepository =
+        FakeHolder.scriptedExternalCharts
+
+    @Provides
+    @Singleton
+    fun provideExternalChartsLoader(
+        impl: org.readaloud.app.data.repository.DefaultExternalChartsLoader,
+    ): org.readaloud.app.domain.repository.ExternalChartsLoader = impl
+
+    @Provides
+    @Singleton
+    fun provideDiscoveryClock(): org.readaloud.app.util.DiscoveryClock =
+        FakeHolder.chartsClock
 }
 
 /**
@@ -333,6 +350,24 @@ object FakeHolder {
 
     /** The scripted external provider (no network; request log for privacy journeys). */
     val scriptedExternalCatalog = ScriptedExternalCatalogRepository()
+
+    /** The scripted external chart provider (no network; Popular lane rows). */
+    val scriptedExternalCharts = ScriptedExternalChartRepository()
+
+    @Volatile
+    var chartsClockSkewMs: Long = 0L
+
+    /**
+     * The ONE chart-clock of the test graph: the real loader's 30-minute TTL
+     * cache is keyed by storefront, and a test's VM-initialization load (the
+     * activity launches BEFORE the @Before reset, under the previous test's
+     * leftover settings) can pre-populate it. [reset] advances the epoch past
+     * the TTL so every load after a reset recomposes from the scripted
+     * provider — deterministic recording, retention and outage journeys.
+     */
+    val chartsClock = object : org.readaloud.app.util.DiscoveryClock {
+        override fun nowEpochMs(): Long = System.currentTimeMillis() + chartsClockSkewMs
+    }
 
     val database: org.readaloud.app.data.local.db.ReadAloudDatabase
         get() = synchronized(this) {
@@ -461,6 +496,11 @@ object FakeHolder {
         followRepository.resetAll()
         savedSearchRepository.resetAll()
         scriptedExternalCatalog.reset()
+        scriptedExternalCharts.reset()
+        // Advance the chart clock past the loader TTL: a pre-reset VM-init
+        // load may have cached a composition; every load after this reset
+        // must recompose from the scripted provider (see chartsClock).
+        chartsClockSkewMs += 31 * 60 * 1000L
         entitySearchRepository.resetAll()
         updateRepository.resetAll()
         enrichmentRepository.resetAll()

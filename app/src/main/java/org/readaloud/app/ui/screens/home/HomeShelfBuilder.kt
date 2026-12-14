@@ -69,6 +69,12 @@ internal data class HomeShelfInputs(
     val includeExternalInRecommendations: Boolean = false,
     /** Retained verified external listings (mixed-mode For-you cards). */
     val externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList(),
+    /**
+     * Provider-published chart rows (capability matrix chart rows): the
+     * Popular lane's external entries, composed and positioned by the
+     * charts loader.
+     */
+    val externalPopular: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList(),
 )
 
 /**
@@ -172,29 +178,50 @@ internal fun buildHomeShelves(
         }
         // Popular across services (discovery design sections 1/6): the
         // accessible catalogue ordered by PUBLISHED social proof only
-        // (listener counts, attributed ratings with votes). A book without
+        // (listener counts, attributed ratings with votes), joined by the
+        // provider-published chart rows (AUDIBLE_BESTSELLERS/AUDIBLE_TOP_RATED,
+        // feed-level measures, the provider's own order). A book without
         // published proof keeps a null measure and sorts last; the measure
         // label shows what placed the card.
-        val popular = PopularRanking.rank(recCandidates).take(POPULAR_LANE_LIMIT)
+        val popular = PopularRanking.rank(recCandidates, inputs.externalPopular).take(POPULAR_LANE_LIMIT)
         if (popular.any { it.measure != null }) {
             add(
                 Shelf(
                     type = ShelfType.POPULAR,
                     items = popular.map { ranked ->
-                        ShelfItem(
-                            book = ranked.book,
-                            reasonLabelRes = when (ranked.measure) {
-                                PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
-                                PopularRanking.Measure.RATING -> R.string.popular_measure_rating
-                                PopularRanking.Measure.FEED_POPULARITY ->
-                                    if (ranked.book.source == BookSource.LITRES) {
-                                        R.string.popular_measure_litres
-                                    } else {
-                                        R.string.popular_measure_rating
-                                    }
-                                null -> null
-                            },
-                        )
+                        when (ranked) {
+                            is PopularRanking.Ranked.BookRanked -> ShelfItem(
+                                book = ranked.book,
+                                reasonLabelRes = when (ranked.measure) {
+                                    PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
+                                    PopularRanking.Measure.RATING -> R.string.popular_measure_rating
+                                    PopularRanking.Measure.FEED_POPULARITY ->
+                                        if (ranked.book.source == BookSource.LITRES) {
+                                            R.string.popular_measure_litres
+                                        } else {
+                                            R.string.popular_measure_rating
+                                        }
+                                    // Chart measures never place a catalogue book.
+                                    PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                                    PopularRanking.Measure.AUDIBLE_TOP_RATED,
+                                    -> null
+                                    // Unproved book inside the shown window: no label.
+                                    null -> null
+                                },
+                            )
+                            is PopularRanking.Ranked.ChartRanked -> ShelfItem(
+                                book = null,
+                                externalListing = ranked.listing,
+                                reasonLabelRes = when (ranked.measure) {
+                                    PopularRanking.Measure.AUDIBLE_BESTSELLERS ->
+                                        R.string.popular_measure_audible_best
+                                    PopularRanking.Measure.AUDIBLE_TOP_RATED ->
+                                        R.string.popular_measure_audible_top
+                                    // Chart rows only ever carry chart measures.
+                                    else -> null
+                                },
+                            )
+                        }
                     },
                     state = ShelfState.SUCCESS,
                     seeAll = true,

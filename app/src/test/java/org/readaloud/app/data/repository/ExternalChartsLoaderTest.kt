@@ -1,0 +1,191 @@
+package org.readaloud.app.data.repository
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.readaloud.app.domain.model.AttributedRating
+import org.readaloud.app.domain.model.ExternalChart
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.repository.ExternalChartRepository
+
+/**
+ * The Popular lane's chart composition (capability matrix chart rows):
+ * deterministic provider order, cross-chart dedup, per-provider failure
+ * isolation, and the no-negative-cache rule — a failed fetch is retried,
+ * never cached as an empty success.
+ */
+class ExternalChartsLoaderTest {
+
+    private class MutableClock(var now: Long = 0L) : org.readaloud.app.util.DiscoveryClock {
+        override fun nowEpochMs(): Long = now
+    }
+
+    private class ScriptedCharts(
+        override val provider: ExternalProviderId,
+        private val supported: Set<String>,
+    ) : ExternalChartRepository {
+        var chartsByStorefront: MutableMap<String, List<ExternalChart>> = mutableMapOf()
+        var requestCount = 0
+        var failNext: Boolean = false
+
+        override fun supports(storefront: String): Boolean = storefront in supported
+
+        override suspend fun charts(storefront: String): List<ExternalChart> {
+            requestCount++
+            if (failNext) {
+                failNext = false
+                throw IllegalStateException("scripted outage")
+            }
+            return chartsByStorefront[storefront].orEmpty()
+        }
+    }
+
+    private fun listing(id: String, title: String) = ExternalListing(
+        provider = ExternalProviderId.AUDIBLE,
+        storefront = "US",
+        listingId = id,
+        title = title,
+        author = "Author",
+        narrator = null,
+        coverUrl = null,
+        detailUrl = "https://www.audible.com/pd/$id",
+        price = null,
+        currency = null,
+        rating = AttributedRating(
+            provider = "Audible", score = 4.5, scale = 5.0,
+            voteCount = 120, scope = RatingScope.RECORDING,
+        ),
+        language = "en",
+    )
+
+    private val us = setOf("US")
+
+    private class RecordingObservations : org.readaloud.app.domain.repository.ProviderObservationRepository {
+        val rows = mutableListOf<Pair<String, String>>() // kind to entityId
+        override suspend fun put(
+            providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
+            entityId: String, payloadJson: String, matcherVersion: String?, ttlMs: Long?,
+        ) {
+            rows += kind.name to entityId
+        }
+        override suspend fun fresh(
+            providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind, entityId: String,
+        ) = null
+        override suspend fun freshPartition(
+            providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
+        ) = emptyList<org.readaloud.app.domain.repository.ProviderObservation>()
+        override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
+    }
+
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun composesInProviderOrderWithFeedPositionsAndDedup() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        audible.chartsByStorefront["US"] = listOf(
+            ExternalChart(
+                PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                listOf(listing("a1", "Bestseller"), listing("a2", "Second")),
+            ),
+            ExternalChart(
+                PopularRanking.Measure.AUDIBLE_TOP_RATED,
+                // a1 repeats across charts: the bestseller occurrence wins.
+                listOf(listing("a1", "Bestseller"), listing("a3", "Top rated")),
+            ),
+        )
+        val clock = MutableClock()
+        val observations = RecordingObservations()
+        val loader = DefaultExternalChartsLoader(setOf(audible), clock, observations, json)
+
+        val entries = loader.load("US")
+
+        assertEquals(listOf("Bestseller", "Second", "Top rated"), entries.map { it.listing.title })
+        assertEquals(listOf(0, 1, 2), entries.map { it.feedPosition })
+        assertEquals(
+            PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+            entries.first { it.listing.listingId == "a1" }.measure,
+        )
+        // The fresh fetch retained one CHART row per composed entry (deduped).
+        assertEquals(
+            listOf("CHART:a1", "CHART:a2", "CHART:a3"),
+            observations.rows.map { "${it.first}:${it.second}" },
+        )
+    }
+
+    @Test
+    fun providerFailureIsolates() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        audible.chartsByStorefront["US"] = listOf(
+            ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS, listOf(listing("a1", "A"))),
+        )
+        val other = ScriptedCharts(ExternalProviderId.APPLE_BOOKS, us)
+        other.chartsByStorefront["US"] = listOf(
+            ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS, listOf(listing("b1", "B"))),
+        )
+        other.failNext = true
+        val loader = DefaultExternalChartsLoader(setOf(audible, other), MutableClock(), RecordingObservations(), json)
+
+        val entries = loader.load("US")
+
+        assertEquals(listOf("A"), entries.map { it.listing.title })
+    }
+
+    @Test
+    fun failedCompositionIsNeverCached() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        val loader = DefaultExternalChartsLoader(setOf(audible), MutableClock(), RecordingObservations(), json)
+
+        // First load: outage -> empty, NOT cached.
+        audible.failNext = true
+        assertTrue(loader.load("US").isEmpty())
+        assertEquals(1, audible.requestCount)
+
+        // Second load: retries (a failure is never a cached negative).
+        audible.chartsByStorefront["US"] = listOf(
+            ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS, listOf(listing("a1", "A"))),
+        )
+        val entries = loader.load("US")
+        assertEquals(2, audible.requestCount)
+        assertEquals(listOf("A"), entries.map { it.listing.title })
+
+        // Third load within the TTL: the NON-EMPTY composition is cached.
+        loader.load("US")
+        assertEquals(2, audible.requestCount)
+    }
+
+    @Test
+    fun ttlExpiryRefetches() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        audible.chartsByStorefront["US"] = listOf(
+            ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS, listOf(listing("a1", "A"))),
+        )
+        val clock = MutableClock()
+        val loader = DefaultExternalChartsLoader(setOf(audible), clock, RecordingObservations(), json)
+        loader.load("US")
+        loader.load("US")
+        assertEquals(1, audible.requestCount)
+
+        clock.now = DefaultExternalChartsLoader_TTL + 1
+        loader.load("US")
+        assertEquals(2, audible.requestCount)
+    }
+
+    @Test
+    fun unsupportedStorefrontQueriesNothing() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        val loader = DefaultExternalChartsLoader(setOf(audible), MutableClock(), RecordingObservations(), json)
+
+        val entries = loader.load("RU")
+
+        assertTrue(entries.isEmpty())
+        assertEquals(0, audible.requestCount)
+    }
+
+    private companion object {
+        const val DefaultExternalChartsLoader_TTL = 30 * 60 * 1000L
+    }
+}

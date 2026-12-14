@@ -74,6 +74,7 @@ class HomeViewModel @Inject constructor(
     private val seriesCrossResolver: SeriesCrossResolver,
     private val feedbackRepository: org.readaloud.app.domain.repository.RecommendationFeedbackRepository,
     private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
+    private val chartsLoader: org.readaloud.app.domain.repository.ExternalChartsLoader,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -139,6 +140,15 @@ class HomeViewModel @Inject constructor(
     private var interestCandidatesSignature: Set<String> = emptySet()
     private var includeExternalInRecommendations: Boolean = false
     private var externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList()
+
+    /** Provider-published chart rows for the Popular lane (audible charts). */
+    private var externalPopular: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
+
+    /** The in-flight chart load (toggling off cancels it). */
+    private var chartsJob: Job? = null
+
+    /** The in-flight interest-genres fetch (a newer signature cancels it). */
+    private var interestCandidatesJob: Job? = null
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
 
@@ -311,12 +321,22 @@ class HomeViewModel @Inject constructor(
                 includeExternalInRecommendations = settings.includeExternalInRecommendations
                 // Interest genres changed: fetch genre-browsed candidates from
                 // the enabled sources (design section 2, bounded per genre).
+                // The fetch runs OUTSIDE this collect iteration — its bounded
+                // retry (up to 9s of backoff on an empty first pass) must
+                // never blind the collector to later settings emissions
+                // (v0.8.2 debug round: it delayed the mixed-mode toggle's
+                // processing by exactly its backoff). A newer signature
+                // cancels the older fetch.
                 if (interestGenres != interestCandidatesSignature) {
                     interestCandidatesSignature = interestGenres
-                    interestCandidates = loadInterestCandidates(
-                        interestGenres,
-                        DiscoveryScope.enabledSources(settings),
-                    )
+                    val genres = interestGenres
+                    val enabledSources = DiscoveryScope.enabledSources(settings)
+                    interestCandidatesJob?.cancel()
+                    interestCandidatesJob = viewModelScope.launch {
+                        val candidates = loadInterestCandidates(genres, enabledSources)
+                        interestCandidates = candidates
+                        recomputeShelves()
+                    }
                 }
                 includeExternalInRecommendations = settings.includeExternalInRecommendations
                 // Legacy dismissal keys import idempotently as recording-level
@@ -325,12 +345,44 @@ class HomeViewModel @Inject constructor(
                 feedbackRepository.importLegacy(settings.dismissedRecommendations)
                 // Mixed mode (design section 1): retained external listings
                 // join the For-you composition WITHOUT any new external
-                // request — the observation store is the only source.
+                // request — the observation store is the only source. The
+                // Popular chart rows are the one exception, and deliberately
+                // so: provider-published QUERY-LESS popularity charts (the
+                // request carries no user data beyond the storefront), gated
+                // by the same external opt-in toggle, TTL-cached, degrading
+                // per provider to the lane's local-only content.
                 if (settings.includeExternalInRecommendations) {
-                    externalForYou = loadExternalForYou(settings)
-                    android.util.Log.d("MIXED_DEBUG", "loaded externalForYou size=${externalForYou.size} storefront=${org.readaloud.app.ui.screens.search.ExternalSearchController.resolveStorefront(settings, java.util.Locale.getDefault().country)}")
+                    val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
+                        .resolveStorefront(settings, java.util.Locale.getDefault().country)
+                    externalForYou = loadExternalForYou(settings, storefront)
+                    // The charts load OUTSIDE this collect iteration: the
+                    // For-you card must never wait on a chart fetch — a slow
+                    // or unavailable feed only delays its own rows, never the
+                    // lane. Toggling off cancels the in-flight load, and the
+                    // job RE-CHECKS the toggle at write time: cancellation is
+                    // cooperative, so a job past its last suspension point
+                    // would otherwise resurrect chart rows after a toggle-off
+                    // and race the OFF-processing recompute.
+                    chartsJob?.cancel()
+                    chartsJob = viewModelScope.launch {
+                        val entries = catching {
+                            chartsLoader.load(storefront)
+                        }.getOrDefault(emptyList())
+                        val stillOn = settingsRepository.settings.first()
+                            .includeExternalInRecommendations
+                        if (stillOn) {
+                            externalPopular = entries
+                            recomputeShelves()
+                        }
+                    }
+                    // catching keeps android.util.Log JVM-test-safe (not mocked).
+                    catching {
+                        android.util.Log.d("MIXED_DEBUG", "loaded externalForYou size=${externalForYou.size} storefront=$storefront")
+                    }
                 } else {
+                    chartsJob?.cancel()
                     externalForYou = emptyList()
+                    externalPopular = emptyList()
                 }
                 _uiState.update {
                     it.copy(
@@ -906,9 +958,18 @@ class HomeViewModel @Inject constructor(
                     interestCandidates = interestCandidates,
                     includeExternalInRecommendations = includeExternalInRecommendations,
                     externalForYou = externalForYou,
+                    externalPopular = externalPopular,
                 ),
                 reasonLabel = ::reasonLabelFor,
             )
+            catching {
+                android.util.Log.i(
+                    "SHELVES_DEBUG",
+                    "vm=" + System.identityHashCode(this@HomeViewModel) +
+                        " ext=" + externalForYou.size + " pop=" + externalPopular.size +
+                        " shelves=" + shelves.joinToString("; ") { "${it.type.name}[${it.items.size}]" },
+                )
+            }
             s.copy(shelves = shelves, recommendations = recommendations)
         }
     }
@@ -919,9 +980,10 @@ class HomeViewModel @Inject constructor(
      * storefront. Loads from the observation store ONLY — no external
      * request is made from the Home path.
      */
-    private suspend fun loadExternalForYou(settings: org.readaloud.app.domain.model.AppSettings): List<org.readaloud.app.domain.model.ExternalListing> {
-        val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
-            .resolveStorefront(settings, java.util.Locale.getDefault().country)
+    private suspend fun loadExternalForYou(
+        settings: org.readaloud.app.domain.model.AppSettings,
+        storefront: String,
+    ): List<org.readaloud.app.domain.model.ExternalListing> {
         val listings = mutableListOf<org.readaloud.app.domain.model.ExternalListing>()
         for (provider in listOf("AUDIBLE", "APPLE_BOOKS")) {
             observations.freshPartition(provider, storefront, org.readaloud.app.domain.repository.ObservationKind.LISTING)

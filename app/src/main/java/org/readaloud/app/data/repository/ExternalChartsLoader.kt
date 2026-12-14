@@ -1,0 +1,151 @@
+package org.readaloud.app.data.repository
+
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.repository.ExternalChartRepository
+import org.readaloud.app.domain.repository.ExternalChartsLoader
+import org.readaloud.app.domain.repository.ObservationKind
+import org.readaloud.app.util.DiscoveryClock
+import org.readaloud.app.util.catching
+
+/**
+ * The provider-published popularity charts behind the Popular lane's
+ * external rows (discovery design section 6; capability matrix chart rows).
+ *
+ * - Only storefront-partitioned, QUERY-LESS chart requests happen here —
+ *   no user query exists to send, and nothing about the user is attached.
+ * - Per-provider failures isolate: one outage cannot remove another
+ *   provider's charts, and a fully failed fetch leaves the lane's local
+ *   content untouched.
+ * - Composed entries are deduplicated by provider + listing id (a title
+ *   that appears in two Audible charts keeps its first/stronger occurrence)
+ *   and carry their feed position: the provider's own order.
+ * - Every fresh fetch RETAINS its rows as ObservationKind.CHART observations
+ *   (the reserved chart kind, 24h TTL) so the shared book view can resolve a
+ *   tapped chart row without a new external request. CHART rows never join
+ *   the mixed-mode For-you lane — that reads the LISTING partition only.
+ * - A NON-EMPTY composition is memory-cached per storefront (charts churn
+ *   slowly; verified stable across repeated runs). A failed/empty fetch is
+ *   NEVER cached — the orchestrator's no-negative-cache precedent.
+ */
+@Singleton
+class DefaultExternalChartsLoader @Inject constructor(
+    private val repositories: Set<@JvmSuppressWildcards ExternalChartRepository>,
+    private val clock: DiscoveryClock,
+    private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
+    private val json: Json,
+) : ExternalChartsLoader {
+
+    private data class Cached(val fetchedAtEpochMs: Long, val entries: List<PopularRanking.Ranked.ChartRanked>)
+
+    private val cache = HashMap<String, Cached>()
+
+    override suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
+        synchronized(cache) {
+            cache[storefront]?.takeIf { clock.nowEpochMs() - it.fetchedAtEpochMs < TTL_MS }
+                ?.let { return it.entries }
+        }
+        val entries = compose(storefront)
+        if (entries.isNotEmpty()) {
+            synchronized(cache) { cache[storefront] = Cached(clock.nowEpochMs(), entries) }
+        }
+        return entries
+    }
+
+    private suspend fun compose(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
+        val entries = mutableListOf<PopularRanking.Ranked.ChartRanked>()
+        val seen = HashSet<String>()
+        // Deterministic provider order: the multibinding set has no contract
+        // on iteration order, and feed positions must not shuffle per load.
+        for (repo in repositories.filter { it.supports(storefront) }.sortedBy { it.provider.name }) {
+            val charts = try {
+                repo.charts(storefront)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Provider failure isolates; the other providers still land.
+                // catching keeps android.util.Log JVM-test-safe (not mocked;
+                // the UnifiedDiscoveryRepository precedent).
+                catching {
+                    android.util.Log.w(TAG, "Charts unavailable for ${repo.provider.name}: ${e.message}")
+                }
+                null
+            } ?: continue
+            for (chart in charts) {
+                for (listing: ExternalListing in chart.listings) {
+                    val key = "${repo.provider.name}:${listing.listingId}"
+                    if (seen.add(key)) {
+                        entries += PopularRanking.Ranked.ChartRanked(
+                            listing = listing,
+                            measure = chart.measure,
+                            feedPosition = entries.size,
+                        )
+                    }
+                }
+            }
+        }
+        // Retain the fresh composition for the shared book view (the chart
+        // kind, 24h TTL). Only fresh fetches retain; cache hits skip.
+        for (entry in entries) {
+            retain(entry.listing)
+        }
+        return entries
+    }
+
+    private suspend fun retain(listing: ExternalListing) {
+        val payload = ChartListingPayload(
+            title = listing.title,
+            author = listing.author,
+            detailUrl = listing.detailUrl,
+            narrator = listing.narrator,
+            coverUrl = listing.coverUrl,
+            ratingScore = listing.rating?.score,
+            ratingScale = listing.rating?.scale,
+            ratingVotes = listing.rating?.voteCount,
+        )
+        try {
+            observations.put(
+                listing.provider.name,
+                listing.storefront,
+                ObservationKind.CHART,
+                listing.listingId,
+                json.encodeToString(ChartListingPayload.serializer(), payload),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A retention failure must never take the lane down: the row is
+            // already composed for this session; the shared view degrades to
+            // its missing state after the TTL window.
+            catching {
+                android.util.Log.w(TAG, "chart row retention failed: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * The retained chart-row payload: the shared book view's minimal
+     * external shape plus the chart card's published evidence (narrator,
+     * cover, attributed rating with its scale and vote count).
+     */
+    @kotlinx.serialization.Serializable
+    internal data class ChartListingPayload(
+        val title: String,
+        val author: String?,
+        val detailUrl: String,
+        val narrator: String? = null,
+        val coverUrl: String? = null,
+        val ratingScore: Double? = null,
+        val ratingScale: Double? = null,
+        val ratingVotes: Int? = null,
+    )
+
+    private companion object {
+        const val TAG = "ExternalCharts"
+        const val TTL_MS = 30 * 60 * 1000L
+    }
+}

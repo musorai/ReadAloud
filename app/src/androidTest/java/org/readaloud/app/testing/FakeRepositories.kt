@@ -1,9 +1,12 @@
 package org.readaloud.app.testing
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 // (map/update imported above for the live positions flow)
 import org.readaloud.app.domain.model.AppSettings
@@ -468,6 +471,23 @@ class FakeDownloadRepository : DownloadRepository {
 class FakeSettingsRepository : SettingsRepository {
     val state = MutableStateFlow(AppSettings())
     var lastDigestAt: Long? = null
+
+    init {
+        // Diagnosis trace (v0.8.2 debug round): every settings change logs
+        // the discovery-relevant fields with a stack hint, so an unexpected
+        // toggle-off in an instrumented run names its writer.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            state.collect { s ->
+                android.util.Log.i(
+                    "SETTINGS_TRACE",
+                    "includeExternal=${s.includeExternalInRecommendations} " +
+                        "searchExternal=${s.searchExternalServices} " +
+                        "storefront=${s.discoveryStorefront} " +
+                        "writer=${Exception().stackTrace.drop(3).take(4).joinToString("<-") { e -> "${e.className.substringAfterLast('.')}.${e.methodName}" }}",
+                )
+            }
+        }
+    }
 
     override val settings: Flow<AppSettings> = state
 

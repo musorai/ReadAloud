@@ -147,7 +147,7 @@ fun BookCard(
                         Text(
                             text = buildString {
                                 append(String.format("★ %.1f", rating))
-                                book.ratingCount?.let { append(" · %,d", it) }
+                                book.ratingCount?.let { append(" · %,d".format(it)) }
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

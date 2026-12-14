@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -338,8 +339,33 @@ class HomeViewModelTest {
                 ) = emptyList<org.readaloud.app.domain.repository.ProviderObservation>()
                 override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
             },
+            chartsLoader = chartsLoader,
         )
     }
+
+    /** Scriptable chart loader: records storefront requests, fails on demand. */
+    private class ScriptedChartsLoader : org.readaloud.app.domain.repository.ExternalChartsLoader {
+        val requestedStorefronts = mutableListOf<String>()
+        var failNext: Boolean = false
+        var entries: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
+
+        override suspend fun load(storefront: String): List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> {
+            requestedStorefronts += storefront
+            if (failNext) {
+                failNext = false
+                throw IllegalStateException("scripted chart outage")
+            }
+            return entries
+        }
+
+        fun reset() {
+            requestedStorefronts.clear()
+            failNext = false
+            entries = emptyList()
+        }
+    }
+
+    private val chartsLoader = ScriptedChartsLoader()
 
     @Before
     fun setUp() {
@@ -885,5 +911,118 @@ class HomeViewModelTest {
             entitySearchRepository.booksForCalls.count { it.source == BookSource.KNIGAVUHE },
         )
         assertEquals("kv1", viewModel.uiState.value.continueSeries.single().book.id)
+    }
+
+    // --- Popular chart rows (English popularity, external opt-in toggle) ---
+
+    private fun chartEntry(id: String, feedPosition: Int) =
+        org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked(
+            listing = org.readaloud.app.domain.model.ExternalListing(
+                provider = org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE,
+                storefront = "US",
+                listingId = id,
+                title = "Chart $id",
+                author = "Author",
+                narrator = null,
+                coverUrl = null,
+                detailUrl = "https://www.audible.com/pd/$id",
+                price = null,
+                currency = null,
+                rating = null,
+                language = "en",
+            ),
+            measure = org.readaloud.app.domain.model.PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+            feedPosition = feedPosition,
+        )
+
+    private fun popularShelf(viewModel: HomeViewModel) =
+        viewModel.uiState.value.shelves.firstOrNull {
+            it.type == org.readaloud.app.domain.model.ShelfType.POPULAR
+        }
+
+    @Test
+    fun chartRowsJoinThePopularLaneUnderTheExternalToggle() = runTest {
+        chartsLoader.entries = listOf(chartEntry("best1", 0), chartEntry("best2", 1))
+        playbackRepository.continueItemsState.value = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = Book("local", BookSource.LIBRIVOX, "Book local", "A", listenersCount = 500),
+                position = PlaybackPosition("local", BookSource.LIBRIVOX, "ch1", 60_000, 1L),
+                chapterIndex = 0, chapterCount = 1, progressFraction = 0.3f, isFinished = false,
+            ),
+        )
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        // Toggle on: the loader is queried (storefront recorded) and the
+        // composed chart rows join the lane after the local listeners book.
+        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
+        testScheduler.advanceUntilIdle()
+        assertTrue(chartsLoader.requestedStorefronts.isNotEmpty())
+        val shelf = popularShelf(viewModel)
+        val items = shelf?.items ?: emptyList()
+        assertEquals(
+            "Book local",
+            items.first().book?.title,
+        )
+        assertEquals(2, items.count { it.externalListing != null })
+        // Chart rows sit between the concrete local measure and the unproved
+        // local book (feed-level tier above unproved), each labeled with the
+        // provider chart measure.
+        assertEquals(
+            org.readaloud.app.R.string.popular_measure_audible_best,
+            items[1].reasonLabelRes,
+        )
+        assertEquals(
+            org.readaloud.app.R.string.popular_measure_audible_best,
+            items[2].reasonLabelRes,
+        )
+        assertNull(items[2].book)
+        // The unproved local book stays below the chart tier.
+        assertEquals("Hit", items.last().book?.title)
+        assertNull(items.last().reasonLabelRes)
+    }
+
+    @Test
+    fun toggleOffClearsTheChartRowsAndNeverQueriesTheLoader() = runTest {
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        // Off by default: no chart request, no rows.
+        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, chartsLoader.requestedStorefronts.size)
+        val shelf = popularShelf(viewModel)
+        assertTrue(shelf?.items?.all { it.externalListing == null } ?: true)
+
+        // Toggle on then off: a previously loaded composition is cleared.
+        chartsLoader.entries = listOf(chartEntry("best1", 0))
+        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, chartsLoader.requestedStorefronts.size)
+        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
+        testScheduler.advanceUntilIdle()
+        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
+    }
+
+    @Test
+    fun aChartOutageKeepsTheLocalPopularLane() = runTest {
+        chartsLoader.failNext = true
+        playbackRepository.continueItemsState.value = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                book = Book("local", BookSource.LIBRIVOX, "Book local", "A", listenersCount = 500),
+                position = PlaybackPosition("local", BookSource.LIBRIVOX, "ch1", 60_000, 1L),
+                chapterIndex = 0, chapterCount = 1, progressFraction = 0.3f, isFinished = false,
+            ),
+        )
+        val viewModel = createViewModel()
+        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
+        testScheduler.advanceUntilIdle()
+
+        // The failed chart fetch degrades to the lane's local content —
+        // never a crash, never an empty lane.
+        val shelf = popularShelf(viewModel)
+        val items = shelf?.items ?: emptyList()
+        assertTrue(items.isNotEmpty())
+        assertTrue(items.all { it.externalListing == null })
     }
 }

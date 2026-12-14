@@ -44,3 +44,15 @@ class ExternalCatalogUnavailableException(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause)
+
+/**
+ * One provider-published popularity chart (capability matrix: verified chart
+ * rows only — Audible `BestSellers`/`AvgRating` sorts verified 2026-12-14;
+ * Apple publishes none). The chart's listing ORDER is the provider's own
+ * published ranking; the [measure] is feed-level, never a per-title score.
+ * A chart request carries NO user query — nothing to send, nothing to retain.
+ */
+data class ExternalChart(
+    val measure: PopularRanking.Measure,
+    val listings: List<ExternalListing>,
+)

@@ -206,6 +206,19 @@ abstract class RepositoryModule {
 
         @Provides
         @Singleton
+        @dagger.multibindings.IntoSet
+        fun provideAudibleExternalCharts(
+            impl: org.readaloud.app.data.remote.audible.AudibleChartRepository,
+        ): org.readaloud.app.domain.repository.ExternalChartRepository = impl
+
+        @Provides
+        @Singleton
+        fun provideExternalChartsLoader(
+            impl: org.readaloud.app.data.repository.DefaultExternalChartsLoader,
+        ): org.readaloud.app.domain.repository.ExternalChartsLoader = impl
+
+        @Provides
+        @Singleton
         fun provideAudibleApi(json: kotlinx.serialization.json.Json): org.readaloud.app.data.remote.audible.AudibleApi =
             org.readaloud.app.data.remote.audible.AudibleApi(json)
 
