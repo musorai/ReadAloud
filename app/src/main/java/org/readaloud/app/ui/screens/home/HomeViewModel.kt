@@ -966,7 +966,9 @@ class HomeViewModel @Inject constructor(
      * source-scoped federation query per enabled source whose vocabulary
      * carries the genre ([DiscoveryGenres.action]) — akniga/Knigavuhe/LibriVox
      * sections, ABS facets. The results are REAL genre-matched books, not a
-     * filter over whatever the news feed happens to carry.
+     * filter over whatever the news feed happens to carry. A cold-start
+     * failure retries (bounded) so a flaky first fetch never leaves the
+     * lane permanently empty.
      */
     private suspend fun loadInterestCandidates(
         genres: Set<String>,
@@ -974,24 +976,32 @@ class HomeViewModel @Inject constructor(
     ): List<Book> {
         val collected = mutableListOf<Book>()
         val seen = mutableSetOf<String>()
-        for (genreId in genres) {
-            for (source in enabled) {
-                val token = DiscoveryGenres.action(genreId, source) ?: continue
-                val outcome = catching {
-                    discoveryRepository.search(
-                        DiscoveryQuery(
-                            text = "",
-                            genres = listOf(token),
-                            sources = listOf(source),
-                            pageSize = 10,
-                            includeEntities = false,
-                        ),
-                    )
-                }
-                outcome.getOrNull()?.books?.forEach { book ->
-                    if (seen.add("${book.source.name}:${book.id}")) collected += book
+        // Bounded retry: a cold-start network miss must not permanently
+        // empty the interest candidates (discovery design section 2).
+        repeat(2) { attempt ->
+            collected.clear()
+            seen.clear()
+            for (genreId in genres) {
+                for (source in enabled) {
+                    val token = DiscoveryGenres.action(genreId, source) ?: continue
+                    val outcome = catching {
+                        discoveryRepository.search(
+                            DiscoveryQuery(
+                                text = "",
+                                genres = listOf(token),
+                                sources = listOf(source),
+                                pageSize = 10,
+                                includeEntities = false,
+                            ),
+                        )
+                    }
+                    outcome.getOrNull()?.books?.forEach { book ->
+                        if (seen.add("${book.source.name}:${book.id}")) collected += book
+                    }
                 }
             }
+            if (collected.isNotEmpty()) return collected
+            kotlinx.coroutines.delay(3_000L * (attempt + 1))
         }
         return collected
     }
