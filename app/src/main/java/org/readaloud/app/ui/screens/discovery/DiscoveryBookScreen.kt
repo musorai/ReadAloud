@@ -1,0 +1,219 @@
+package org.readaloud.app.ui.screens.discovery
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import org.readaloud.app.R
+import org.readaloud.app.domain.model.AccessKind
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.DiscoveryItemKey
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.Offer
+import org.readaloud.app.domain.model.OfferAction
+
+/** Test tags for the shared book view (screen.control convention). */
+object DiscoveryBookTags {
+    const val TITLE = "discoveryBook.title"
+    const val MISSING = "discoveryBook.missing"
+    const val OFFER_ROW = "discoveryBook.offerRow"
+    const val CANDIDATE_ROW = "discoveryBook.candidateRow"
+    const val EXTERNAL_LINK = "discoveryBook.externalLink"
+}
+
+/**
+ * The shared book view (discovery design section 5): identity, best available
+ * CTA per verified offer, the other offers with their narration/language,
+ * scoped ratings, and — for external-only listings — the verified store
+ * link-out plus UNGROUPED, unverified local candidates.
+ */
+@Composable
+fun DiscoveryBookScreen(
+    viewModel: DiscoveryBookViewModel = hiltViewModel(),
+    onPlayRecording: (Book) -> Unit,
+) {
+    val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.missing) {
+            item(key = "missing") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag(DiscoveryBookTags.MISSING),
+                ) {
+                    Text(stringResource(R.string.discovery_book_missing))
+                    TextButton(
+                        onClick = { viewModel.reload() },
+                        modifier = Modifier.testTag("discoveryBook.retry"),
+                    ) {
+                        Text(stringResource(R.string.search_retry))
+                    }
+                }
+            }
+        } else {
+            item(key = "header") {
+                Column {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(DiscoveryBookTags.TITLE),
+                    )
+                    if (state.author.isNotBlank()) {
+                        Text(
+                            text = state.author,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            val listing = state.externalListing
+            if (listing != null) {
+                item(key = "external_cta") {
+                    Button(
+                        onClick = {
+                            context.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(listing.detailUrl),
+                                ),
+                            )
+                        },
+                        modifier = Modifier.testTag(DiscoveryBookTags.EXTERNAL_LINK),
+                    ) {
+                        Text(stringResource(R.string.discovery_book_open_listing, providerLabel(listing)))
+                    }
+                }
+            }
+
+            items(state.offers, key = { "offer:${it.providerId}" }) { offer ->
+                OfferRow(offer = offer, onPlay = {
+                    state.recordings.firstOrNull { sourceLabel(it.source) == offer.provider }
+                        ?.let(onPlayRecording)
+                })
+            }
+
+            if (state.candidates.isNotEmpty()) {
+                item(key = "candidates_header") {
+                    Text(
+                        text = stringResource(R.string.discovery_book_candidates),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(state.candidates, key = { "cand:${it.source.name}:${it.id}" }) { book ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(DiscoveryBookTags.CANDIDATE_ROW),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${book.title} — ${book.author}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { onPlayRecording(book) }) {
+                            Text(stringResource(R.string.discovery_book_open_recording))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfferRow(offer: Offer, onPlay: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(DiscoveryBookTags.OFFER_ROW),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = offer.provider,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            val meta = buildString {
+                if (!offer.narrator.isNullOrBlank()) append(offer.narrator)
+                if (!offer.language.isNullOrBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(offer.language)
+                }
+            }
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        val labelRes = when (offer.access.kind) {
+            AccessKind.FULL -> R.string.discovery_book_play
+            AccessKind.PREVIEW -> R.string.discovery_book_preview
+            else -> R.string.external_listing_open
+        }
+        if (offer.action == OfferAction.PLAY || offer.action == OfferAction.PREVIEW) {
+            Button(onClick = onPlay) {
+                Text(stringResource(labelRes))
+            }
+        } else {
+            Text(
+                text = stringResource(labelRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun providerLabel(listing: ExternalListing): String = when (listing.provider) {
+    org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
+    org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
+}
+
+internal fun sourceLabel(source: org.readaloud.app.domain.model.BookSource): String =
+    when (source) {
+        org.readaloud.app.domain.model.BookSource.LIBRIVOX -> "LibriVox"
+        org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE -> "Internet Archive"
+        org.readaloud.app.domain.model.BookSource.AKNINGA -> "akniga.org"
+        org.readaloud.app.domain.model.BookSource.KNIGAVUHE -> "Книга в Ухе"
+        org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS -> "Яндекс Книги"
+        org.readaloud.app.domain.model.BookSource.LIBRO_FM -> "libro.fm"
+        org.readaloud.app.domain.model.BookSource.LITRES -> "Литрес"
+        org.readaloud.app.domain.model.BookSource.ABS_SERVER -> "Audiobookshelf"
+    }

@@ -96,6 +96,10 @@ class FakeBookDao : BookDao {
     override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}
     override suspend fun setPinned(bookId: String, source: String, pinned: Boolean) {}
     override suspend fun setWorkKey(bookId: String, source: String, workKey: String) {}
+    override suspend fun getByWorkKey(workKey: String): List<BookEntity> =
+        books.values.filter { it.workKey == workKey }
+    override suspend fun getByTitle(title: String): List<BookEntity> =
+        books.values.filter { it.title.equals(title, ignoreCase = true) }
     override suspend fun delete(bookId: String, source: String) {}
     override fun observeBookmarkCount(): Flow<Int> = flowOf(0)
 }

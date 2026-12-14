@@ -326,6 +326,13 @@ fun ReadAloudApp(
                 SearchScreen(
                     viewModel = searchViewModel,
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onExternalListingClick = { listing ->
+                        navController.navigate(
+                            Screen.DiscoveryBook.createRoute(
+                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                            ),
+                        )
+                    },
                     onWorkClick = { work ->
                         navController.navigate(
                             Screen.Work.createRoute(
@@ -436,6 +443,17 @@ fun ReadAloudApp(
                         searchViewModel.openWith(query = title)
                         onTabSelected(Screen.Search.route)
                     },
+                )
+            }
+            composable(
+                route = Screen.DiscoveryBook.route,
+                arguments = listOf(navArgument("key") { type = NavType.StringType }),
+            ) {
+                // The shared book view (discovery design section 5): restores
+                // the typed identity from local metadata; playback hands off
+                // to the existing recording detail route.
+                org.readaloud.app.ui.screens.discovery.DiscoveryBookScreen(
+                    onPlayRecording = { book -> openBook(book.id, book.source.name) },
                 )
             }
             composable(Screen.SavedSearches.route) {

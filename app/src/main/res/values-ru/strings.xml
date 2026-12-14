@@ -473,4 +473,10 @@
     <string name="search_external_unavailable">Внешние сервисы недоступны</string>
     <string name="search_external_retry">Повторить</string>
     <string name="external_listing_open">Открыть в магазине</string>
+    <string name="discovery_book_missing">Подробностей об этой книге пока нет на устройстве.</string>
+    <string name="discovery_book_open_listing">Открыть в %1$s</string>
+    <string name="discovery_book_candidates">Возможные совпадения в ваших каталогах (не подтверждены)</string>
+    <string name="discovery_book_open_recording">Открыть</string>
+    <string name="discovery_book_play">Слушать</string>
+    <string name="discovery_book_preview">Фрагмент</string>
 </resources>

@@ -69,6 +69,7 @@ fun SearchScreen(
     onEntityClick: (EntityRef) -> Unit = {},
     onWorkClick: (MetadataWork) -> Unit = {},
     onManageSources: () -> Unit = {},
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -342,7 +343,7 @@ fun SearchScreen(
                     items = state.externalListings,
                     key = { "ext:${it.provider.name}:${it.listingId}" },
                 ) { listing ->
-                    ExternalListingRow(listing)
+                    ExternalListingRow(listing, onClick = { onExternalListingClick(listing) })
                 }
             }
             if (state.externalPending > 0) {
@@ -864,18 +865,17 @@ private fun ExternalDisclosureNotice(
  * external providers never masquerade as playable.
  */
 @Composable
-private fun ExternalListingRow(listing: org.readaloud.app.domain.model.ExternalListing) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+private fun ExternalListingRow(
+    listing: org.readaloud.app.domain.model.ExternalListing,
+    onClick: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                context.startActivity(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse(listing.detailUrl),
-                    ),
-                )
+                // P5B wiring: the row opens the shared book view route; the
+                // verified store link-out lives in the book view itself.
+                onClick()
             }
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .testTag(SearchTags.EXTERNAL_ROW),

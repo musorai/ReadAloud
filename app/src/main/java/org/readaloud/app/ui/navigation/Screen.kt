@@ -110,6 +110,17 @@ sealed class Screen(val route: String) {
                 Uri.encode(seriesName)
     }
 
+    /**
+     * Discovery shared book view (discovery design section 5): one route for
+     * a typed identity key — `work:{namespace}:{id}`, `rec:{source}:{id}` or
+     * `ext:{provider}:{storefront}:{listingId}`. Restores from local
+     * metadata or a bounded refresh; existing recording links keep going to
+     * the recording detail route.
+     */
+    data object DiscoveryBook : Screen("discovery-book/{key}") {
+        fun createRoute(key: String): String = "discovery-book/" + Uri.encode(key)
+    }
+
     companion object {
         /**
          * Bottom-bar tabs, in display order. Lazy by construction: the

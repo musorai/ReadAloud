@@ -141,6 +141,18 @@ interface BookDao {
     @Query("UPDATE books SET work_key = :workKey WHERE id = :bookId AND source = :source")
     suspend fun setWorkKey(bookId: String, source: String, workKey: String)
 
+    /** Discovery book view (design 5): recordings of one verified work. */
+    @Query("SELECT * FROM books WHERE work_key = :workKey")
+    suspend fun getByWorkKey(workKey: String): List<BookEntity>
+
+    /**
+     * Candidate lookup by title (discovery design 5: private/local seeds may
+     * match cached public data locally). Candidates stay UNGROUPED until
+     * verified — the caller applies the conservative identity rule.
+     */
+    @Query("SELECT * FROM books WHERE LOWER(title) = LOWER(:title)")
+    suspend fun getByTitle(title: String): List<BookEntity>
+
     @Query("DELETE FROM books WHERE id = :bookId AND source = :source")
     suspend fun delete(bookId: String, source: String)
 
