@@ -475,6 +475,7 @@
     <string name="discovery_book_open_recording">Open</string>
     <string name="discovery_book_play">Play</string>
     <string name="discovery_book_preview">Preview</string>
+    <string name="discovery_book_ratings">Ratings</string>
     <string name="home_popular">Popular across services</string>
     <string name="popular_measure_listeners">Listeners’ popularity</string>
     <string name="popular_measure_rating">Highly rated</string>

@@ -50,7 +50,9 @@ class RoomRecommendationFeedbackRepository @Inject constructor(
     override suspend fun all(): List<FeedbackEvent> = dao.all().map { it.toModel() }
 
     override suspend fun importLegacy(keys: List<String>) {
-        val missing = keys.filter { it.isNotBlank() && !dao.hasLegacyRow(it) }
+        // Idempotent per key AND per event: a key that was JUST dismissed
+        // (a non-legacy event exists) must not gain a duplicate legacy row.
+        val missing = keys.filter { it.isNotBlank() && !dao.hasAnyRow(it) }
         if (missing.isEmpty()) return
         val now = clock.nowEpochMs()
         dao.insertAll(

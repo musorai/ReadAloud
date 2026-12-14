@@ -129,8 +129,33 @@ object RecommendationEngine {
             perGroup[reason.groupKey] = count + 1
             results.add(Recommendation(book, reason))
         }
-        val ordered = orderWithFeedbackWeights(results, signals.feedbackWeights)
-        return ordered.take(MAX_RESULTS)
+        val ordered = orderWithRatingTieBreak(results, signals.ratingEvidence)
+        return orderWithFeedbackWeights(ordered, signals.feedbackWeights).take(MAX_RESULTS)
+    }
+
+    /**
+     * Rating tie-break (discovery design section 2): an ELIGIBLE published
+     * rating orders candidates WITHIN a reason group — a 20-vote rating (with
+     * a baseline) breaks relevance ties, a sub-threshold or missing count
+     * never does. Stable: equal/absent ratings keep the taste-match order,
+     * and the group order itself never changes here.
+     */
+    private fun orderWithRatingTieBreak(
+        results: List<Recommendation>,
+        ratingEvidence: Map<String, AttributedRating>,
+    ): List<Recommendation> {
+        if (ratingEvidence.isEmpty()) return results
+        val byGroup = results.groupBy { it.reason.groupKey }
+        return byGroup.flatMap { (_, recs) ->
+            recs.sortedByDescending { rec ->
+                val rating = ratingEvidence[key(rec.book)]
+                if (rating != null && RatingEligibility.canInfluence(rating, RatingEligibility.hasBaseline(rating.provider))) {
+                    rating.score
+                } else {
+                    Double.NEGATIVE_INFINITY // no eligible rating: keep the relevance order
+                }
+            }
+        }
     }
 
     /**

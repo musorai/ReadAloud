@@ -315,7 +315,12 @@ fun SearchScreen(
                     )
                 }
             }
-            if (state.externalOutcomes.isNotEmpty() || state.externalListings.isNotEmpty()) {
+            // The scope filter stays available in Connected-only mode so the
+            // listener can switch back without re-submitting (design 3).
+            if (state.externalOutcomes.isNotEmpty() ||
+                state.externalListings.isNotEmpty() ||
+                state.externalScopeConnectedOnly
+            ) {
                 item(key = "external_scope") {
                     Row(
                         modifier = Modifier

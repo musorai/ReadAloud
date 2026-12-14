@@ -71,6 +71,12 @@ fun SearchTopBar(
                         .focusRequester(focusRequester)
                         .testTag(SearchTags.FIELD),
                     singleLine = true,
+                    // The keyboard advertises the SEARCH action: submitting
+                    // from the IME is the explicit user submission that
+                    // triggers onSearchSubmitted (discovery design section 3).
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                    ),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(
                         onDone = { onSearchSubmitted() },
                         onSearch = { onSearchSubmitted() },

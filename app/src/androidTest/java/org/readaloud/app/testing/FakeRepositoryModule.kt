@@ -263,7 +263,7 @@ object FakeRepositoryModule {
     @Provides
     @Singleton
     fun provideExternalCatalogRepositories(): Set<org.readaloud.app.domain.repository.ExternalCatalogRepository> =
-        emptySet()
+        setOf(FakeHolder.scriptedExternalCatalog)
 }
 
 /**
@@ -330,6 +330,9 @@ object FakeHolder {
      * a main-thread query that would crash in the app crashes here too.
      */
     private var databaseOrNull: org.readaloud.app.data.local.db.ReadAloudDatabase? = null
+
+    /** The scripted external provider (no network; request log for privacy journeys). */
+    val scriptedExternalCatalog = ScriptedExternalCatalogRepository()
 
     val database: org.readaloud.app.data.local.db.ReadAloudDatabase
         get() = synchronized(this) {
@@ -457,6 +460,7 @@ object FakeHolder {
         }
         followRepository.resetAll()
         savedSearchRepository.resetAll()
+        scriptedExternalCatalog.reset()
         entitySearchRepository.resetAll()
         updateRepository.resetAll()
         enrichmentRepository.resetAll()

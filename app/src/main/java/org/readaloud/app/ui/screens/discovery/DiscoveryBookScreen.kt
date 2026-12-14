@@ -38,6 +38,7 @@ object DiscoveryBookTags {
     const val OFFER_ROW = "discoveryBook.offerRow"
     const val CANDIDATE_ROW = "discoveryBook.candidateRow"
     const val EXTERNAL_LINK = "discoveryBook.externalLink"
+    const val RATING_ROW = "discoveryBook.ratingRow"
 }
 
 /**
@@ -143,6 +144,49 @@ fun DiscoveryBookScreen(
                         )
                         TextButton(onClick = { onPlayRecording(book) }) {
                             Text(stringResource(R.string.discovery_book_open_recording))
+                        }
+                    }
+                }
+            }
+
+            // Ratings and charts (discovery design section 5): each
+            // recording's own published rating with its vote count, labeled
+            // by the contributing provider. Missing ratings render nothing —
+            // never a fabricated or composite score.
+            val rated = state.recordings.filter { it.rating != null }
+            if (rated.isNotEmpty()) {
+                item(key = "ratings_header") {
+                    Text(
+                        text = stringResource(R.string.discovery_book_ratings),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(rated, key = { "rating:${it.source.name}:${it.id}" }) { book ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(DiscoveryBookTags.RATING_ROW),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = sourceLabel(book.source),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = buildString {
+                                append(String.format("★ %.1f", book.rating))
+                                book.ratingCount?.let { append(" · %,d".format(it)) }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        book.listenersCount?.let { listeners ->
+                            Text(
+                                text = String.format("%,d", listeners),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

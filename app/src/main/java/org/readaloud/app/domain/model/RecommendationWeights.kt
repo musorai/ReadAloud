@@ -62,6 +62,22 @@ object RatingEligibility {
     const val NO_BASELINE_VOTES = 50
 
     /**
+     * Providers whose rating scale and vote semantics the P0 capability
+     * matrix verified (a documented prior exists). UNKNOWN providers get the
+     * stricter no-baseline bar — never the lenient one.
+     */
+    val BASELINE_PROVIDERS = setOf(
+        BookSource.LITRES.name,
+        BookSource.AKNINGA.name,
+        BookSource.KNIGAVUHE.name,
+        BookSource.ABS_SERVER.name,
+        BookSource.LIBRO_FM.name,
+        ExternalProviderId.AUDIBLE.name,
+    )
+
+    fun hasBaseline(providerId: String): Boolean = providerId in BASELINE_PROVIDERS
+
+    /**
      * Whether [rating] can influence ranking: a known score scale (implicit —
      * the model carries the scale) and enough eligible votes for the scope's
      * baseline situation. A missing vote count can never influence.

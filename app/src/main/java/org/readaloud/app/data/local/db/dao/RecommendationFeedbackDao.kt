@@ -30,6 +30,9 @@ interface RecommendationFeedbackDao {
     @Query("SELECT * FROM recommendation_feedback_events WHERE legacyImport = 1")
     suspend fun legacyRows(): List<RecommendationFeedbackEventEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM recommendation_feedback_events WHERE targetKey = :targetKey)")
+    suspend fun hasAnyRow(targetKey: String): Boolean
+
     @Query("SELECT EXISTS(SELECT 1 FROM recommendation_feedback_events WHERE targetKey = :targetKey AND legacyImport = 1)")
     suspend fun hasLegacyRow(targetKey: String): Boolean
 

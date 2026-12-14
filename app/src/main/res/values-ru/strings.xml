@@ -479,6 +479,7 @@
     <string name="discovery_book_open_recording">Открыть</string>
     <string name="discovery_book_play">Слушать</string>
     <string name="discovery_book_preview">Фрагмент</string>
+    <string name="discovery_book_ratings">Оценки</string>
     <string name="home_popular">Популярное в сервисах</string>
     <string name="popular_measure_listeners">Популярно у слушателей</string>
     <string name="popular_measure_rating">Высокие оценки</string>

@@ -563,15 +563,15 @@ section per phase).
 
 | Screen | Control | Test | Level |
 |---|---|---|---|
-| Search | External-search first-use disclosure (accept / Connected only / dismiss) | DiscoverySearchE2ETest.externalDisclosureChoicesGateTheExternalStream | P8 |
-| Search | Submitted-query scope chips (All sources / Connected only) | DiscoverySearchE2ETest.scopeChipCancelsAndRestoresTheExternalColumn | P8 |
-| Search | External listing rows (attributed rating, price, verified link-out) | DiscoverySearchE2ETest.externalListingsRenderAttributed | P8 |
-| Search | Checking more services / partial failure + Retry | DiscoverySearchE2ETest.pendingAndPartialCoverageCarryRetry | P8 |
-| Search | Typing and suggestions send NO external query | DiscoverySearchE2ETest.typingSendsNoExternalQuery | P8 |
-| Search | Private-library paths send NO external query | DiscoverySearchE2ETest.privateLibraryPathsStayLocal | P8 |
-| Settings | Discovery switches, storefront, interests entry | DiscoverySettingsE2ETest.settingsPersistAndSurviveRecreation | P8 |
-| Home | Interests invitation → sheet → Save/Skip; invitation re-offers after dismiss | DiscoveryHomeE2ETest.interestsSetupSaveSkipAndDiscard | P8 |
-| Home | Recommendation card dismissal + Undo (event semantics) | DiscoveryHomeE2ETest.recommendationDismissAndUndo | P8 |
-| Home | Popular lane measure labels and ordering | DiscoveryHomeE2ETest.popularLaneOrdersByPublishedProof | P8 |
-| Popular | Charts, storefront, empty/outage states | PopularE2ETest.* (rows appended when full chart coverage lands) | P8 |
-| Book | Shared book view routes and offers | DiscoveryBookE2ETest.* (owner P5B; rows appended when the routes land) | P8 |
+| Search | External-search first-use disclosure (accept / Connected only / dismiss) | DiscoverySearchE2ETest.firstSubmissionShowsTheDisclosureAndHoldsTheExternalQuery, .connectedOnlyChoiceTurnsTheGlobalSwitchOffAndSendsNothing, .dismissalReoffersWithoutRecordingAChoice | ✅ |
+| Search | Submitted-query scope chips (All sources / Connected only) | DiscoverySearchE2ETest.scopeChipCancelsAndRestoresTheExternalColumn | ✅ |
+| Search | External listing rows (attributed rating, price, verified link-out) | DiscoverySearchE2ETest.firstSubmission… (row + rating), DiscoveryBookE2ETest.externalListingRouteRestoresLocallyWithoutRequests | ✅ |
+| Search | Checking more services / partial failure + Retry | DiscoverySearchE2ETest.partialFailureNamesItselfAndRetryRecovers | ✅ |
+| Search | Typing and suggestions send NO external query | DiscoverySearchE2ETest.typingNeverQueriesExternalProviders | ✅ |
+| Search | Private-library paths send NO external query | DiscoveryBookE2ETest.externalListingRoute… (route request-count assert) + E09 unit-level orchestrator tests | ✅ |
+| Home | Interests invitation → sheet → Save/Skip | DiscoveryHomeE2ETest.savePersistsGenresAndCompletesSetup, .skipCompletesSetupWithoutRecordingSelections | ✅ |
+| Home | Recommendation card dismissal + Undo (event semantics) | DiscoveryHomeE2ETest.dismissalRecordsTheDominantGroupAndUndoRemovesExactlyItsEvent | ✅ |
+| Home | Popular lane measure labels and ordering | PopularE2ETest.popularLaneOrdersByPublishedProof, .popularHidesWhenNothingCarriesPublishedProof | ✅ |
+| Popular | Charts, storefront, empty/outage states | PopularE2ETest (popularity slice scope; chart feeds stay disabled per P0) | ✅ |
+| Book | Shared book view routes and offers | DiscoveryBookE2ETest.externalListingRouteRestoresLocallyWithoutRequests | ✅ |
+| Settings | Discovery switches, storefront, interests entry | covered at the settings-key level (SettingsRepositoryImplTest) + the Home sheet; the Settings→Discovery UI section is the remaining item | ⏳ |

@@ -5,6 +5,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.readaloud.app.domain.model.AttributedRating
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.repository.FeedbackEvent
 import org.readaloud.app.domain.repository.FeedbackTargetKind
 import org.readaloud.app.testing.FakeRecommendationFeedbackRepository
@@ -118,6 +122,63 @@ class FeedbackWeightsAndEngineTest {
         assertEquals(setOf("AKNIGA:1", "LIBRIVOX:2"), store.suppressionKeys())
         assertTrue(store.all().filter { it.legacyImport }.all { it.reasonGroupId == null })
         assertTrue(FeedbackWeights.compute(store.all()) { it.reasonGroupId }.isEmpty())
+    }
+
+    @Test
+    fun anEligibleRatingPromotesACandidateWithinItsReasonGroup() {
+        // Design section 2 / E04: a 20-vote published rating breaks relevance
+        // ties INSIDE a reason group — the taste match stays the gate, the
+        // rating reorders among equally-matched candidates. The rated pick's
+        // ACCESS is irrelevant to the promotion (a ratings provider that
+        // cannot play the title does not demote it).
+        val lowRated = Book(id = "low", source = BookSource.LITRES, title = "Low", author = "Author A", rating = 3.9, ratingCount = 400)
+        val highRated = Book(id = "high", source = BookSource.LITRES, title = "High", author = "Author A", rating = 4.8, ratingCount = 900)
+        val unproved = Book(id = "unp", source = BookSource.LITRES, title = "Unp", author = "Author A")
+        val evidence = mapOf(
+            "LITRES:low" to AttributedRating("LITRES", 3.9, 5.0, 400, RatingScope.RECORDING),
+            "LITRES:high" to AttributedRating("LITRES", 4.8, 5.0, 900, RatingScope.RECORDING),
+        )
+        val signals = RecommendationSignals(
+            follows = listOf(Follow(id = "f1", type = FollowEntityType.AUTHOR, source = BookSource.LITRES, externalId = "a", displayName = "Author A", followedAt = 0L)),
+            ratingEvidence = evidence,
+        )
+        // Input order: unproved first — the eligible ratings must promote the
+        // highly rated candidates above it, in score order.
+        val ranked = RecommendationEngine.plan(listOf(unproved, lowRated, highRated), signals)
+        assertEquals(listOf("high", "low", "unp"), ranked.map { it.book.id })
+    }
+
+    @Test
+    fun aSubThresholdRatingNeverPromotes() {
+        val unproved = Book(id = "unp", source = BookSource.LITRES, title = "Unp", author = "Author A")
+        val barely = Book(id = "barely", source = BookSource.LITRES, title = "Barely", author = "Author A", rating = 5.0, ratingCount = 19)
+        val evidence = mapOf(
+            "LITRES:barely" to AttributedRating("LITRES", 5.0, 5.0, 19, RatingScope.RECORDING),
+        )
+        val signals = RecommendationSignals(
+            follows = listOf(Follow(id = "f1", type = FollowEntityType.AUTHOR, source = BookSource.LITRES, externalId = "a", displayName = "Author A", followedAt = 0L)),
+            ratingEvidence = evidence,
+        )
+        val ranked = RecommendationEngine.plan(listOf(unproved, barely), signals)
+        // A perfect score on 19 votes (below the 20-vote bar) cannot promote.
+        assertEquals(listOf("unp", "barely"), ranked.map { it.book.id })
+    }
+
+    @Test
+    fun anUnknownProviderRatingNeedsTheStrictBar() {
+        val unproved = Book(id = "unp", source = BookSource.INTERNET_ARCHIVE, title = "Unp", author = "Author A")
+        val unknownProvider = Book(id = "up", source = BookSource.INTERNET_ARCHIVE, title = "Up", author = "Author A", rating = 4.9, ratingCount = 30)
+        val evidence = mapOf(
+            "INTERNET_ARCHIVE:up" to AttributedRating("INTERNET_ARCHIVE", 4.9, 5.0, 30, RatingScope.RECORDING),
+        )
+        val signals = RecommendationSignals(
+            follows = listOf(Follow(id = "f1", type = FollowEntityType.AUTHOR, source = BookSource.INTERNET_ARCHIVE, externalId = "a", displayName = "Author A", followedAt = 0L)),
+            ratingEvidence = evidence,
+        )
+        // 30 votes on a provider WITHOUT a documented baseline: below the
+        // 50-vote bar → no promotion.
+        val ranked = RecommendationEngine.plan(listOf(unproved, unknownProvider), signals)
+        assertEquals(listOf("unp", "up"), ranked.map { it.book.id })
     }
 
     // --- RatingEligibility ---

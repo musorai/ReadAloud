@@ -1,10 +1,12 @@
 package org.readaloud.app.ui.screens.home
 
+import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.Recommendation
 import org.readaloud.app.domain.model.RecommendationEngine
 import org.readaloud.app.domain.model.RecommendationReason
@@ -80,6 +82,21 @@ internal fun buildHomeShelves(
     // suppressed through it).
     val recCandidates = (inputs.newReleases + inputs.continueItems.map { it.book })
         .distinctBy { RecommendationEngine.key(it) }
+    // Published rating evidence per candidate (discovery design section 2):
+    // the candidate's own published rating (akniga/Litres/ABS/libro.fm expose
+    // one) becomes the tie-breaker input; eligibility (20/25/50 votes) is
+    // decided by RatingEligibility inside the engine.
+    val ratingEvidence = recCandidates.mapNotNull { book ->
+        book.rating?.let { score ->
+            RecommendationEngine.key(book) to AttributedRating(
+                provider = book.source.name,
+                score = score,
+                scale = 5.0,
+                voteCount = book.ratingCount,
+                scope = RatingScope.RECORDING,
+            )
+        }
+    }.toMap()
     val recommendations = if (recCandidates.isEmpty()) {
         emptyList()
     } else {
@@ -93,6 +110,7 @@ internal fun buildHomeShelves(
                 dismissedKeys = inputs.dismissedKeys,
                 interestGenres = inputs.interestGenres,
                 feedbackWeights = inputs.feedbackWeights,
+                ratingEvidence = ratingEvidence,
             ),
         )
     }
