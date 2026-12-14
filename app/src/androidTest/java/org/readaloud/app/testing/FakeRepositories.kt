@@ -471,6 +471,30 @@ class FakeSettingsRepository : SettingsRepository {
 
     override val settings: Flow<AppSettings> = state
 
+    override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) {
+        state.update { it.copy(discoveryInterestGenreIds = ids) }
+    }
+
+    override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {
+        state.update { it.copy(discoveryInterestSetupDone = done) }
+    }
+
+    override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) {
+        state.update { it.copy(includeExternalInRecommendations = enabled) }
+    }
+
+    override suspend fun setSearchExternalServices(enabled: Boolean) {
+        state.update { it.copy(searchExternalServices = enabled) }
+    }
+
+    override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) {
+        state.update { it.copy(externalSearchDisclosureSeen = seen) }
+    }
+
+    override suspend fun setDiscoveryStorefront(storefront: String) {
+        state.update { it.copy(discoveryStorefront = storefront) }
+    }
+
     override suspend fun setEnabledSources(sources: List<String>) {
         state.update { it.copy(enabledSources = sources) }
     }
