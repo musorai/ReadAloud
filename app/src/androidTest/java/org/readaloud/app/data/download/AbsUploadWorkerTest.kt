@@ -1004,8 +1004,14 @@ class AbsUploadWorkerTest {
 
         assertEquals(1, uploads)
         val body = uploadBodies.single()
-        assertTrue("the visible chapter uploads", body.contains("001 - Chapter 1.mp3"))
-        assertFalse("the stale kept row never uploads", body.contains("c9"))
+        assertTrue(
+            "the visible chapter uploads — body=${body.take(400)}",
+            body.contains("001 - Chapter 1.mp3"),
+        )
+        assertFalse(
+            "the stale kept row never uploads — body=${body.take(400)}",
+            body.contains("c9"),
+        )
     }
 
     @Test
