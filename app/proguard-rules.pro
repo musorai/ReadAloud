@@ -11,6 +11,8 @@
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.yandex.dto.** { *; }
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.librofm.dto.** { *; }
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.litres.dto.** { *; }
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.audible.dto.** { *; }
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.applebooks.dto.** { *; }
 -dontwarn kotlinx.serialization.**
 
 # Room: keep entities and generated implementations

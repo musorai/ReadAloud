@@ -1,0 +1,46 @@
+package org.readaloud.app.domain.model
+
+/**
+ * Verified external catalogue listings (discovery design sections 3/5) — the
+ * adapter-level result of a submitted-query search on a NON-playable external
+ * provider (Audible, Apple Books). Never a [Book]: external providers carry
+ * no playback identity and never join the playable catalogue.
+ */
+data class ExternalListing(
+    val provider: ExternalProviderId,
+    /** Marketplace code the listing was checked in ("US", "GB"). */
+    val storefront: String,
+    /** Provider listing id (Audible ASIN, Apple collectionId). */
+    val listingId: String,
+    val title: String,
+    val author: String?,
+    /** Null when the provider does not expose narrator data (Apple: unavailable). */
+    val narrator: String?,
+    val coverUrl: String?,
+    /** Verified HTTPS link-out for this listing in this storefront. */
+    val detailUrl: String,
+    val price: Double?,
+    val currency: String?,
+    /** Published rating when the provider exposes one (Audible only). */
+    val rating: AttributedRating?,
+    /** Published language string when present; null is unknown, never guessed. */
+    val language: String?,
+)
+
+/**
+ * One raw source page of external listings. [hasMore] is the provider's own
+ * continuation verdict: Audible's `page` + `total_results` are verified, and
+ * Apple's `offset` + page-size continuation is the documented API behaviour.
+ * It is never derived from `listings.size >= pageSize` alone for Audible.
+ */
+data class ExternalSearchPage(
+    val listings: List<ExternalListing>,
+    val hasMore: Boolean,
+)
+
+/** A verified external listing lookup failed without crashing other providers. */
+class ExternalCatalogUnavailableException(
+    val provider: ExternalProviderId,
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)

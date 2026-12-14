@@ -178,5 +178,24 @@ abstract class RepositoryModule {
         @Singleton
         fun provideNetworkMonitor(@ApplicationContext context: Context): NetworkMonitor =
             ConnectivityManagerNetworkMonitor(context)
+
+        /**
+         * External catalogue adapters (discovery design section 8): one set
+         * entry per verified provider; the discovery orchestration filters by
+         * storefront and consumes failures per provider. Never part of BookSource.
+         */
+        @Provides
+        @Singleton
+        @dagger.multibindings.IntoSet
+        fun provideAudibleExternalCatalog(
+            impl: org.readaloud.app.data.remote.audible.AudibleCatalogRepository,
+        ): org.readaloud.app.domain.repository.ExternalCatalogRepository = impl
+
+        @Provides
+        @Singleton
+        @dagger.multibindings.IntoSet
+        fun provideAppleBooksExternalCatalog(
+            impl: org.readaloud.app.data.remote.applebooks.AppleBooksCatalogRepository,
+        ): org.readaloud.app.domain.repository.ExternalCatalogRepository = impl
     }
 }
