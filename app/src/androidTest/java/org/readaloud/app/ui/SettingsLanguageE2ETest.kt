@@ -69,6 +69,9 @@ class SettingsLanguageE2ETest {
     @Test
     fun preferredLanguagesAndNarrationPreferencePersist() {
         goToSettings()
+        // The unconfigured ABS accordion auto-expands (setup needs attention),
+        // pushing the language section below the fold: scroll it into view.
+        composeRule.onNodeWithTag("${SettingsTags.LANGUAGE_OPTION}.de").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.LANGUAGE_OPTION}.de").performClick()
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()

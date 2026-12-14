@@ -220,6 +220,9 @@ class SettingsE2ETest {
         // Default is all languages (empty preferred set).
         assertTrue(FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty())
         goToSettings()
+        // The unconfigured ABS accordion auto-expands (setup needs attention),
+        // pushing the language section below the fold: scroll it into view.
+        composeRule.onNodeWithTag("${SettingsTags.LANGUAGE_OPTION}.de").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.LANGUAGE_OPTION}.de").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.preferredLanguages.contains("de")
@@ -230,6 +233,7 @@ class SettingsE2ETest {
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodesWithTag(SettingsTags.LANGUAGE_CLEAR).fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag(SettingsTags.LANGUAGE_CLEAR).performScrollTo()
         composeRule.onNodeWithTag(SettingsTags.LANGUAGE_CLEAR).performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             FakeHolder.settingsRepository.state.value.preferredLanguages.isEmpty()
