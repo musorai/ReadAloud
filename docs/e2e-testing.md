@@ -574,4 +574,5 @@ section per phase).
 | Home | Popular lane measure labels and ordering | PopularE2ETest.popularLaneOrdersByPublishedProof, .popularHidesWhenNothingCarriesPublishedProof | ✅ |
 | Popular | Charts, storefront, empty/outage states | PopularE2ETest (popularity slice scope; chart feeds stay disabled per P0) | ✅ |
 | Book | Shared book view routes and offers | DiscoveryBookE2ETest.externalListingRouteRestoresLocallyWithoutRequests | ✅ |
-| Settings | Discovery switches, storefront, interests entry | covered at the settings-key level (SettingsRepositoryImplTest) + the Home sheet; the Settings→Discovery UI section is the remaining item | ⏳ |
+| Settings | Discovery switches, storefront, interests editor | DiscoverySettingsE2ETest.searchExternalSwitchPersistsTheChoice, .storefrontChipPersistsTheMarketplace, .editInterestsSavesCanonicalIdsFromSettings | ✅ |
+| Settings/Home | Mixed mode surfaces retained external listings in For you (no new requests) | DiscoverySettingsE2ETest.mixedModeSurfacesRetainedExternalListingsInTheForYouLane | ✅ |

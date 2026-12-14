@@ -161,6 +161,10 @@ class SettingsAbsE2ETest {
     fun wifiAndDestinationPersistToSettings() {
         FakeHolder.settingsRepository.state.value = AppSettings(absUrl = server.url("/").toString())
         goToSettings()
+        // The configured accordion COLLAPSES once connected (needs-attention
+        // is gone); expand it through the status chip to reach the
+        // destination chips.
+        composeRule.onNodeWithTag(SettingsTags.ABS_STATUS).performClick()
         // The Wi-Fi control renders in the configured section (asserted by
         // configuredSectionRendersConnectedState); here we verify the
         // destination chip persists, which shares the same settings path.

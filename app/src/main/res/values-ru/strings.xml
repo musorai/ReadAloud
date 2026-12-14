@@ -489,6 +489,14 @@
     <string name="interests_title">Выберите интересы</string>
     <string name="interests_save">Сохранить интересы</string>
     <string name="interests_skip">Пропустить</string>
+    <string name="settings_discovery">Обнаружение</string>
+    <string name="settings_discovery_search_external">Искать во внешних сервисах</string>
+    <string name="settings_discovery_search_external_summary">Когда вы отправляете поиск, также проверяются каталоги поддерживаемых магазинов. Отправляются только текст запроса и магазин — больше ничего не покидает устройство.</string>
+    <string name="settings_discovery_external_in_recs">Показывать внешние книги в «Для вас»</string>
+    <string name="settings_discovery_external_in_recs_summary">Рекомендации могут включать книги, для воспроизведения которых нужен другой сервис. По умолчанию выключено.</string>
+    <string name="settings_discovery_storefront">Магазин</string>
+    <string name="settings_discovery_edit_interests">Изменить интересы</string>
+    <string name="settings_storefront_auto">Авто</string>
     <string name="genre_fantasy_scifi">Фантастика и фэнтези</string>
     <string name="genre_detective_thriller">Детективы и триллеры</string>
     <string name="genre_fiction_prose">Роман и проза</string>

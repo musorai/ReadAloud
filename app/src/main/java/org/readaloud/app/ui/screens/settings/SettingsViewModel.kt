@@ -97,6 +97,37 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
+    // --- Discovery section (discovery design "Settings and migration") ---
+
+    fun onSearchExternal(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSearchExternalServices(enabled) }
+    }
+
+    fun onIncludeExternalInRecommendations(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setIncludeExternalInRecommendations(enabled) }
+    }
+
+    fun onStorefront(storefront: String) {
+        viewModelScope.launch { settingsRepository.setDiscoveryStorefront(storefront) }
+    }
+
+    fun onSaveInterests(ids: List<String>) {
+        viewModelScope.launch {
+            settingsRepository.setDiscoveryInterestGenreIds(ids)
+            settingsRepository.setDiscoveryInterestSetupDone(true)
+        }
+    }
+
+    /** The localized label of a canonical genre ID (the interests chips). */
+    fun genreLabel(context: android.content.Context, genreId: String): String {
+        val res = context.resources.getIdentifier(
+            org.readaloud.app.domain.model.DiscoveryGenres.labelKey(genreId),
+            "string",
+            context.packageName,
+        )
+        return if (res != 0) context.getString(res) else genreId
+    }
+
     val connection: StateFlow<org.readaloud.app.data.remote.abs.AbsConnectionState> =
         connectionManager.state
 

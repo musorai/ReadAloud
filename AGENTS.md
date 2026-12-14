@@ -16,6 +16,15 @@ working guide.
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
+- **Zero tolerance to test failures.** `testDebugUnitTest` and
+  `connectedDebugAndroidTest` must be FULLY green before any commit is
+  considered done — including tests that failed BEFORE your change. A
+  pre-existing failure is still a failure: fix it or get an explicit owner
+  decision to skip it with a written reason. Never ship "the same failures as
+  the baseline" and never record a failure as an acceptable baseline.
+  Instrumented suites run against two AVDs (`emulator-5554/5556`); a failure
+  on one device is a failure.
+
 - Signing: the release key + its four properties live in `local.properties`
   (`release.storeFile/storePassword/keyAlias/keyPassword`, never committed;
   the keystore is backed up off-machine). The published certificate is pinned

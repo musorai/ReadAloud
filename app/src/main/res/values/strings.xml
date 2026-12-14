@@ -485,6 +485,14 @@
     <string name="interests_title">Choose your interests</string>
     <string name="interests_save">Save interests</string>
     <string name="interests_skip">Skip</string>
+    <string name="settings_discovery">Discovery</string>
+    <string name="settings_discovery_search_external">Search external services</string>
+    <string name="settings_discovery_search_external_summary">When you submit a search, supported store catalogues are checked too. Only your search text and marketplace are sent — nothing else leaves the device.</string>
+    <string name="settings_discovery_external_in_recs">Include external titles in For you</string>
+    <string name="settings_discovery_external_in_recs_summary">For you may also show titles that need another service to play. Off by default.</string>
+    <string name="settings_discovery_storefront">Marketplace</string>
+    <string name="settings_discovery_edit_interests">Edit interests</string>
+    <string name="settings_storefront_auto">Auto</string>
     <string name="genre_fantasy_scifi">Sci-Fi &amp; Fantasy</string>
     <string name="genre_detective_thriller">Detectives &amp; Thrillers</string>
     <string name="genre_fiction_prose">Fiction &amp; Prose</string>

@@ -325,6 +325,19 @@ class HomeViewModelTest {
             discoveryRepository = discoveryRepository,
             seriesCrossResolver = resolver,
             feedbackRepository = org.readaloud.app.testing.FakeRecommendationFeedbackRepository(),
+            observations = object : org.readaloud.app.domain.repository.ProviderObservationRepository {
+                override suspend fun put(
+                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
+                    entityId: String, payloadJson: String, matcherVersion: String?, ttlMs: Long?,
+                ) = Unit
+                override suspend fun fresh(
+                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind, entityId: String,
+                ) = null
+                override suspend fun freshPartition(
+                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
+                ) = emptyList<org.readaloud.app.domain.repository.ProviderObservation>()
+                override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
+            },
         )
     }
 

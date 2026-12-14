@@ -15,6 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,6 +87,7 @@ fun HomeScreen(
     onBrowseClick: () -> Unit,
     onGenreClick: (genre: String) -> Unit = {},
     onSeeAll: (shelfType: ShelfType) -> Unit = {},
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,6 +129,7 @@ fun HomeScreen(
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
+                            onListingClick = onExternalListingClick,
                             // Continue-listing removal (design 2.1): the X
                             // overlay and the long-press menu are wired ONLY
                             // for the Continue Listening lane (the lane wires
@@ -131,7 +140,7 @@ fun HomeScreen(
                             // are recoverable from the trash.
                             onRemoveItem = if (shelf.type == ShelfType.CONTINUE_LISTENING) {
                                 { item ->
-                                    viewModel.removeFromContinue(item.book)
+                                    viewModel.removeFromContinue(item.book!!)
                                     scope.launch {
                                         val result = snackbarHostState.showSnackbar(
                                             message = removedMessage,
@@ -171,7 +180,7 @@ fun HomeScreen(
                                                     viewModel.undoSkipSeries(seriesId)
                                                 }
                                             }
-                                        } else if (!isSeriesLane) {
+                                        } else if (!isSeriesLane && item.book != null) {
                                             // "Not interested": suppress and persist,
                                             // undoable at once via the snackbar.
                                             val key = "${item.book.source.name}:${item.book.id}"
@@ -209,7 +218,7 @@ fun HomeScreen(
                 }
             }
             if (state.showInterestSheet) {
-                InterestSheet(
+                org.readaloud.app.ui.components.InterestSheet(
                     selected = state.interestGenres,
                     onSave = viewModel::saveInterests,
                     onSkip = viewModel::skipInterestSetup,
@@ -255,75 +264,6 @@ private fun InterestInvitation(onOpen: () -> Unit, modifier: Modifier = Modifier
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun InterestSheet(
-    selected: List<String>,
-    onSave: (List<String>) -> Unit,
-    onSkip: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val labelOf: (String) -> String = { genreId ->
-        val res = context.resources.getIdentifier(
-            org.readaloud.app.domain.model.DiscoveryGenres.labelKey(genreId),
-            "string",
-            context.packageName,
-        )
-        if (res != 0) context.getString(res) else genreId
-    }
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(HomeTags.INTEREST_SHEET),
-    ) {
-        // The draft is sheet-local: toggles live here and DISCARD on outside
-        // dismissal; only Save persists (design section 1).
-        var draft by androidx.compose.runtime.remember {
-            androidx.compose.runtime.mutableStateOf(selected)
-        }
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(
-                text = stringResource(R.string.interests_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            androidx.compose.foundation.layout.FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            ) {
-                org.readaloud.app.domain.model.DiscoveryGenres.ALL.forEach { genre ->
-                    val selectedNow = genre.id in draft
-                    androidx.compose.material3.FilterChip(
-                        selected = selectedNow,
-                        onClick = {
-                            draft = if (selectedNow) draft - genre.id else draft + genre.id
-                        },
-                        label = { Text(labelOf(genre.id)) },
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .testTag(HomeTags.INTEREST_CHIP + ".${genre.id}"),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { onSave(draft) },
-                    modifier = Modifier.testTag(HomeTags.INTEREST_SAVE),
-                ) {
-                    Text(stringResource(R.string.interests_save))
-                }
-                TextButton(
-                    onClick = onSkip,
-                    modifier = Modifier.testTag(HomeTags.INTEREST_SKIP),
-                ) {
-                    Text(stringResource(R.string.interests_skip))
-                }
-            }
-        }
-    }
-}
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
 private fun ShelfLane(
     shelf: Shelf,
     continueItems: List<ContinueItem>,
@@ -333,6 +273,7 @@ private fun ShelfLane(
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onSeeAll: (ShelfType) -> Unit = {},
+    onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
@@ -390,52 +331,133 @@ private fun ShelfLane(
             ) {
                 // H20: series-lane rows key by seriesId + book identity - the
                 // same book surfaced by two series never collides on a key.
-                // Lanes without a seriesId keep the book key alone.
+                // Lanes without a seriesId keep the book key alone. External
+                // cards (mixed mode, discovery design 1) key by provider +
+                // listing id and open the shared book view route.
                 items(shelf.items, key = {
-                    "${it.seriesId.orEmpty()}:${it.book.source.name}:${it.book.id}"
+                    val external = it.externalListing
+                    if (external != null) {
+                        "ext:${external.provider.name}:${external.listingId}"
+                    } else {
+                        "${it.seriesId.orEmpty()}:${it.book?.source?.name}:${it.book?.id}"
+                    }
                 }) { item ->
-                    // Tag includes the shelf type (and the saved-search id): the
-                    // same book can appear in more than one lane.
-                    val cardTag =
-                        "${HomeTags.CARD}.${shelf.type.name}${tagSuffix}." +
-                            "${item.book.source.name}.${item.book.id}"
-                    BookCard(
-                        item = item,
-                        onClick = { onBookClick(item.book) },
-                        onResume = if (item.isResume) {
-                            {
-                                // Resume needs the saved position, which lives on the
-                                // ContinueItem; look it up by book identity.
-                                val ci = continueItems.firstOrNull {
-                                    it.book.id == item.book.id && it.book.source == item.book.source
+                    val external = item.externalListing
+                    if (external != null) {
+                        ExternalShelfCard(
+                            listing = external,
+                            onClick = { onListingClick(external) },
+                            modifier = Modifier.testTag(
+                                "${HomeTags.CARD}.${shelf.type.name}.EXT." +
+                                    "${external.provider.name}.${external.listingId}",
+                            ),
+                        )
+                    } else {
+                        val book = item.book!!
+                        // Tag includes the shelf type (and the saved-search id): the
+                        // same book can appear in more than one lane.
+                        val cardTag =
+                            "${HomeTags.CARD}.${shelf.type.name}${tagSuffix}." +
+                                "${book.source.name}.${book.id}"
+                        BookCard(
+                            item = item,
+                            onClick = { onBookClick(book) },
+                            onResume = if (item.isResume) {
+                                {
+                                    // Resume needs the saved position, which lives on the
+                                    // ContinueItem; look it up by book identity.
+                                    val ci = continueItems.firstOrNull {
+                                        it.book.id == book.id && it.book.source == book.source
+                                    }
+                                    if (ci != null) onResumeBook(ci) else onBookClick(book)
                                 }
-                                if (ci != null) onResumeBook(ci) else onBookClick(item.book)
-                            }
-                        } else {
-                            null
-                        },
-                        onSkip = if (onSkipItem != null) {
-                            { onSkipItem(item) }
-                        } else {
-                            null
-                        },
-                        skipLabelRes = if (shelf.type == ShelfType.RECOMMENDED) {
-                            R.string.rec_not_interested
-                        } else {
-                            R.string.home_skip_series
-                        },
-                        onRemove = if (onRemoveItem != null) {
-                            { onRemoveItem(item) }
-                        } else {
-                            null
-                        },
-                        testTag = cardTag,
-                    )
+                            } else {
+                                null
+                            },
+                            onSkip = if (onSkipItem != null) {
+                                { onSkipItem(item) }
+                            } else {
+                                null
+                            },
+                            skipLabelRes = if (shelf.type == ShelfType.RECOMMENDED) {
+                                R.string.rec_not_interested
+                            } else {
+                                R.string.home_skip_series
+                            },
+                            onRemove = if (onRemoveItem != null) {
+                                { onRemoveItem(item) }
+                            } else {
+                                null
+                            },
+                            testTag = cardTag,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * One mixed-mode external card in the For-you lane (discovery design
+ * section 1): a verified offer that cannot start in ReadAloud yet, labeled
+ * as an external listing action and opening the shared book view.
+ */
+@Composable
+private fun ExternalShelfCard(
+    listing: org.readaloud.app.domain.model.ExternalListing,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clickable { onClick() }
+            .width(150.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.external_listing_open),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = listing.title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (!listing.author.isNullOrBlank()) {
+            Text(
+                text = listing.author,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = providerLabelOf(listing.provider),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+private fun providerLabelOf(provider: org.readaloud.app.domain.model.ExternalProviderId): String =
+    when (provider) {
+        org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
+        org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
+    }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

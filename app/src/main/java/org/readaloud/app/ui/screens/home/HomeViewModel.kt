@@ -72,6 +72,7 @@ class HomeViewModel @Inject constructor(
     private val discoveryRepository: DiscoveryRepository,
     private val seriesCrossResolver: SeriesCrossResolver,
     private val feedbackRepository: org.readaloud.app.domain.repository.RecommendationFeedbackRepository,
+    private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -133,6 +134,8 @@ class HomeViewModel @Inject constructor(
     private var dismissedKeys: Set<String> = emptySet()
     private var interestGenres: Set<String> = emptySet()
     private var feedbackWeights: Map<String, Double> = emptyMap()
+    private var includeExternalInRecommendations: Boolean = false
+    private var externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList()
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
 
@@ -302,10 +305,20 @@ class HomeViewModel @Inject constructor(
                 hiddenShelves = settings.hiddenShelves
                 shelfOrder = settings.shelfOrder
                 interestGenres = settings.discoveryInterestGenreIds.toSet()
+                includeExternalInRecommendations = settings.includeExternalInRecommendations
                 // Legacy dismissal keys import idempotently as recording-level
                 // suppression events (design section 2); the settings list
                 // keeps being read alongside the store.
                 feedbackRepository.importLegacy(settings.dismissedRecommendations)
+                // Mixed mode (design section 1): retained external listings
+                // join the For-you composition WITHOUT any new external
+                // request — the observation store is the only source.
+                if (settings.includeExternalInRecommendations) {
+                    externalForYou = loadExternalForYou(settings)
+                    android.util.Log.d("MIXED_DEBUG", "loaded externalForYou size=${externalForYou.size} storefront=${org.readaloud.app.ui.screens.search.ExternalSearchController.resolveStorefront(settings, java.util.Locale.getDefault().country)}")
+                } else {
+                    externalForYou = emptyList()
+                }
                 _uiState.update {
                     it.copy(
                         hiddenShelves = settings.hiddenShelves,
@@ -877,12 +890,61 @@ class HomeViewModel @Inject constructor(
                     shelfOrder = shelfOrder,
                     interestGenres = interestGenres,
                     feedbackWeights = feedbackWeights,
+                    includeExternalInRecommendations = includeExternalInRecommendations,
+                    externalForYou = externalForYou,
                 ),
                 reasonLabel = ::reasonLabelFor,
             )
             s.copy(shelves = shelves, recommendations = recommendations)
         }
     }
+
+    /**
+     * Mixed-mode For-you candidates (discovery design section 1): the
+     * RETAINED external listing observations per provider in the resolved
+     * storefront. Loads from the observation store ONLY — no external
+     * request is made from the Home path.
+     */
+    private suspend fun loadExternalForYou(settings: org.readaloud.app.domain.model.AppSettings): List<org.readaloud.app.domain.model.ExternalListing> {
+        val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
+            .resolveStorefront(settings, java.util.Locale.getDefault().country)
+        val listings = mutableListOf<org.readaloud.app.domain.model.ExternalListing>()
+        for (provider in listOf("AUDIBLE", "APPLE_BOOKS")) {
+            observations.freshPartition(provider, storefront, org.readaloud.app.domain.repository.ObservationKind.LISTING)
+                .forEach { row ->
+                    try {
+                        val payload = kotlinx.serialization.json.Json.decodeFromString(
+                            ExternalListingPayload.serializer(), row.payloadJson,
+                        )
+                        listings += org.readaloud.app.domain.model.ExternalListing(
+                            provider = org.readaloud.app.domain.model.ExternalProviderId.fromStored(row.providerId)
+                                ?: return@forEach,
+                            storefront = row.market,
+                            listingId = row.entityId,
+                            title = payload.title,
+                            author = payload.author,
+                            narrator = null,
+                            coverUrl = null,
+                            detailUrl = payload.detailUrl,
+                            price = null,
+                            currency = null,
+                            rating = null,
+                            language = null,
+                        )
+                    } catch (_: Exception) {
+                        // A stale/malformed payload drops out; never crashes.
+                    }
+                }
+        }
+        return listings
+    }
+
+    @kotlinx.serialization.Serializable
+    internal data class ExternalListingPayload(
+        val title: String,
+        val author: String?,
+        val detailUrl: String,
+    )
 
     /** Localized reason label for the recommendation card, as a res id. */
     private fun reasonLabelFor(reason: RecommendationReason): Int =

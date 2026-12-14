@@ -63,7 +63,11 @@ fun BookCard(
     modifier: Modifier = Modifier,
     testTag: String? = null,
 ) {
-    val book = item.book
+    // The external-card variant never renders through BookCard (the lane
+    // branches before), so a ShelfItem here always carries its Book.
+    val book = requireNotNull(item.book) {
+        "BookCard requires a Book item; external listings render via the lane branch"
+    }
     var removeMenuVisible by remember { mutableStateOf(false) }
     val removeLabel = stringResource(R.string.home_remove_from_continue)
     Card(modifier = modifier.width(160.dp)) {

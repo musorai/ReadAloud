@@ -57,6 +57,10 @@ internal data class HomeShelfInputs(
     val interestGenres: Set<String> = emptySet(),
     /** Dismissal group weights (discovery design section 2). */
     val feedbackWeights: Map<String, Double> = emptyMap(),
+    /** Mixed mode (design section 1): the For-you lane may append external. */
+    val includeExternalInRecommendations: Boolean = false,
+    /** Retained verified external listings (mixed-mode For-you cards). */
+    val externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList(),
 )
 
 /**
@@ -135,7 +139,7 @@ internal fun buildHomeShelves(
                 ),
             )
         }
-        if (recommendations.isNotEmpty()) {
+        if (recommendations.isNotEmpty() || (inputs.includeExternalInRecommendations && inputs.externalForYou.isNotEmpty())) {
             add(
                 Shelf(
                     type = ShelfType.RECOMMENDED,
@@ -143,6 +147,15 @@ internal fun buildHomeShelves(
                         ShelfItem(
                             book = rec.book,
                             reasonLabelRes = reasonLabel(rec.reason),
+                        )
+                    } + inputs.externalForYou.map { listing ->
+                        // Mixed mode (discovery design section 1): verified
+                        // offers that cannot start in ReadAloud yet, labeled
+                        // as an external listing action, opening the shared
+                        // book view.
+                        ShelfItem(
+                            book = null,
+                            externalListing = listing,
                         )
                     },
                     state = ShelfState.SUCCESS,

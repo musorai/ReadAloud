@@ -51,6 +51,9 @@ class DiscoveryStoresTest {
         override suspend fun legacyRows(): List<RecommendationFeedbackEventEntity> =
             rows.value.filter { it.legacyImport }
 
+        override suspend fun hasAnyRow(targetKey: String): Boolean =
+            rows.value.any { it.targetKey == targetKey }
+
         override suspend fun hasLegacyRow(targetKey: String): Boolean =
             rows.value.any { it.targetKey == targetKey && it.legacyImport }
 

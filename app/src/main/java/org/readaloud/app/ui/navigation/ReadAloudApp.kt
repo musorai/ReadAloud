@@ -291,6 +291,15 @@ fun ReadAloudApp(
             composable(Screen.Home.route) {
                 HomeScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onExternalListingClick = { listing ->
+                        // Mixed-mode For-you cards open the shared book view
+                        // (discovery design section 1).
+                        navController.navigate(
+                            Screen.DiscoveryBook.createRoute(
+                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                            ),
+                        )
+                    },
                     onResumeBook = { item ->
                         // F2.4: the Player route carries the request; the
                         // PlayerViewModel sends PLAY_BOOK through its own

@@ -90,6 +90,11 @@ object SettingsTags {
     const val LANGUAGE_CLEAR = "settings.languageClear"
     const val NARRATION_OPTION = "settings.narration"
     const val ENRICHMENT = "settings.enrichment"
+    // Discovery section (discovery design "Settings and migration").
+    const val DISCOVERY_SEARCH_EXTERNAL = "settings.discovery.searchExternal"
+    const val DISCOVERY_EXTERNAL_IN_RECS = "settings.discovery.externalInRecs"
+    const val DISCOVERY_STOREFRONT = "settings.discovery.storefront"
+    const val DISCOVERY_EDIT_INTERESTS = "settings.discovery.editInterests"
     const val SHELF_TOGGLE = "settings.shelfToggle"
     const val SHELF_UP = "settings.shelfUp"
     const val SHELF_DOWN = "settings.shelfDown"
@@ -297,20 +302,22 @@ fun SettingsScreen(
         // Audiobookshelf connection accordion (settings-source-ux option C):
         // expanded while the server is not connected / needs re-auth, a state
         // chip once connected. Visible while connected even when discovery is
-        // off (design 4.2: discovery off is not disconnect).
-        val absEnabled = DiscoveryScope.isEnabled(BookSource.ABS_SERVER, settings)
+        // Account management renders UNCONDITIONALLY (design 4.2: connection
+        // state is independent of discovery enablement) — an unconfigured
+        // install must be able to reach the connect form. The accordion
+        // auto-expands while setup is needed and stays expanded once
+        // CONNECTED, so the libraries/destination controls remain visible.
         val absConfigured = settings.absUrl.isNotBlank()
         val absNeedsAttention = !absConfigured ||
             absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.UNAUTHORIZED ||
             absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTING
-        if (absEnabled || absConfigured) {
-            AbsSourceBlock(
-                viewModel = viewModel,
-                settings = settings,
-                expanded = absManualExpand || absNeedsAttention,
-                onToggleExpand = { absManualExpand = !absManualExpand },
-            )
-        }
+        AbsSourceBlock(
+            viewModel = viewModel,
+            settings = settings,
+            expanded = absManualExpand || absNeedsAttention ||
+                absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTED,
+            onToggleExpand = { absManualExpand = !absManualExpand },
+        )
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
@@ -456,6 +463,98 @@ fun SettingsScreen(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
         ShelfPrefsSection(viewModel = viewModel, settings = settings)
+
+        // Discovery (discovery design "Settings and migration"): the switches
+        // and marketplace that govern external search and the For-you
+        // composition. The interests editor shares the Home sheet.
+        var showInterestSheet by remember { mutableStateOf(false) }
+        SectionLabel(stringResource(R.string.settings_discovery))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_discovery_search_external),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.settings_discovery_search_external_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.searchExternalServices,
+                onCheckedChange = viewModel::onSearchExternal,
+                modifier = Modifier.testTag(SettingsTags.DISCOVERY_SEARCH_EXTERNAL),
+            )
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_discovery_external_in_recs),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.settings_discovery_external_in_recs_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.includeExternalInRecommendations,
+                onCheckedChange = viewModel::onIncludeExternalInRecommendations,
+                modifier = Modifier.testTag(SettingsTags.DISCOVERY_EXTERNAL_IN_RECS),
+            )
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        Text(
+            text = stringResource(R.string.settings_discovery_storefront),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                "AUTO" to stringResource(R.string.settings_storefront_auto),
+                "US" to "US",
+                "GB" to "GB",
+                "RU" to "RU",
+            ).forEach { (code, label) ->
+                FilterChip(
+                    selected = settings.discoveryStorefront == code ||
+                        (code == "AUTO" && settings.discoveryStorefront == "AUTO"),
+                    onClick = { viewModel.onStorefront(code) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag(
+                        "${SettingsTags.DISCOVERY_STOREFRONT}.$code",
+                    ),
+                )
+            }
+        }
+        TextButton(
+            onClick = { showInterestSheet = true },
+            modifier = Modifier.testTag(SettingsTags.DISCOVERY_EDIT_INTERESTS),
+        ) {
+            Text(stringResource(R.string.settings_discovery_edit_interests))
+        }
+        if (showInterestSheet) {
+            org.readaloud.app.ui.components.InterestSheet(
+                selected = settings.discoveryInterestGenreIds,
+                onSave = { ids ->
+                    viewModel.onSaveInterests(ids)
+                    showInterestSheet = false
+                },
+                onDismiss = { showInterestSheet = false },
+            )
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 

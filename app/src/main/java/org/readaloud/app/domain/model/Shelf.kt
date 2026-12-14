@@ -34,13 +34,19 @@ enum class ShelfState { LOADING, SUCCESS, EMPTY, ERROR }
  * UI resolves the localized label.
  */
 data class ShelfItem(
-    val book: Book,
+    val book: Book?,
     val progressFraction: Float? = null,
     val isResume: Boolean = false,
     val reasonLabelRes: Int? = null,
     val seriesLabel: String? = null,
     /** Provider-scoped series identity for lanes that act per series (skip). */
     val seriesId: String? = null,
+    /**
+     * A verified external offer (discovery design section 1, mixed mode):
+     * exactly one of [book] / [externalListing] is set. External cards NEVER
+     * carry a Book — they open the shared book view route.
+     */
+    val externalListing: org.readaloud.app.domain.model.ExternalListing? = null,
 )
 
 /**
