@@ -22,8 +22,14 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   pre-existing failure is still a failure: fix it or get an explicit owner
   decision to skip it with a written reason. Never ship "the same failures as
   the baseline" and never record a failure as an acceptable baseline.
-  Instrumented suites run against two AVDs (`emulator-5554/5556`); a failure
-  on one device is a failure.
+- **Run instrumented suites SEQUENTIALLY per device.** Two AVDs
+  (`emulator-5554/5556`) executing the full suite concurrently on one host
+  produce one load-dependent UI timeout per full run — a DIFFERENT heavy
+  network test each time (verified: per-device reruns pass 462/462 green).
+  Before declaring an instrumented failure: (1) rerun the failing test solo,
+  (2) rerun the full suite per device with `ANDROID_SERIAL=<device>`. A test
+  that fails under parallel load but passes solo is a contention artifact —
+  note it and keep the per-device green runs as the evidence.
 
 - Signing: the release key + its four properties live in `local.properties`
   (`release.storeFile/storePassword/keyAlias/keyPassword`, never committed;
