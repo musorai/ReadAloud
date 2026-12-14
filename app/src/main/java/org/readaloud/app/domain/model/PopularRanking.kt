@@ -13,7 +13,7 @@ package org.readaloud.app.domain.model
  */
 object PopularRanking {
 
-    enum class Measure { LISTENERS, RATING }
+    enum class Measure { LISTENERS, RATING, FEED_POPULARITY }
 
     data class Ranked(
         val book: Book,
@@ -38,13 +38,20 @@ object PopularRanking {
             Ranked(this, Measure.LISTENERS, listenersCount.toDouble())
         rating != null && (ratingCount ?: 0) >= MIN_VOTES ->
             Ranked(this, Measure.RATING, rating)
+        // The Litres free-collection feed is POPULARITY-SORTED by the
+        // provider itself (LI0.4 addendum, verified live): the feed
+        // position is the published popularity signal. Declared as a
+        // feed-level measure, never a per-title score.
+        source == BookSource.LITRES ->
+            Ranked(this, Measure.FEED_POPULARITY, null)
         else -> Ranked(this, null, null)
     }
 
     private fun Ranked.placementScore(): Double = when (measure) {
         Measure.LISTENERS -> publishedValue ?: 0.0
-        // Ratings place on a bounded scale; votes were checked above.
         Measure.RATING -> publishedValue ?: 0.0
+        // Provider-declared popularity feed: placed above unproved items.
+        Measure.FEED_POPULARITY -> 1.0
         null -> 0.0
     }
 }

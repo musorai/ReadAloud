@@ -2,6 +2,7 @@ package org.readaloud.app.ui.screens.home
 
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.Follow
@@ -57,6 +58,13 @@ internal data class HomeShelfInputs(
     val interestGenres: Set<String> = emptySet(),
     /** Dismissal group weights (discovery design section 2). */
     val feedbackWeights: Map<String, Double> = emptyMap(),
+    /**
+     * Genre-browsed candidates (discovery design section 2: "genre browse
+     * where supported"): real books fetched from each enabled source's own
+     * genre sections for the selected interests — the For-you lane is not a
+     * filter over the news feed.
+     */
+    val interestCandidates: List<Book> = emptyList(),
     /** Mixed mode (design section 1): the For-you lane may append external. */
     val includeExternalInRecommendations: Boolean = false,
     /** Retained verified external listings (mixed-mode For-you cards). */
@@ -84,7 +92,7 @@ internal fun buildHomeShelves(
     // book is not re-recommended; the completedKeys/lastCurrentKey
     // suppression is unchanged (a removed FINISHED book stays
     // suppressed through it).
-    val recCandidates = (inputs.newReleases + inputs.continueItems.map { it.book })
+    val recCandidates = (inputs.newReleases + inputs.continueItems.map { it.book } + inputs.interestCandidates)
         .distinctBy { RecommendationEngine.key(it) }
     // Published rating evidence per candidate (discovery design section 2):
     // the candidate's own published rating (akniga/Litres/ABS/libro.fm expose
@@ -178,6 +186,12 @@ internal fun buildHomeShelves(
                             reasonLabelRes = when (ranked.measure) {
                                 PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
                                 PopularRanking.Measure.RATING -> R.string.popular_measure_rating
+                                PopularRanking.Measure.FEED_POPULARITY ->
+                                    if (ranked.book.source == BookSource.LITRES) {
+                                        R.string.popular_measure_litres
+                                    } else {
+                                        R.string.popular_measure_rating
+                                    }
                                 null -> null
                             },
                         )

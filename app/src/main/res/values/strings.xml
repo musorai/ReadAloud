@@ -479,6 +479,7 @@
     <string name="home_popular">Popular across services</string>
     <string name="popular_measure_listeners">Listeners’ popularity</string>
     <string name="popular_measure_rating">Highly rated</string>
+    <string name="popular_measure_litres">Litres: popularity feed</string>
     <string name="rec_reason_interest">Because you picked a genre</string>
     <string name="interests_invitation">Choose your interests to get better recommendations</string>
     <string name="interests_open">Choose your interests</string>

@@ -101,6 +101,12 @@ object RecommendationEngine {
         val perGroup = mutableMapOf<String, Int>()
         val seen = mutableSetOf<String>()
 
+        // Design section 1: selected interests REPLACE the language fallback
+        // as a taste signal — a language-only match is the weakest reason and
+        // must not fill the For-you lane once the listener picked genres
+        // (language filtering itself stays as an eligibility rule).
+        val reasonLanguages = if (signals.interestGenres.isEmpty()) signals.preferredLanguages else emptyList()
+
         for (book in candidates) {
             val bookKey = key(book)
             if (bookKey == signals.currentBookKey) continue
@@ -121,7 +127,7 @@ object RecommendationEngine {
             val dedupeKey = book.workKey ?: bookKey
             if (!seen.add(dedupeKey)) continue
 
-            val reason = reasonFor(book, authors, narrators, series, genres, signals.preferredLanguages)
+            val reason = reasonFor(book, authors, narrators, series, genres, reasonLanguages)
                 ?: interestReasonFor(book, signals.interestGenres)
                 ?: continue
             val count = perGroup[reason.groupKey] ?: 0

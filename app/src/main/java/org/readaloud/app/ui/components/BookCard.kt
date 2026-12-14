@@ -139,6 +139,21 @@ fun BookCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    // Published rating (discovery design "Card ratings"): one
+                    // attributed star line when the source publishes one,
+                    // with the vote count when known. Absent when the source
+                    // publishes none — never a fabricated score.
+                    book.rating?.let { rating ->
+                        Text(
+                            text = buildString {
+                                append(String.format("★ %.1f", rating))
+                                book.ratingCount?.let { append(" · %,d", it) }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                     item.reasonLabelRes?.let { reasonRes ->
                         Text(
                             text = stringResource(reasonRes),

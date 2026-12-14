@@ -483,6 +483,7 @@
     <string name="home_popular">Популярное в сервисах</string>
     <string name="popular_measure_listeners">Популярно у слушателей</string>
     <string name="popular_measure_rating">Высокие оценки</string>
+    <string name="popular_measure_litres">Литрес: по популярности</string>
     <string name="rec_reason_interest">Потому что вы выбрали жанр</string>
     <string name="interests_invitation">Выберите интересы, чтобы получать лучшие рекомендации</string>
     <string name="interests_open">Выбрать интересы</string>

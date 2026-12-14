@@ -22,6 +22,7 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.FeedbackWeights
 import org.readaloud.app.domain.model.ContinueItem
@@ -134,6 +135,8 @@ class HomeViewModel @Inject constructor(
     private var dismissedKeys: Set<String> = emptySet()
     private var interestGenres: Set<String> = emptySet()
     private var feedbackWeights: Map<String, Double> = emptyMap()
+    private var interestCandidates: List<Book> = emptyList()
+    private var interestCandidatesSignature: Set<String> = emptySet()
     private var includeExternalInRecommendations: Boolean = false
     private var externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList()
     private var hiddenShelves: List<String> = emptyList()
@@ -305,6 +308,16 @@ class HomeViewModel @Inject constructor(
                 hiddenShelves = settings.hiddenShelves
                 shelfOrder = settings.shelfOrder
                 interestGenres = settings.discoveryInterestGenreIds.toSet()
+                includeExternalInRecommendations = settings.includeExternalInRecommendations
+                // Interest genres changed: fetch genre-browsed candidates from
+                // the enabled sources (design section 2, bounded per genre).
+                if (interestGenres != interestCandidatesSignature) {
+                    interestCandidatesSignature = interestGenres
+                    interestCandidates = loadInterestCandidates(
+                        interestGenres,
+                        DiscoveryScope.enabledSources(settings),
+                    )
+                }
                 includeExternalInRecommendations = settings.includeExternalInRecommendations
                 // Legacy dismissal keys import idempotently as recording-level
                 // suppression events (design section 2); the settings list
@@ -890,6 +903,7 @@ class HomeViewModel @Inject constructor(
                     shelfOrder = shelfOrder,
                     interestGenres = interestGenres,
                     feedbackWeights = feedbackWeights,
+                    interestCandidates = interestCandidates,
                     includeExternalInRecommendations = includeExternalInRecommendations,
                     externalForYou = externalForYou,
                 ),
@@ -945,6 +959,42 @@ class HomeViewModel @Inject constructor(
         val author: String?,
         val detailUrl: String,
     )
+
+    /**
+     * Interest-genre candidates (discovery design section 2: "genre browse
+     * where supported"): for each selected canonical genre, ONE bounded
+     * source-scoped federation query per enabled source whose vocabulary
+     * carries the genre ([DiscoveryGenres.action]) — akniga/Knigavuhe/LibriVox
+     * sections, ABS facets. The results are REAL genre-matched books, not a
+     * filter over whatever the news feed happens to carry.
+     */
+    private suspend fun loadInterestCandidates(
+        genres: Set<String>,
+        enabled: List<BookSource>,
+    ): List<Book> {
+        val collected = mutableListOf<Book>()
+        val seen = mutableSetOf<String>()
+        for (genreId in genres) {
+            for (source in enabled) {
+                val token = DiscoveryGenres.action(genreId, source) ?: continue
+                val outcome = catching {
+                    discoveryRepository.search(
+                        DiscoveryQuery(
+                            text = "",
+                            genres = listOf(token),
+                            sources = listOf(source),
+                            pageSize = 10,
+                            includeEntities = false,
+                        ),
+                    )
+                }
+                outcome.getOrNull()?.books?.forEach { book ->
+                    if (seen.add("${book.source.name}:${book.id}")) collected += book
+                }
+            }
+        }
+        return collected
+    }
 
     /** Localized reason label for the recommendation card, as a res id. */
     private fun reasonLabelFor(reason: RecommendationReason): Int =
