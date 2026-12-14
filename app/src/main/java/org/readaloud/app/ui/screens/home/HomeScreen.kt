@@ -401,4 +401,5 @@ internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.NEW_IN_FAVOURITE_GENRES -> R.string.home_new_releases
     ShelfType.EXPLORE_GENRES -> R.string.home_new_releases
     ShelfType.SAVED_SEARCH -> R.string.home_new_releases
+    ShelfType.POPULAR -> R.string.home_popular
 }

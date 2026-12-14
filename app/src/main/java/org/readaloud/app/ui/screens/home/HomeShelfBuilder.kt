@@ -4,6 +4,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.Recommendation
 import org.readaloud.app.domain.model.RecommendationEngine
 import org.readaloud.app.domain.model.RecommendationReason
@@ -13,6 +14,7 @@ import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfItem
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
+import org.readaloud.app.R
 
 /**
  * One pinned saved search and its rerun preview (text + source scope).
@@ -138,6 +140,31 @@ internal fun buildHomeShelves(
                 ),
             )
         }
+        // Popular across services (discovery design sections 1/6): the
+        // accessible catalogue ordered by PUBLISHED social proof only
+        // (listener counts, attributed ratings with votes). A book without
+        // published proof keeps a null measure and sorts last; the measure
+        // label shows what placed the card.
+        val popular = PopularRanking.rank(recCandidates).take(POPULAR_LANE_LIMIT)
+        if (popular.any { it.measure != null }) {
+            add(
+                Shelf(
+                    type = ShelfType.POPULAR,
+                    items = popular.map { ranked ->
+                        ShelfItem(
+                            book = ranked.book,
+                            reasonLabelRes = when (ranked.measure) {
+                                PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
+                                PopularRanking.Measure.RATING -> R.string.popular_measure_rating
+                                null -> null
+                            },
+                        )
+                    },
+                    state = ShelfState.SUCCESS,
+                    seeAll = true,
+                ),
+            )
+        }
         inputs.pinnedShelves.forEach { pinned ->
             add(
                 Shelf(
@@ -189,3 +216,6 @@ internal fun buildHomeShelves(
     }
     return ordered to recommendations
 }
+
+/** The Home shelf shows a bounded page; See all opens the ranked list. */
+private const val POPULAR_LANE_LIMIT = 10

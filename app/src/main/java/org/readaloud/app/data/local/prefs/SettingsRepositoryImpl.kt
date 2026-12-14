@@ -19,6 +19,7 @@ import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
+import org.readaloud.app.domain.model.PopularShelfMigration
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
@@ -82,11 +83,13 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
-            shelfOrder = prefs[KEY_SHELF_ORDER]
-                ?.split(',')
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
+            shelfOrder = PopularShelfMigration.apply(
+                prefs[KEY_SHELF_ORDER]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty(),
+            ),
             updateNotificationsEnabled = prefs[KEY_UPDATE_NOTIFICATIONS] ?: false,
             mutedUpdateTypes = prefs[KEY_MUTED_UPDATE_TYPES]
                 ?.split(',')

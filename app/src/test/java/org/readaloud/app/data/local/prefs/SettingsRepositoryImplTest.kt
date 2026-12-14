@@ -85,15 +85,17 @@ class SettingsRepositoryImplTest {
     @Test
     fun shelfMovePersistsInsideOneEdit() = runBlocking {
         val repository = repository()
-        // Default order: CL, CS, RA, REC, SS, EG.
+        // Default order (discovery design 1): CL, REC, POPULAR, CS, RA, SS, EG.
+        // The decode also applies the idempotent POPULAR migration to every
+        // explicit order.
         repository.moveShelf("EXPLORE_GENRES", up = true)
         assertEquals(
-            listOf("CONTINUE_LISTENING", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "RECOMMENDED", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            listOf("CONTINUE_LISTENING", "RECOMMENDED", "POPULAR", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "EXPLORE_GENRES", "SAVED_SEARCH"),
             repository.settings.first().shelfOrder,
         )
         repository.moveShelf("CONTINUE_LISTENING", up = false)
         assertEquals(
-            listOf("CONTINUE_SERIES", "CONTINUE_LISTENING", "RECENTLY_AVAILABLE", "RECOMMENDED", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            listOf("RECOMMENDED", "CONTINUE_LISTENING", "POPULAR", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "EXPLORE_GENRES", "SAVED_SEARCH"),
             repository.settings.first().shelfOrder,
         )
     }

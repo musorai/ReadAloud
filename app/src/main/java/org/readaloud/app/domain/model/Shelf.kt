@@ -15,6 +15,8 @@ enum class ShelfType {
     RECENTLY_AVAILABLE,
     EXPLORE_GENRES,
     SAVED_SEARCH,
+    /** Popular across services (discovery design sections 1/6). */
+    POPULAR,
     ;
 
     /** Stable string-resource key for the lane title; resolved in the UI. */
@@ -42,18 +44,40 @@ data class ShelfItem(
 )
 
 /**
- * The default Home shelf order (plan Phase 15 note): personal history first,
- * then discovery, then the listener's own saved searches. The settings screen
- * reorders/hides from this list; an empty saved order means "use this".
+ * The default Home shelf order (discovery design section 1): Continue
+ * listening, For you (RECOMMENDED), Popular across services (POPULAR), then
+ * the personal lanes. The settings screen reorders/hides from this list; an
+ * empty saved order means "use this". Existing custom orders migrate
+ * idempotently ([PopularShelfMigration]) — the default change never reorders
+ * an order the listener has stored.
  */
 val DEFAULT_SHELF_ORDER = listOf(
     ShelfType.CONTINUE_LISTENING,
+    ShelfType.RECOMMENDED,
+    ShelfType.POPULAR,
     ShelfType.CONTINUE_SERIES,
     ShelfType.RECENTLY_AVAILABLE,
-    ShelfType.RECOMMENDED,
     ShelfType.SAVED_SEARCH,
     ShelfType.EXPLORE_GENRES,
 )
+
+/**
+ * The idempotent startup shelf migration (discovery design section 1): a
+ * NONEMPTY stored order missing POPULAR gains it AFTER the RECOMMENDED entry
+ * (appended when RECOMMENDED is absent). An EMPTY order stays empty — it
+ * follows the new defaults without a write.
+ */
+object PopularShelfMigration {
+    fun apply(stored: List<String>): List<String> {
+        if (stored.isEmpty() || ShelfType.POPULAR.name in stored) return stored
+        val recIndex = stored.indexOf(ShelfType.RECOMMENDED.name)
+        return if (recIndex >= 0) {
+            stored.toMutableList().apply { add(recIndex + 1, ShelfType.POPULAR.name) }
+        } else {
+            stored + ShelfType.POPULAR.name
+        }
+    }
+}
 
 /**
  * A rendered lane. [seeAllTitleKey] non-null means a larger list can be opened;
