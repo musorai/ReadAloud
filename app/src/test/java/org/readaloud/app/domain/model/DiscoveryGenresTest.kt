@@ -15,6 +15,15 @@ import org.junit.Test
 class DiscoveryGenresTest {
 
     @Test
+    fun everyGenreHasAStaticLabelResource() {
+        // The interests sheet resolves labels through GENRE_LABEL_RES (a
+        // static, resource-shrinker-visible map) — every launch genre must
+        // have exactly one entry, and no stale extras may linger.
+        val ids = DiscoveryGenres.ALL.map { it.id }.toSet()
+        assertEquals(ids, org.readaloud.app.ui.components.GENRE_LABEL_RES.keys)
+    }
+
+    @Test
     fun idsAreUniqueAndNonBlank() {
         val ids = DiscoveryGenres.ALL.map { it.id }
         assertTrue(ids.all { it.isNotBlank() })

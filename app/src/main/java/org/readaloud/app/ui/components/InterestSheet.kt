@@ -35,6 +35,33 @@ object InterestSheetTags {
 }
 
 /**
+ * Static genre-id → label-resource map. Deliberately NOT resolved through
+ * `Resources.getIdentifier` by a constructed name: release builds shrink
+ * resources and would strip the dynamically-referenced `genre_*` strings
+ * (caught by the 0.8.0 pre-publish smoke — the sheet showed raw IDs). A
+ * static map is R8/resource-shrinker visible and unit-checkable.
+ */
+internal val GENRE_LABEL_RES: Map<String, Int> = mapOf(
+    "fantasy_scifi" to R.string.genre_fantasy_scifi,
+    "detective_thriller" to R.string.genre_detective_thriller,
+    "fiction_prose" to R.string.genre_fiction_prose,
+    "horror_mystery" to R.string.genre_horror_mystery,
+    "classics" to R.string.genre_classics,
+    "history" to R.string.genre_history,
+    "adventure" to R.string.genre_adventure,
+    "science_nonfiction" to R.string.genre_science_nonfiction,
+    "biography" to R.string.genre_biography,
+    "psychology_philosophy" to R.string.genre_psychology_philosophy,
+    "poetry" to R.string.genre_poetry,
+    "children" to R.string.genre_children,
+    "romance" to R.string.genre_romance,
+    "drama_comedy" to R.string.genre_drama_comedy,
+    "humor" to R.string.genre_humor,
+    "religion" to R.string.genre_religion,
+    "business" to R.string.genre_business,
+)
+
+/**
  * The canonical-genre interests sheet (discovery design section 1), shared by
  * the Home invitation and the Settings editor. The draft is sheet-local:
  * toggles live here and DISCARD on outside dismissal; only Save persists.
@@ -51,12 +78,7 @@ fun InterestSheet(
 ) {
     val context = LocalContext.current
     val labelOf: (String) -> String = { genreId ->
-        val res = context.resources.getIdentifier(
-            DiscoveryGenres.labelKey(genreId),
-            "string",
-            context.packageName,
-        )
-        if (res != 0) context.getString(res) else genreId
+        GENRE_LABEL_RES[genreId]?.let { context.getString(it) } ?: genreId
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,

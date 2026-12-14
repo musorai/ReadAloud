@@ -118,16 +118,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** The localized label of a canonical genre ID (the interests chips). */
-    fun genreLabel(context: android.content.Context, genreId: String): String {
-        val res = context.resources.getIdentifier(
-            org.readaloud.app.domain.model.DiscoveryGenres.labelKey(genreId),
-            "string",
-            context.packageName,
-        )
-        return if (res != 0) context.getString(res) else genreId
-    }
-
     val connection: StateFlow<org.readaloud.app.data.remote.abs.AbsConnectionState> =
         connectionManager.state
 
