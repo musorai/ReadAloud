@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -30,6 +32,7 @@ import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.Offer
 import org.readaloud.app.domain.model.OfferAction
+import org.readaloud.app.ui.components.BookCover
 
 /** Test tags for the shared book view (screen.control convention). */
 object DiscoveryBookTags {
@@ -38,6 +41,7 @@ object DiscoveryBookTags {
     const val OFFER_ROW = "discoveryBook.offerRow"
     const val CANDIDATE_ROW = "discoveryBook.candidateRow"
     const val EXTERNAL_LINK = "discoveryBook.externalLink"
+    const val EXTERNAL_DETAILS = "discoveryBook.externalDetails"
     const val RATING_ROW = "discoveryBook.ratingRow"
 }
 
@@ -95,6 +99,63 @@ fun DiscoveryBookScreen(
 
             val listing = state.externalListing
             if (listing != null) {
+                // The listing's published evidence (chart rows and search
+                // rows alike): cover, narrator, the provider's own rating
+                // with its vote count, the chart measure that placed it,
+                // and the provider's own summary. Absent fields render
+                // nothing — never a fabricated line.
+                item(key = "external_details") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(DiscoveryBookTags.EXTERNAL_DETAILS),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BookCover(
+                                coverUrl = listing.coverUrl,
+                                modifier = Modifier
+                                    .width(110.dp)
+                                    .height(160.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (!listing.narrator.isNullOrBlank()) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.discovery_book_narrated_by,
+                                            listing.narrator!!,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                                listing.rating?.let { rating ->
+                                    Text(
+                                        text = buildString {
+                                            append(String.format("★ %.1f", rating.score))
+                                            rating.voteCount?.let { append(" · %,d".format(it)) }
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.testTag(DiscoveryBookTags.RATING_ROW),
+                                    )
+                                }
+                                state.measureLabelRes?.let { res ->
+                                    Text(
+                                        text = stringResource(res),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                        listing.summary?.let { summary ->
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
                 item(key = "external_cta") {
                     Button(
                         onClick = {

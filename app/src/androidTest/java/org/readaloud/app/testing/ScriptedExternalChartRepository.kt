@@ -70,6 +70,7 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
                         voteCount = 8321, scope = RatingScope.RECORDING,
                     ),
                     language = "en",
+                    summary = "A scripted publisher summary of the bestseller.",
                 ),
             ),
         ),

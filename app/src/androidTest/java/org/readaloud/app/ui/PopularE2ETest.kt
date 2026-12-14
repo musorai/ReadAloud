@@ -197,7 +197,21 @@ class PopularE2ETest {
         composeRule.awaitTag(chartBestCard)
         composeRule.onNodeWithTag(chartBestCard).performClick()
 
+        // The shared view renders the retained chart row's published
+        // evidence: cover frame, narrator, rating, measure label, summary.
         composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.TITLE)
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.EXTERNAL_DETAILS)
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.RATING_ROW)
+        composeRule.onNodeWithText(
+            String.format("★ %.1f", 4.7) + " · " + String.format("%,d", 8321),
+        ).assertExists()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(R.string.discovery_book_narrated_by, "Known Narrator"),
+        ).assertExists()
+        composeRule.onNodeWithText("A scripted publisher summary of the bestseller.").assertExists()
+        composeRule.onNodeWithText(
+            composeRule.activity.getString(R.string.popular_measure_audible_best),
+        ).assertExists()
     }
 
     @Test

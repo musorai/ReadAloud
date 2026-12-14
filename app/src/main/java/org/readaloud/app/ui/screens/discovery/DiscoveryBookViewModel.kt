@@ -45,6 +45,8 @@ data class DiscoveryBookUiState(
     val candidates: List<Book> = emptyList(),
     /** The external listing itself (when the key is external). */
     val externalListing: ExternalListing? = null,
+    /** The chart measure's localized placement label (chart rows only). */
+    val measureLabelRes: Int? = null,
     val missing: Boolean = false,
 )
 
@@ -157,6 +159,17 @@ class DiscoveryBookViewModel @Inject constructor(
             key.provider.name, key.storefront, ObservationKind.CHART, key.listingId,
         )
         val listing = observation?.let { decodeListing(key, it.payloadJson) }
+        // The chart measure rides the PAYLOAD (the decoded listing has no
+        // measure): its localized label renders on the shared view.
+        val measureLabel = observation?.let {
+            measureLabelOf(
+                runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString(
+                        ListingPayload.serializer(), it.payloadJson,
+                    ).measure
+                }.getOrNull(),
+            )
+        }
         // Local candidates: cached recordings whose title matches and the
         // conservative identity rule agrees. CANDIDATE evidence: they stay
         // ungrouped and unverified-labelled (design section 4).
@@ -171,6 +184,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 title = listing?.title.orEmpty(),
                 author = listing?.author.orEmpty(),
                 externalListing = listing,
+                measureLabelRes = measureLabel,
                 candidates = candidates,
                 offers = emptyList(),
                 missing = listing == null,
@@ -208,10 +222,21 @@ class DiscoveryBookViewModel @Inject constructor(
                 )
             },
             language = null,
+            summary = payload.summary,
         )
     } catch (_: Exception) {
         null
     }
+
+    /** The retained chart measure's localized placement label, if any. */
+    internal fun measureLabelOf(payloadMeasure: String?): Int? =
+        when (payloadMeasure) {
+            org.readaloud.app.domain.model.PopularRanking.Measure.AUDIBLE_BESTSELLERS.name ->
+                org.readaloud.app.R.string.popular_measure_audible_best
+            org.readaloud.app.domain.model.PopularRanking.Measure.AUDIBLE_TOP_RATED.name ->
+                org.readaloud.app.R.string.popular_measure_audible_top
+            else -> null
+        }
 
     /** The provider's display label for a retained listing's rating. */
     private fun providerDisplayLabel(provider: org.readaloud.app.domain.model.ExternalProviderId): String =
@@ -230,6 +255,8 @@ class DiscoveryBookViewModel @Inject constructor(
         // guessed.
         val narrator: String? = null,
         val coverUrl: String? = null,
+        val summary: String? = null,
+        val measure: String? = null,
         val ratingScore: Double? = null,
         val ratingScale: Double? = null,
         val ratingVotes: Int? = null,

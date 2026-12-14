@@ -25,6 +25,8 @@ data class ExternalListing(
     val rating: AttributedRating?,
     /** Published language string when present; null is unknown, never guessed. */
     val language: String?,
+    /** The provider's own short merchandising summary; null when absent. */
+    val summary: String? = null,
 )
 
 /**

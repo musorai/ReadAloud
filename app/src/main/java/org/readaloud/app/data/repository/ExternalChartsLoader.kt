@@ -91,18 +91,20 @@ class DefaultExternalChartsLoader @Inject constructor(
         // Retain the fresh composition for the shared book view (the chart
         // kind, 24h TTL). Only fresh fetches retain; cache hits skip.
         for (entry in entries) {
-            retain(entry.listing)
+            retain(entry.listing, entry.measure)
         }
         return entries
     }
 
-    private suspend fun retain(listing: ExternalListing) {
+    private suspend fun retain(listing: ExternalListing, measure: PopularRanking.Measure) {
         val payload = ChartListingPayload(
             title = listing.title,
             author = listing.author,
             detailUrl = listing.detailUrl,
             narrator = listing.narrator,
             coverUrl = listing.coverUrl,
+            summary = listing.summary,
+            measure = measure.name,
             ratingScore = listing.rating?.score,
             ratingScale = listing.rating?.scale,
             ratingVotes = listing.rating?.voteCount,
@@ -129,8 +131,10 @@ class DefaultExternalChartsLoader @Inject constructor(
 
     /**
      * The retained chart-row payload: the shared book view's minimal
-     * external shape plus the chart card's published evidence (narrator,
-     * cover, attributed rating with its scale and vote count).
+     * external shape plus the card's published evidence (narrator, cover,
+     * attributed rating with its scale and vote count, the provider's own
+     * summary, and the chart measure name for the localized placement
+     * label).
      */
     @kotlinx.serialization.Serializable
     internal data class ChartListingPayload(
@@ -139,6 +143,8 @@ class DefaultExternalChartsLoader @Inject constructor(
         val detailUrl: String,
         val narrator: String? = null,
         val coverUrl: String? = null,
+        val summary: String? = null,
+        val measure: String? = null,
         val ratingScore: Double? = null,
         val ratingScale: Double? = null,
         val ratingVotes: Int? = null,

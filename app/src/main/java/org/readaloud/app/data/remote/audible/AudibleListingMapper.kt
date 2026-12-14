@@ -43,6 +43,7 @@ internal object AudibleListingMapper {
             currency = null,
             rating = audRating,
             language = dto.language?.normalizedLanguageTag(),
+            summary = dto.merchandisingSummary?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
