@@ -42,6 +42,7 @@ class SearchViewModel @Inject constructor(
     private val entitySearchRepository: EntitySearchRepository,
     private val discoveryRepository: DiscoveryRepository,
     private val expandedDiscoveryRepository: ExpandedDiscoveryRepository,
+    private val externalSearchOrchestrator: org.readaloud.app.data.repository.ExternalSearchOrchestrator,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -61,6 +62,22 @@ class SearchViewModel @Inject constructor(
         settingsRepository = settingsRepository,
         expandedDiscoveryRepository = expandedDiscoveryRepository,
     )
+
+    /**
+     * External submitted-search stream (discovery design section 3): only
+     * [onSearchSubmitted] feeds it a token; typing, genres, saved-search
+     * replay and internal navigation never reach it.
+     */
+    private val externalSearch = ExternalSearchController(
+        scope = viewModelScope,
+        state = _uiState,
+        orchestrator = externalSearchOrchestrator,
+        settingsRepository = settingsRepository,
+        deviceCountry = { java.util.Locale.getDefault().country },
+    )
+
+    /** Last seen global external-search switch (the OFF flip clears results). */
+    private var lastExternalSwitch: Boolean? = null
 
     private var searchJob: Job? = null
     private var currentPage = 0
@@ -137,6 +154,12 @@ class SearchViewModel @Inject constructor(
                     )
                 }
                 val sig = enabled to settings.absUrl
+                // The global external switch turning OFF clears any external
+                // column at once (design 3); turning ON never auto-queries.
+                if (lastExternalSwitch != settings.searchExternalServices) {
+                    externalSearch.onGlobalSwitchChanged(settings.searchExternalServices)
+                    lastExternalSwitch = settings.searchExternalServices
+                }
                 if (first) {
                     lastDiscoverySig = sig
                     if (enabled.isNotEmpty()) loadNewReleases()
@@ -243,8 +266,11 @@ class SearchViewModel @Inject constructor(
         }
         searchJob?.cancel()
         expansionJob?.cancel()
+        // Debounced typing never queries external providers (design 3/E06);
+        // a superseded query retires the previous external column outright.
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
+            externalSearch.retire()
             if (text.isBlank()) {
                 loadNewReleases()
             } else {
@@ -267,7 +293,29 @@ class SearchViewModel @Inject constructor(
                 search(query)
             }
         }
+        // External submitted-search stream (discovery design section 3):
+        // ONLY this explicit submission constructs the token. The disclosure
+        // (first eligible submission) holds the external call until answered.
+        if (query.isNotBlank()) {
+            viewModelScope.launch {
+                val settings = settingsRepository.settings.first()
+                externalSearch.onSubmitted(
+                    org.readaloud.app.domain.model.SubmittedQueryToken.of(
+                        query,
+                        ExternalSearchController.resolveStorefront(settings, java.util.Locale.getDefault().country),
+                    ),
+                )
+            }
+        }
     }
+
+    // --- External stream handlers (UI callbacks; no query text leaves here). ---
+
+    fun onExternalDisclosureAccept() = externalSearch.onDisclosureAccept()
+    fun onExternalDisclosureConnectedOnly() = externalSearch.onDisclosureConnectedOnly()
+    fun onExternalDisclosureDismiss() = externalSearch.onDisclosureDismiss()
+    fun onExternalScopeChanged(connectedOnly: Boolean) = externalSearch.setConnectedOnly(connectedOnly)
+    fun retryExternalSearch() = externalSearch.retryExternal()
 
     /**
      * F7.10 entry point for cross-screen hand-offs (Home genre taps, series
@@ -281,6 +329,9 @@ class SearchViewModel @Inject constructor(
         sourceInitialized = true
         searchJob?.cancel()
         expansionJob?.cancel()
+        // Internal navigation never reaches external providers (design 3):
+        // the previous query's external column is retired, nothing is queried.
+        externalSearch.retire()
         val genres = if (genre != null && genre.isNotBlank()) setOf(genre) else emptySet()
         val text = query.orEmpty()
         _uiState.update {
@@ -312,6 +363,8 @@ class SearchViewModel @Inject constructor(
         retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
+        // Genre mode is internal navigation: no external query (design 3).
+        externalSearch.retire()
         val current = _uiState.value.activeGenres
         val updated = if (genre in current) current - genre else current + genre
         _uiState.update {

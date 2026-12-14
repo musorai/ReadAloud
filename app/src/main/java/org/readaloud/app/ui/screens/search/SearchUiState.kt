@@ -140,7 +140,22 @@ data class SearchUiState(
     val showExpansionDisclosure: Boolean = false,
     /** Personal-only scope: confirm before the query leaves for a public service. */
     val showPrivateScopeConfirm: Boolean = false,
+    // --- External submitted-search stream (discovery design section 3) ---
+    /** The first-submission disclosure is on screen and holds the external call. */
+    val externalDisclosureVisible: Boolean = false,
+    /** Per-query scope chip: Connected only cancels/skips the external stream. */
+    val externalScopeConnectedOnly: Boolean = false,
+    /** Verified external listings, streamed per provider as they land. */
+    val externalListings: List<org.readaloud.app.domain.model.ExternalListing> = emptyList(),
+    /** Per-provider external coverage (independent of connected outcomes). */
+    val externalOutcomes: List<org.readaloud.app.domain.model.ExternalProviderOutcome> = emptyList(),
 ) {
+    /** External providers still running for this query. */
+    val externalPending: Int get() = externalOutcomes.count { it.status == org.readaloud.app.domain.model.ExternalProviderStatus.PENDING }
+
+    /** External providers that failed (partial-failure line + Retry). */
+    val externalFailures: List<org.readaloud.app.domain.model.ExternalProviderOutcome>
+        get() = externalOutcomes.filter { it.status == org.readaloud.app.domain.model.ExternalProviderStatus.UNAVAILABLE }
     /** Count of non-default facets for the Filters chip summary. */
     fun activeFacetCount(): Int {
         var n = 0

@@ -458,4 +458,15 @@
     <string name="discover_cached_results">Showing cached results - the device is offline.</string>
     <string name="discover_from_cache_note">Some results come from the local cache.</string>
     <string name="discover_partial_sources">Some sources returned only partial pages.</string>
+    <!-- External submitted-search stream (discovery design section 3). -->
+    <string name="search_external_disclosure">Search external services too? When you submit a search, ReadAloud can also check supported store catalogues for the same title. Only your search text and marketplace are sent — nothing else leaves the device.</string>
+    <string name="search_external_accept">Search external services</string>
+    <string name="search_external_connected_only">Connected only</string>
+    <string name="search_external_dismiss">Not now</string>
+    <string name="search_external_all_sources">All sources</string>
+    <string name="search_external_checking">Checking more services…</string>
+    <string name="search_external_partial">Some services couldn’t be checked</string>
+    <string name="search_external_unavailable">External services are unavailable</string>
+    <string name="search_external_retry">Retry</string>
+    <string name="external_listing_open">Open listing</string>
 </resources>

@@ -9,7 +9,7 @@ import javax.inject.Singleton
  * clock so TTL behaviour (15-min no-match, 7-day ambiguous, 24-h listings,
  * 6-h prices) is deterministic without sleeps.
  */
-interface DiscoveryClock {
+fun interface DiscoveryClock {
     fun nowEpochMs(): Long
 }
 

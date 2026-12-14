@@ -383,7 +383,41 @@ class SearchViewModelTest {
         entitySearchRepository = entitySearchRepository,
         discoveryRepository = discoveryRepository,
         expandedDiscoveryRepository = expandedDiscoveryRepository,
+        externalSearchOrchestrator = dormantExternalOrchestrator(),
     )
+
+    /** The orchestrator with NO external providers: VM tests exercise the
+     *  connected search surface; external behavior has its own tests. */
+    private fun dormantExternalOrchestrator(): org.readaloud.app.data.repository.ExternalSearchOrchestrator =
+        org.readaloud.app.data.repository.ExternalSearchOrchestrator(
+            providers = emptySet(),
+            observations = org.readaloud.app.data.repository.RoomProviderObservationRepository(
+                FakeObservationDao(),
+                org.readaloud.app.util.DiscoveryClock { 0L },
+            ),
+            json = kotlinx.serialization.json.Json,
+        )
+
+    /** Minimal in-memory observation DAO for the dormant orchestrator. */
+    private class FakeObservationDao :
+        org.readaloud.app.data.local.db.dao.ProviderObservationDao {
+        private val rows = mutableMapOf<String, org.readaloud.app.data.local.db.entity.ProviderObservationEntity>()
+        private fun key(e: org.readaloud.app.data.local.db.entity.ProviderObservationEntity) =
+            "${e.providerId}|${e.market}|${e.entityKind}|${e.entityId}"
+        override suspend fun upsert(observation: org.readaloud.app.data.local.db.entity.ProviderObservationEntity) {
+            rows[key(observation)] = observation
+        }
+        override suspend fun get(providerId: String, market: String, entityKind: String, entityId: String) =
+            rows["${providerId}|${market}|${entityKind}|${entityId}"]
+        override suspend fun getFreshPartition(providerId: String, market: String, entityKind: String, nowEpochMs: Long) =
+            rows.values.filter { it.providerId == providerId && it.market == market && it.entityKind == entityKind && it.expiresAt > nowEpochMs }
+        override suspend fun purgeExpired(nowEpochMs: Long) {
+            rows.entries.removeAll { it.value.expiresAt <= nowEpochMs }
+        }
+        override suspend fun purgeStaleMatcherVersions(matcherVersion: String) {
+            rows.entries.removeAll { it.value.entityKind == "AMBIGUOUS" && it.value.matcherVersion != matcherVersion }
+        }
+    }
 
     // --- Review round 4: items 1, 3, 5 (F7.2 paging) ---
 
@@ -499,6 +533,7 @@ class SearchViewModelTest {
             entitySearchRepository = entitySearchRepository,
             discoveryRepository = discoveryRepository,
             expandedDiscoveryRepository = expandedDiscoveryRepository,
+            externalSearchOrchestrator = dormantExternalOrchestrator(),
         )
         // The gate opens for the init browse and the "landed" search.
         gated.open()

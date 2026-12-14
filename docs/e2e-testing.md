@@ -555,3 +555,21 @@ manual and run before releases:
 # Re-verify the akniga token flow
 # Follow docs/akniga-token-flow.md steps 1-5 with curl; compare against fixtures
 ```
+
+## Discovery recommendations control matrix (discovery design, phases P1-P8)
+
+Appended per phase during implementation (plan: the matrix is append-only, one
+section per phase).
+
+| Screen | Control | Test | Level |
+|---|---|---|---|
+| Search | External-search first-use disclosure (accept / Connected only / dismiss) | DiscoverySearchE2ETest.externalDisclosureChoicesGateTheExternalStream | P8 |
+| Search | Submitted-query scope chips (All sources / Connected only) | DiscoverySearchE2ETest.scopeChipCancelsAndRestoresTheExternalColumn | P8 |
+| Search | External listing rows (attributed rating, price, verified link-out) | DiscoverySearchE2ETest.externalListingsRenderAttributed | P8 |
+| Search | Checking more services / partial failure + Retry | DiscoverySearchE2ETest.pendingAndPartialCoverageCarryRetry | P8 |
+| Search | Typing and suggestions send NO external query | DiscoverySearchE2ETest.typingSendsNoExternalQuery | P8 |
+| Search | Private-library paths send NO external query | DiscoverySearchE2ETest.privateLibraryPathsStayLocal | P8 |
+| Settings | Discovery switches, storefront, interests entry | DiscoverySettingsE2ETest.settingsPersistAndSurviveRecreation | P8 |
+| Home | For you / Popular shelves, interests invitation, feedback Undo | DiscoveryHomeE2ETest.* (owners P6/P7; rows appended when the shelves land) | P8 |
+| Popular | Charts, storefront, empty/outage states | PopularE2ETest.* (owner P6; rows appended when Popular lands) | P8 |
+| Book | Shared book view routes and offers | DiscoveryBookE2ETest.* (owner P5B; rows appended when the routes land) | P8 |

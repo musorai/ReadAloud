@@ -462,4 +462,15 @@
     <string name="discover_cached_results">Показаны кэшированные результаты - устройство офлайн.</string>
     <string name="discover_from_cache_note">Часть результатов взята из локального кэша.</string>
     <string name="discover_partial_sources">Некоторые источники вернули только неполные страницы.</string>
+    <!-- Внешний поиск по отправленному запросу (дизайн обнаружения, раздел 3). -->
+    <string name="search_external_disclosure">Искать и во внешних сервисах? Когда вы отправляете поиск, ReadAloud может также проверить каталоги поддерживаемых магазинов по этому названию. Отправляются только текст запроса и магазин — больше ничего не покидает устройство.</string>
+    <string name="search_external_accept">Искать во внешних сервисах</string>
+    <string name="search_external_connected_only">Только подключённые</string>
+    <string name="search_external_dismiss">Не сейчас</string>
+    <string name="search_external_all_sources">Все источники</string>
+    <string name="search_external_checking">Проверяем остальные сервисы…</string>
+    <string name="search_external_partial">Некоторые сервисы проверить не удалось</string>
+    <string name="search_external_unavailable">Внешние сервисы недоступны</string>
+    <string name="search_external_retry">Повторить</string>
+    <string name="external_listing_open">Открыть в магазине</string>
 </resources>

@@ -151,6 +151,12 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindDiscoveryClock(
+        impl: org.readaloud.app.util.SystemDiscoveryClock,
+    ): org.readaloud.app.util.DiscoveryClock
+
+    @Binds
+    @Singleton
     abstract fun bindSeriesRepository(
         impl: org.readaloud.app.data.repository.RoomSeriesRepository,
     ): org.readaloud.app.domain.repository.SeriesRepository
@@ -197,5 +203,15 @@ abstract class RepositoryModule {
         fun provideAppleBooksExternalCatalog(
             impl: org.readaloud.app.data.remote.applebooks.AppleBooksCatalogRepository,
         ): org.readaloud.app.domain.repository.ExternalCatalogRepository = impl
+
+        @Provides
+        @Singleton
+        fun provideAudibleApi(json: kotlinx.serialization.json.Json): org.readaloud.app.data.remote.audible.AudibleApi =
+            org.readaloud.app.data.remote.audible.AudibleApi(json)
+
+        @Provides
+        @Singleton
+        fun provideAppleBooksApi(json: kotlinx.serialization.json.Json): org.readaloud.app.data.remote.applebooks.AppleBooksApi =
+            org.readaloud.app.data.remote.applebooks.AppleBooksApi(json)
     }
 }

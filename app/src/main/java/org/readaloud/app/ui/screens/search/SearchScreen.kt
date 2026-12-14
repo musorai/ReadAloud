@@ -302,6 +302,94 @@ fun SearchScreen(
                 }
             }
 
+            // External submitted-search stream (discovery design section 3):
+            // the disclosure gate, the per-query scope chips, streamed verified
+            // listings, and honest pending/partial coverage.
+            if (state.externalDisclosureVisible) {
+                item(key = "external_disclosure") {
+                    ExternalDisclosureNotice(
+                        onAccept = viewModel::onExternalDisclosureAccept,
+                        onConnectedOnly = viewModel::onExternalDisclosureConnectedOnly,
+                        onDismiss = viewModel::onExternalDisclosureDismiss,
+                    )
+                }
+            }
+            if (state.externalOutcomes.isNotEmpty() || state.externalListings.isNotEmpty()) {
+                item(key = "external_scope") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = !state.externalScopeConnectedOnly,
+                            onClick = { viewModel.onExternalScopeChanged(false) },
+                            label = { Text(stringResource(R.string.search_external_all_sources)) },
+                            modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
+                        )
+                        FilterChip(
+                            selected = state.externalScopeConnectedOnly,
+                            onClick = { viewModel.onExternalScopeChanged(true) },
+                            label = { Text(stringResource(R.string.search_external_connected_only)) },
+                            modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
+                        )
+                    }
+                }
+            }
+            if (!state.externalScopeConnectedOnly) {
+                items(
+                    items = state.externalListings,
+                    key = { "ext:${it.provider.name}:${it.listingId}" },
+                ) { listing ->
+                    ExternalListingRow(listing)
+                }
+            }
+            if (state.externalPending > 0) {
+                item(key = "external_pending") {
+                    Text(
+                        text = stringResource(R.string.search_external_checking),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag(SearchTags.EXTERNAL_PENDING),
+                    )
+                }
+            }
+            if (state.externalFailures.isNotEmpty()) {
+                item(key = "external_partial") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag(SearchTags.EXTERNAL_PARTIAL),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (state.externalListings.isEmpty() &&
+                                    state.externalFailures.size == state.externalOutcomes.size
+                                ) {
+                                    R.string.search_external_unavailable
+                                } else {
+                                    R.string.search_external_partial
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(
+                            onClick = viewModel::retryExternalSearch,
+                            modifier = Modifier.testTag(SearchTags.EXTERNAL_RETRY),
+                        ) {
+                            Text(stringResource(R.string.search_external_retry))
+                        }
+                    }
+                }
+            }
+
             // Expanded discovery (design 5.4): available matches stay first;
             // metadata-only works live in a distinct labelled section and are
             // never presented as playable.
@@ -717,4 +805,143 @@ private fun MetadataWorkRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/**
+ * The first-submission disclosure (discovery design section 3). Accepting
+ * starts the held external query; Connected only turns the global switch
+ * off; dismissing keeps this submission connected-only.
+ */
+@Composable
+private fun ExternalDisclosureNotice(
+    onAccept: () -> Unit,
+    onConnectedOnly: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(12.dp)
+            .testTag(SearchTags.EXTERNAL_DISCLOSURE),
+    ) {
+        Text(
+            text = stringResource(R.string.search_external_disclosure),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onAccept,
+                modifier = Modifier.testTag(SearchTags.EXTERNAL_ACCEPT),
+            ) {
+                Text(stringResource(R.string.search_external_accept))
+            }
+            TextButton(
+                onClick = onConnectedOnly,
+                modifier = Modifier.testTag(SearchTags.EXTERNAL_CONNECTED_ONLY_CHOICE),
+            ) {
+                Text(stringResource(R.string.search_external_connected_only))
+            }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag(SearchTags.EXTERNAL_DISMISS),
+            ) {
+                Text(stringResource(R.string.search_external_dismiss))
+            }
+        }
+    }
+}
+
+/**
+ * One verified external listing (discovery design sections 3/5): provider
+ * attribution, published rating with its vote count when present, fresh
+ * price when published. The only action is the verified HTTPS link-out —
+ * external providers never masquerade as playable.
+ */
+@Composable
+private fun ExternalListingRow(listing: org.readaloud.app.domain.model.ExternalListing) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(listing.detailUrl),
+                    ),
+                )
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag(SearchTags.EXTERNAL_ROW),
+    ) {
+        Text(
+            text = listing.title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!listing.author.isNullOrBlank()) {
+            Text(
+                text = listing.author,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = providerLabel(listing.provider),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            listing.rating?.let { rating ->
+                val votes = rating.voteCount
+                Text(
+                    text = if (votes != null) {
+                        String.format("★ %.1f · %,d", rating.score, votes)
+                    } else {
+                        String.format("★ %.1f", rating.score)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (listing.price != null && listing.currency != null) {
+                Text(
+                    text = priceLabel(listing.price, listing.currency),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(R.string.external_listing_open),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+private fun providerLabel(provider: org.readaloud.app.domain.model.ExternalProviderId): String = when (provider) {
+    org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
+    org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
+}
+
+private fun priceLabel(price: Double, currency: String): String = try {
+    java.text.NumberFormat.getCurrencyInstance().apply {
+        this.currency = java.util.Currency.getInstance(currency)
+    }.format(price)
+} catch (_: IllegalArgumentException) {
+    "$currency $price"
 }
