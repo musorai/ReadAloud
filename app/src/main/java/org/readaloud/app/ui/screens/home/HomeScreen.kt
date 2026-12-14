@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -51,6 +52,12 @@ object HomeTags {
     const val SHELF_RETRY = "home.shelfRetry"
     const val CARD = "home.card"
     const val SNACKBAR = "home.snackbar"
+    // Discovery personalization (discovery design section 1).
+    const val INTEREST_INVITATION = "home.interestInvitation"
+    const val INTEREST_SHEET = "home.interestSheet"
+    const val INTEREST_CHIP = "home.interestChip"
+    const val INTEREST_SAVE = "home.interestSave"
+    const val INTEREST_SKIP = "home.interestSkip"
     const val GENRE_LANE = "home.genreLane"
     const val GENRE_CHIP = "home.genreChip"
     const val SEE_ALL = "home.seeAll"
@@ -64,6 +71,7 @@ object HomeTags {
  * independent so one failed remote lane never hides the others. A cold start with
  * nothing to show falls back to a discovery prompt.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onBookClick: (Book) -> Unit,
@@ -95,6 +103,17 @@ fun HomeScreen(
                         ColdStartDiscovery(onBrowseClick = onBrowseClick)
                     }
                 } else {
+                    // The interests invitation (discovery design section 1):
+                    // offered on Home while taste setup has never been shown;
+                    // opening it is voluntary.
+                    if (!state.interestSetupDone) {
+                        item(key = "interest_invitation") {
+                            InterestInvitation(
+                                onOpen = viewModel::openInterestSheet,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                     items(state.shelves, key = { it.key }) { shelf ->
                         ShelfLane(
                             shelf = shelf,
@@ -189,6 +208,14 @@ fun HomeScreen(
                     }
                 }
             }
+            if (state.showInterestSheet) {
+                InterestSheet(
+                    selected = state.interestGenres,
+                    onSave = viewModel::saveInterests,
+                    onSkip = viewModel::skipInterestSetup,
+                    onDismiss = viewModel::dismissInterestSheet,
+                )
+            }
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.testTag(HomeTags.SNACKBAR),
@@ -197,6 +224,105 @@ fun HomeScreen(
     }
 }
 
+/** The voluntary first-setup invitation (discovery design section 1). */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun InterestInvitation(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.interests_invitation),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onOpen,
+            modifier = Modifier.testTag(HomeTags.INTEREST_INVITATION),
+        ) {
+            Text(stringResource(R.string.interests_open))
+        }
+    }
+}
+
+/**
+ * The interests sheet (discovery design section 1): localized genre chips
+ * (canonical IDs from [DiscoveryGenres]), Save interests, and Skip on first
+ * setup. Back/outside dismissal discards the draft without recording a
+ * decision — the invitation re-offers.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun InterestSheet(
+    selected: List<String>,
+    onSave: (List<String>) -> Unit,
+    onSkip: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val labelOf: (String) -> String = { genreId ->
+        val res = context.resources.getIdentifier(
+            org.readaloud.app.domain.model.DiscoveryGenres.labelKey(genreId),
+            "string",
+            context.packageName,
+        )
+        if (res != 0) context.getString(res) else genreId
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(HomeTags.INTEREST_SHEET),
+    ) {
+        // The draft is sheet-local: toggles live here and DISCARD on outside
+        // dismissal; only Save persists (design section 1).
+        var draft by androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableStateOf(selected)
+        }
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.interests_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            ) {
+                org.readaloud.app.domain.model.DiscoveryGenres.ALL.forEach { genre ->
+                    val selectedNow = genre.id in draft
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedNow,
+                        onClick = {
+                            draft = if (selectedNow) draft - genre.id else draft + genre.id
+                        },
+                        label = { Text(labelOf(genre.id)) },
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .testTag(HomeTags.INTEREST_CHIP + ".${genre.id}"),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { onSave(draft) },
+                    modifier = Modifier.testTag(HomeTags.INTEREST_SAVE),
+                ) {
+                    Text(stringResource(R.string.interests_save))
+                }
+                TextButton(
+                    onClick = onSkip,
+                    modifier = Modifier.testTag(HomeTags.INTEREST_SKIP),
+                ) {
+                    Text(stringResource(R.string.interests_skip))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ShelfLane(
     shelf: Shelf,
@@ -311,6 +437,7 @@ private fun ShelfLane(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ExploreGenresLane(
     genres: List<Pair<String, String>>,
@@ -353,6 +480,7 @@ private fun ExploreGenresLane(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ColdStartDiscovery(onBrowseClick: () -> Unit) {
     Card(

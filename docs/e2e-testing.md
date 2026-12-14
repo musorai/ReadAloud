@@ -570,6 +570,8 @@ section per phase).
 | Search | Typing and suggestions send NO external query | DiscoverySearchE2ETest.typingSendsNoExternalQuery | P8 |
 | Search | Private-library paths send NO external query | DiscoverySearchE2ETest.privateLibraryPathsStayLocal | P8 |
 | Settings | Discovery switches, storefront, interests entry | DiscoverySettingsE2ETest.settingsPersistAndSurviveRecreation | P8 |
-| Home | For you / Popular shelves, interests invitation, feedback Undo | DiscoveryHomeE2ETest.* (owners P6/P7; rows appended when the shelves land) | P8 |
-| Popular | Charts, storefront, empty/outage states | PopularE2ETest.* (owner P6; rows appended when Popular lands) | P8 |
+| Home | Interests invitation → sheet → Save/Skip; invitation re-offers after dismiss | DiscoveryHomeE2ETest.interestsSetupSaveSkipAndDiscard | P8 |
+| Home | Recommendation card dismissal + Undo (event semantics) | DiscoveryHomeE2ETest.recommendationDismissAndUndo | P8 |
+| Home | Popular lane measure labels and ordering | DiscoveryHomeE2ETest.popularLaneOrdersByPublishedProof | P8 |
+| Popular | Charts, storefront, empty/outage states | PopularE2ETest.* (rows appended when full chart coverage lands) | P8 |
 | Book | Shared book view routes and offers | DiscoveryBookE2ETest.* (owner P5B; rows appended when the routes land) | P8 |

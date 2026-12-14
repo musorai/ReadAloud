@@ -482,4 +482,27 @@
     <string name="home_popular">Популярное в сервисах</string>
     <string name="popular_measure_listeners">Популярно у слушателей</string>
     <string name="popular_measure_rating">Высокие оценки</string>
+    <string name="rec_reason_interest">Потому что вы выбрали жанр</string>
+    <string name="interests_invitation">Выберите интересы, чтобы получать лучшие рекомендации</string>
+    <string name="interests_open">Выбрать интересы</string>
+    <string name="interests_title">Выберите интересы</string>
+    <string name="interests_save">Сохранить интересы</string>
+    <string name="interests_skip">Пропустить</string>
+    <string name="genre_fantasy_scifi">Фантастика и фэнтези</string>
+    <string name="genre_detective_thriller">Детективы и триллеры</string>
+    <string name="genre_fiction_prose">Роман и проза</string>
+    <string name="genre_horror_mystery">Ужасы и мистика</string>
+    <string name="genre_classics">Классика</string>
+    <string name="genre_history">История</string>
+    <string name="genre_adventure">Приключения</string>
+    <string name="genre_science_nonfiction">Научно-популярное</string>
+    <string name="genre_biography">Биографии и мемуары</string>
+    <string name="genre_psychology_philosophy">Психология и философия</string>
+    <string name="genre_poetry">Поэзия</string>
+    <string name="genre_children">Детское</string>
+    <string name="genre_romance">Романтика</string>
+    <string name="genre_drama_comedy">Драма</string>
+    <string name="genre_humor">Юмор и сатира</string>
+    <string name="genre_religion">Религия</string>
+    <string name="genre_business">Бизнес</string>
 </resources>

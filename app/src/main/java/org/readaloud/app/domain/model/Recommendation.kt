@@ -14,6 +14,9 @@ sealed interface RecommendationReason {
     data class FollowedNarrator(val name: String, override val groupKey: String = "narrator:$name") : RecommendationReason
     data class FollowedGenre(val genre: String, override val groupKey: String = "genre:$genre") : RecommendationReason
     data class PreferredLanguage(val tag: String, override val groupKey: String = "language:$tag") : RecommendationReason
+    /** A selected interest genre matched this candidate (discovery design 1). */
+    data class InterestGenre(val genreId: String, override val groupKey: String = "interest:$genreId") :
+        RecommendationReason
 }
 
 data class Recommendation(
@@ -35,6 +38,24 @@ data class RecommendationSignals(
     val currentBookKey: String? = null,
     /** Explicitly dismissed recommendation keys; suppress and persist. */
     val dismissedKeys: Set<String> = emptySet(),
+    /**
+     * Selected canonical interest genres (discovery design section 1): a
+     * candidate matches when its own source can browse that genre
+     * ([DiscoveryGenres.action]) or its published genre list names it.
+     */
+    val interestGenres: Set<String> = emptySet(),
+    /**
+     * Feedback group weights from the stored dismissal events
+     * ([FeedbackWeights.compute]): a dismissed group ranks below unaffected
+     * groups. Missing groups rank at 1.0.
+     */
+    val feedbackWeights: Map<String, Double> = emptyMap(),
+    /**
+     * Published rating evidence per candidate key ([RecommendationEngine.key]):
+     * an eligible rating breaks ties inside a reason group without changing
+     * the taste-match order across groups.
+     */
+    val ratingEvidence: Map<String, AttributedRating> = emptyMap(),
 )
 
 /**
@@ -62,8 +83,7 @@ object RecommendationEngine {
 
     fun key(book: Book): String = "${book.source.name}:${book.id}"
 
-    fun plan(candidates: List<Book>, signals: RecommendationSignals): List<Recommendation> {
-        val authors = signals.follows
+    fun plan(candidates: List<Book>, signals: RecommendationSignals): List<Recommendation> {        val authors = signals.follows
             .filter { it.type == FollowEntityType.AUTHOR }
             .groupBy({ it.source }, { it.displayName })
         val narrators = signals.follows
@@ -102,13 +122,61 @@ object RecommendationEngine {
             if (!seen.add(dedupeKey)) continue
 
             val reason = reasonFor(book, authors, narrators, series, genres, signals.preferredLanguages)
+                ?: interestReasonFor(book, signals.interestGenres)
                 ?: continue
             val count = perGroup[reason.groupKey] ?: 0
             if (count >= MAX_PER_REASON) continue
             perGroup[reason.groupKey] = count + 1
             results.add(Recommendation(book, reason))
         }
-        return results.take(MAX_RESULTS)
+        val ordered = orderWithFeedbackWeights(results, signals.feedbackWeights)
+        return ordered.take(MAX_RESULTS)
+    }
+
+    /**
+     * Selected interest genres (discovery design section 1): a candidate
+     * matches when its PUBLISHED genre names the genre — through the source's
+     * own catalogue vocabulary (the P0-evidence action token's label), the
+     * canonical ID, or the published name itself. A source merely being ABLE
+     * to browse a genre never matches a book from it (that would make every
+     * book of the source an interest match).
+     */
+    private fun interestReasonFor(book: Book, interestGenres: Set<String>): RecommendationReason? {
+        val published = (listOfNotNull(book.genre) + book.genres)
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (published.isEmpty()) return null
+        for (genreId in interestGenres) {
+            val tokens = buildSet {
+                DiscoveryGenres.action(genreId, book.source)?.let { add(it.lowercase()) }
+                DiscoveryGenres.catalogueLabel(genreId, book.source)?.let { add(it.lowercase()) }
+                add(genreId.lowercase())
+            }
+            if (published.any { it in tokens }) return RecommendationReason.InterestGenre(genreId)
+        }
+        return null
+    }
+
+    /**
+     * Feedback weighting (discovery design section 2): groups reordered by
+     * their dismissal weight — unaffected groups (1.0) rank above dismissed
+     * ones (0.75 per distinct target, floored 0.5). Stable within equal
+     * weights; the group's internal order (and the taste-match order across
+     * UNWEIGHTED groups) never changes.
+     */
+    private fun orderWithFeedbackWeights(
+        results: List<Recommendation>,
+        weights: Map<String, Double>,
+    ): List<Recommendation> {
+        if (weights.isEmpty()) return results
+        val groupOrder = results.map { it.reason.groupKey }.distinct()
+        val sorted = groupOrder
+            .mapIndexed { index, group -> Triple(group, weights[group] ?: 1.0, index) }
+            .sortedWith(compareByDescending<Triple<String, Double, Int>> { it.second }.thenBy { it.third })
+            .map { it.first }
+        val byGroup = results.groupBy { it.reason.groupKey }
+        return sorted.flatMap { byGroup[it].orEmpty() }
     }
 
     private fun reasonFor(

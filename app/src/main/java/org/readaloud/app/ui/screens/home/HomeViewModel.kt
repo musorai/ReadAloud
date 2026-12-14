@@ -23,7 +23,9 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.FeedbackWeights
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.repository.FeedbackTargetKind
 import org.readaloud.app.domain.model.ContinueSeriesPlanner
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.EntityPageKind
@@ -69,6 +71,7 @@ class HomeViewModel @Inject constructor(
     private val savedSearchRepository: SavedSearchRepository,
     private val discoveryRepository: DiscoveryRepository,
     private val seriesCrossResolver: SeriesCrossResolver,
+    private val feedbackRepository: org.readaloud.app.domain.repository.RecommendationFeedbackRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -76,6 +79,15 @@ class HomeViewModel @Inject constructor(
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
         val newReleasesError: Boolean = false,
+        // --- Discovery personalization (discovery design section 1) ---
+        /** Selected canonical interest genre IDs. */
+        val interestGenres: List<String> = emptyList(),
+        /** The interests invitation was completed (Save or explicit Skip). */
+        val interestSetupDone: Boolean = false,
+        /** The first-setup invitation sheet is open (never auto-shown twice). */
+        val showInterestSheet: Boolean = false,
+        /** Mixed mode: external-only titles may appear in For you. */
+        val includeExternalInRecommendations: Boolean = false,
         /** Shelf-based Home lanes (Phase 11). Derived from continueItems and
          *  newReleases; the hero card is gone and the mini-player is the control
          *  surface for the current book. */
@@ -119,6 +131,8 @@ class HomeViewModel @Inject constructor(
     private var lastCurrentKey: String? = null
     private var preferredLanguages: List<String> = emptyList()
     private var dismissedKeys: Set<String> = emptySet()
+    private var interestGenres: Set<String> = emptySet()
+    private var feedbackWeights: Map<String, Double> = emptyMap()
     private var hiddenShelves: List<String> = emptyList()
     private var shelfOrder: List<String> = emptyList()
 
@@ -287,7 +301,27 @@ class HomeViewModel @Inject constructor(
                 dismissedKeys = settings.dismissedRecommendations.toSet()
                 hiddenShelves = settings.hiddenShelves
                 shelfOrder = settings.shelfOrder
-                _uiState.update { it.copy(hiddenShelves = settings.hiddenShelves) }
+                interestGenres = settings.discoveryInterestGenreIds.toSet()
+                // Legacy dismissal keys import idempotently as recording-level
+                // suppression events (design section 2); the settings list
+                // keeps being read alongside the store.
+                feedbackRepository.importLegacy(settings.dismissedRecommendations)
+                _uiState.update {
+                    it.copy(
+                        hiddenShelves = settings.hiddenShelves,
+                        interestGenres = settings.discoveryInterestGenreIds,
+                        interestSetupDone = settings.discoveryInterestSetupDone,
+                        includeExternalInRecommendations = settings.includeExternalInRecommendations,
+                    )
+                }
+                recomputeShelves()
+            }
+        }
+        // Feedback events drive the group weights (design section 2): the
+        // weights re-derive from the remaining events after every change.
+        viewModelScope.launch {
+            feedbackRepository.events.collect { events ->
+                feedbackWeights = FeedbackWeights.compute(events) { it.reasonGroupId }
                 recomputeShelves()
             }
         }
@@ -841,6 +875,8 @@ class HomeViewModel @Inject constructor(
                     dismissedKeys = dismissedKeys,
                     hiddenShelves = hiddenShelves,
                     shelfOrder = shelfOrder,
+                    interestGenres = interestGenres,
+                    feedbackWeights = feedbackWeights,
                 ),
                 reasonLabel = ::reasonLabelFor,
             )
@@ -856,15 +892,26 @@ class HomeViewModel @Inject constructor(
             is RecommendationReason.FollowedGenre -> R.string.rec_reason_genre
             is RecommendationReason.FollowedSeries -> R.string.rec_reason_series
             is RecommendationReason.PreferredLanguage -> R.string.rec_reason_language
+            is RecommendationReason.InterestGenre -> R.string.rec_reason_interest
         }
 
-    /** Explicit "Not interested": suppresses and persists, undoable at once. */
+    /** Explicit "Not interested": suppresses and persists, undoable at once.
+     *  The dismissal is ALSO a feedback event carrying the card's dominant
+     *  reason group, so the group's weight weakens (design section 2). */
     fun dismissRecommendation(key: String) {
         viewModelScope.launch {
             dismissedKeys = dismissedKeys + key
             // One single-edit repository write (re-check MINOR-6): the old
             // read-then-write could drop a concurrent dismissal.
             settingsRepository.addDismissedRecommendation(key)
+            val group = _uiState.value.recommendations
+                .firstOrNull { RecommendationEngine.key(it.book) == key }
+                ?.reason?.groupKey
+            feedbackRepository.record(
+                FeedbackTargetKind.CONNECTED_RECORDING,
+                key,
+                group,
+            )
             recomputeShelves()
         }
     }
@@ -873,12 +920,46 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             dismissedKeys = dismissedKeys - key
             settingsRepository.removeDismissedRecommendation(key)
+            // Undo removes EXACTLY its event: the weight re-derives from the
+            // remaining events (design section 2).
+            feedbackRepository.all()
+                .filter { it.targetKey == key && !it.legacyImport }
+                .forEach { feedbackRepository.remove(it.id) }
             recomputeShelves()
         }
     }
 
     fun onRetryNewReleases() {
         requestNewReleases()
+    }
+
+    // --- Interests sheet (discovery design section 1) ---
+
+    /** The invitation was tapped: the sheet opens. Voluntary and repeatable. */
+    fun openInterestSheet() {
+        _uiState.update { it.copy(showInterestSheet = true) }
+    }
+
+    /** Back/outside dismissal: the DRAFT discards; NO onboarding decision records. */
+    fun dismissInterestSheet() {
+        _uiState.update { it.copy(showInterestSheet = false) }
+    }
+
+    /** Save interests: persists the canonical IDs and completes the invitation. */
+    fun saveInterests(ids: List<String>) {
+        viewModelScope.launch {
+            settingsRepository.setDiscoveryInterestGenreIds(ids)
+            settingsRepository.setDiscoveryInterestSetupDone(true)
+            _uiState.update { it.copy(showInterestSheet = false) }
+        }
+    }
+
+    /** Explicit Skip: records that the prompt was seen; existing signals stay. */
+    fun skipInterestSetup() {
+        viewModelScope.launch {
+            settingsRepository.setDiscoveryInterestSetupDone(true)
+            _uiState.update { it.copy(showInterestSheet = false) }
+        }
     }
 
     private companion object {

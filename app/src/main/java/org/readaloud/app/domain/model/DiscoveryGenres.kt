@@ -131,6 +131,21 @@ object DiscoveryGenres {
     fun action(genreId: String, source: BookSource): String? =
         byId(genreId)?.browseActions?.get(source)
 
+    /**
+     * The published catalogue label for [genreId] on [source], when mapped:
+     * akniga/Knigavuhe tokens carry the site's own label; LibriVox/ABS use
+     * the action token as the label.
+     */
+    fun catalogueLabel(genreId: String, source: BookSource): String? = when (source) {
+        BookSource.AKNINGA -> action(genreId, source)?.let { token ->
+            CatalogGenres.AKNINGA_SECTIONS.firstOrNull { it.first == token }?.second
+        }
+        BookSource.KNIGAVUHE -> action(genreId, source)?.let { token ->
+            CatalogGenres.KNIGAVUHE_GENRES.firstOrNull { it.first == token }?.second
+        }
+        else -> action(genreId, source)
+    }
+
     /** Stable string-resource key for the localized genre label. */
     fun labelKey(genreId: String): String = "genre_${genreId}"
 }

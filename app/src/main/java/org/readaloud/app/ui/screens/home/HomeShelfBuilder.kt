@@ -51,6 +51,10 @@ internal data class HomeShelfInputs(
     val dismissedKeys: Set<String>,
     val hiddenShelves: List<String>,
     val shelfOrder: List<String>,
+    /** Selected canonical interest genre IDs (discovery design section 1). */
+    val interestGenres: Set<String> = emptySet(),
+    /** Dismissal group weights (discovery design section 2). */
+    val feedbackWeights: Map<String, Double> = emptyMap(),
 )
 
 /**
@@ -87,6 +91,8 @@ internal fun buildHomeShelves(
                 completedKeys = inputs.finishedKeys,
                 currentBookKey = inputs.currentBookKey,
                 dismissedKeys = inputs.dismissedKeys,
+                interestGenres = inputs.interestGenres,
+                feedbackWeights = inputs.feedbackWeights,
             ),
         )
     }

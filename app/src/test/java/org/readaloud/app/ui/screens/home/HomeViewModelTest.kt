@@ -324,6 +324,7 @@ class HomeViewModelTest {
             savedSearchRepository = savedSearchRepository,
             discoveryRepository = discoveryRepository,
             seriesCrossResolver = resolver,
+            feedbackRepository = org.readaloud.app.testing.FakeRecommendationFeedbackRepository(),
         )
     }
 

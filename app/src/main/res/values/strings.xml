@@ -478,4 +478,27 @@
     <string name="home_popular">Popular across services</string>
     <string name="popular_measure_listeners">Listeners’ popularity</string>
     <string name="popular_measure_rating">Highly rated</string>
+    <string name="rec_reason_interest">Because you picked a genre</string>
+    <string name="interests_invitation">Choose your interests to get better recommendations</string>
+    <string name="interests_open">Choose your interests</string>
+    <string name="interests_title">Choose your interests</string>
+    <string name="interests_save">Save interests</string>
+    <string name="interests_skip">Skip</string>
+    <string name="genre_fantasy_scifi">Sci-Fi &amp; Fantasy</string>
+    <string name="genre_detective_thriller">Detectives &amp; Thrillers</string>
+    <string name="genre_fiction_prose">Fiction &amp; Prose</string>
+    <string name="genre_horror_mystery">Horror &amp; Mystery</string>
+    <string name="genre_classics">Classics</string>
+    <string name="genre_history">History</string>
+    <string name="genre_adventure">Adventure</string>
+    <string name="genre_science_nonfiction">Popular science</string>
+    <string name="genre_biography">Biographies &amp; Memoirs</string>
+    <string name="genre_psychology_philosophy">Psychology &amp; Philosophy</string>
+    <string name="genre_poetry">Poetry</string>
+    <string name="genre_children">Children’s</string>
+    <string name="genre_romance">Romance</string>
+    <string name="genre_drama_comedy">Drama</string>
+    <string name="genre_humor">Humor &amp; Satire</string>
+    <string name="genre_religion">Religion</string>
+    <string name="genre_business">Business</string>
 </resources>
