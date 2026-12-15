@@ -33,6 +33,7 @@ import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.home.HomeTags
@@ -76,9 +77,7 @@ class HomeShelvesE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     @Inject
     @dagger.hilt.android.qualifiers.ApplicationContext

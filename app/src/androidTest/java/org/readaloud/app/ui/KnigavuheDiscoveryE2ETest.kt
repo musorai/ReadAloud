@@ -29,6 +29,7 @@ import org.readaloud.app.data.repository.KnigavuheEntityHandler
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.entity.EntityTags
 import org.readaloud.app.ui.screens.home.HomeTags
@@ -52,9 +53,7 @@ class KnigavuheDiscoveryE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS,
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     private lateinit var server: MockWebServer
 

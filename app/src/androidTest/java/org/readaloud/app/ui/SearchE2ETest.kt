@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.testing.awaitTagGone
 import org.readaloud.app.ui.screens.search.SearchTags
@@ -46,9 +47,7 @@ class SearchE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     @Before
     fun setup() {

@@ -20,6 +20,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.search.SearchTags
@@ -43,9 +44,7 @@ class AvailableRecordingsE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS,
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     private val lvBook = Book(
         id = "book1", source = BookSource.LIBRIVOX, title = "Test Book One", author = "Author A",

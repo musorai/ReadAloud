@@ -24,6 +24,7 @@ import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.search.SearchTags
@@ -73,9 +74,7 @@ class BookDetailE2ETest {
      * test and the Compose test environment loses its hierarchy.
      */
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     @Before
     fun setup() {

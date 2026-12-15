@@ -26,6 +26,7 @@ import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.player.PlayerTags
@@ -72,9 +73,7 @@ class PlayerE2ETest {
 
     /** The player requests POST_NOTIFICATIONS on open (plan Task 3.1). */
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     private val context: android.content.Context by lazy {
         androidx.test.core.app.ApplicationProvider.getApplicationContext()

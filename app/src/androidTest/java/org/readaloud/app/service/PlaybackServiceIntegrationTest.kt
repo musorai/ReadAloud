@@ -48,6 +48,7 @@ import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.service.PlaybackErrorHolder.Kind
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.PlaybackServiceTearDown
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.serialization.json.Json
@@ -82,9 +83,7 @@ class PlaybackServiceIntegrationTest {
 
     /** The foreground service posts a media notification; grant it for the realistic path. */
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     private lateinit var context: Context
     private lateinit var controller: MediaController

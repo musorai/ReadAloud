@@ -25,6 +25,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.fakeBooks
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.service.PlaybackService
@@ -67,9 +68,7 @@ class MiniPlayerE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     @Before
     fun setup() {

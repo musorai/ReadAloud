@@ -24,6 +24,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.MetadataAvailability
 import org.readaloud.app.domain.model.MetadataWork
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.work.WorkTags
@@ -46,9 +47,7 @@ class ExpandedDiscoveryE2ETest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
-    val notificationPermission = androidx.test.rule.GrantPermissionRule.grant(
-        android.Manifest.permission.POST_NOTIFICATIONS,
-    )
+    val notificationPermission = NotificationPermissionRule()
 
     @Before
     fun setup() {

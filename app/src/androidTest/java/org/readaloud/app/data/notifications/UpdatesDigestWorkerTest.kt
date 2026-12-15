@@ -17,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
@@ -90,20 +89,23 @@ class UpdatesDigestWorkerTest {
         FakeHolder.notificationPermission.reset()
     }
 
-    /** The runtime permission is a runtime decision on API 33+ only. */
-    private fun assumePermissionIsRuntime() {
-        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-    }
-
     /**
-     * Grants the runtime permission (never revokes it: on API 33+ revoking a
-     * GRANTED permission makes the system kill the app process, which takes
-     * the in-process instrumentation down with it - F8.1 review). Denial is
-     * simulated through [FakeHolder.notificationPermission].
+     * Grants the runtime permission on API 33+ only, where POST_NOTIFICATIONS
+     * is a runtime decision at all; below 33 the install-time permission is
+     * always granted and notifications post freely, while a grant attempt
+     * would throw `SecurityException: Error granting runtime permission` -
+     * the same root cause that fails `GrantPermissionRule` classes there,
+     * and why the two permission-dependent tests skipped on API 29 (D01).
+     * Never revokes it (on API 33+ revoking a GRANTED permission makes the
+     * system kill the app process, which takes the in-process
+     * instrumentation down with it - F8.1 review). Denial is simulated
+     * through [FakeHolder.notificationPermission].
      */
     private fun grantPostNotifications() {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     private fun seedUnseenEvent() {
@@ -151,7 +153,6 @@ class UpdatesDigestWorkerTest {
 
     @Test
     fun postsAndRecordsWhenTheDailyPeriodElapsed() {
-        assumePermissionIsRuntime()
         // The real notification really goes out: the device permission is
         // granted and the seam allows posting (the reset default).
         grantPostNotifications()
@@ -182,7 +183,6 @@ class UpdatesDigestWorkerTest {
      */
     @Test
     fun deniedPermissionPostsNothingAndDoesNotRecord() {
-        assumePermissionIsRuntime()
         grantPostNotifications()
         FakeHolder.notificationPermission.allowed = false
         seedUnseenEvent()
