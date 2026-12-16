@@ -101,24 +101,100 @@ Build WITHOUT the property afterwards to restore the fake-suite APK:
 ./gradlew assembleDebugAndroidTest
 ```
 
-Current inventory: 5 cases in 3 classes - `ProductionStartupTest` (real
+Current inventory: 19 cases in 4 classes - `ProductionStartupTest` (real
 `MainActivity` reaches RESUMED through the production graph; production
 bindings stay in place: `SettingsRepositoryImpl`, real on-demand
 WorkManager), `ProductionFilePersistenceTest` (a production write lands in
 the `readaloud.db` FILE, read back by an independent file-backed connection;
-the settings write lands in the DataStore file on disk), and
+the settings write lands in the DataStore file on disk),
 `ProductionWorkSchedulingTest` (startup schedules exactly ONE periodic
 updates scan on the persistent WorkManager - whose WorkDatabase lives in
 `no_backup/androidx.work.workdb`, with `-wal`/`-shm` journals - the persisted
 WorkSpec row names the real `UpdatesScanWorker` class and the 12-hour
 interval, the scan carries the app's real CONNECTED constraint, it is
 expected idle (ENQUEUED; RUNNING accepted if a device fires the first period
-early), and KEEP re-schedules keep the SAME work id without duplicating it).
+early), and KEEP re-schedules keep the SAME work id without duplicating it),
+and `ProductionTransportObservationTest` (the first transport-evidence
+slice, D01.3 - read the four scope distinctions below before citing it).
+
+Transport-evidence slice distinctions (what is and is NOT claimed):
+
+- Fixture Retrofit vs production transport: the test-constructed Retrofit
+  instance wraps the REAL LibriVox API declaration with the PRODUCTION call
+  factory and Json reached through `TransportObservationGraph`, but its BASE
+  URL is the loopback fixture server - the production Retrofit singletons
+  are never re-pointed. Every call is executed by the production client
+  chain (retry, ReadAloud User-Agent, per-call timeout, the client's real
+  redirect policy); only the endpoint boundary is a fixture (cleartext
+  loopback per the shipped network security config - no TLS or credential
+  policy is touched, no public source is contacted).
+- Unchanged production bindings, changed debug bytes: the entry point lives
+  in the app's DEBUG source set (`app/src/debug/java/.../di/
+  TransportObservationGraph.kt`), so the DEBUG variant's generated Hilt
+  component gains exactly these test-access accessors and the RELEASE
+  variant's compilation contains no trace of them. Bindings, providers and
+  runtime behavior are unchanged in both variants; the generated components
+  are NOT byte-identical across variants or to the foundation's.
+- Android evidence PENDING: this slice is compile-verified (debug +
+  release + androidTest) and host-verified (a JVM replay drives the same
+  fixture routes through a real MockWebServer against the real reconciler,
+  including the interleaved bypass, redirect-profile, pinned-fidelity and
+  fail-closed scenarios). No DEVICE run has recorded a pass yet - the
+  production route is executed by the coordinator; device evidence is
+  pending, not claimed.
+- Wider device-level outbound observation UNIMPLEMENTED: failing on ANY
+  outbound traffic outside the controlled windows (not just traffic to the
+  controlled server) has no implementation in this slice - the
+  BYPASSED_ON_SERVER detection is scoped to the controlled loopback
+  server's own record of what arrived during the case. Coil, downloads,
+  ABS, scraper clients, enrichment and worker traffic remain later
+  transport slices.
+
+Response-chain scope: the in-app collector records the hops of COMPLETED
+response chains only. Failed attempts (the fixture's disconnect-after-
+request route) and retried attempts reach the controlled server WITHOUT a
+completed in-app response chain, and the reconciliation FAILS CLOSED on
+their server-side evidence (BYPASSED_ON_SERVER / MISSING_LEDGER_ENTRY) -
+proved by a dedicated failure control; no universal hop claim is made.
+Pinned-query fidelity: collectors retain ONLY the pinned query names, and
+for those names EVERY value in wire order (repeats repeated, bare
+parameters as nulls) - `title=ok&title=changed` cannot masquerade as
+`title=ok` and a bare `title` is flagged against the exact singleton
+profile (dedicated regression controls); unpinned values are never
+retained (debug builds' BASIC request logging may still print the
+synthetic loopback URLs - minimization governs retained evidence records,
+not debug logs).
+
+The fourteen transport cases: the POSITIVE case drives a LibriVox-shaped
+catalogue request and its 301 redirect and reconciles destination, redirect
+chain and the pinned request fields (User-Agent, title/format/limit value
+sequences) across BOTH collectors - the in-app wire-hop observation
+(`ObservingCallFactory`) and the controlled server's own record of device
+activity - against a narrow evidence ledger whose EXACT retained query
+profile pins the redirect's empty query on both sides; zero violations.
+Negatives: an unaccounted request (UNEXPECTED_REQUEST); a request that
+never crosses the observed boundary (BYPASSED_ON_SERVER), driven both
+sequentially and INTERLEAVED between the catalogue hop and its redirect
+(the pairing matches by identity independent of position, attributes the
+bypass exactly, and never shifts the legitimate redirect into a false
+BYPASSED or a sequence mismatch); a wrong EXPECTED User-Agent on an
+observed single-hop fixture (MISSING_REQUIRED_FIELD, once per collector).
+Red controls: reordered server records break the matched calls' relative
+order (SEQUENCE_MISMATCH naming both calls); a paired field mismatch is
+flagged on BOTH collectors with its side named; an unpinned query value is
+proven absent from every retained record; a server-only title on the
+redirect is flagged as a COLLECTOR_DISAGREEMENT plus a server-side
+exact-profile breach; a Location that echoes the request's query onto the
+redirect violates the redirect profile on both collectors even though the
+collectors agree; a duplicate request cannot reuse a consumed ledger entry
+(UNEXPECTED_REQUEST); the fail-closed failure control above; and two
+pinned-fidelity regressions (a bare `title` retained as [null] and
+`title=ok&title=changed` retained as [ok, changed], each failing the exact
+singleton profile on both collectors).
 
 What it deliberately does NOT prove (separate D01.3 slices): external process
 death / PID exit + relaunch recovery, worker re-execution after force-stop,
-request-ledger observation of outbound traffic, and any live network
-behaviour.
+and any live network behaviour.
 
 Suite selection between the two routes is STRUCTURAL, per APK, via the
 instrumentation element's manifest runner args (see
