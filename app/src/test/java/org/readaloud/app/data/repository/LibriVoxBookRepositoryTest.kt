@@ -1,6 +1,8 @@
 package org.readaloud.app.data.repository
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,6 +29,7 @@ import org.readaloud.app.testing.FakeBookDao
 import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.testing.TestSettingsRepository
 import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 /**
@@ -46,6 +49,8 @@ class LibriVoxBookRepositoryTest {
     private var feedBody: String? = null
     private var respond404 = false
     private var detailsStatus: Int? = null
+    @Volatile
+    private var authorResponseDelayMs = 0L
     private val requestCount = java.util.concurrent.atomic.AtomicInteger()
 
     private class FakeSearchCacheDao : SearchCacheDao {
@@ -96,9 +101,13 @@ class LibriVoxBookRepositoryTest {
                         twoBooks("later")
                     else -> twoBooks("first")
                 }
-                return MockResponse()
+                val response = MockResponse()
                     .setHeader("Content-Type", "application/json")
                     .setBody(body)
+                if (request.requestUrl!!.queryParameter("author") != null) {
+                    response.setBodyDelay(authorResponseDelayMs, TimeUnit.MILLISECONDS)
+                }
+                return response
             }
         }
         server.start()
@@ -184,12 +193,15 @@ class LibriVoxBookRepositoryTest {
         ]}"""
 
     private suspend fun search(page: Int = 0): SourcePage =
-        repository.search(
-            SearchQuery(
-                query = "tolstoy", source = BookSource.LIBRIVOX,
-                page = page, pageSize = 2,
-            ),
-        )
+        // MockWebServer responds in real time. Its author deadline must use the same clock.
+        withContext(Dispatchers.IO) {
+            repository.search(
+                SearchQuery(
+                    query = "tolstoy", source = BookSource.LIBRIVOX,
+                    page = page, pageSize = 2,
+                ),
+            )
+        }
 
     @Test
     fun freshCacheHitServesWithoutARefetch() = runTest {
@@ -342,7 +354,8 @@ class LibriVoxBookRepositoryTest {
 
     @Test
     fun anAuthorQueryThatLandsKeepsThePageComplete() = runTest {
-        // Both queries answer quickly: the page is complete, not partial.
+        // A real server response arriving after the title is still inside the budget.
+        authorResponseDelayMs = 200
         val page = search()
         assertFalse(page.partial)
         assertEquals(2, page.books.size)

@@ -1,4 +1,4 @@
-# Signed in-place upgrade driver (D01.4, revision 13)
+# Signed in-place upgrade driver (D01.4, revision 18)
 
 External driver + host tests for the D01.4 register family: "External runner
 installs each distinct pinned signed predecessor, seeds each through UI, then
@@ -14,9 +14,16 @@ Files:
   Gradle). Fixtures: a stateful fake `adb` simulating multiple serials with
   per-device install/UI state, paginated settings screens (sources on top,
   About at the bottom — the real 0.8.3 layout, plus the measured
-  Settings › Home shelves screen), stdin-streamed installs keyed by
-  received-bytes digest (path installs refused), and fake
-  `aapt`/`apksigner`. The Home shelves fixture page is the frozen stock
+  Settings › Home shelves screen), the REAL Library › Saved searches route
+  (Library tab, Saved tab, the Saved searches page, the Discover search
+  overlay and the "Save this search" dialog — the saved page and the dialog
+  are the REAL API-29 capture bytes with one dynamic slot each; the test
+  file embeds the byte-exact real row regions of BOTH builds
+  (`RAW_SAVED_ROW_PREDECESSOR` / `RAW_SAVED_ROW_CANDIDATE`), the real empty
+  page, the real save dialog, and the real typed and blank search
+  toolbars), stdin-streamed installs keyed by received-bytes digest (path
+  installs refused), and fake `aapt`/`apksigner`. The Home shelves fixture
+  page is the frozen stock
   signed 0.8.3 screen; the test file embeds its byte-exact row region
   (`MEASURED_STOCK_SHELF_ROWS`), the splice-verified context template
   (`SHELF_PAGE_XML`), and the BYTE-EXACT signed single-move oracle row
@@ -32,6 +39,8 @@ Files:
   disabled control as a no-op, and can lag its render one dump behind a
   move (`shelf_dump_lag`) for the delayed-dump negative control.
 - [run_manifest.example.json](run_manifest.example.json) — manifest template.
+
+The saved-search driver requires a focusable field and observes focus in a fresh dump before typing or replacing text. The query field must still own its Close search control and blank placeholder. The name field must stay in the same position within the Save dialog, whose screen position can shift when the keyboard opens. The Save button's clickable owner must be contained in that validated dialog. It refuses a tap if a competing clickable control has malformed bounds.
 
 ## Required predecessor identities
 
@@ -188,8 +197,27 @@ known).
    read-back; the predecessor's REAL About section (About heading + version
    row in one dump; the row renders the installed versionName); then a bounded
    RETURN TO TOP before touching the source rows (sources sit at the top of
-   the real screen): Internet Archive off, Книга в Ухе on. Finally the
-   D01.1 shelf journey runs on the SAME screen: a bounded scroll to the
+   the real screen): Internet Archive off, Книга в Ухе on. BEFORE the
+   settings flow, the D01.1 SAVED SEARCH journey runs from Home on the same
+   launch: Library › Saved must read EMPTY (the measured "No saved searches
+   yet" state, zero rows — a pre-existing row refuses the run as an unclean
+   fixture), Back, then Discover → Search: the search field must read BLANK
+   (a leftover query refuses), a NONBLANK synthetic query
+   ("CobaltHeronDrift7") is typed and read back EXACTLY, the REAL
+   "Save search" icon binds through its measured CLICKABLE ancestry (the
+   [838,138][904,204] desc inside the [805,105][937,237] container — the
+   desc node itself is not clickable), the "Save this search" dialog must
+   open with the TYPED QUERY as its default field text, the name is
+   replaced with a distinct synthetic name ("CobaltHeronNote7"; MOVE_END,
+   one DEL per default character, type — read back EXACTLY from the dialog
+   field), exactly ONE Save is dispatched, and the row must read back on
+   the Saved searches page as the UNIQUE structural row whose direct text
+   children are exactly (name, query), name above query, with all four
+   measured action icons (Run search / Pin to Home / Rename / Delete)
+   inside the row — re-observed with a settled second dump after bounded
+   READ-ONLY polls (NO repeat tap). Save depends on the typed nonblank
+   text, never on provider results: the journey asserts NO result state.
+   Then the D01.1 shelf journey runs on the Settings screen: a bounded scroll to the
    fully composed Settings › Home shelves section, the STATIC display
    shape asserted (the six labels in the measured fixed
    `SHELF_PREF_TYPES` order — the labels NEVER move), and the stock
@@ -226,7 +254,13 @@ known).
    verified. The update kills the app process.
 8. **Prove "in place, no reset"** — `dumpsys package`: versionCode equals the
    candidate pin, `firstInstallTime` UNCHANGED, `lastUpdateTime` changed; UI
-   relaunch: Include-external still on, the REAL About section shows the
+   relaunch: the seeded saved search reads back FIRST as the SAME row's
+   text siblings (name above the exact query summary, the unique
+   structural row) via Library › Saved with NO save or edit tap on the
+   candidate (a reset to the empty page fails with its own message; a
+   detached summary, a substring name, a substituted name/query and a
+   duplicate row each fail precisely), Include-external still on, the REAL
+   About section shows the
    candidate version (old version absent), return to top, both source toggles
    read back as seeded, the seeded Home shelves persisted-order head and
    relative pair order read back through
@@ -247,10 +281,20 @@ known).
 
 Every record carries all 8 register requirements:
 
-- **asserted (3)**, each with its OWN controls' evidence: `exclusions` (the
+- **asserted (4)**, each with its OWN controls' evidence: `exclusions` (the
   two source toggles), `mixed_setting` (the real "Include external titles
   in For you" preference, seeded and verified independently of the source
-  toggles), and `shelf_order` — the OBSERVABLE persisted-order relationship
+  toggles), `saved_searches` — ONE synthetic saved search (distinct name
+  and query) saved through the REAL Library › Saved searches route on the
+  predecessor from a verified EMPTY page, its row read back after the
+  in-place upgrade as the SAME row's text siblings (name above the exact
+  query summary, the unique structural row carrying all four measured
+  action icons) WITHOUT any save or edit tap on the candidate; a reset to
+  the empty page, a detached summary, a substring-only name, a substituted
+  name/query and an unintended duplicate row each fail with their own
+  message. Only the UI row is claimed: the stored Room row encoding, pin
+  state, search filters and other query fields are NOT claimed — and
+  `shelf_order` — the OBSERVABLE persisted-order relationship
   seeded through the REAL Settings › Home shelves move controls on the
   predecessor (exactly ONE verified enabled 'Move up' on the "Recommended
   for you" row) and read back after the in-place upgrade WITHOUT tapping
@@ -278,12 +322,12 @@ Every record carries all 8 register requirements:
   never tapped), and missing, ambiguous, duplicate, disabled, or
   neighbor-row controls refuse instead of guessing. The seed taps ONCE and
   then polls read-only — a delayed dump can never cause a second tap.
-- **open (5)**, never claimed as covered: `follows`,
-  `progress`, `saved_searches`, `credentials_scope`, `old_book_work_links` —
-  each carries its prerequisite (catalogue / playback / imported-library /
+- **open (4)**, never claimed as covered: `follows`,
+  `progress`, `credentials_scope`, `old_book_work_links` —
+  each carries its prerequisite (catalogue / playback /
   account fixtures) and lands with its D01.1 family.
 
-The banner and `execution.json.retention` report `3/8` and say so.
+The banner and `execution.json.retention` report `4/8` and say so.
 
 ## Evidence (per invocation)
 
@@ -336,15 +380,19 @@ bounded scroll sequences), `adb-audit.jsonl` + per-run `adb.log`, and
 3. **Real execution**: run on the provisioned isolated emulator (execution
    record: `ReadAloud_D01_API29` on `emulator-5558`) with its explicit
    serial; archive the invocation evidence directory.
-4. **Five D01.1 journeys are NOT covered and must not be claimed**: follows,
-   progress, saved searches, credential scope, and old book/work links each
+4. **Four D01.1 journeys are NOT covered and must not be claimed**: follows,
+   progress, credential scope, and old book/work links each
    need their fixture-dependent seeding journey (prerequisites stated per row
    in every record). `shelf_order` IS asserted — but only the observable
    persisted-order head and the head-precedes relationship of the two
    unique labels through the Settings › Home shelves controls (never the
    whole stored order); populated shelf
-   rendering remains with the shelf E2E, and the real-device qualification
-   of the shelf journey (the exact frozen-screen scroll behavior under
-   bounded swipes) is pending the coordinator-owned device run.
+   rendering remains with the shelf E2E. `saved_searches` IS asserted —
+   but only the seeded row's UI association (name + query summary as one
+   row's text siblings); the stored Room row, pin state and query filters
+   are NOT claimed. The real-device qualification of BOTH journeys (the
+   exact frozen-screen scroll behavior, the real keyboard's keyevent
+   sequence on the Save dialog, and the signed in-place run itself) is
+   pending the coordinator-owned device run.
 5. **Physical device**: the D15 repeat with final signed bytes, one isolated
    install per distinct predecessor, `device.require_emulator=false`.

@@ -1,11 +1,40 @@
 #!/usr/bin/env python3
-"""Host tests for the D01.4 signed in-place upgrade driver (revision 13).
+"""Host tests for the D01.4 signed in-place upgrade driver (revision 16).
 
 Everything runs on the host with fixture stand-ins: a stateful fake `adb`
 simulating MULTIPLE serials with per-device install/UI state, paginated
 settings screens (sources on top, About at the bottom, like the real screen),
-stdin-streamed installs keyed by received-bytes digest, and fake
-`aapt`/`apksigner`. No emulator, no device, no signing, no real APKs.
+the Library › Saved searches route (Library tab, Saved tab, the Saved
+searches page, the Discover search overlay and the "Save this search"
+dialog — all at the REAL API-29 capture geometry), stdin-streamed installs
+keyed by received-bytes digest, and fake `aapt`/`apksigner`. No emulator, no
+device, no signing, no real APKs.
+
+Revision 14 regressions (D01.1 saved_searches through Library › Saved
+searches; the row was open with a catalogue-fixture prerequisite):
+
+1. the saved-search journey: from a VERIFIED EMPTY Saved searches page a
+   nonblank synthetic query is typed into the REAL Discover search field,
+   "Save search" is bound through its measured CLICKABLE ancestry (the R13
+   lesson — the desc renders on a non-clickable node), the "Save this
+   search" dialog must carry the typed query as its DEFAULT text, the name
+   is replaced with a DISTINCT synthetic name (MOVE_END, one DEL per
+   default character, type), exactly ONE Save is dispatched, and the row
+   must read back as the SAME row's text siblings (name above query
+   summary, all four measured action descs inside the row);
+2. after the in-place upgrade the SAME row reads back via Library › Saved
+   with NO save or edit taps on the candidate; a reset (empty page), a
+   DETACHED summary (query rendered outside the name's row), a
+   substring-only name, a substituted name or query, and an unintended
+   duplicate row each fail with their own precise message;
+3. parse controls run against BYTE-EXACT real signed API-29 fixtures: the
+   predecessor and candidate saved-row regions, the real empty Saved
+   searches page, the real save dialog, and the real typed search toolbar;
+4. run controls: a delayed save render (one stale dump) never causes a
+   second Save or any other repeat tap; a candidate that resets, rewrites
+   or duplicates the saved row fails the run; a nonempty page or a
+   leftover query before seeding refuses the run; the dialog default
+   guard refuses an unexpected default.
 
 Revision 4 regressions (D01.1 shelf_order through Settings › Home shelves):
 
@@ -95,12 +124,12 @@ HOME_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
   <node index="0" text="" resource-id="" class="android.hierarchy" package="%s">
     <node index="1" text="" content-desc="Settings" class="android.widget.ImageView" bounds="[980,84][1052,156]"/>
-    <node index="2" text="Home" class="android.widget.TextView" bounds="[90,2270][214,2346]"/>
-    <node index="3" text="Library" class="android.widget.TextView" bounds="[434,2270][646,2346]"/>
-    <node index="4" text="Discover" class="android.widget.TextView" bounds="[866,2270][990,2346]"/>
+    <node index="2" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[0,1928][368,2148]"><node index="0" text="Home" class="android.widget.TextView" clickable="false" enabled="true" bounds="[126,2060][220,2104]"/></node>
+    <node index="3" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[368,1928][713,2148]"><node index="0" text="Discover" class="android.widget.TextView" clickable="false" enabled="true" bounds="[471,2060][609,2104]"/></node>
+    <node index="4" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[735,1928][1080,2148]"><node index="0" text="Library" class="android.widget.TextView" clickable="false" enabled="true" bounds="[852,2060][963,2104]"/></node>
   </node>
 </hierarchy>
-""" % PACKAGE
+""" % (PACKAGE, PACKAGE, PACKAGE, PACKAGE)
 
 # Default single-page settings: sources on top (like the real screen), the
 # discovery preference and About further down.
@@ -330,6 +359,162 @@ def signed_shelf_page(rows, context):
 
 
 
+# --- Saved searches: BYTE-EXACT REAL signed API-29 capture fixtures -------
+# The coordinator's route diagnostic captured the REAL saved-search journey
+# ON EACH VERSION SEPARATELY (stock 0.8.3 / versionCode 31 with the tokens
+# SavedOrchid31/OrchidProbe31, and the 0.8.4-d01 candidate / versionCode 32
+# with SavedOrchid32/OrchidProbe32) on signed API-29 fixtures. These bytes
+# are FIXTURE TRUTH for the parsers and for the fake's screen chrome; the
+# probe that produced them is a route diagnostic, NOT production code, and
+# never substitutes for the driver's in-place journey. Row and toolbar
+# regions are byte-exact splices; the Saved searches page and the save
+# dialog below are the REAL page bytes with exactly one dynamic slot each.
+
+RAW_SAVED_EMPTY_PAGE = '<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="androidx.compose.ui.platform.ComposeView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,259][1080,2148]"><node index="0" text="No saved searches yet" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[309,1178][772,1230]" /></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,83][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[11,105][143,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Back" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,138][110,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[22,116][132,226]" /></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[154,105][689,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[127,105][259,237]" /><node index="1" text="Saved searches" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[253,132][689,209]" /></node></node></node></node></node></node></node></node><node index="1" text="" resource-id="android:id/navigationBarBackground" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][0,0]" /></node></hierarchy>'
+RAW_SAVED_DIALOG_PAGE = '<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.view.ViewGroup" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[100,417][980,1033]"><node index="0" text="Save this search" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[166,483][645,571]" /><node index="1" text="SavedOrchid31" resource-id="" class="android.widget.EditText" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="true" scrollable="false" long-clickable="true" password="false" selected="false" bounds="[166,615][914,769]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[210,665][870,720]" /></node><node index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[754,835][914,967]"><node index="0" text="Save" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[792,874][876,929]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[754,846][914,956]" /></node><node index="3" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[548,835][732,967]"><node index="0" text="Cancel" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[581,874][699,929]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[548,846][732,956]" /></node></node></node></node></node></node></node></node></node></hierarchy>'
+RAW_SAVED_ROW_PREDECESSOR = '<node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,287][1036,419]"><node index="0" text="SavedOrchid31" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,305][355,357]" /><node index="1" text="OrchidProbe31" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,357][280,401]" /><node index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[508,287][640,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Run search" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[541,320][607,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[519,298][629,408]" /></node><node index="3" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,287][772,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Pin to Home" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[673,320][739,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[651,298][761,408]" /></node><node index="4" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,287][904,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Rename" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[805,320][871,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[783,298][893,408]" /></node><node index="5" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[904,287][1036,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Delete" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[937,320][1003,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[915,298][1025,408]" /></node></node>'
+RAW_SAVED_ROW_CANDIDATE = '<node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,287][1036,419]"><node index="0" text="SavedOrchid32" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,305][355,357]" /><node index="1" text="OrchidProbe32" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,357][280,401]" /><node index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[508,287][640,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Run search" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[541,320][607,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[519,298][629,408]" /></node><node index="3" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,287][772,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Pin to Home" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[673,320][739,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[651,298][761,408]" /></node><node index="4" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,287][904,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Rename" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[805,320][871,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[783,298][893,408]" /></node><node index="5" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[904,287][1036,419]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Delete" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[937,320][1003,386]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[915,298][1025,408]" /></node></node>'
+RAW_SAVED_SEARCH_TOOLBAR_TYPED = '<node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,83][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,88][794,253]"><node index="0" text="OrchidProbe31" resource-id="" class="android.widget.EditText" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="true" scrollable="false" long-clickable="true" password="false" selected="false" bounds="[44,88][794,253]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[88,132][651,209]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,105][794,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Close search" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[695,138][761,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[673,116][783,226]" /></node></node></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[805,105][937,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Save search" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[838,138][904,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[816,116][926,226]" /></node><node index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[937,105][1069,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Settings" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[970,138][1036,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[948,116][1058,226]" /></node></node>'
+RAW_SAVED_SEARCH_TOOLBAR_BLANK = '<node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,83][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,88][926,253]"><node index="0" text="" resource-id="" class="android.widget.EditText" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="true" scrollable="false" long-clickable="true" password="false" selected="false" bounds="[44,88][926,253]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[88,132][783,209]" /><node index="1" text="Search audiobooks" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[88,138][481,204]" /><node index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,105][926,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Close search" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[827,138][893,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[805,116][915,226]" /></node></node></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[937,105][1069,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Settings" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[970,138][1036,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[948,116][1058,226]" /></node></node>'
+RAW_SAVED_TOOLBAR = '<node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,83][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[11,105][143,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Back" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,138][110,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[22,116][132,226]" /></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[154,105][689,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[127,105][259,237]" /><node index="1" text="Saved searches" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[253,132][689,209]" /></node></node>'
+
+# The REAL Saved searches screen chrome: the capture's empty-state node is
+# the only state-bearing part of the page, so it becomes the placeholder.
+_SAVED_EMPTY_MARKER_NODE = re.search(
+    r'<node [^>]*text="No saved searches yet"[^>]*/>',
+    RAW_SAVED_EMPTY_PAGE).group(0)
+SAVED_PAGE_XML = RAW_SAVED_EMPTY_PAGE.replace(_SAVED_EMPTY_MARKER_NODE,
+                                              "@SAVED_CONTENT@")
+# The REAL save dialog: its only state is the name field text.
+SAVE_DIALOG_XML = RAW_SAVED_DIALOG_PAGE.replace('text="SavedOrchid31"',
+                                                'text="@NAME@"')
+# The REAL typed search toolbar: its only state is the field text.
+SEARCH_BAR_TYPED_XML = RAW_SAVED_SEARCH_TOOLBAR_TYPED.replace(
+    'text="OrchidProbe31"', 'text="@QUERY@"')
+SEARCH_BAR_BLANK_XML = RAW_SAVED_SEARCH_TOOLBAR_BLANK
+
+
+def _saved_node(text="", desc="", cls="android.view.View", clickable="false",
+                enabled="true", focusable="false", checkable="false",
+                checked="false", bounds="[0,0][0,0]", children=None,
+                index="0"):
+    """Host-side node formatter for the COMPOSED screens (Library, Discover,
+    search shell, results) at the measured capture geometry. The saved page
+    and the dialog are NOT composed — they are the real capture bytes."""
+    attrs = ('<node index="' + index + '" text="' + text + '" resource-id="" '
+             'class="' + cls + '" package="' + PACKAGE + '" content-desc="' +
+             desc + '" checkable="' + checkable + '" checked="' + checked +
+             '" clickable="' + clickable + '" enabled="' + enabled +
+             '" focusable="' + focusable + '" focused="false" '
+             'scrollable="false" long-clickable="false" password="false" '
+             'selected="false" bounds="' + bounds + '"')
+    if children is None:
+        return attrs + " />"
+    return attrs + ">" + children + "</node>"
+
+
+def _saved_tab_bar():
+    """The measured bottom tab bar: every text sits INSIDE its measured
+    clickable container (the driver binds tabs through clickable ancestry,
+    exactly like the real screen)."""
+    def tab(text, tb, cb):
+        return _saved_node(clickable="true", enabled="true", focusable="true",
+                           bounds=cb,
+                           children=_saved_node(text=text,
+                                                cls="android.widget.TextView",
+                                                bounds=tb))
+    return (tab("Home", "[126,2060][220,2104]", "[0,1928][368,2148]")
+            + tab("Discover", "[471,2060][609,2104]", "[368,1928][713,2148]")
+            + tab("Library", "[852,2060][963,2104]", "[735,1928][1080,2148]"))
+
+
+def _saved_shell(toolbar, content):
+    return ('<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?>'
+            '<hierarchy rotation="0">'
+            + _saved_node(cls="android.widget.FrameLayout",
+                          bounds="[0,0][1080,2148]",
+                          children=content + toolbar + _saved_tab_bar())
+            + '</hierarchy>')
+
+
+_SAVED_GEAR = _saved_node(desc="Settings", bounds="[970,138][1036,204]")
+
+# The REAL Library screen texts (measured): filter chips, the destination
+# tabs (the Saved tab inside its measured clickable container), and the
+# bookmark empty state.
+LIBRARY_PAGE_XML = _saved_shell(
+    toolbar=_saved_node(text="Library", cls="android.widget.TextView",
+                        bounds="[143,132][335,209]") + _SAVED_GEAR,
+    content=_saved_node(bounds="[0,259][1080,2148]", children=(
+        _saved_node(text="All", cls="android.widget.TextView",
+                    bounds="[247,297][293,352]")
+        + _saved_node(text="Downloaded", cls="android.widget.TextView",
+                      bounds="[704,297][916,352]")
+        + _saved_node(text="Following", cls="android.widget.TextView",
+                      bounds="[338,430][505,485]")
+        + _saved_node(clickable="true", enabled="true", focusable="true",
+                      bounds="[538,391][709,523]",
+                      children=_saved_node(text="Saved",
+                                           cls="android.widget.TextView",
+                                           bounds="[571,430][676,485]"))
+        + _saved_node(text="Updates", cls="android.widget.TextView",
+                      bounds="[742,430][884,485]")
+        + _saved_node(text="Trash", cls="android.widget.TextView",
+                      bounds="[950,430][1047,485]")
+        + _saved_node(text="No bookmarked books yet",
+                      cls="android.widget.TextView",
+                      bounds="[273,1172][809,1224]")
+        + _saved_node(text="Tap the bookmark icon on any book to save it here",
+                      cls="android.widget.TextView",
+                      bounds="[94,1235][987,1280]"))))
+
+# The REAL Discover screen texts (measured): chips, filters, the cache
+# notice and the Search icon inside its measured clickable container.
+DISCOVER_PAGE_XML = _saved_shell(
+    toolbar=_saved_node(text="Discover", cls="android.widget.TextView",
+                        bounds="[143,132][385,209]")
+        + _saved_node(clickable="true", enabled="true", focusable="true",
+                      bounds="[805,105][937,237]",
+                      children=_saved_node(desc="Search",
+                                           bounds="[838,138][904,204]"))
+        + _SAVED_GEAR,
+    content=_saved_node(bounds="[0,259][1080,2148]", children=(
+        _saved_node(text="Drama", cls="android.widget.TextView",
+                    bounds="[88,325][201,370]")
+        + _saved_node(text="Romance", cls="android.widget.TextView",
+                      bounds="[311,325][473,370]")
+        + _saved_node(text="Science", cls="android.widget.TextView",
+                      bounds="[583,325][718,370]")
+        + _saved_node(text="Poetry", cls="android.widget.TextView",
+                      bounds="[828,325][940,370]")
+        + _saved_node(text="All sources", cls="android.widget.TextView",
+                      bounds="[88,468][279,513]")
+        + _saved_node(text="Languages", cls="android.widget.TextView",
+                      bounds="[389,468][579,513]")
+        + _saved_node(text="Filters", cls="android.widget.TextView",
+                      bounds="[689,468][797,513]")
+        + _saved_node(text="Some results come from the local cache.",
+                      cls="android.widget.TextView",
+                      bounds="[44,578][685,622]"))))
+
+# The search overlay shell: the measured bar is spliced in per state
+# (blank: placeholder + Close search; typed: query + Close + Save search),
+# and the typed state renders the measured no-results texts (the synthetic
+# seed query legitimately matches nothing; the journey asserts NO result
+# state — these texts only make the fake honest about that).
+SEARCH_PAGE_XML = _saved_shell(
+    toolbar=_saved_node(text="Discover", cls="android.widget.TextView",
+                        bounds="[143,132][385,209]") + _SAVED_GEAR,
+    content=_saved_node(bounds="[0,259][1080,2148]",
+                        children="@RESULTS@") + "@SEARCH_BAR@")
+
+SEARCH_RESULTS_TYPED_XML = (
+    _saved_node(text="No results", cls="android.widget.TextView",
+                bounds="[448,994][632,1039]")
+    + _saved_node(text="Expand discovery", cls="android.widget.TextView",
+                  bounds="[391,1100][689,1155]"))
+
+
 # Measured real `am get-config` config lines (verbatim from the API 35 and
 # API 29 diagnostics) — fused, hyphen-qualified qualifier strings.
 API35_CONFIG_LINE = ("config: mcc310-mnc260-en-rUS-ldltr-sw411dp-w411dp-"
@@ -374,10 +559,55 @@ def _shelf_tapmap_entries():
 
 TAPMAP = TAPMAP + _shelf_tapmap_entries()
 
+
+def _saved_tapmap_entries():
+    """Tap boxes for the Library › Saved searches route at the REAL
+    measured API-29 capture geometry. The fake scans these boxes IN ORDER
+    and the first box whose GUARD passes on the CURRENT screen wins:
+    tapping where the control is not present on the current screen is a
+    no-op, exactly like the real screen (the Save search icon exists only
+    in the typed state, the Search icon only on Discover, the Save/Cancel
+    buttons only in the dialog, the Saved tab only on Library)."""
+    return [
+        # The measured bottom tab bar (Home / Discover / Library screens).
+        {"box": [0, 1928, 368, 2148], "action": "phase:home"},
+        {"box": [368, 1928, 713, 2148], "action": "phase:discover"},
+        {"box": [735, 1928, 1080, 2148], "action": "phase:library"},
+        # Library screen: the Saved tab opens the Saved searches screen
+        # (measured clickable container [538,391][709,523]).
+        {"box": [538, 391, 709, 523], "action": "phase:saved"},
+        # Discover screen: the Search icon opens the search overlay
+        # (measured container [805,105][937,237]).
+        {"box": [805, 105, 937, 237], "action": "phase:search"},
+        # Library/Discover toolbar gear → Settings (measured position).
+        {"box": [970, 138, 1036, 204], "action": "phase:settings"},
+        # Search overlay: Save search (typed state only) and Close search at
+        # both measured positions (typed [662,105][794,237], blank
+        # [794,105][926,237]) MUST be scanned BEFORE the field-focus box —
+        # their containers overlap the field's wider box on purpose (the
+        # real toolbar packs the field and both icons into one row).
+        {"box": [805, 105, 937, 237], "action": "savesearch"},
+        {"box": [662, 105, 794, 237], "action": "phase:discover"},
+        {"box": [794, 105, 926, 237], "action": "phase:discover"},
+        # Search overlay: the measured field (blank [44,88][926,253];
+        # typed [44,88][794,253] — both inside the box).
+        {"box": [44, 88, 926, 253], "action": "focus:query"},
+        # Save dialog: the measured name field, Save and Cancel.
+        {"box": [166, 615, 914, 769], "action": "focus:name"},
+        {"box": [754, 835, 914, 967], "action": "dialog:save"},
+        {"box": [548, 835, 732, 967], "action": "dialog:cancel"},
+        # Toolbar Back (measured [11,105][143,237]): Saved searches →
+        # Library; Settings → Home.
+        {"box": [11, 105, 143, 237], "action": "phase:back"},
+    ]
+
+
+TAPMAP = TAPMAP + _saved_tapmap_entries()
+
 FAKE_ADB = r'''#!/usr/bin/env python3
 """Fake adb: multiple serials, per-serial state, paginated settings, streamed
 digest-keyed installs (path installs are refused)."""
-import hashlib, json, os, shlex, sys
+import hashlib, json, os, re, shlex, sys
 fake_dir = os.environ["FAKE_DIR"]
 model = json.load(open(os.path.join(fake_dir, "model.json")))
 argv = sys.argv[1:]
@@ -428,12 +658,21 @@ DEFAULT_STATE = {
             "versionCode": "0", "versionName": "none"},
     "checked": {"LV": "true", "IA": "true", "KV": "false", "IE": "false"},
     "shelf": list(STOCK_SHELF_ORDER),
+    # Library › Saved searches state: PERSISTED saved items (Room-equivalent
+    # for the fake) and EPHEMERAL screen state (the search field text, the
+    # focused editable field, the dialog's name field, the cursor, a pending
+    # one-dump render lag). saved_items survive the upgrade by default —
+    # that persistence is exactly what the journey asserts.
+    "saved_items": [], "query": "", "name_field": "", "focus": None,
+    "cursor": 0, "saved_lag": 0,
 }
 states = model.setdefault("state_by_serial", {})
 st = states.setdefault(serial, json.loads(json.dumps(DEFAULT_STATE)))
 
 if "shelf" not in st:
     st["shelf"] = list(STOCK_SHELF_ORDER)
+if "saved_items" not in st:
+    st["saved_items"] = []
 
 _SHELF_NODE = ('<node {index} text="{text}" resource-id="" class="{cls}" '
                'package="org.readaloud.app" content-desc="{desc}" '
@@ -529,14 +768,141 @@ def _shelf_visibility(y):
             + '</node>')
 
 
+# --- Library › Saved searches screens (measured API-29 capture geometry) ---
+# The saved page and the save dialog are the REAL capture bytes (their
+# templates live host-side); only the row content and the name field are
+# state-bearing. The row region renders at the MEASURED geometry: the row
+# container [44,287][1036,419] carries the name text ABOVE the query text
+# as its only two direct text children plus the four measured action
+# containers (Run search / Pin to Home / Rename / Delete, x 508+132*j,
+# each with its content-desc child at +33..+99 and a Button at +11..+121).
+_SAVED_FIRST_ROW_Y = 287
+_SAVED_ROW_PITCH = 148
+
+
+def _saved_node(text="", desc="", cls="android.view.View", clickable="false",
+                enabled="true", focusable="false", bounds="[0,0][0,0]",
+                children=None):
+    attrs = (f'<node index="0" text="{text}" resource-id="" class="{cls}" '
+             f'package="org.readaloud.app" content-desc="{desc}" '
+             f'checkable="false" checked="false" clickable="{clickable}" '
+             f'enabled="{enabled}" focusable="{focusable}" focused="false" '
+             f'scrollable="false" long-clickable="false" password="false" '
+             f'selected="false" bounds="{bounds}"')
+    if children is None:
+        return attrs + " />"
+    return attrs + ">" + children + "</node>"
+
+
+def saved_content_xml(st, model, stale_saved=False):
+    """The Saved searches page's state-bearing content: the measured empty
+    marker when no item is persisted, else one measured row per item.
+    `stale_saved` renders the PRE-save content for ONE dump (the delayed
+    save render — pure render lag, the persisted state is already updated,
+    NO repeat tap can ever be required). Mutation controls (render-time,
+    always wrong on purpose, and CANDIDATE-ONLY — they gate on the applied
+    candidate version exactly like `post_settings_pages`, so the seed's
+    own readback stays the honest predecessor truth):
+    `saved_duplicate_render` renders the first item TWICE,
+    `saved_name_shift_render` renders a name+0 (the seeded name exists only
+    as a substring), `saved_detached_render` renders the row with the name
+    only and the query DETACHED outside the row."""
+    items = st.get("saved_items") or []
+    if stale_saved:
+        items = []
+    candidate_render = bool(model.get("post_settings_pages")) and \
+        st["pkg"]["versionCode"] == str(model.get("candidate_version_code"))
+    if not items:
+        return _saved_node(text="No saved searches yet",
+                           cls="android.widget.TextView",
+                           bounds="[309,1178][772,1230]")
+    shown = list(items)
+    if candidate_render and model.get("saved_duplicate_render"):
+        shown = shown + [dict(shown[0])]
+    parts = []
+    for i, item in enumerate(shown):
+        y = _SAVED_FIRST_ROW_Y + _SAVED_ROW_PITCH * i
+        name = item["name"]
+        if candidate_render and model.get("saved_name_shift_render") and i == 0:
+            name = name + "0"
+        children = _saved_node(text=name, cls="android.widget.TextView",
+                               bounds="[44,%d][355,%d]" % (y + 18, y + 70))
+        if not (candidate_render and model.get("saved_detached_render")
+                and i == 0):
+            children += _saved_node(text=item["query"],
+                                    cls="android.widget.TextView",
+                                    bounds="[44,%d][280,%d]" % (y + 70, y + 114))
+        for j, desc in enumerate(("Run search", "Pin to Home",
+                                  "Rename", "Delete")):
+            x = 508 + 132 * j
+            children += _saved_node(clickable="true", enabled="true",
+                                    focusable="true",
+                                    bounds="[%d,%d][%d,%d]" % (x, y, x + 132,
+                                                               y + 132),
+                                    children=(
+                                        _saved_node(desc=desc,
+                                                    bounds="[%d,%d][%d,%d]"
+                                                    % (x + 33, y + 33,
+                                                       x + 99, y + 99))
+                                        + _saved_node(cls="android.widget.Button",
+                                                      bounds="[%d,%d][%d,%d]"
+                                                      % (x + 11, y + 11,
+                                                         x + 121, y + 121))))
+        parts.append(_saved_node(clickable="false", enabled="true",
+                                 bounds="[44,%d][1036,%d]" % (y, y + 132),
+                                 children=children))
+    if candidate_render and model.get("saved_detached_render") and items:
+        parts.append(_saved_node(text=items[0]["query"],
+                                 cls="android.widget.TextView",
+                                 bounds="[44,430][280,474]"))
+    return "".join(parts)
+
+
 def props(name):
     per = model.get("props_by_serial", {}).get(serial, {})
     return per.get(name, model["props"].get(name, ""))
 
-def render(phase, stale=False):
+def render_edit_focus(xml, field):
+    focused = "true" if st.get("focus") == field and model.get("unfocused_field") != field else "false"
+    return re.sub(r'<node[^>]*class="android\.widget\.EditText"[^>]*>',
+                  lambda m: re.sub(r'focused="(?:true|false)"', 'focused="' + focused + '"', m[0]),
+                  xml)
+
+
+def render(phase, stale=False, stale_saved=False):
     ui_dir = os.path.join(fake_dir, "ui")
     if phase == "home":
         return open(os.path.join(ui_dir, "home.xml"), encoding="utf-8").read()
+    if phase == "library":
+        return open(os.path.join(ui_dir, "library.xml"), encoding="utf-8").read()
+    if phase == "discover":
+        return open(os.path.join(ui_dir, "discover.xml"), encoding="utf-8").read()
+    if phase == "saved":
+        stale_saved = bool(st.get("saved_lag"))
+        if stale_saved:
+            # the ONE pre-save render is consumed by the first SAVED screen
+            # dump (navigation dumps on other screens never consume it)
+            st["saved_lag"] = 0
+            save()
+        xml = open(os.path.join(ui_dir, "saved.xml"), encoding="utf-8").read()
+        return xml.replace("@SAVED_CONTENT@",
+                           saved_content_xml(st, model, stale_saved))
+    if phase == "save-dialog":
+        xml = open(os.path.join(ui_dir, "save-dialog.xml"), encoding="utf-8").read()
+        return render_edit_focus(xml.replace("@NAME@", st.get("name_field") or ""), "name")
+    if phase == "search":
+        typed = bool(st.get("query"))
+        bar = open(os.path.join(ui_dir, "search-bar-typed.xml" if typed
+                                else "search-bar-blank.xml"),
+                   encoding="utf-8").read()
+        if typed:
+            bar = bar.replace("@QUERY@", st["query"])
+        xml = open(os.path.join(ui_dir, "search.xml"), encoding="utf-8").read()
+        results = ""
+        if typed:
+            results = open(os.path.join(ui_dir, "search-results-typed.xml"),
+                           encoding="utf-8").read()
+        return xml.replace("@SEARCH_BAR@", render_edit_focus(bar, "query")).replace("@RESULTS@", results)
     pages = model.get("settings_pages") or ["settings.xml"]
     # After the candidate is applied, the platform may present different
     # content (used by the candidate-readback regression fixture).
@@ -665,17 +1031,36 @@ elif cmd[:1] == ["shell"]:
             if model.get("reset_on_upgrade"):
                 st["checked"] = {"LV": "true", "IA": "true", "KV": "false", "IE": "false"}
                 st["shelf"] = list(STOCK_SHELF_ORDER)
+                # a full data reset also drops the persisted saved search
+                st["saved_items"] = []
             if model.get("reset_shelf_on_upgrade"):
                 # targeted control: ONLY the shelf order resets to the stock
                 # default (a candidate that drops the persisted preference)
                 st["shelf"] = list(STOCK_SHELF_ORDER)
-            if model.get("reset_on_upgrade") or model.get("reset_shelf_on_upgrade"):
+            if model.get("reset_saved_on_upgrade"):
+                # targeted control: ONLY the saved searches reset (a
+                # candidate that drops the persisted saved rows)
+                st["saved_items"] = []
+            if model.get("rewrite_saved_query_on_upgrade") and st["saved_items"]:
+                # targeted control: the candidate REWRITES the seeded row's
+                # query summary (substituted content, never the seeded pair)
+                st["saved_items"][0]["query"] = \
+                    model["rewrite_saved_query_on_upgrade"]
+            if model.get("reset_on_upgrade") or model.get("reset_shelf_on_upgrade") \
+                    or model.get("reset_saved_on_upgrade"):
                 st.pop("shelf_prev", None)
                 st.pop("shelf_lag", None)
             if model.get("crash_text"):
                 model["crash_buffer_post"] = model["crash_text"]
             st["phase"] = "home"   # an update kills the app process
             st["swipes"] = 0
+            # ephemeral screen state dies with the process; PERSISTED
+            # saved_items do NOT (that persistence is the assertion)
+            st["query"] = ""
+            st["name_field"] = ""
+            st["focus"] = None
+            st["cursor"] = 0
+            st["saved_lag"] = 0
             save()
         print(result)
         sys.exit(0 if result == "Success" else 1)
@@ -693,7 +1078,8 @@ elif cmd[:1] == ["shell"]:
         # The delayed-dump fixture (`shelf_dump_lag`): the FIRST dump after a
         # shelf move renders the PRE-move enablement (a stale screen), the
         # next dump is fresh. Purely a render-lag model: the persisted state
-        # is already updated, and NO repeat tap can ever be required.
+        # is already updated, and NO repeat tap can ever be required. (The
+        # saved-search lag is consumed inside the saved screen's own render.)
         stale = bool(st.get("shelf_lag"))
         if stale:
             st["shelf_lag"] = 0
@@ -718,50 +1104,183 @@ elif cmd[:1] == ["shell"]:
             sys.exit(1)
         st["phase"] = "home"
         st["swipes"] = 0
+        # a fresh process starts with a blank search overlay
+        st["query"] = ""
+        st["name_field"] = ""
+        st["focus"] = None
+        st["cursor"] = 0
+        st["saved_lag"] = 0
         save()
         print("Starting: Intent { act=android.intent.action.MAIN }")
     elif s[:2] == ["input", "tap"]:
         x, y = int(s[2]), int(s[3])
         boxes = json.load(open(os.path.join(fake_dir, "ui", "tapmap.json")))
+        phase_before = st["phase"]
+        applied_action = None
+
         for entry in boxes:
             x1, y1, x2, y2 = entry["box"]
-            if x1 <= x <= x2 and y1 <= y <= y2:
-                action = entry["action"]
-                if action == "phase:settings":
-                    st["phase"] = "settings"
+            if not (x1 <= x <= x2 and y1 <= y <= y2):
+                continue
+            action = entry["action"]
+            # Guarded saved-route actions: when the control is not present
+            # on the CURRENT screen, the tap is a no-op and scanning
+            # CONTINUES (an overlapping box for another screen never
+            # swallows the tap).
+            if action == "phase:settings":
+                st["phase"] = "settings"
+                st["swipes"] = 0
+                applied_action = action
+            elif action == "phase:home":
+                st["phase"] = "home"
+                st["swipes"] = 0
+                applied_action = action
+            elif action == "phase:library":
+                if st["phase"] in ("home", "discover", "search"):
+                    st["phase"] = "library"
                     st["swipes"] = 0
-                elif action == "phase:home":
+                    st["focus"] = None
+                    applied_action = action
+                else:
+                    continue
+            elif action == "phase:discover":
+                if st["phase"] in ("home", "library", "search"):
+                    st["phase"] = "discover"
+                    st["swipes"] = 0
+                    st["focus"] = None
+                    applied_action = action
+                else:
+                    continue
+            elif action == "phase:saved":
+                if st["phase"] == "library":
+                    st["phase"] = "saved"
+                    applied_action = action
+                else:
+                    continue
+            elif action == "phase:search":
+                if st["phase"] == "discover":
+                    st["phase"] = "search"
+                    st["query"] = ""
+                    if model.get("search_opens_with_text"):
+                        # targeted control: the overlay opens carrying a
+                        # LEFTOVER query (prior state the seed must refuse)
+                        st["query"] = model["search_opens_with_text"]
+                    st["focus"] = None
+                    st["cursor"] = 0
+                    applied_action = action
+                else:
+                    continue
+            elif action == "phase:back":
+                if st["phase"] == "settings":
                     st["phase"] = "home"
                     st["swipes"] = 0
-                elif action.startswith("toggle:"):
-                    key = action.split(":", 1)[1]
-                    st["checked"][key] = "false" if st["checked"][key] == "true" else "true"
-                elif action.startswith("shelfmove:"):
-                    # SettingsRepositoryImpl.moveShelf on the PERSISTED
-                    # domain order: locate the slot's own shelf type, swap
-                    # exactly ONE neighbor, and write only when the target
-                    # index is in range (index -1 or out-of-range target
-                    # returns without writing — the real disabled button
-                    # ignores the tap too). The DISPLAY never reorders: the
-                    # six slots render fixed labels and only enablement
-                    # changes.
-                    _, direction, slot_text = action.split(":")
-                    slot = int(slot_text)
-                    order = st.setdefault("shelf", list(STOCK_SHELF_ORDER))
-                    shelf_type = SHELF_SLOTS[slot][1]
-                    if shelf_type in order:
-                        index = order.index(shelf_type)
-                        target = index - 1 if direction == "up" else index + 1
-                        if target in range(len(order)):
-                            moved = order[:]
-                            moved.remove(shelf_type)
-                            moved.insert(target, shelf_type)
-                            if model.get("shelf_dump_lag"):
-                                # the NEXT dump renders the pre-move order once
-                                st["shelf_prev"] = order
-                                st["shelf_lag"] = 1
-                            st["shelf"] = moved
-                break
+                    applied_action = action
+                elif st["phase"] == "saved":
+                    st["phase"] = "library"
+                    applied_action = action
+                else:
+                    continue
+            elif action == "focus:query":
+                if st["phase"] == "search":
+                    st["focus"] = "query"
+                    st["cursor"] = len(st.get("query") or "")
+                    applied_action = action
+                else:
+                    continue
+            elif action == "focus:name":
+                if st["phase"] == "save-dialog":
+                    st["focus"] = "name"
+                    st["cursor"] = len(st.get("name_field") or "")
+                    applied_action = action
+                else:
+                    continue
+            elif action == "savesearch":
+                # The REAL control exists only in the typed state: the
+                # measured dialog opens with the TYPED QUERY as the
+                # default name-field text.
+                if st["phase"] == "search" and st.get("query"):
+                    st["phase"] = "save-dialog"
+                    st["name_field"] = st["query"]
+                    if model.get("saved_dialog_blank_default"):
+                        st["name_field"] = ""
+                    st["focus"] = None
+                    st["cursor"] = 0
+                    applied_action = action
+                else:
+                    continue
+            elif action == "dialog:save":
+                if st["phase"] == "save-dialog":
+                    name = (st.get("name_field") or "").strip()
+                    if name:
+                        st["saved_items"] = (st.get("saved_items") or []) + [
+                            {"name": name, "query": st.get("query") or ""}]
+                        if model.get("saved_dump_lag"):
+                            # the NEXT dump renders the pre-save page once
+                            st["saved_lag"] = 1
+                    st["phase"] = "search"
+                    st["name_field"] = ""
+                    st["focus"] = None
+                    applied_action = action
+                else:
+                    continue
+            elif action == "dialog:cancel":
+                if st["phase"] == "save-dialog":
+                    st["phase"] = "search"
+                    st["name_field"] = ""
+                    st["focus"] = None
+                    applied_action = action
+                else:
+                    continue
+            elif action.startswith("toggle:"):
+                # the switch rows exist only on the Settings screen; on any
+                # other screen the box is dead space and the scan continues
+                if st["phase"] != "settings":
+                    continue
+                key = action.split(":", 1)[1]
+                st["checked"][key] = "false" if st["checked"][key] == "true" else "true"
+                applied_action = action
+            elif action.startswith("shelfmove:"):
+                # the move controls exist only on the Settings screen (their
+                # measured boxes overlap the save dialog's Save/Cancel at
+                # y 835..967 — without the guard the dialog's Save tap would
+                # be swallowed); on any other screen the scan continues.
+                if st["phase"] != "settings":
+                    continue
+                # SettingsRepositoryImpl.moveShelf on the PERSISTED
+                # domain order: locate the slot's own shelf type, swap
+                # exactly ONE neighbor, and write only when the target
+                # index is in range (index -1 or out-of-range target
+                # returns without writing — the real disabled button
+                # ignores the tap too). The DISPLAY never reorders: the
+                # six slots render fixed labels and only enablement
+                # changes.
+                _, direction, slot_text = action.split(":")
+                slot = int(slot_text)
+                order = st.setdefault("shelf", list(STOCK_SHELF_ORDER))
+                shelf_type = SHELF_SLOTS[slot][1]
+                if shelf_type in order:
+                    index = order.index(shelf_type)
+                    target = index - 1 if direction == "up" else index + 1
+                    if target in range(len(order)):
+                        moved = order[:]
+                        moved.remove(shelf_type)
+                        moved.insert(target, shelf_type)
+                        if model.get("shelf_dump_lag"):
+                            # the NEXT dump renders the pre-move order once
+                            st["shelf_prev"] = order
+                            st["shelf_lag"] = 1
+                        st["shelf"] = moved
+                applied_action = action
+            if applied_action is not None:
+                # record WHAT actually fired (guarded boxes on other
+                # screens never fire): the shelf tests must tell the
+                # dialog's Save/Cancel taps apart from move controls, whose
+                # measured boxes overlap the dialog band.
+                with open(os.path.join(fake_dir, "tap_log.jsonl"), "a") as fh:
+                    fh.write(json.dumps({"x": x, "y": y,
+                                         "action": applied_action,
+                                         "phase": phase_before}) + "\n")
+            break
         save()
     elif s[:2] == ["input", "swipe"]:
         if st["phase"] == "settings":
@@ -771,6 +1290,53 @@ elif cmd[:1] == ["shell"]:
             else:         # finger moves up: scroll DOWN
                 st["swipes"] = st.get("swipes", 0) + 1
         save()
+    elif s[:2] == ["input", "text"]:
+        # Typing lands ONLY in the focused editable field (the driver must
+        # tap the measured field first — typing with no focus is a driver
+        # bug the fake refuses, never silently drops).
+        field = None
+        if st["phase"] == "search" and st.get("focus") == "query":
+            field = "query"
+        elif st["phase"] == "save-dialog" and st.get("focus") == "name":
+            field = "name_field"
+        if field is None:
+            fail("fake adb: input text with no focused editable field "
+                 "(phase=%r focus=%r)" % (st["phase"], st.get("focus")), 102)
+        text = st.get(field) or ""
+        cursor = min(int(st.get("cursor") or 0), len(text))
+        token = s[2] if len(s) > 2 else ""
+        st[field] = text[:cursor] + token + text[cursor:]
+        st["cursor"] = cursor + len(token)
+        save()
+    elif s[:2] == ["input", "keyevent"]:
+        code = s[2] if len(s) > 2 else ""
+        field = None
+        if st["phase"] == "search" and st.get("focus") == "query":
+            field = "query"
+        elif st["phase"] == "save-dialog" and st.get("focus") == "name":
+            field = "name_field"
+        if code == "123":
+            # MOVE_END: the cursor jumps to the field's end (inert without
+            # a focused field, exactly like the real device)
+            if field is not None:
+                st["cursor"] = len(st.get(field) or "")
+                save()
+        elif code == "67":
+            # DEL: removes the character BEFORE the cursor; with no focused
+            # field a DEL would navigate BACK on a real device — a driver
+            # bug the fake refuses
+            if field is None:
+                fail("fake adb: keyevent 67 (DEL) with no focused editable "
+                     "field (phase=%r focus=%r)" % (st["phase"],
+                                                    st.get("focus")), 102)
+            text = st.get(field) or ""
+            cursor = min(int(st.get("cursor") or 0), len(text))
+            if cursor > 0:
+                st[field] = text[:cursor - 1] + text[cursor:]
+                st["cursor"] = cursor - 1
+                save()
+        else:
+            fail("fake adb: unhandled keyevent %r" % code, 102)
     elif s[:1] == ["input"]:
         pass
     elif s[:1] == ["date"]:
@@ -888,6 +1454,20 @@ class Harness:
         (self.ui / "settings-post-candidate-no-kv-switch.xml").write_text(
             SETTINGS_POST_CANDIDATE_NO_KV_SWITCH_XML, encoding="utf-8")
         (self.ui / "settings-ambiguous.xml").write_text(SETTINGS_AMBIGUOUS_XML, encoding="utf-8")
+        # Library › Saved searches route: the saved page and the save
+        # dialog are the REAL capture bytes with one dynamic slot each;
+        # Library/Discover/the search shell compose the measured texts.
+        (self.ui / "library.xml").write_text(LIBRARY_PAGE_XML, encoding="utf-8")
+        (self.ui / "discover.xml").write_text(DISCOVER_PAGE_XML, encoding="utf-8")
+        (self.ui / "saved.xml").write_text(SAVED_PAGE_XML, encoding="utf-8")
+        (self.ui / "save-dialog.xml").write_text(SAVE_DIALOG_XML, encoding="utf-8")
+        (self.ui / "search.xml").write_text(SEARCH_PAGE_XML, encoding="utf-8")
+        (self.ui / "search-bar-blank.xml").write_text(SEARCH_BAR_BLANK_XML,
+                                                      encoding="utf-8")
+        (self.ui / "search-bar-typed.xml").write_text(SEARCH_BAR_TYPED_XML,
+                                                      encoding="utf-8")
+        (self.ui / "search-results-typed.xml").write_text(
+            SEARCH_RESULTS_TYPED_XML, encoding="utf-8")
         (self.ui / "tapmap.json").write_text(json.dumps(TAPMAP))
         self.digest = {}  # fixture name -> sha256 of its bytes
         self.model = {
@@ -946,6 +1526,8 @@ class Harness:
                     "versionCode": "0", "versionName": "none"},
             "checked": {"LV": "true", "IA": "true", "KV": "false", "IE": "false"},
             "shelf": list(SHELF_DOMAIN_STOCK_ORDER),
+            "saved_items": [], "query": "", "name_field": "", "focus": None,
+            "cursor": 0, "saved_lag": 0,
         })
 
     def second_device(self, serial=SERIAL_B, healthy=True):
@@ -1126,6 +1708,17 @@ class Harness:
                     points.append((int(tokens[2]), int(tokens[3])))
         return points
 
+    def tap_actions(self):
+        """What the fake actually APPLIED per tap: (x, y, action, phase).
+        The fake records the fired action for every applied tap — guarded
+        boxes on other screens never fire, so this distinguishes the save
+        dialog's Save/Cancel taps from shelf move controls whose measured
+        boxes overlap the dialog band (raw coordinate windows cannot)."""
+        log = self.root / "tap_log.jsonl"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
     def record(self, index=-1, run=0):
         inv = self.inv(index)
         if inv is None:
@@ -1185,7 +1778,7 @@ class HappyPathTests(DriverTestCase):
         received = self.h.installs_received()
         self.assertEqual(len(received), 2)  # predecessor + candidate
         self.assertIn("UPGRADE DRIVER GREEN", out)
-        self.assertIn("3/8", out)  # D01.1 retention register: explicit counts
+        self.assertIn("4/8", out)  # D01.1 retention register: explicit counts
         self.assertIn("not covered", out)
 
     def test_record_carries_pins_and_in_place_evidence(self):
@@ -1207,10 +1800,14 @@ class HappyPathTests(DriverTestCase):
         self.assertEqual([obs["control"] for obs in record["seed"]["observations"]],
                          ["setting:include_external_in_recs",
                           "source:internet_archive", "source:knigavuhe",
-                          "home_shelf_order"])
+                          "saved_search", "home_shelf_order"])
         initials = [obs["initial_state"] for obs in record["seed"]["observations"]]
         self.assertEqual(initials[:3], ["false", "true", "false"])
-        self.assertEqual(initials[3]["head_label"], SHELF_HEAD_STOCK,
+        self.assertEqual(initials[3], {"rows": 0, "empty_marker":
+                                       driver.SAVED_SEARCH_EMPTY_MARKER},
+                         "the saved-search journey starts from a verified "
+                         "EMPTY Saved searches page")
+        self.assertEqual(initials[4]["head_label"], SHELF_HEAD_STOCK,
                          "the stock persisted head is the unique disabled "
                          "'Move up' row")
         self.assertEqual(record["seed"]["observations"][-1]["state_before_upgrade"]["head_label"],
@@ -1218,7 +1815,8 @@ class HappyPathTests(DriverTestCase):
                          "the seeded persisted head is the deliberate "
                          "single-move result")
         self.assertEqual([obs["control"] for obs in record["state_after_upgrade"]],
-                         ["setting:include_external_in_recs",
+                         ["saved_search",
+                          "setting:include_external_in_recs",
                           "source:internet_archive", "source:knigavuhe",
                           "home_shelf_order"])
         self.assertEqual(record["state_after_upgrade"][-1]["state_after_upgrade"]["head_label"],
@@ -2113,9 +2711,16 @@ class MidRunFailureTests(DriverTestCase):
         self.h.save()
         code, _out, _err = self.h.run(self.h.write_manifest(self.h.default_manifest()))
         record = self.assert_failed_run(code, "state lost in upgrade")
+        # a full reset is witnessed by WHATEVER verified control reads back
+        # wrong first — since revision 14 the saved-search journey verifies
+        # first, so the empty Saved searches page is the reset witness; the
+        # toggles and the shelf head remain their own oracles further down
+        # the same failed run.
         self.assertTrue(
             "Internet Archive" in record["failure"]
-            or "Include external titles" in record["failure"],
+            or "Include external titles" in record["failure"]
+            or "Saved searches" in record["failure"]
+            or "CobaltHeronNote7" in record["failure"],
             record["failure"])
 
     def test_checkbox_inside_row_span_is_not_the_switch(self):
@@ -2541,19 +3146,32 @@ class RetentionRegisterTests(DriverTestCase):
                          SHELF_HEAD_SEEDED)
         self.assertNotIn("prerequisite", shelf,
                          "asserted rows carry no prerequisite")
-        for row_id in ("follows", "progress", "saved_searches",
+        saved = rows["saved_searches"]
+        self.assertEqual(saved["status"], "asserted")
+        self.assertEqual(saved["evidence_controls"], ["saved_search"])
+        self.assertEqual(saved["evidence"]["seed"][0]["state_before_upgrade"]["name"],
+                         "CobaltHeronNote7")
+        self.assertEqual(saved["evidence"]["seed"][0]["state_before_upgrade"]["query"],
+                         "CobaltHeronDrift7")
+        self.assertEqual(saved["evidence"]["after_upgrade"][0]["state_after_upgrade"]["name"],
+                         "CobaltHeronNote7")
+        self.assertEqual(saved["evidence"]["after_upgrade"][0]["state_after_upgrade"]["query"],
+                         "CobaltHeronDrift7")
+        self.assertNotIn("prerequisite", saved,
+                         "asserted rows carry no prerequisite")
+        for row_id in ("follows", "progress",
                        "credentials_scope", "old_book_work_links"):
             self.assertEqual(rows[row_id]["status"], "open")
             self.assertTrue(rows[row_id]["prerequisite"].strip(),
                             f"{row_id} must state its prerequisite")
             self.assertNotIn("evidence", rows[row_id],
                              "open rows must not carry (or imply) evidence")
-        self.assertEqual(record["retention_asserted"], 3)
+        self.assertEqual(record["retention_asserted"], 4)
         self.assertEqual(record["retention_total"], 8)
 
     def test_green_banner_reports_open_requirements(self):
         _code, out, _err = self.run_green()
-        self.assertIn("3/8", out)
+        self.assertIn("4/8", out)
         self.assertIn("not covered", out)
 
     def test_lost_include_external_fails_run(self):
@@ -2590,9 +3208,14 @@ class HomeShelfOrderTests(DriverTestCase):
         return page, rows
 
     def shelf_taps(self):
-        x1, y1, x2, y2 = 629, 835, 893, 1841
-        return [(x, y) for x, y in self.h.tap_points()
-                if x1 <= x <= x2 and y1 <= y <= y2]
+        """The taps the fake actually APPLIED as shelf move controls. The
+        save dialog's Save/Cancel buttons sit at coordinates inside the
+        shelf column band (the real dialog renders at y 835..967 over the
+        same 1080-wide screen), so raw coordinate windows can no longer
+        identify shelf taps — the fake records the fired action per tap
+        (guarded boxes on other screens never fire)."""
+        return [(a["x"], a["y"]) for a in self.h.tap_actions()
+                if a["action"].startswith("shelfmove:")]
 
     def test_stock_shelf_shape_matches_the_measured_signed_dump(self):
         page, rows = self.measured_page()
@@ -2697,7 +3320,7 @@ class HomeShelfOrderTests(DriverTestCase):
 
     def test_shelf_order_seeded_and_retained_through_signed_upgrade(self):
         code, out, _err = self.run_green()
-        self.assertIn("3/8", out)
+        self.assertIn("4/8", out)
         record = self.h.record()
         shelf_seed = record["seed"]["observations"][-1]
         self.assertEqual(shelf_seed["control"], "home_shelf_order")
@@ -2741,10 +3364,16 @@ class HomeShelfOrderTests(DriverTestCase):
         install_idxs = [i for i, argv in enumerate(log)
                         if remote_tokens(argv)[:2] == ["pm", "install"]]
         self.assertEqual(len(install_idxs), 2)
+        moves = [a for a in self.h.tap_actions()
+                 if a["action"].startswith("shelfmove:")]
+        self.assertEqual([a["action"] for a in moves], ["shelfmove:up:3"],
+                         "exactly ONE shelf move fired — the mover row's "
+                         "own 'Move up', never a repeat or a neighbor")
         tap_idxs = [i for i, argv in enumerate(log)
                     if remote_tokens(argv)[:2] == ["input", "tap"]
-                    and 629 <= int(remote_tokens(argv)[2]) <= 893
-                    and 835 <= int(remote_tokens(argv)[3]) <= 1841]
+                    and (int(remote_tokens(argv)[2]),
+                         int(remote_tokens(argv)[3])) == (moves[0]["x"],
+                                                          moves[0]["y"])]
         self.assertEqual(len(tap_idxs), 1)
         self.assertLess(tap_idxs[0], install_idxs[1],
                         "the seed tap must precede the candidate install")
@@ -3055,6 +3684,642 @@ class HomeShelfOrderTests(DriverTestCase):
             driver.shelf_display_shape(rows2)
         self.assertIn("reordered, missing, extra, or differently labeled",
                       str(ctx.exception))
+
+
+class SavedSearchJourneyTests(DriverTestCase):
+    """D01.1 saved_searches controls: the Library › Saved searches journey —
+    the verified-empty clean fixture, the typed nonblank synthetic query,
+    the measured dialog default (the typed query), the SINGLE Save with
+    read-only polls, the same-row name/query association read back after
+    the upgrade WITHOUT saving or editing on the candidate, and the
+    failure controls: a delayed save render (no repeat tap), a candidate
+    reset, a rewritten query, a detached summary, a duplicate row, a
+    shifted name, a nonempty page before seeding, a leftover query, and a
+    dialog default reset. Parse controls run against the BYTE-EXACT real
+    signed API-29 captures (predecessor AND candidate saved rows, the real
+    empty page, the real save dialog, the real typed and blank search
+    toolbars); run controls run against the fake device that renders those
+    exact bytes with one dynamic slot each."""
+
+    # -- real-byte helpers ---------------------------------------------------
+
+    def page(self, content=""):
+        """A minimal Saved searches screen wrapper (the REAL toolbar bytes)
+        around the given byte-exact content region."""
+        frame = ('<node index="0" text="" resource-id="" '
+                 'class="android.widget.FrameLayout" package="%s" '
+                 'content-desc="" checkable="false" checked="false" '
+                 'clickable="false" enabled="true" focusable="false" '
+                 'focused="false" scrollable="false" long-clickable="false" '
+                 'password="false" selected="false" '
+                 'bounds="[0,0][1080,2148]">' % PACKAGE)
+        content_area = ('<node index="0" text="" resource-id="" '
+                        'class="android.view.View" package="%s" '
+                        'content-desc="" checkable="false" checked="false" '
+                        'clickable="false" enabled="true" focusable="false" '
+                        'focused="false" scrollable="false" '
+                        'long-clickable="false" password="false" '
+                        'selected="false" bounds="[0,259][1080,2148]">'
+                        % PACKAGE)
+        return ('<?xml version="1.0" encoding="UTF-8"?>'
+                '<hierarchy rotation="0">' + frame + content_area + content
+                + '</node></node></hierarchy>')
+
+    def _summary_node(self, region, query):
+        import re as _re
+        match = _re.search(r'<node [^>]*text="' + _re.escape(query) + r'"'
+                           r'[^>]*/>', region)
+        self.assertIsNotNone(match, "the real row carries a summary node")
+        return match.group(0)
+
+    def seed_obs(self, record):
+        return {obs["control"]: obs
+                for obs in record["seed"]["observations"]}["saved_search"]
+
+    def after_obs(self, record):
+        return {obs["control"]: obs
+                for obs in record["state_after_upgrade"]}["saved_search"]
+
+    def action_positions(self):
+        """Each applied fake tap paired with its adb_log command index, in
+        order (tap_log.jsonl records every applied tap; log.jsonl records
+        every command — the sequences are 1:1 per applied tap)."""
+        import shlex
+        log = self.h.adb_log()
+        taps = []
+        for i, argv in enumerate(log):
+            if len(argv) > 3 and argv[2] == "shell":
+                tokens = shlex.split(argv[-1])
+                if tokens[:2] == ["input", "tap"]:
+                    taps.append((i, int(tokens[2]), int(tokens[3])))
+        out = []
+        pointer = 0
+        for a in self.h.tap_actions():
+            while pointer < len(taps) and taps[pointer][1:] != (a["x"], a["y"]):
+                pointer += 1
+            self.assertTrue(pointer < len(taps),
+                            f"applied tap {a} missing from the adb log")
+            out.append((a, taps[pointer][0]))
+            pointer += 1
+        return out
+
+    def install_indexes(self):
+        import shlex
+        log = self.h.adb_log()
+        return [i for i, argv in enumerate(log)
+                if len(argv) > 3 and argv[2] == "shell"
+                and shlex.split(argv[-1])[:2] == ["pm", "install"]]
+
+    # -- parse controls: the real signed captures are the row truth ----------
+
+    def test_real_signed_rows_are_the_same_row_truth_on_both_builds(self):
+        for region, name, query in (
+                (RAW_SAVED_ROW_PREDECESSOR, "SavedOrchid31", "OrchidProbe31"),
+                (RAW_SAVED_ROW_CANDIDATE, "SavedOrchid32", "OrchidProbe32")):
+            rows = driver.saved_screen_rows(self.page(region))
+            self.assertEqual(len(rows), 1, "the capture has exactly one row")
+            self.assertEqual(rows[0]["texts"], (name, query))
+            self.assertEqual(rows[0]["bounds"], (44, 287, 1036, 419))
+            self.assertLess(rows[0]["name_bounds"][1],
+                            rows[0]["query_bounds"][1],
+                            "the measured row renders the name ABOVE the "
+                            "query summary")
+            self.assertEqual(sorted(rows[0]["actions"]),
+                             sorted(driver.SAVED_ROW_ACTION_DESCS))
+            row = driver.saved_search_row(self.page(region), name, query)
+            self.assertEqual(row["texts"], (name, query))
+            self.assertEqual(row["name_bounds"], (44, 305, 355, 357))
+            self.assertEqual(row["query_bounds"], (44, 357, 280, 401))
+
+    def test_row_action_icons_are_the_measured_nodes(self):
+        rows = driver.saved_screen_rows(self.page(RAW_SAVED_ROW_PREDECESSOR))
+        actions = rows[0]["actions"]
+        self.assertEqual(actions["Run search"], (541, 320, 607, 386))
+        self.assertEqual(actions["Pin to Home"], (673, 320, 739, 386))
+        self.assertEqual(actions["Rename"], (805, 320, 871, 386))
+        self.assertEqual(actions["Delete"], (937, 320, 1003, 386))
+
+    def test_detached_summary_cannot_count_on_real_bytes(self):
+        region = RAW_SAVED_ROW_PREDECESSOR.replace(
+            self._summary_node(RAW_SAVED_ROW_PREDECESSOR, "OrchidProbe31"), "")
+        detached = self.page(
+            region + self._summary_node(RAW_SAVED_ROW_PREDECESSOR,
+                                        "OrchidProbe31"))
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.saved_search_row(detached, "SavedOrchid31", "OrchidProbe31")
+        self.assertIn("DETACHED", str(ctx.exception))
+        self.assertIn("same-row", str(ctx.exception))
+
+    def test_substring_name_cannot_count_on_real_bytes(self):
+        region = RAW_SAVED_ROW_PREDECESSOR.replace(
+            'text="SavedOrchid31"', 'text="SavedOrchid310"').replace(
+            self._summary_node(RAW_SAVED_ROW_PREDECESSOR, "OrchidProbe31"), "")
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.saved_search_row(self.page(region), "SavedOrchid31",
+                                    "OrchidProbe31")
+        self.assertIn("SUBSTRINGS", str(ctx.exception))
+        self.assertIn("SavedOrchid310", str(ctx.exception))
+
+    def test_substituted_summary_and_name_are_named_precisely(self):
+        wrong_query = RAW_SAVED_ROW_PREDECESSOR.replace(
+            'text="OrchidProbe31"', 'text="DriftRewritten"')
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.saved_search_row(self.page(wrong_query), "SavedOrchid31",
+                                    "OrchidProbe31")
+        self.assertIn("summary 'DriftRewritten'", str(ctx.exception))
+        self.assertIn("substituted", str(ctx.exception))
+        wrong_name = RAW_SAVED_ROW_PREDECESSOR.replace(
+            'text="SavedOrchid31"', 'text="SavedOrchid99"')
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.saved_search_row(self.page(wrong_name), "SavedOrchid31",
+                                    "OrchidProbe31")
+        self.assertIn("name 'SavedOrchid99'", str(ctx.exception))
+        self.assertIn("substituted", str(ctx.exception))
+
+    def test_duplicate_rows_refuse_on_real_bytes(self):
+        with self.assertRaises(driver.AmbiguousSwitch) as ctx:
+            driver.saved_search_row(
+                self.page(RAW_SAVED_ROW_PREDECESSOR + RAW_SAVED_ROW_PREDECESSOR),
+                "SavedOrchid31", "OrchidProbe31")
+        self.assertIn("duplicate", str(ctx.exception))
+
+    def test_matching_row_with_a_different_extra_search_refuses(self):
+        other = RAW_SAVED_ROW_PREDECESSOR.replace("SavedOrchid31", "AnotherQuery")
+        other = other.replace("OrchidProbe31", "AnotherQuery").replace(
+            "Pin to Home", "Unpin from Home")
+        with self.assertRaisesRegex(driver.AmbiguousSwitch, "duplicate"):
+            driver.saved_search_row(
+                self.page(RAW_SAVED_ROW_PREDECESSOR + other),
+                "SavedOrchid31", "OrchidProbe31",
+            )
+
+    def test_structural_summary_outside_row_bounds_refuses(self):
+        region = RAW_SAVED_ROW_PREDECESSOR.replace(
+            'bounds="[44,357][280,401]"', 'bounds="[44,420][280,464]"')
+        self.assertNotEqual(region, RAW_SAVED_ROW_PREDECESSOR)
+        with self.assertRaisesRegex(driver.CheckFailed, "outside its row bounds"):
+            driver.saved_search_row(self.page(region), "SavedOrchid31", "OrchidProbe31")
+
+    def test_malformed_row_bounds_refuse_fail_closed(self):
+        region = RAW_SAVED_ROW_PREDECESSOR.replace(
+            'bounds="[44,287][1036,419]"', 'bounds="[44,287][1036]"')
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.saved_screen_rows(self.page(region))
+        self.assertIn("malformed", str(ctx.exception))
+
+    def test_real_empty_page_is_the_seed_truth(self):
+        self.assertEqual(driver.saved_screen_rows(RAW_SAVED_EMPTY_PAGE), [])
+        self.assertTrue(driver.saved_screen_empty_marker(RAW_SAVED_EMPTY_PAGE))
+        self.assertEqual(driver.saved_screen_title(RAW_SAVED_EMPTY_PAGE),
+                         (253, 132, 689, 209))
+
+    def test_route_controls_bind_at_measured_centers(self):
+        typed = self.page(RAW_SAVED_SEARCH_TOOLBAR_TYPED)
+        self.assertEqual(driver.tappable_center(typed, desc="Save search"),
+                         (871, 171))
+        self.assertEqual(driver.tappable_center(typed, desc="Close search"),
+                         (728, 171))
+        blank = self.page(RAW_SAVED_SEARCH_TOOLBAR_BLANK)
+        self.assertEqual(driver.tappable_center(blank, desc="Close search"),
+                         (860, 171))
+        field = driver.search_screen_field(blank)
+        self.assertEqual(field, ("", (44, 88, 926, 253)))
+        typed_field = driver.search_screen_field(typed)
+        self.assertEqual(typed_field, ("OrchidProbe31", (44, 88, 794, 253)))
+        self.assertEqual(
+            driver.tappable_center(self.page(RAW_SAVED_TOOLBAR), desc="Back"),
+            (77, 171))
+        dialog = RAW_SAVED_DIALOG_PAGE
+        self.assertEqual(driver.tappable_center(dialog, text="Save", dialog=True),
+                         (834, 901))
+        self.assertEqual(driver.tappable_center(dialog, text="Cancel"),
+                         (640, 901))
+        self.assertEqual(driver.save_dialog_text(dialog), "SavedOrchid31")
+        self.assertEqual(driver.save_dialog_field(dialog, "SavedOrchid31"),
+                         (166, 615, 914, 769))
+        self.assertIsNone(driver.save_dialog_field(dialog, "Other"))
+        self.assertIsNone(driver.search_screen_field(dialog),
+                          "the dialog's field must never satisfy a "
+                          "search-screen read")
+
+    def test_disabled_control_refuses_and_never_taps(self):
+        container_start = RAW_SAVED_SEARCH_TOOLBAR_TYPED.index(
+            'bounds="[805,105][937,237]"')
+        start = RAW_SAVED_SEARCH_TOOLBAR_TYPED.rindex("<node", 0,
+                                                      container_start)
+        end = RAW_SAVED_SEARCH_TOOLBAR_TYPED.index(
+            "</node>", container_start) + len("</node>")
+        container = RAW_SAVED_SEARCH_TOOLBAR_TYPED[start:end]
+        disabled = container.replace('clickable="true" enabled="true"',
+                                     'clickable="true" enabled="false"', 1)
+        region = (RAW_SAVED_SEARCH_TOOLBAR_TYPED[:start] + disabled
+                  + RAW_SAVED_SEARCH_TOOLBAR_TYPED[end:])
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.tappable_center(self.page(region), desc="Save search")
+        self.assertIn("DISABLED", str(ctx.exception))
+
+    def test_ambiguous_bindings_refuse(self):
+        container_start = RAW_SAVED_SEARCH_TOOLBAR_TYPED.index(
+            'bounds="[805,105][937,237]"')
+        start = RAW_SAVED_SEARCH_TOOLBAR_TYPED.rindex("<node", 0,
+                                                      container_start)
+        end = RAW_SAVED_SEARCH_TOOLBAR_TYPED.index(
+            "</node>", container_start) + len("</node>")
+        container = RAW_SAVED_SEARCH_TOOLBAR_TYPED[start:end]
+        # the whole subtree moves +300px so the copied container really
+        # contains its own desc child (a different, second binding)
+        shifted = container
+        for old_y, new_y in (("105", "405"), ("237", "537"),
+                             ("138", "438"), ("204", "504"),
+                             ("116", "416"), ("226", "526")):
+            shifted = shifted.replace("," + old_y + "]", "," + new_y + "]")
+            shifted = shifted.replace("][" + old_y + "][", "][" + new_y + "][")
+        region = RAW_SAVED_SEARCH_TOOLBAR_TYPED + shifted
+        with self.assertRaises(driver.AmbiguousSwitch) as ctx:
+            driver.tappable_center(self.page(region), desc="Save search")
+        self.assertIn("distinct clickable containers", str(ctx.exception))
+
+    def test_inflated_save_search_cannot_tap_settings(self):
+        region = RAW_SAVED_SEARCH_TOOLBAR_TYPED.replace(
+            "[805,105][937,237]", "[805,105][1189,237]", 1)
+        self.assertNotEqual(region, RAW_SAVED_SEARCH_TOOLBAR_TYPED)
+        with self.assertRaisesRegex(driver.AmbiguousSwitch, "overlaps another clickable"):
+            driver.tappable_center(self.page(region), desc="Save search")
+
+    def test_invalid_clickable_owner_does_not_fall_back_to_toolbar(self):
+        root = ET.fromstring(self.page(RAW_SAVED_SEARCH_TOOLBAR_TYPED))
+        parents = {c: n for n in root.iter() for c in n}
+        icon = next(n for n in root.iter("node") if n.get("content-desc") == "Save search")
+        owner = parents[icon]
+        owner.set("clickable", "invalid")
+        parents[owner].set("clickable", "true")
+        with self.assertRaisesRegex(driver.CheckFailed, "invalid clickable state"):
+            driver.tappable_center(ET.tostring(root, encoding="unicode"), desc="Save search")
+
+    def test_other_clickable_at_back_center_refuses(self):
+        root = ET.fromstring(self.page(RAW_SAVED_TOOLBAR))
+        parents = {c: n for n in root.iter() for c in n}
+        icon = next(n for n in root.iter("node") if n.get("content-desc") == "Back")
+        owner = parents[icon]
+        other = ET.fromstring(ET.tostring(owner, encoding="unicode"))
+        next(n for n in other.iter("node") if n.get("content-desc") == "Back").set(
+            "content-desc", "Delete")
+        parents[owner].append(other)
+        with self.assertRaisesRegex(driver.AmbiguousSwitch, "overlaps another clickable"):
+            driver.tappable_center(ET.tostring(root, encoding="unicode"), desc="Back")
+
+    def test_malformed_competing_controls_refuse(self):
+        for xml, key, label in (
+            (self.page(RAW_SAVED_TOOLBAR), "content-desc", "Back"),
+            (RAW_SAVED_DIALOG_PAGE, "text", "Save"),
+        ):
+            with self.subTest(label=label):
+                root = ET.fromstring(xml)
+                parents = {child: node for node in root.iter() for child in node}
+                owner = next(node for node in root.iter("node") if node.get(key) == label)
+                while owner.get("clickable") != "true":
+                    owner = parents[owner]
+                other = ET.fromstring(ET.tostring(owner, encoding="unicode"))
+                for node in other.iter("node"):
+                    if node.get(key) == label:
+                        node.set(key, "Delete")
+                other.set("bounds", owner.get("bounds") + "x")
+                parents[owner].append(other)
+                selector = {"desc" if key == "content-desc" else "text": label}
+                with self.assertRaisesRegex(driver.CheckFailed, "competing clickable control.*malformed bounds"):
+                    driver.tappable_center(ET.tostring(root, encoding="unicode"), **selector)
+
+    def test_unfocusable_search_and_dialog_controls_refuse(self):
+        for xml, read in (
+            (self.page(RAW_SAVED_SEARCH_TOOLBAR_BLANK), driver.search_screen_field),
+            (RAW_SAVED_DIALOG_PAGE, driver.save_dialog_text),
+        ):
+            root = ET.fromstring(xml)
+            field = next(n for n in root.iter("node")
+                         if n.get("class") == "android.widget.EditText")
+            field.set("focusable", "false")
+            field.set("focused", "false")
+            with self.assertRaisesRegex(driver.CheckFailed, "must be focusable"):
+                read(ET.tostring(root, encoding="unicode"))
+
+    def test_query_tap_without_observed_focus_dispatches_no_text(self):
+        self.h.model["unfocused_field"] = "query"
+        self.h.save()
+        code, _out, _err = self.h.run(self.h.write_manifest(self.h.default_manifest()))
+        self.assertEqual(code, 1)
+        self.assertIn("seed-saved-query-focused", self.h.record()["failure"])
+        commands = [argv[-1] for argv in self.h.adb_log()]
+        self.assertFalse(any(command.startswith("input text ") for command in commands))
+
+    def test_name_tap_without_observed_focus_dispatches_no_edits(self):
+        self.h.model["unfocused_field"] = "name"
+        self.h.save()
+        code, _out, _err = self.h.run(self.h.write_manifest(self.h.default_manifest()))
+        self.assertEqual(code, 1)
+        self.assertIn("seed-saved-name-focused", self.h.record()["failure"])
+        commands = [argv[-1] for argv in self.h.adb_log()]
+        self.assertIn("input text " + driver.SAVED_SEARCH_SEED_QUERY, commands)
+        self.assertFalse(any(command.startswith("input keyevent ") for command in commands))
+        self.assertNotIn("input text " + driver.SAVED_SEARCH_SEED_NAME, commands)
+
+    def test_library_edittext_cannot_confirm_search_focus(self):
+        root = ET.fromstring(self.page(RAW_SAVED_TOOLBAR))
+        search = ET.fromstring(self.page(RAW_SAVED_SEARCH_TOOLBAR_BLANK))
+        field = next(n for n in search.iter("node")
+                     if n.get("class") == "android.widget.EditText")
+        for child in list(field):
+            field.remove(child)
+        field.set("bounds", "[300,700][800,850]")
+        field.set("focused", "true")
+        root[0].append(field)
+        self.assertIsNone(driver.search_screen_field(
+            ET.tostring(root, encoding="unicode"), require_focus=True))
+
+    def test_focused_name_outside_its_dialog_refuses(self):
+        root = ET.fromstring(RAW_SAVED_DIALOG_PAGE)
+        field = next(n for n in root.iter("node")
+                     if n.get("class") == "android.widget.EditText")
+        field.set("bounds", "[166,1100][914,1254]")
+        field.set("focused", "true")
+        with self.assertRaisesRegex(driver.CheckFailed, "inside the save dialog panel"):
+            driver.save_dialog_text(ET.tostring(root, encoding="unicode"), require_focus=True)
+
+    def test_save_owner_must_fit_inside_validated_dialog(self):
+        root = ET.fromstring(RAW_SAVED_DIALOG_PAGE)
+        parents = {child: node for node in root.iter() for child in node}
+        label = next(n for n in root.iter("node") if n.get("text") == "Save")
+        parents[label].set("bounds", "[754,835][914,1323]")
+        with self.assertRaisesRegex(driver.CheckFailed, "outside the validated save dialog panel"):
+            driver.tappable_center(ET.tostring(root, encoding="unicode"), text="Save", dialog=True)
+
+    def test_nonclickable_panel_save_cannot_fall_back_to_external_save(self):
+        root = ET.fromstring(RAW_SAVED_DIALOG_PAGE)
+        parents = {child: node for node in root.iter() for child in node}
+        label = next(n for n in root.iter("node") if n.get("text") == "Save")
+        owner = parents[label]
+        external = ET.fromstring(ET.tostring(owner, encoding="unicode"))
+        external.set("bounds", "[754,1160][914,1292]")
+        next(n for n in external.iter("node") if n.get("text") == "Save").set(
+            "bounds", "[792,1199][876,1254]")
+        root[0].append(external)
+        owner.set("clickable", "false")
+        xml = ET.tostring(root, encoding="unicode")
+        self.assertIsNone(driver.tappable_center(xml, text="Save", dialog=True))
+
+    def test_clipped_empty_marker_refuses(self):
+        root = ET.fromstring(RAW_SAVED_EMPTY_PAGE)
+        marker = next(n for n in root.iter("node")
+                      if n.get("text") == "No saved searches yet")
+        marker.set("bounds", "[309,1178][309,1230]")
+        with self.assertRaisesRegex(driver.CheckFailed, "non-positive bounds"):
+            driver.require_empty_saved_screen(ET.tostring(root, encoding="unicode"))
+
+    def test_second_empty_read_catches_a_delayed_preexisting_row(self):
+        instance = object.__new__(driver.UpgradeDriver)
+        pages = iter((RAW_SAVED_EMPTY_PAGE, self.page(RAW_SAVED_ROW_PREDECESSOR)))
+        taps = []
+        instance._saved_open_library = lambda *args: ""
+        instance._saved_wait = lambda *args: next(pages)
+        instance._saved_tap = lambda *args, **binding: taps.append(binding)
+        with self.assertRaisesRegex(driver.CheckFailed, "requires a verified EMPTY page"):
+            instance.seed_saved_search(None, str(self.h.root))
+        self.assertEqual(taps, [{"text": "Saved"}])
+
+    def test_disabled_or_malformed_editable_fields_refuse(self):
+        for xml, read, enabled in (
+            (self.page(RAW_SAVED_SEARCH_TOOLBAR_BLANK), driver.search_screen_field, "false"),
+            (RAW_SAVED_DIALOG_PAGE, driver.save_dialog_text, "garbage"),
+        ):
+            root = ET.fromstring(xml)
+            field = next(n for n in root.iter("node")
+                         if n.get("class") == "android.widget.EditText")
+            field.set("enabled", enabled)
+            with self.assertRaisesRegex(driver.CheckFailed, "must be enabled and clickable"):
+                read(ET.tostring(root, encoding="unicode"))
+
+    def test_missing_saved_search_evidence_cannot_be_asserted(self):
+        controls = [c for row in driver.D01_1_RETENTION_REQUIREMENTS
+                    if row["executable"] and row["id"] != "saved_searches"
+                    for c in row["evidence_controls"]]
+        before = [{"control": c, "state_before_upgrade": True} for c in controls]
+        after = [{"control": c, "state_after_upgrade": True} for c in controls]
+        instance = object.__new__(driver.UpgradeDriver)
+        with self.assertRaisesRegex(driver.CheckFailed, "missing retention evidence for saved_searches"):
+            instance.retention_requirements(before, after)
+
+    def test_outer_clickable_ancestry_never_steals_the_binding(self):
+        """The innermost clickable container wins: wrapping the whole real
+        toolbar in one big clickable ancestor changes nothing (the R13
+        inflated-parent doctrine, applied to the saved route)."""
+        wrapper_open = ('<node index="0" text="" resource-id="" '
+                        'class="android.view.View" package="%s" '
+                        'content-desc="" checkable="false" checked="false" '
+                        'clickable="true" enabled="true" focusable="true" '
+                        'focused="false" scrollable="false" '
+                        'long-clickable="false" password="false" '
+                        'selected="false" bounds="[0,0][1080,600]">' % PACKAGE)
+        wrapped = self.page(wrapper_open + RAW_SAVED_SEARCH_TOOLBAR_TYPED
+                            + "</node>")
+        self.assertEqual(driver.tappable_center(wrapped, desc="Save search"),
+                         (871, 171))
+
+    # -- run controls: the fake device ----------------------------------------
+
+    def test_saved_search_seeded_and_retained_through_signed_upgrade(self):
+        code, out, _err = self.run_green()
+        self.assertIn("4/8", out)
+        record = self.h.record()
+        seed = self.seed_obs(record)
+        self.assertEqual(seed["label"], "Library › Saved searches")
+        self.assertEqual(seed["initial_state"],
+                         {"rows": 0,
+                          "empty_marker": driver.SAVED_SEARCH_EMPTY_MARKER})
+        self.assertEqual(seed["state_before_upgrade"]["name"],
+                         "CobaltHeronNote7")
+        self.assertEqual(seed["state_before_upgrade"]["query"],
+                         "CobaltHeronDrift7")
+        self.assertEqual(seed["save_taps"], 1)
+        self.assertEqual(seed["poll_reads"], 1)
+        # the candidate read the SAME pair back without saving or editing
+        after = self.after_obs(record)
+        self.assertEqual(after["state_after_upgrade"]["name"],
+                         "CobaltHeronNote7")
+        self.assertEqual(after["state_after_upgrade"]["query"],
+                         "CobaltHeronDrift7")
+        self.assertEqual(after["save_or_edit_taps"], 0)
+        self.assertEqual(after["saved_row_action_taps"], 0)
+        # exactly ONE Save search tap and ONE dialog Save tap, both before
+        # the candidate install; the fake never fired a second one
+        actions = self.action_positions()
+        savesearch = [a for a, _i in actions if a["action"] == "savesearch"]
+        dialog_save = [a for a, _i in actions if a["action"] == "dialog:save"]
+        self.assertEqual(len(savesearch), 1)
+        self.assertEqual(len(dialog_save), 1)
+        install_idxs = self.install_indexes()
+        self.assertEqual(len(install_idxs), 2)
+        for a, idx in actions:
+            if a["action"] in ("savesearch", "dialog:save", "focus:name"):
+                self.assertLess(idx, install_idxs[1],
+                                f"{a['action']} must precede the candidate")
+        # after the candidate, ONLY navigation and settings-reading taps
+        allowed = {"phase:settings", "phase:library", "phase:saved",
+                   "phase:back", "phase:home"}
+        for a, idx in actions:
+            if idx > install_idxs[1]:
+                self.assertIn(a["action"], allowed,
+                              f"post-install tap {a} is not navigation")
+        # the fake PERSISTED the seeded item across the upgrade
+        final_state = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(final_state["state_by_serial"][SERIAL]["saved_items"],
+                         [{"name": "CobaltHeronNote7",
+                           "query": "CobaltHeronDrift7"}])
+        # the journey archived its evidence
+        record_dir = Path(record["record_path"]).parent
+        self.assertTrue(sorted(record_dir.glob("seed-saved-empty-final.xml")))
+        row_capture = sorted(record_dir.glob("seed-saved-row-poll-final.xml"))[-1]
+        row_text = row_capture.read_text(encoding="utf-8")
+        self.assertIn("Saved searches", row_text)
+        self.assertIn("CobaltHeronNote7", row_text)
+        self.assertIn("CobaltHeronDrift7", row_text)
+        verify_capture = sorted(
+            record_dir.glob("verify-saved-row-poll-final.xml"))[-1]
+        verify_text = verify_capture.read_text(encoding="utf-8")
+        self.assertIn("CobaltHeronNote7", verify_text)
+        self.assertIn("CobaltHeronDrift7", verify_text)
+        self.assertTrue(sorted(record_dir.glob("verify-saved-settled-final.xml")))
+        for capture in seed["captures"] + after["captures"]:
+            self.assertTrue(Path(capture).exists(), capture)
+
+    def test_delayed_save_render_causes_zero_extra_taps(self):
+        """The delayed-save fixture: the FIRST post-Save dump still renders
+        the empty page. The journey polls READ-ONLY and never taps again."""
+        self.h.model["saved_dump_lag"] = True
+        self.h.save()
+        code, _out, _err = self.run_green()
+        self.assertEqual(code, 0)
+        record = self.h.record()
+        seed = self.seed_obs(record)
+        self.assertEqual(seed["save_taps"], 1,
+                         "a delayed render must never cause a second Save")
+        self.assertEqual(seed["poll_reads"], 2, "one stale read, then fresh")
+        self.assertEqual(len([a for a, _i in self.action_positions()
+                              if a["action"] == "dialog:save"]), 1)
+        record_dir = Path(record["record_path"]).parent
+        stale = (record_dir / "seed-saved-row-poll-00.xml").read_text(
+            encoding="utf-8")
+        self.assertIn(driver.SAVED_SEARCH_EMPTY_MARKER, stale)
+        fresh = (record_dir / "seed-saved-row-poll-01.xml").read_text(
+            encoding="utf-8")
+        self.assertIn("CobaltHeronNote7", fresh)
+        self.assertIn("CobaltHeronDrift7", fresh)
+
+    def test_candidate_resetting_saved_search_fails(self):
+        self.h.model["reset_saved_on_upgrade"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("reads EMPTY again", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 2,
+                         "both installs happened; the failure is exactly "
+                         "the reset readback")
+
+    def test_candidate_rewriting_query_fails_as_substitution(self):
+        self.h.model["rewrite_saved_query_on_upgrade"] = "DriftRewritten"
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("'DriftRewritten'", record["failure"])
+        self.assertIn("substituted", record["failure"])
+
+    def test_detached_summary_after_upgrade_fails(self):
+        self.h.model["candidate_version_code"] = 32
+        self.h.model["post_settings_pages"] = ["settings.xml",
+                                               "page-home-shelves.xml"]
+        self.h.model["saved_detached_render"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("DETACHED", record["failure"])
+
+    def test_duplicate_saved_row_after_upgrade_refuses(self):
+        self.h.model["candidate_version_code"] = 32
+        self.h.model["post_settings_pages"] = ["settings.xml",
+                                               "page-home-shelves.xml"]
+        self.h.model["saved_duplicate_render"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("duplicate", record["failure"])
+
+    def test_shifted_name_after_upgrade_fails_as_substitution(self):
+        self.h.model["candidate_version_code"] = 32
+        self.h.model["post_settings_pages"] = ["settings.xml",
+                                               "page-home-shelves.xml"]
+        self.h.model["saved_name_shift_render"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("name was substituted", record["failure"])
+
+    def test_seed_refuses_nonempty_saved_page(self):
+        self.h.dev(SERIAL)["saved_items"] = [
+            {"name": "PriorItem", "query": "PriorQuery"}]
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("not clean", record["failure"])
+        self.assertIn("EMPTY", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1,
+                         "candidate must not install when the fixture is "
+                         "not clean")
+
+    def test_seed_refuses_leftover_query(self):
+        self.h.model["search_opens_with_text"] = "LeftoverText"
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("not clean", record["failure"])
+        self.assertIn("'LeftoverText'", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_dialog_default_reset_fails_the_seed(self):
+        self.h.model["saved_dialog_blank_default"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("measured default", record["failure"])
+        self.assertIn("''", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
 
 
 class InvariantTests(DriverTestCase):

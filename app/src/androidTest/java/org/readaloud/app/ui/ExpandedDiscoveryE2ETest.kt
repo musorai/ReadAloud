@@ -154,7 +154,13 @@ class ExpandedDiscoveryE2ETest {
     @Test
     fun workRouteRoundTripsSpecialCharacters() {
         val nastyTitle = "Тест+50% / Часть 1"
-        FakeHolder.bookRepository.perSourceSearch = emptyMap()
+        val searchResult = Book(
+            id = "route-search-result",
+            source = BookSource.LIBRIVOX,
+            title = "Route fixture recording",
+            author = "Fixture author",
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(searchResult.source to listOf(searchResult))
         FakeHolder.expandedDiscoveryRepository.works = listOf(
             MetadataWork(
                 workKey = "OLNASTY",
@@ -168,8 +174,10 @@ class ExpandedDiscoveryE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(expansionDisclosureAccepted = true)
         goToDiscover()
         search("nasty")
+        // Wait for the typed search to settle before expanding. The default browse
+        // list can remain visible while the search is still debouncing.
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.${searchResult.source}.${searchResult.id}")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()

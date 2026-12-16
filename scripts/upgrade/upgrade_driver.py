@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External driver for the D01.4 signed in-place upgrade family (revision 13).
+"""External driver for the D01.4 signed in-place upgrade family (revision 18).
 
 Register (DISCOVERY_SINGLE_RELEASE_E2E.md, D01.4): an external runner installs
 each distinct pinned signed predecessor, seeds state through the UI, then
@@ -8,6 +8,30 @@ version, no data reset and the active D01.1 outcomes. Plan §"D01 production
 test target and devices": pin SHA-256, version code, application ID and
 signing certificate of both predecessor labels; identical bytes record both
 labels on one executed case; never clear storage; update in place.
+
+Revision 14 makes the D01.1 saved_searches row executable (it was open with a
+catalogue-fixture prerequisite): one controlled signed journey seeds a search
+through the REAL Library › Saved searches route on the predecessor — from a
+VERIFIED EMPTY Saved searches page, a nonblank synthetic query typed into the
+Discover search field, the REAL "Save search" action, the "Save this search"
+dialog (whose measured default IS the typed query), the name replaced with a
+distinct synthetic name, exactly ONE Save — and reads the row back as the
+SAME row's text siblings (name above query summary) before the candidate is
+installed. After the in-place upgrade the SAME row is read via
+Library › Saved WITHOUT saving or editing anything on the candidate. Every
+selector is bound dynamically from the REAL signed API-29 captures of BOTH
+builds (stock 0.8.3 versionCode 31 and the 0.8.4-d01 candidate versionCode
+32): route controls bind through CLICKABLE XML ancestry with containment
+(the R13 lesson — 'Save search', 'Close search', 'Back', 'Search' and the
+bottom tabs all render their text/desc on non-clickable nodes), the row is
+the unique structural row whose DIRECT text children are exactly the seeded
+pair, and a query rendered outside the name's row (detached summary), a
+substring-only name, a wrong summary, duplicate rows, an empty page after
+the upgrade, or a nonempty page before the seed all fail with their own
+precise messages. The claim is the UI row only: the Room row encoding, pin
+state, filters and other query fields are NOT claimed to be observed. Save
+depends on the typed nonblank text, never on provider results — the journey
+asserts no result state (the synthetic query legitimately returns none).
 
 Revision 13 binds move controls through clickable XML ancestry, requires
 explicit container enabled state, and validates the tap geometry only for
@@ -193,7 +217,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-DRIVER_VERSION = "d01.4-driver-13"
+DRIVER_VERSION = "d01.4-driver-18"
 
 REFUSAL_EXIT = 125
 FAILURE_EXIT = 1
@@ -336,6 +360,54 @@ SHELF_CLAIM_SCOPE = (
     "behind the three duplicate 'New releases' rows."
 )
 
+# ---------------------------------------------------------------------------
+# Library › Saved searches (D01.1 saved_searches; grounded in the REAL signed
+# API-29 captures of BOTH builds — stock 0.8.3 / versionCode 31 and the
+# 0.8.4-d01 candidate / versionCode 32 — which show the identical route:
+# Discover → Search → nonblank query → "Save search" → "Save this search"
+# dialog (default = the typed query) → name replaced → Save → Library →
+# Saved → the named row with its query summary as the SAME row's text
+# siblings plus the Run search icon).
+# ---------------------------------------------------------------------------
+
+SAVED_SEARCH_SCREEN_TITLE = "Saved searches"
+SAVED_SEARCH_EMPTY_MARKER = "No saved searches yet"
+SAVED_SEARCH_DIALOG_TITLE = "Save this search"
+SAVED_SEARCH_FIELD_PLACEHOLDER = "Search audiobooks"
+# The measured saved-row action set (every real row carries all four; their
+# presence is part of the structural row truth — an unrelated container that
+# happens to hold two texts is never read as a saved row).
+SAVED_ROW_ACTION_DESCS = ("Run search", "Pin to Home", "Rename", "Delete")
+# Synthetic, independent seed data: name and query are DISTINCT tokens,
+# alphanumeric only (safe for `input text`), and deliberately unrelated to
+# any real title, the probe captures' tokens, and the dialog default.
+SAVED_SEARCH_SEED_QUERY = "CobaltHeronDrift7"
+SAVED_SEARCH_SEED_NAME = "CobaltHeronNote7"
+SAVED_SEARCH_POLLS = 4           # bounded READ-ONLY polls after the ONE Save
+# Real keyevent codes used by the proven name replacement (move cursor to
+# end, delete the default text character by character, type the new name).
+KEYEVENT_MOVE_END = "123"
+KEYEVENT_DEL = "67"
+
+# The precise claim this journey makes (recorded verbatim in every saved
+# search observation, so the evidence can never be over-read).
+SAVED_SEARCH_CLAIM_SCOPE = (
+    "Observed: from a verified EMPTY Saved searches page, exactly one search "
+    "was saved through the REAL route (Discover search field, 'Save search', "
+    "the 'Save this search' dialog with the typed query as its measured "
+    "default, the name replaced with a distinct synthetic name, ONE Save), "
+    "and the row read back as the SAME row's text siblings — the synthetic "
+    "name above the exact query summary — before the upgrade, with no "
+    "provider results required or asserted (Save depends on the typed "
+    "nonblank text). Asserted retention: after the in-place upgrade and a "
+    "new launch the SAME named row with the SAME query summary reads back "
+    "via Library › Saved as the unique structural row, with NO save or edit "
+    "action performed on the candidate. NOT observed and NOT claimed: the "
+    "stored Room row encoding, pin state, search filters or any other query "
+    "fields, the Run search / Pin to Home / Rename / Delete actions, and any "
+    "other saved item the candidate might carry."
+)
+
 # D01.1 register row, kept explicit: every requirement is either asserted by
 # this driver with its OWN evidence, or open with its stated prerequisite.
 # Open rows are never claimed as covered.
@@ -377,11 +449,22 @@ D01_1_RETENTION_REQUIREMENTS = (
     },
     {
         "id": "saved_searches",
-        "surface": "Saved searches",
-        "requirement": "Saved searches preserved across the in-place upgrade",
-        "executable": False,
-        "prerequisite": "needs saving a search via the UI on the predecessor "
-                        "(catalogue fixture); lands with its D01.1 family",
+        "surface": "Library › Saved searches",
+        "requirement": "Saved searches preserved across the in-place upgrade: "
+                       "ONE synthetic saved search (distinct name and query) "
+                       "is saved through the REAL route on the predecessor "
+                       "from a verified EMPTY Saved searches page (typed "
+                       "nonblank query, 'Save search', the dialog's default "
+                       "name replaced, ONE Save) and its row — the name and "
+                       "query summary as the SAME row's text siblings — is "
+                       "read back unchanged after the upgrade via "
+                       "Library › Saved WITHOUT saving or editing on the "
+                       "candidate. A reset (empty page), a detached summary, "
+                       "a substring-only name, a changed name/query or a "
+                       "duplicate row fails. The stored Room row encoding, "
+                       "pin state and query filters are NOT claimed.",
+        "executable": True,
+        "evidence_controls": ("saved_search",),
     },
     {
         "id": "credentials_scope",
@@ -1153,6 +1236,445 @@ def shelf_move_binding(xml, label, direction):
             f"not an enabled button and is never tapped"
         )
     return control["cx"], control["cy"]
+
+
+# ---------------------------------------------------------------------------
+# Library › Saved searches parsing (D01.1 saved_searches; grounded in the
+# REAL signed API-29 captures of BOTH builds). Like the shelf move controls,
+# the route controls cannot be bound by the flat regex helpers: the REAL
+# Compose screens render their text/content-desc on NON-clickable nodes
+# inside an enabled CLICKABLE container ("Save search" desc [838,138][904,204]
+# inside [805,105][937,237], "Close search" inside [662,105][794,237], the
+# toolbar "Back" inside [11,105][143,237], the "Saved" tab text inside
+# [538,391][709,523], the bottom-tab texts inside the measured tab bar
+# containers), while an EditText is itself the clickable, editable target.
+# The dump is therefore parsed as real XML with ancestry binding and
+# geometric containment, exactly like shelf_move_controls.
+# ---------------------------------------------------------------------------
+
+def _saved_bounds(node, role, allow_clipped=False):
+    """Bounds of `node` with fail-closed validation: must fullmatch with
+    positive extent on both axes. Only fully parsed zero-area competitors
+    can be skipped because they cannot intersect a tap point."""
+    raw = node.get("bounds")
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", raw or "")
+    if not match:
+        raise CheckFailed(
+            f"a {role} has malformed bounds={raw!r}; refusing to reason "
+            "geometrically about a partially parsed node"
+        )
+    x1, y1, x2, y2 = (int(part) for part in match.groups())
+    if allow_clipped and x1 <= x2 and y1 <= y2:
+        return x1, y1, x2, y2
+    if not (x1 < x2 and y1 < y2):
+        raise CheckFailed(
+            f"a {role} has non-positive bounds={raw!r}; refusing to bind "
+            "from a clipped or empty node"
+        )
+    return x1, y1, x2, y2
+
+
+def _inside(outer, inner):
+    """Strict geometric containment (inner within outer, edges allowed)."""
+    return (outer[0] <= inner[0] and inner[2] <= outer[2]
+            and outer[1] <= inner[1] and inner[3] <= outer[3])
+
+
+def tappable_center(xml, text=None, desc=None, editable=False, dialog=False):
+    """Bind an exact label to its nearest clickable XML owner.
+
+    A clickable node can own its own label. For editable bindings, only
+    the enabled, clickable EditText can own the label. The tap must lie outside
+    other clickable views that are not ancestors of that owner. Dialog
+    bindings are restricted to owners contained by the validated panel.
+    """
+    if (text is None) == (desc is None):
+        raise CheckFailed("bind by exactly one of text= / desc=")
+    key, wanted = ("text", text) if text is not None else ("content-desc", desc)
+    root = _parse_ui_xml(xml)
+    parents = {child: node for node in root.iter() for child in node}
+    if dialog:
+        form = _saved_dialog_form(root, parents)
+        if form is None:
+            return None
+        _, _, scope, scope_bounds = form
+    else:
+        scope = root
+    scoped_nodes = set(scope.iter("node"))
+    owners = {}
+    for label in scope.iter("node"):
+        if label.get(key) != wanted:
+            continue
+        is_edit = (label.get("class") == "android.widget.EditText")
+        if editable and not is_edit:
+            continue
+        owner = label
+        if not editable:
+            while owner is not None and owner.tag == "node":
+                clickable = owner.get("clickable")
+                if clickable not in ("true", "false"):
+                    raise CheckFailed(f"the owner of {wanted!r} has invalid clickable state {clickable!r}")
+                if clickable == "true":
+                    break
+                owner = parents.get(owner)
+        if owner is None or owner.tag != "node":
+            continue
+        if editable:
+            _saved_editable_bounds(owner, "editable field")
+        bounds = _saved_bounds(owner, f"{wanted!r} control container")
+        if dialog and (owner is scope or owner not in scoped_nodes or not _inside(scope_bounds, bounds)):
+            raise CheckFailed(f"the {wanted!r} clickable owner falls outside the validated save dialog panel")
+        inner = _saved_bounds(label, f"{wanted!r} node")
+        if not _inside(bounds, inner):
+            raise CheckFailed(f"the {wanted!r} label falls outside its nearest clickable owner")
+        enabled = owner.get("enabled")
+        if enabled not in ("true", "false"):
+            raise CheckFailed(f"the {wanted!r} control has invalid enabled state {enabled!r}")
+        if enabled == "false":
+            raise CheckFailed(f"the {wanted!r} control at bounds {bounds} is DISABLED")
+        owners[owner] = bounds
+    if not owners:
+        return None
+    if len(owners) > 1:
+        raise AmbiguousSwitch(f"{wanted!r} binds to {len(owners)} distinct clickable containers")
+    owner, (x1, y1, x2, y2) = next(iter(owners.items()))
+    x, y = (x1 + x2) // 2, (y1 + y2) // 2
+    enclosing = {owner}
+    parent = parents.get(owner)
+    while parent is not None:
+        enclosing.add(parent)
+        parent = parents.get(parent)
+    for node in root.iter("node"):
+        if node in enclosing or node.get("clickable") != "true":
+            continue
+        other = _saved_bounds(node, "competing clickable control", allow_clipped=True)
+        if other[0] <= x < other[2] and other[1] <= y < other[3]:
+            raise AmbiguousSwitch(
+                f"the {wanted!r} tap point overlaps another clickable container at {other}"
+            )
+    return x, y
+
+
+def saved_screen_title(xml):
+    """The screen title 'Saved searches' as the EXACT text of exactly one
+    node; returns its validated bounds, None when absent, and refuses when
+    the title text appears more than once."""
+    root = _parse_ui_xml(xml)
+    nodes = [node for node in root.iter("node")
+             if node.get("text") == SAVED_SEARCH_SCREEN_TITLE]
+    if not nodes:
+        return None
+    if len(nodes) > 1:
+        raise AmbiguousSwitch(
+            f"the screen title {SAVED_SEARCH_SCREEN_TITLE!r} appears "
+            f"{len(nodes)} times; refusing to identify the screen from a "
+            f"duplicated title"
+        )
+    return _saved_bounds(nodes[0], "Saved searches title")
+
+
+def saved_screen_empty_marker(xml):
+    """True when the measured empty-state text is the EXACT text of some
+    node on the screen (its absence together with zero rows fails the
+    journey's structural expectations elsewhere)."""
+    root = _parse_ui_xml(xml)
+    markers = [node for node in root.iter("node")
+               if node.get("text") == SAVED_SEARCH_EMPTY_MARKER]
+    if not markers:
+        return False
+    if len(markers) != 1:
+        raise AmbiguousSwitch("the Saved searches page has duplicate empty markers")
+    _saved_bounds(markers[0], "saved searches empty marker")
+    return True
+
+
+def require_empty_saved_screen(xml):
+    rows = saved_screen_rows(xml)
+    if rows or not saved_screen_empty_marker(xml):
+        raise CheckFailed(
+            f"the Saved searches page is not clean: {len(rows)} saved row(s) "
+            f"{[row['texts'] for row in rows]}; the journey requires a verified EMPTY page"
+        )
+
+
+def saved_screen_rows(xml):
+    """The structural saved rows, each a node whose DIRECT text children are
+    EXACTLY two nonempty text nodes (the measured row renders the name
+    above the query summary as siblings) and whose subtree carries ALL four
+    measured action descriptions. Returns
+    [{node, bounds, texts, name_bounds, query_bounds, actions}] top-first.
+    Malformed geometry on any qualifying row refuses fail-closed; a
+    two-text node WITHOUT the action set is not a saved row and is never
+    counted (and is reported by the diagnosis helpers)."""
+    root = _parse_ui_xml(xml)
+    rows = []
+    for node in root.iter("node"):
+        text_nodes = [child for child in node if (child.get("text") or "")]
+        if len(text_nodes) != 2:
+            continue
+        texts = [child.get("text") for child in text_nodes]
+        descs = {child.get("content-desc") for child in node.iter("node")}
+        expected_descs = set(SAVED_ROW_ACTION_DESCS) - {"Pin to Home"}
+        pin_descs = {"Pin to Home", "Unpin from Home"} & descs
+        if not expected_descs <= descs or not pin_descs:
+            continue
+        if len(pin_descs) != 1:
+            raise AmbiguousSwitch("a saved row has conflicting pin controls")
+        bounds = _saved_bounds(node, "saved row")
+        name_b = _saved_bounds(text_nodes[0], "saved row name")
+        query_b = _saved_bounds(text_nodes[1], "saved row summary")
+        if not _inside(bounds, name_b) or not _inside(bounds, query_b):
+            raise CheckFailed("a saved search name or summary falls outside its row bounds")
+        if name_b[3] > query_b[1]:
+            raise CheckFailed(
+                f"a saved row renders its summary {texts[1]!r} ABOVE its "
+                f"name {texts[0]!r}; the measured row renders the name "
+                f"above the query summary and this shape is never read"
+            )
+        actions = {}
+        for desc in sorted(expected_descs | pin_descs):
+            action_nodes = [child for child in node.iter("node")
+                            if child.get("content-desc") == desc]
+            if len(action_nodes) != 1:
+                raise AmbiguousSwitch(
+                    f"a saved row carries the action {desc!r} "
+                    f"{len(action_nodes)} times; refusing to read a row "
+                    f"with duplicated or missing actions"
+                )
+            action_bounds = _saved_bounds(action_nodes[0], f"{desc!r} icon")
+            if not _inside(bounds, action_bounds):
+                raise CheckFailed(f"saved search action {desc!r} falls outside its row bounds")
+            actions[desc] = action_bounds
+        rows.append({"node": node, "bounds": bounds, "texts": tuple(texts),
+                     "name_bounds": name_b, "query_bounds": query_b,
+                     "actions": actions})
+    return rows
+
+
+def saved_search_row(xml, name, query):
+    """THE unique seeded saved row: exactly one structural row whose text
+    pair is exactly (name, query), name first. Everything else fails with
+    its own precise diagnosis:
+
+    - an empty page (the measured empty marker, zero rows) is reported as
+      the seeded row being ABSENT/RESET;
+    - a row named `name` carrying a DIFFERENT summary is a summary
+      substitution and reports both texts;
+    - the query rendered outside the named row is a DETACHED summary and
+      never counts (same-row association is required);
+    - `name` present only as a SUBSTRING of another text never counts;
+    - two or more rows are an unintended duplicate and refuse.
+    """
+    rows = saved_screen_rows(xml)
+    if not rows:
+        if saved_screen_empty_marker(xml):
+            raise CheckFailed(
+                f"the Saved searches page reads EMPTY again "
+                f"({SAVED_SEARCH_EMPTY_MARKER!r}): no saved row is present "
+                f"at all"
+            )
+        root = _parse_ui_xml(xml)
+        name_nodes = [node for node in root.iter("node")
+                      if node.get("text") == name]
+        query_nodes = [node for node in root.iter("node")
+                       if node.get("text") == query]
+        if name_nodes and query_nodes:
+            raise CheckFailed(
+                f"the name {name!r} and the summary {query!r} both render "
+                f"on the page but share NO row: the summary is DETACHED "
+                f"from the name and the same-row association never holds "
+                f"by proximity"
+            )
+        if name_nodes or query_nodes:
+            missing = name if not name_nodes else query
+            raise CheckFailed(
+                f"only the {'summary' if not name_nodes else 'name'} "
+                f"renders on the page; the {'name' if not name_nodes else 'summary'} "
+                f"({missing!r}) is absent and no structural saved row exists"
+            )
+        substring = [node.get("text") for node in root.iter("node")
+                     if node.get("text")
+                     and (name in node.get("text") or query in node.get("text"))]
+        if substring:
+            raise CheckFailed(
+                f"the seeded texts appear only as SUBSTRINGS of other texts "
+                f"{substring!r}; an exact same-row pair is required and a "
+                f"substring anywhere never counts"
+            )
+        raise CheckFailed(
+            "the Saved searches page carries no structural saved row and "
+            f"not even the measured empty marker "
+            f"{SAVED_SEARCH_EMPTY_MARKER!r}"
+        )
+    if saved_screen_empty_marker(xml):
+        raise AmbiguousSwitch("the Saved searches page has both rows and an empty marker")
+    if len(rows) > 1:
+        raise AmbiguousSwitch(
+            f"{len(rows)} saved rows are present where the journey seeded "
+            f"exactly one (rows: {[row['texts'] for row in rows]}); an "
+            f"unintended duplicate never satisfies the journey"
+        )
+    row = rows[0]
+    if row["texts"] == (name, query):
+        return row
+    if row["texts"][0] == name:
+        raise CheckFailed(
+            f"the saved row named {name!r} now carries the summary "
+            f"{row['texts'][1]!r}, seeded {query!r}: the query summary was "
+            f"substituted"
+        )
+    if row["texts"][1] == query:
+        raise CheckFailed(
+            f"a saved row carries the seeded summary {query!r} under the "
+            f"name {row['texts'][0]!r}, seeded {name!r}: the row name was "
+            f"substituted"
+        )
+    # Same-row association failed: is the query rendered somewhere else?
+    root = _parse_ui_xml(xml)
+    detached = [node for node in root.iter("node") if node.get("text") == query]
+    substring = [node.get("text") for node in root.iter("node")
+                 if node.get("text") not in (None, name, query)
+                 and (name in node.get("text") or query in node.get("text"))]
+    if detached:
+        raise CheckFailed(
+            f"the summary {query!r} renders on the page but NOT as the same "
+            f"row's text sibling of {name!r} (found on "
+            f"{len(detached)} detached node(s) outside the seeded row's "
+            f"text pair {row['texts']}); a detached summary never counts"
+        )
+    if substring:
+        raise CheckFailed(
+            f"the seeded texts appear only as SUBSTRINGS of other texts "
+            f"{substring!r}; an exact same-row pair is required and a "
+            f"substring anywhere never counts"
+        )
+    raise CheckFailed(
+        f"the seeded saved row ({name!r}, {query!r}) is absent; the page's "
+        f"only row reads {row['texts']}"
+    )
+
+
+def _saved_editable_bounds(field, role):
+    if field.get("enabled") != "true" or field.get("clickable") != "true":
+        raise CheckFailed(
+            f"the {role} must be enabled and clickable: "
+            f"enabled={field.get('enabled')!r}, clickable={field.get('clickable')!r}"
+        )
+    if field.get("focusable") != "true":
+        raise CheckFailed(f"the {role} must be focusable: focusable={field.get('focusable')!r}")
+    return _saved_bounds(field, role)
+
+
+def _saved_field_focused(field):
+    focused = field.get("focused")
+    if focused not in ("true", "false"):
+        raise CheckFailed(f"the editable field has invalid focused state {focused!r}")
+    return focused == "true"
+
+
+def search_screen_field(xml, require_focus=False):
+    """The Discover search overlay's field, as (text, validated_bounds) —
+    EXACTLY one EditText (the measured screen carries exactly one on both
+    builds). None when no search screen is composed (no EditText, or the
+    'Save this search' dialog is up instead — the dialog's field must
+    never satisfy a search-screen read). More than one EditText refuses:
+    a second field would make any binding a guess."""
+    root = _parse_ui_xml(xml)
+    if any(node.get("text") == SAVED_SEARCH_DIALOG_TITLE
+           for node in root.iter("node")):
+        return None
+    fields = [node for node in root.iter("node")
+              if node.get("class") == "android.widget.EditText"]
+    if not fields:
+        return None
+    if len(fields) > 1:
+        raise AmbiguousSwitch(
+            f"the search screen renders {len(fields)} EditText nodes; "
+            f"refusing to type into a guess"
+        )
+    field = fields[0]
+    bounds = _saved_editable_bounds(field, "search field")
+    close = [node for node in root.iter("node") if node.get("content-desc") == "Close search"]
+    if not close:
+        return None
+    if (len(close) != 1 or close[0] not in set(field.iter("node"))
+            or not _inside(bounds, _saved_bounds(close[0], "Close search anchor"))):
+        raise CheckFailed("the EditText does not own the unique Close search control")
+    field_text = field.get("text") or ""
+    if field_text == "":
+        placeholders = [node for node in field.iter("node")
+                        if node.get("text") == SAVED_SEARCH_FIELD_PLACEHOLDER]
+        if (len(placeholders) != 1
+                or not _inside(bounds, _saved_bounds(placeholders[0], "search placeholder"))):
+            raise CheckFailed("the blank search field does not own its placeholder")
+    if require_focus and not _saved_field_focused(field):
+        return None
+    return field_text, bounds
+
+
+def _saved_dialog_form(root, parents):
+    """Locate the sole name field inside the titled Save/Cancel panel."""
+    titles = [node for node in root.iter("node")
+              if node.get("text") == SAVED_SEARCH_DIALOG_TITLE]
+    if not titles:
+        return None
+    fields = [node for node in root.iter("node")
+              if node.get("class") == "android.widget.EditText"]
+    if not fields:
+        raise CheckFailed(
+            f"the {SAVED_SEARCH_DIALOG_TITLE!r} dialog is up but renders no "
+            f"EditText name field; refusing to continue"
+        )
+    if len(fields) > 1:
+        raise AmbiguousSwitch(
+            f"the {SAVED_SEARCH_DIALOG_TITLE!r} dialog renders "
+            f"{len(fields)} EditText nodes; refusing to bind a guess"
+        )
+    field = fields[0]
+    bounds = _saved_editable_bounds(field, "dialog name field")
+    panel = parents[field]
+    if len(titles) != 1 or parents[titles[0]] is not panel:
+        raise CheckFailed("the name field and the unique Save this search title must share the dialog panel")
+    panel_bounds = _saved_bounds(panel, "save dialog panel")
+    title_bounds = _saved_bounds(titles[0], "save dialog title")
+    if (not _inside(panel_bounds, bounds) or not _inside(panel_bounds, title_bounds)
+            or title_bounds[3] > bounds[1]):
+        raise CheckFailed("the name field must sit below the title inside the save dialog panel")
+    for label in ("Save", "Cancel"):
+        buttons = [node for node in panel.iter("node") if node.get("text") == label]
+        if len(buttons) != 1:
+            raise CheckFailed(f"the save dialog panel must contain one {label} control")
+        button = _saved_bounds(buttons[0], f"dialog {label} control")
+        if not _inside(panel_bounds, button) or button[1] < bounds[3]:
+            raise CheckFailed(f"the {label} control must sit below the name field inside the dialog panel")
+    return field, bounds, panel, panel_bounds
+
+
+def _saved_dialog_name(xml, require_focus=False):
+    """Read the dialog's field text, bounds and bounds relative to its panel."""
+    root = _parse_ui_xml(xml)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    form = _saved_dialog_form(root, parents)
+    if form is None:
+        return None
+    field, bounds, _, panel_bounds = form
+    if require_focus and not _saved_field_focused(field):
+        return None
+    left, top = panel_bounds[:2]
+    x1, y1, x2, y2 = bounds
+    return field.get("text") or "", bounds, (x1 - left, y1 - top, x2 - left, y2 - top)
+
+
+def save_dialog_text(xml, require_focus=False):
+    observed = _saved_dialog_name(xml, require_focus)
+    return observed[0] if observed is not None else None
+
+
+def save_dialog_field(xml, expected_text):
+    observed = _saved_dialog_name(xml)
+    if observed is None or observed[0] != expected_text:
+        return None
+    return observed[1]
 
 
 # ---------------------------------------------------------------------------
@@ -2183,6 +2705,349 @@ class UpgradeDriver:
             "scope": SHELF_CLAIM_SCOPE,
         }
 
+    # -- Library › Saved searches (D01.1 saved_searches) ----------------------
+
+    def _saved_wait(self, adb, run_dir, name, predicate,
+                    timeout=SCREEN_TIMEOUT_S):
+        """Bounded dump-wait on the saved-search route (dumps archived as
+        `<name>-NN.xml`); the accepted dump is returned so the binding and
+        the assertion always read the SAME archived bytes."""
+        return self._wait_for(adb, run_dir, name, predicate, timeout)
+
+    def _saved_tap(self, adb, run_dir, name, xml, **binding):
+        """Bind and tap ONCE from an already-archived dump: the binding is
+        the exact ancestry rule (tappable_center) and raises precisely on
+        absent/ambiguous/disabled/malformed controls. There is no re-bind
+        and no second tap anywhere in the saved-search journeys."""
+        center = tappable_center(xml, **binding)
+        if center is None:
+            wanted = next(v for v in binding.values() if v is not None)
+            raise CheckFailed(
+                f"the {wanted!r} control is on the archived dump but binds "
+                f"to no enabled clickable container; refusing to tap a guess"
+            )
+        self._tap(adb, center)
+        return center
+
+    def _saved_open_library(self, adb, run_dir, prefix):
+        """Home → Library through the REAL bottom tab (exact text, bound
+        through its measured clickable tab container)."""
+        xml = self._wait_home(adb, run_dir, f"{prefix}-saved-start-home")
+        self._saved_tap(adb, run_dir, f"{prefix}-saved-open-library-tab", xml,
+                        text="Library")
+        return self._saved_wait(
+            adb, run_dir, f"{prefix}-saved-library",
+            lambda x: tappable_center(x, text="Saved") is not None
+            and saved_screen_title(x) is None,
+            HOME_TIMEOUT_S,
+        )
+
+    def _saved_return_home(self, adb, run_dir, prefix):
+        """Saved searches → Library (the REAL toolbar Back) → Home (the REAL
+        bottom tab), so the surrounding journeys always resume from Home."""
+        xml = self._saved_wait(
+            adb, run_dir, f"{prefix}-saved-back-ready",
+            lambda x: tappable_center(x, desc="Back") is not None,
+        )
+        self._saved_tap(adb, run_dir, f"{prefix}-saved-back", xml, desc="Back")
+        xml = self._saved_wait(
+            adb, run_dir, f"{prefix}-saved-return-library",
+            lambda x: tappable_center(x, text="Home") is not None
+            and saved_screen_title(x) is None,
+            HOME_TIMEOUT_S,
+        )
+        self._saved_tap(adb, run_dir, f"{prefix}-saved-home-tab", xml,
+                        text="Home")
+        return self._wait_home(adb, run_dir, f"{prefix}-saved-back-home")
+
+    def _saved_read_row(self, adb, run_dir, prefix, name, query):
+        """Bounded READ-ONLY dump-polls on the Saved searches page until the
+        unique seeded row reads back; a delayed render polls again and NEVER
+        taps. Returns (row, accepted_xml, poll_reads)."""
+        last_failure = None
+        for poll in range(SAVED_SEARCH_POLLS):
+            xml = self._dump(adb, run_dir, f"{prefix}-saved-row-poll-{poll:02d}")
+            poll_reads = poll + 1
+            if xml is not None and saved_screen_title(xml) is not None:
+                try:
+                    return saved_search_row(xml, name, query), xml, poll_reads
+                except AmbiguousSwitch:
+                    raise
+                except CheckFailed as exc:
+                    last_failure = exc   # a delayed render: poll, never tap
+            _sleep(POLL_INTERVAL_S)
+        raise CheckFailed(
+            f"the seeded saved search ({name!r}, {query!r}) did not read "
+            f"back via Library › Saved within {SAVED_SEARCH_POLLS} "
+            f"READ-ONLY polls ({last_failure})"
+        )
+
+    def _saved_archive(self, run_dir, name, xml):
+        """Archive the accepted dump under its step name as journey evidence
+        and return the archived path."""
+        path = os.path.join(run_dir, f"{name}.xml")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(xml)
+        return path
+
+    def seed_saved_search(self, adb, run_dir):
+        """Seed ONE synthetic saved search through the REAL Library › Saved
+        searches route on the predecessor, with the clean-fixture guards
+        fail-closed at every stage:
+
+        1. the Saved searches page must read EMPTY (the measured marker,
+           zero structural rows) — a pre-existing item is not a clean
+           fixture and refuses (no qualifying evidence over prior state);
+        2. the Discover search field must be EMPTY before typing (a
+           leftover query is prior state and refuses);
+        3. a NONBLANK synthetic query is typed and read back EXACTLY from
+           the field; the 'Save search' control appears and binds through
+           its measured clickable container (Save depends on the typed
+           text, never on provider results — no result state is asserted);
+        4. the 'Save this search' dialog must carry the typed query as its
+           DEFAULT field text (the measured behavior; a different default
+           is an unexpected dialog state and refuses);
+        5. the name is replaced with a distinct synthetic name (MOVE_END,
+           one DEL per default character, type the name) and read back
+           EXACTLY from the dialog field;
+        6. exactly ONE Save is dispatched, then bounded READ-ONLY polls —
+           NO repeat tap — until the row reads back on the Saved searches
+           page as the unique structural row whose direct text children are
+           exactly (name, query), name above query, re-observed with a
+           settled second dump.
+        """
+        captures = []
+        xml = self._saved_open_library(adb, run_dir, "seed")
+        self._saved_tap(adb, run_dir, "seed-saved-open-saved-tab", xml,
+                        text="Saved")
+        empty = self._saved_wait(
+            adb, run_dir, "seed-saved-empty",
+            lambda x: saved_screen_title(x) is not None,
+            HOME_TIMEOUT_S,
+        )
+        require_empty_saved_screen(empty)
+        captures.append(self._saved_archive(run_dir, "seed-saved-empty-initial", empty))
+        _sleep(POLL_INTERVAL_S)
+        empty = self._saved_wait(
+            adb, run_dir, "seed-saved-emptiness-recheck",
+            lambda x: saved_screen_title(x) is not None,
+        )
+        require_empty_saved_screen(empty)
+        captures.append(self._saved_archive(run_dir, "seed-saved-empty-final",
+                                            empty))
+        xml = self._saved_return_home(adb, run_dir, "seed")
+        self._saved_tap(adb, run_dir, "seed-saved-open-discover-tab", xml,
+                        text="Discover")
+        xml = self._saved_wait(
+            adb, run_dir, "seed-saved-discover",
+            lambda x: find_desc_center(x, "Search") is not None,
+        )
+        self._saved_tap(adb, run_dir, "seed-saved-open-search", xml,
+                        desc="Search")
+        blank = self._saved_wait(
+            adb, run_dir, "seed-saved-search-open",
+            lambda x: search_screen_field(x) is not None,
+        )
+        captures.append(self._saved_archive(run_dir,
+                                            "seed-saved-search-open-final",
+                                            blank))
+        field_text, field_bounds = search_screen_field(blank)
+        if field_text != "":
+            raise CheckFailed(
+                f"the Discover search field reads {field_text!r} before "
+                f"seeding: the fixture is not clean (a leftover query is "
+                f"prior state — possible prior seeding); only a BLANK "
+                f"field seeds qualifying evidence"
+            )
+        # The EditText IS the measured tappable target (it is the enabled,
+        # clickable field on both builds); tap its validated center once.
+        self._saved_tap(adb, run_dir, "seed-saved-focus-query", blank,
+                        text="", editable=True)
+        focused_query = self._saved_wait(
+            adb, run_dir, "seed-saved-query-focused",
+            lambda x: search_screen_field(x, require_focus=True) is not None,
+        )
+        if search_screen_field(focused_query, require_focus=True) != ("", field_bounds):
+            raise CheckFailed("the focused query field differs from the tapped blank search field")
+        captures.append(self._saved_archive(run_dir, "seed-saved-query-focused-final",
+                                            focused_query))
+        adb.shell("input", "text", SAVED_SEARCH_SEED_QUERY)
+        typed = self._saved_wait(
+            adb, run_dir, "seed-saved-query-entry",
+            lambda x: search_screen_field(x) is not None
+            and tappable_center(x, desc="Save search") is not None,
+        )
+        captures.append(self._saved_archive(run_dir,
+                                            "seed-saved-query-entry-final",
+                                            typed))
+        typed_text, _typed_bounds = search_screen_field(typed)
+        if typed_text != SAVED_SEARCH_SEED_QUERY:
+            raise CheckFailed(
+                f"the search field reads {typed_text!r}, expected the "
+                f"typed query {SAVED_SEARCH_SEED_QUERY!r}; refusing to "
+                f"save from an unverified field"
+            )
+        self._saved_tap(adb, run_dir, "seed-saved-save-search", typed,
+                        desc="Save search")
+        dialog = self._saved_wait(
+            adb, run_dir, "seed-saved-dialog",
+            lambda x: save_dialog_text(x) is not None,
+        )
+        captures.append(self._saved_archive(run_dir, "seed-saved-dialog-final",
+                                            dialog))
+        default_text, _, default_location = _saved_dialog_name(dialog)
+        if default_text != SAVED_SEARCH_SEED_QUERY:
+            raise CheckFailed(
+                f"the {SAVED_SEARCH_DIALOG_TITLE!r} dialog opened with the "
+                f"name field reading {default_text!r}, expected the typed "
+                f"query {SAVED_SEARCH_SEED_QUERY!r} as the measured "
+                f"default; refusing to seed over an unexpected dialog state"
+            )
+        self._saved_tap(adb, run_dir, "seed-saved-focus-name", dialog,
+                        text=SAVED_SEARCH_SEED_QUERY, editable=True, dialog=True)
+        focused_name = self._saved_wait(
+            adb, run_dir, "seed-saved-name-focused",
+            lambda x: save_dialog_text(x, require_focus=True) is not None,
+        )
+        focused_text, _, focused_location = _saved_dialog_name(focused_name, require_focus=True)
+        if (focused_text, focused_location) != (default_text, default_location):
+            raise CheckFailed("the focused name field differs from the tapped field within the save dialog")
+        captures.append(self._saved_archive(run_dir, "seed-saved-name-focused-final",
+                                            focused_name))
+        # Replace the default with the synthetic name, exactly like the
+        # proven route: cursor to end, one DEL per default character, type.
+        adb.shell("input", "keyevent", KEYEVENT_MOVE_END)
+        for _ in SAVED_SEARCH_SEED_QUERY:
+            adb.shell("input", "keyevent", KEYEVENT_DEL)
+        adb.shell("input", "text", SAVED_SEARCH_SEED_NAME)
+        named = None
+        named_text = None
+        for poll in range(SAVED_SEARCH_POLLS):
+            dump = self._dump(adb, run_dir, f"seed-saved-name-entry-{poll:02d}")
+            named_text = save_dialog_text(dump) if dump is not None else None
+            if named_text == SAVED_SEARCH_SEED_NAME:
+                named = dump
+                break
+            _sleep(POLL_INTERVAL_S)
+        if named is None:
+            raise CheckFailed(
+                f"the dialog name field reads {named_text!r}, expected the "
+                f"replaced synthetic name {SAVED_SEARCH_SEED_NAME!r} after "
+                f"the replacement sequence (a default reset or a partial "
+                f"replacement never qualifies)"
+            )
+        captures.append(self._saved_archive(run_dir, "seed-saved-name-entry-final",
+                                            named))
+        self._saved_tap(adb, run_dir, "seed-saved-confirm", named, text="Save", dialog=True)
+        # Bounded READ-ONLY polls: navigate ONCE back to the Saved searches
+        # page (no second Save, no edit), then dump-poll until the row
+        # reads. A delayed render never causes another tap.
+        xml = self._saved_wait(
+            adb, run_dir, "seed-saved-close-search-ready",
+            lambda x: tappable_center(x, desc="Close search") is not None,
+        )
+        self._saved_tap(adb, run_dir, "seed-saved-close-search", xml,
+                        desc="Close search")
+        xml = self._saved_wait(
+            adb, run_dir, "seed-saved-return-discover",
+            lambda x: tappable_center(x, text="Library") is not None,
+        )
+        self._saved_tap(adb, run_dir, "seed-saved-return-library-tab", xml,
+                        text="Library")
+        xml = self._saved_wait(
+            adb, run_dir, "seed-saved-return-saved-ready",
+            lambda x: tappable_center(x, text="Saved") is not None
+            and saved_screen_title(x) is None,
+        )
+        self._saved_tap(adb, run_dir, "seed-saved-return-saved-tab", xml,
+                        text="Saved")
+        row, matched, poll_reads = self._saved_read_row(
+            adb, run_dir, "seed", SAVED_SEARCH_SEED_NAME,
+            SAVED_SEARCH_SEED_QUERY)
+        captures.append(self._saved_archive(run_dir, "seed-saved-row-poll-final",
+                                            matched))
+        settled = self._saved_wait(
+            adb, run_dir, "seed-saved-settled",
+            lambda x: saved_screen_title(x) is not None,
+        )
+        row_settled = saved_search_row(settled, SAVED_SEARCH_SEED_NAME,
+                                       SAVED_SEARCH_SEED_QUERY)
+        captures.append(self._saved_archive(run_dir, "seed-saved-settled-final",
+                                            settled))
+        self._saved_return_home(adb, run_dir, "seed")
+        return {
+            "control": "saved_search",
+            "label": "Library › Saved searches",
+            "initial_state": {"rows": 0,
+                              "empty_marker": SAVED_SEARCH_EMPTY_MARKER},
+            "state_before_upgrade": {
+                "name": SAVED_SEARCH_SEED_NAME,
+                "query": SAVED_SEARCH_SEED_QUERY,
+                "row_bounds": list(row["bounds"]),
+                "name_bounds": list(row["name_bounds"]),
+                "query_bounds": list(row["query_bounds"]),
+                "screen_rows": 1,
+            },
+            "settled_row_bounds": list(row_settled["bounds"]),
+            "save_taps": 1,
+            "poll_reads": poll_reads,
+            "captures": captures,
+            "scope": SAVED_SEARCH_CLAIM_SCOPE,
+        }
+
+    def verify_saved_search(self, adb, run_dir, seeded_state):
+        """After the in-place upgrade and a new launch: read the seeded row
+        back via Library › Saved WITHOUT saving or editing anything on the
+        candidate — the only taps are REAL navigation (Library tab, Saved
+        tab, Back, Home tab), never Save search / Rename / Run search /
+        Delete, and no dialog is ever opened. The row must be the unique
+        structural row with the SAME name and query as same-row text
+        siblings; a reset (empty page), a detached summary, a substring
+        name, a substituted name/query or a duplicate row fails with its
+        own message, re-observed with a settled second dump."""
+        name = seeded_state["name"]
+        query = seeded_state["query"]
+        captures = []
+        xml = self._saved_open_library(adb, run_dir, "verify")
+        self._saved_tap(adb, run_dir, "verify-saved-open-saved-tab", xml,
+                        text="Saved")
+        try:
+            row, matched, poll_reads = self._saved_read_row(
+                adb, run_dir, "verify", name, query)
+        except CheckFailed as exc:
+            # The verify-side verdict names the loss for what it is; the
+            # seeded diagnosis (empty page / substitution / detached
+            # summary / duplicate) rides along verbatim.
+            raise CheckFailed(f"state lost in upgrade: {exc}") from exc
+        captures.append(self._saved_archive(run_dir,
+                                            "verify-saved-row-poll-final",
+                                            matched))
+        settled = self._saved_wait(
+            adb, run_dir, "verify-saved-settled",
+            lambda x: saved_screen_title(x) is not None,
+        )
+        saved_search_row(settled, name, query)   # the settled read must agree
+        captures.append(self._saved_archive(run_dir, "verify-saved-settled-final",
+                                            settled))
+        self._saved_return_home(adb, run_dir, "verify")
+        return {
+            "control": "saved_search",
+            "state_after_upgrade": {
+                "name": name,
+                "query": query,
+                "row_bounds": list(row["bounds"]),
+                "name_bounds": list(row["name_bounds"]),
+                "query_bounds": list(row["query_bounds"]),
+                "screen_rows": 1,
+            },
+            "screen_rows_after_upgrade": 1,
+            "saved_row_action_taps": 0,
+            "save_or_edit_taps": 0,
+            "poll_reads": poll_reads,
+            "captures": captures,
+            "scope": SAVED_SEARCH_CLAIM_SCOPE,
+        }
+
     # -- seed and verify -----------------------------------------------------
 
     def seed_state(self, adb, run_dir, predecessor, user_id):
@@ -2194,6 +3059,12 @@ class UpgradeDriver:
         fixture is not clean (Auto-Backup restore or prior seeding) and the
         run refuses to seed qualifying evidence over it."""
         self._launch_main(adb, user_id)
+        # D01.1 saved_searches: seed ONE synthetic saved search through the
+        # REAL Library › Saved searches route while the fixture is provably
+        # EMPTY (the journey refuses a nonempty page), starting and ending
+        # at Home so the existing settings flow below keeps its exact
+        # semantics. The observation rides with the seed record.
+        saved = self.seed_saved_search(adb, run_dir)
         self._open_settings(adb, run_dir, "seed")
         seed = {
             "controls": [
@@ -2263,6 +3134,7 @@ class UpgradeDriver:
         # the REAL Settings › Home shelves controls. Runs AFTER seed-final.xml
         # so the existing evidence slice keeps its exact semantics; the shelf
         # journey archives its own captures and appends its observation.
+        seed["observations"].append(saved)
         shelf = self.seed_home_shelf_order(adb, run_dir)
         seed["observations"].append(shelf)
         return seed
@@ -2276,8 +3148,23 @@ class UpgradeDriver:
         for tab in ("Home", "Library", "Discover"):
             if find_text_center(home, tab) is None:
                 raise CheckFailed(f"bottom tab {tab!r} missing after upgrade")
-        self._open_settings(adb, run_dir, "verify")
+        # D01.1 saved_searches: read the seeded row back through the REAL
+        # Library › Saved route after the in-place upgrade and new launch,
+        # BEFORE the settings flow (the journey starts and ends at Home, so
+        # the settings flow below keeps its exact semantics). Refuses from
+        # a missing seed: retention is never asserted from thin air.
+        seeded = {obs["control"]: obs
+                  for obs in seed["observations"]}.get("saved_search")
+        if seeded is None:
+            raise CheckFailed(
+                "the seed record carries no saved_search observation; "
+                "the verify journey refuses to assert saved-search "
+                "retention from a missing seed"
+            )
         observations = []
+        observations.append(self.verify_saved_search(
+            adb, run_dir, seeded["state_before_upgrade"]))
+        self._open_settings(adb, run_dir, "verify")
         xml, ie_observed = self._read_control(
             adb, run_dir, "verify-setting-include_external",
             INCLUDE_EXTERNAL_LABEL, "true",
@@ -2342,17 +3229,24 @@ class UpgradeDriver:
             row = dict(requirement)
             if requirement.get("executable"):
                 controls = requirement["evidence_controls"]
+                missing_seed = [c for c in controls if c not in before]
+                missing_after = [c for c in controls if c not in after]
+                if missing_seed or missing_after:
+                    raise CheckFailed(
+                        f"missing retention evidence for {requirement['id']}: "
+                        f"seed={missing_seed!r}, after_upgrade={missing_after!r}"
+                    )
                 row["status"] = "asserted"
                 row["evidence"] = {
                     "seed": [
                         {"control": before[c]["control"],
                          "state_before_upgrade": before[c]["state_before_upgrade"]}
-                        for c in controls if c in before
+                        for c in controls
                     ],
                     "after_upgrade": [
                         {"control": after[c]["control"],
                          "state_after_upgrade": after[c]["state_after_upgrade"]}
-                        for c in controls if c in after
+                        for c in controls
                     ],
                 }
                 row["evidence_controls"] = list(controls)
