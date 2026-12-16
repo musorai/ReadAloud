@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests for the D01.4 signed in-place upgrade driver (revision 3).
+"""Host tests for the D01.4 signed in-place upgrade driver (revision 13).
 
 Everything runs on the host with fixture stand-ins: a stateful fake `adb`
 simulating MULTIPLE serials with per-device install/UI state, paginated
@@ -7,7 +7,7 @@ settings screens (sources on top, About at the bottom, like the real screen),
 stdin-streamed installs keyed by received-bytes digest, and fake
 `aapt`/`apksigner`. No emulator, no device, no signing, no real APKs.
 
-Revision 3 regressions:
+Revision 4 regressions (D01.1 shelf_order through Settings › Home shelves):
 
 1. required predecessor identities (published 0.8.3 AND baseline current
    build) bound to approved pins; candidate a separate artifact;
@@ -21,7 +21,20 @@ Revision 3 regressions:
 6. durable refusal outcomes with no device-metadata leakage between cases;
 7. honest D01.1 retention register: the real `includeExternalInRecommendations`
    preference ("Include external titles in For you") seeded and verified
-   independently; the six fixture journeys remain open and unclaimed.
+   independently; the five remaining fixture journeys stay open and unclaimed;
+8. the shelf ORDER journey: the observable persisted-order head (the unique
+   disabled 'Move up' container) seeded as ONE verified enabled 'Move up'
+   on "Recommended for you" and read back after the upgrade WITHOUT tapping
+   any shelf control. The DISPLAY is FIXED (SettingsScreen.kt
+   SHELF_PREF_TYPES order — labels never move); only the move controls'
+   enabled states follow the persisted domain order (Shelf.kt
+   DEFAULT_SHELF_ORDER, the Settings-hidden POPULAR entry included; a
+   missing shelf renders index -1 and BOTH controls disabled). Missing/
+   ambiguous/disabled/inflated/neighbor move controls refuse; a delayed
+   dump never causes a second tap; a reset order fails; duplicate
+   'New releases' labels never assert a row. Fixture truth: the byte-exact
+   frozen stock signed 0.8.3 row region (MEASURED_STOCK_SHELF_ROWS) AND the
+   byte-exact signed single-move oracle captures (SIGNED_SHELF_ROWS_*).
 
 Run: python3 scripts/upgrade/upgrade_driver_test.py
 """
@@ -36,6 +49,7 @@ import shutil
 import stat
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +67,29 @@ DEBUG_CERT = "aa" * 32
 SERIAL = "em-test-0"
 SERIAL_B = "em-test-1"
 IE_LABEL = "Include external titles in For you"  # settings_discovery_external_in_recs
+# The stock 0.8.3 Home shelves screen, measured in the frozen signed dump.
+# This is the FIXED DISPLAY order (SettingsScreen.kt SHELF_PREF_TYPES): the
+# labels NEVER move, only the move controls' enabled states change.
+# Mirrors the fake adb's own SHELF_SLOTS (the fake is a separate process
+# with its own copy).
+SHELF_STOCK_ORDER = ["Continue listening", "Continue your series",
+                     "New releases", "Recommended for you",
+                     "New releases", "New releases"]
+# The persisted DOMAIN order per Shelf.kt DEFAULT_SHELF_ORDER — seven
+# shelves including POPULAR, which is real persisted state but is NEVER
+# displayed in Settings (not in SHELF_PREF_TYPES).
+SHELF_DOMAIN_STOCK_ORDER = ["CONTINUE_LISTENING", "RECOMMENDED", "POPULAR",
+                            "CONTINUE_SERIES", "RECENTLY_AVAILABLE",
+                            "SAVED_SEARCH", "EXPLORE_GENRES"]
+# After ONE 'Move up' on RECOMMENDED (one moveShelf neighbor swap): the
+# persisted head changes; the DISPLAY stays fixed.
+SHELF_DOMAIN_SEEDED_ORDER = ["RECOMMENDED", "CONTINUE_LISTENING", "POPULAR",
+                             "CONTINUE_SERIES", "RECENTLY_AVAILABLE",
+                             "SAVED_SEARCH", "EXPLORE_GENRES"]
+# The observable persisted-order heads (the unique disabled 'Move up'
+# container's row label).
+SHELF_HEAD_STOCK = "Continue listening"
+SHELF_HEAD_SEEDED = "Recommended for you"
 
 HOME_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
@@ -207,6 +244,92 @@ SETTINGS_AMBIGUOUS_XML = _settings_page(
     + [_text_node("About", "[24,1100][140,1156]"),
        _text_node("ReadAloud @VERSION@", "[24,1180][360,1236]")])
 
+# --- Settings \u203a Home shelves fixture: VERBATIM frozen authority -------
+# MEASURED_STOCK_SHELF_ROWS is the byte-exact row region of the frozen stock
+# signed 0.8.3 dump (inv-20261216T082855-fe40 / run-01-baseline-b0c98da-
+# v0-8-3-published-0-8-3 / seed-return-to-top-01.xml). SHELF_PAGE_XML is the
+# SAME frozen screen with the state-dependent row region replaced by the
+# @SHELF_ROWS@ placeholder, which the fake adb expands from the per-device
+# shelf order at the exact measured slot geometry. The splice was verified
+# byte-exact at authoring time: template + rows == the original file bytes.
+MEASURED_STOCK_SHELF_ROWS = '<node index="7" text="Continue listening" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,875][629,927]" /><node index="8" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,835][761,967]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,868][728,934]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,846][750,956]" /></node><node index="9" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,835][893,967]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,868][860,934]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,846][882,956]" /></node><node NAF="true" index="10" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,835][1036,967]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,835][1058,967]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,857][1036,945]" /></node><node index="11" text="Continue your series" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1029][629,1081]" /><node index="12" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,989][761,1121]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1022][728,1088]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1000][750,1110]" /></node><node index="13" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,989][893,1121]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1022][860,1088]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1000][882,1110]" /></node><node NAF="true" index="14" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,989][1036,1121]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,989][1058,1121]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1011][1036,1099]" /></node><node index="15" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1183][629,1235]" /><node index="16" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1143][761,1275]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1176][728,1242]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1154][750,1264]" /></node><node index="17" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1143][893,1275]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1176][860,1242]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1154][882,1264]" /></node><node NAF="true" index="18" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1143][1036,1275]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1143][1058,1275]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1165][1036,1253]" /></node><node index="19" text="Recommended for you" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1337][629,1389]" /><node index="20" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1297][761,1429]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1330][728,1396]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1308][750,1418]" /></node><node index="21" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1297][893,1429]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1330][860,1396]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1308][882,1418]" /></node><node NAF="true" index="22" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1297][1036,1429]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1297][1058,1429]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1319][1036,1407]" /></node><node index="23" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1491][629,1543]" /><node index="24" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1451][761,1583]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1484][728,1550]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1462][750,1572]" /></node><node index="25" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1451][893,1583]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1484][860,1550]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1462][882,1572]" /></node><node NAF="true" index="26" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1451][1036,1583]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1451][1058,1583]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1473][1036,1561]" /></node><node index="27" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1645][629,1697]" /><node index="28" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1605][761,1737]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1638][728,1704]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1616][750,1726]" /></node><node index="29" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1605][893,1737]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1638][860,1704]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1616][882,1726]" /></node><node NAF="true" index="30" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1605][1036,1737]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1605][1058,1737]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1627][1036,1715]" /></node>'
+SHELF_PAGE_XML = '<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.widget.LinearLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="android:id/content" class="android.widget.FrameLayout" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="androidx.compose.ui.platform.ComposeView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,259][1080,2148]"><node index="0" text="" resource-id="" class="android.widget.ScrollView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="true" long-clickable="false" password="false" selected="false" bounds="[0,259][1080,2148]"><node index="0" text="Automatic cleanup" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,259][430,307]" /><node index="1" text="Evict oldest downloads when the cache limit is reached" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,307][893,395]" /><node NAF="true" index="2" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,259][1036,391]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,259][1058,391]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,281][1036,369]" /></node><node index="3" text="Metadata enrichment" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,486][481,538]" /><node index="4" text="Off by default. When on, book title and author are queried against Open Library to link the work; nothing else leaves the device." resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,538][893,670]" /><node NAF="true" index="5" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,512][1036,644]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[871,512][1003,644]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,534][1036,622]" /></node><node index="6" text="Home shelves" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,761][325,813]" />@SHELF_ROWS@<node index="31" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1759][390,1891]"><node index="0" text="Restore defaults" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[77,1798][357,1853]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1770][390,1880]" /></node><node index="32" text="Discovery" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1913][238,1965]" /><node index="33" text="Search external services" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1987][544,2039]" /><node index="34" text="When you submit a search, supported store catalogues are checked too. Only your search text and marketplace are sent — nothing else leaves the device." resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,2039][893,2148]" /><node NAF="true" index="35" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,2035][1036,2148]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,2035][1058,2148]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,2057][1036,2145]" /></node></node></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,83][1080,259]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[11,105][143,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Back" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,138][110,204]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[22,116][132,226]" /></node><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[154,105][483,237]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[127,105][259,237]" /><node index="1" text="Settings" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[253,132][483,209]" /></node></node></node></node></node></node></node></node><node index="1" text="" resource-id="android:id/navigationBarBackground" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][0,0]" /></node></hierarchy>'
+
+def measured_stock_shelf_page():
+    """The frozen stock screen, byte-exact, with the measured rows."""
+    return SHELF_PAGE_XML.replace("@SHELF_ROWS@", MEASURED_STOCK_SHELF_ROWS)
+
+# --- Signed single-move ORACLE captures (byte-exact fixture truth) --------
+# The signed qualifying-fixture diagnostic (inv-20261216T170642-6607 /
+# run-01-baseline-b0c98da-v0-8-3-published-0-8-3): ACTUAL API-29 captures of
+# this exact journey - stock, the instant after the ONE enabled 'Move up' on
+# "Recommended for you", and the candidate verify screen. The seed-readback
+# capture is byte-identical to the after-move capture, so it needs no
+# separate constant. The row regions are spliced out BYTE-EXACT; the only
+# stock-vs-after-move difference is the two container enabled/focusable
+# flag flips (Continue listening's 'Move up' false->true, Recommended for
+# you's 'Move up' true->false) - labels and geometry are identical. The
+# section anchors differ between the predecessor context (header y 855) and
+# the candidate context (header y 848): the parser must bind dynamically at
+# BOTH offsets, never from hard-coded pixels.
+SIGNED_SHELF_CONTEXTS = {
+    "predecessor": {"header": "[44,855][325,907]",
+                    "restore_text": "[77,1892][357,1947]",
+                    "restore_container": "[44,1853][390,1985]"},
+    "candidate": {"header": "[44,848][325,900]",
+                  "restore_text": "[77,1885][357,1940]",
+                  "restore_container": "[44,1846][390,1978]"},
+}
+SIGNED_SHELF_ROWS_STOCK = '<node index="7" text="Continue listening" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,969][629,1021]" /><node index="8" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,929][761,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,962][728,1028]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,940][750,1050]" /></node><node index="9" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,929][893,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,962][860,1028]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,940][882,1050]" /></node><node NAF="true" index="10" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,929][1036,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,929][1058,1061]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,951][1036,1039]" /></node><node index="11" text="Continue your series" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1123][629,1175]" /><node index="12" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1083][761,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1116][728,1182]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1094][750,1204]" /></node><node index="13" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1083][893,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1116][860,1182]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1094][882,1204]" /></node><node NAF="true" index="14" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1083][1036,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1083][1058,1215]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1105][1036,1193]" /></node><node index="15" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1277][629,1329]" /><node index="16" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1237][761,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1270][728,1336]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1248][750,1358]" /></node><node index="17" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1237][893,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1270][860,1336]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1248][882,1358]" /></node><node NAF="true" index="18" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1237][1036,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1237][1058,1369]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1259][1036,1347]" /></node><node index="19" text="Recommended for you" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1431][629,1483]" /><node index="20" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1391][761,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1424][728,1490]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1402][750,1512]" /></node><node index="21" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1391][893,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1424][860,1490]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1402][882,1512]" /></node><node NAF="true" index="22" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1391][1036,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1391][1058,1523]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1413][1036,1501]" /></node><node index="23" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1585][629,1637]" /><node index="24" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1545][761,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1578][728,1644]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1556][750,1666]" /></node><node index="25" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1545][893,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1578][860,1644]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1556][882,1666]" /></node><node NAF="true" index="26" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1545][1036,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1545][1058,1677]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1567][1036,1655]" /></node><node index="27" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1739][629,1791]" /><node index="28" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1699][761,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1732][728,1798]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1710][750,1820]" /></node><node index="29" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1699][893,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1732][860,1798]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1710][882,1820]" /></node><node NAF="true" index="30" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1699][1036,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1699][1058,1831]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1721][1036,1809]" /></node>'
+SIGNED_SHELF_ROWS_SEEDED = '<node index="7" text="Continue listening" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,969][629,1021]" /><node index="8" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,929][761,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,962][728,1028]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,940][750,1050]" /></node><node index="9" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,929][893,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,962][860,1028]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,940][882,1050]" /></node><node NAF="true" index="10" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,929][1036,1061]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,929][1058,1061]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,951][1036,1039]" /></node><node index="11" text="Continue your series" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1123][629,1175]" /><node index="12" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1083][761,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1116][728,1182]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1094][750,1204]" /></node><node index="13" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1083][893,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1116][860,1182]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1094][882,1204]" /></node><node NAF="true" index="14" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1083][1036,1215]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1083][1058,1215]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1105][1036,1193]" /></node><node index="15" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1277][629,1329]" /><node index="16" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1237][761,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1270][728,1336]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1248][750,1358]" /></node><node index="17" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1237][893,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1270][860,1336]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1248][882,1358]" /></node><node NAF="true" index="18" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1237][1036,1369]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1237][1058,1369]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1259][1036,1347]" /></node><node index="19" text="Recommended for you" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1431][629,1483]" /><node index="20" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1391][761,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1424][728,1490]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1402][750,1512]" /></node><node index="21" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1391][893,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1424][860,1490]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1402][882,1512]" /></node><node NAF="true" index="22" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1391][1036,1523]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1391][1058,1523]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1413][1036,1501]" /></node><node index="23" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1585][629,1637]" /><node index="24" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1545][761,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1578][728,1644]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1556][750,1666]" /></node><node index="25" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1545][893,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1578][860,1644]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1556][882,1666]" /></node><node NAF="true" index="26" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1545][1036,1677]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1545][1058,1677]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1567][1036,1655]" /></node><node index="27" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1739][629,1791]" /><node index="28" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1699][761,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1732][728,1798]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1710][750,1820]" /></node><node index="29" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1699][893,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1732][860,1798]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1710][882,1820]" /></node><node NAF="true" index="30" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1699][1036,1831]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1699][1058,1831]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1721][1036,1809]" /></node>'
+SIGNED_SHELF_ROWS_VERIFY_CANDIDATE = '<node index="7" text="Continue listening" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,962][629,1014]" /><node index="8" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,922][761,1054]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,955][728,1021]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,933][750,1043]" /></node><node index="9" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,922][893,1054]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,955][860,1021]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,933][882,1043]" /></node><node NAF="true" index="10" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,922][1036,1054]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,922][1058,1054]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,944][1036,1032]" /></node><node index="11" text="Continue your series" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1116][629,1168]" /><node index="12" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1076][761,1208]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1109][728,1175]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1087][750,1197]" /></node><node index="13" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1076][893,1208]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1109][860,1175]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1087][882,1197]" /></node><node NAF="true" index="14" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1076][1036,1208]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1076][1058,1208]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1098][1036,1186]" /></node><node index="15" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1270][629,1322]" /><node index="16" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1230][761,1362]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1263][728,1329]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1241][750,1351]" /></node><node index="17" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1230][893,1362]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1263][860,1329]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1241][882,1351]" /></node><node NAF="true" index="18" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1230][1036,1362]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1230][1058,1362]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1252][1036,1340]" /></node><node index="19" text="Recommended for you" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1424][629,1476]" /><node index="20" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1384][761,1516]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1417][728,1483]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1395][750,1505]" /></node><node index="21" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1384][893,1516]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1417][860,1483]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1395][882,1505]" /></node><node NAF="true" index="22" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1384][1036,1516]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1384][1058,1516]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1406][1036,1494]" /></node><node index="23" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1578][629,1630]" /><node index="24" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1538][761,1670]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1571][728,1637]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1549][750,1659]" /></node><node index="25" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1538][893,1670]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1571][860,1637]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1549][882,1659]" /></node><node NAF="true" index="26" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1538][1036,1670]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1538][1058,1670]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1560][1036,1648]" /></node><node index="27" text="New releases" resource-id="" class="android.widget.TextView" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[44,1732][629,1784]" /><node index="28" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[629,1692][761,1824]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move up" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[662,1725][728,1791]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[640,1703][750,1813]" /></node><node index="29" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="true" enabled="false" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[761,1692][893,1824]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="Move down" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[794,1725][860,1791]" /><node index="1" text="" resource-id="" class="android.widget.Button" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[772,1703][882,1813]" /></node><node NAF="true" index="30" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1692][1036,1824]"><node index="0" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[926,1692][1058,1824]" /><node index="1" text="" resource-id="" class="android.view.View" package="org.readaloud.app" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[893,1714][1036,1802]" /></node>'
+
+
+def signed_shelf_page(rows, context):
+    """A minimal screen carrying the signed capture's BYTE-EXACT row region
+    and the capture's measured anchor bounds. The anchors are unique text
+    nodes, so the parser brackets the section exactly like on the real
+    screen; nothing else in the wrapper is state-bearing."""
+    ctx = SIGNED_SHELF_CONTEXTS[context]
+
+    def oracle_text_node(text, bounds):
+        return ('<node index="0" text="' + text + '" resource-id="" '
+                'class="android.widget.TextView" package="' + PACKAGE + '" '
+                'content-desc="" checkable="false" checked="false" '
+                'clickable="false" enabled="true" focusable="false" '
+                'focused="false" scrollable="false" long-clickable="false" '
+                'password="false" selected="false" bounds="' + bounds + '" />')
+
+    restore_container = (
+        '<node index="0" text="" resource-id="" class="android.view.View" '
+        'package="' + PACKAGE + '" content-desc="" checkable="false" '
+        'checked="false" clickable="true" enabled="true" focusable="true" '
+        'focused="false" scrollable="false" long-clickable="false" '
+        'password="false" selected="false" bounds="'
+        + ctx["restore_container"] + '">'
+        + oracle_text_node(driver.SHELF_RESTORE_MARKER, ctx["restore_text"])
+        + '</node>')
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>"
+            '<hierarchy rotation="0">'
+            '<node index="0" text="" resource-id="" '
+            'class="android.widget.FrameLayout" package="' + PACKAGE + '" '
+            'content-desc="" checkable="false" checked="false" '
+            'clickable="false" enabled="true" focusable="false" '
+            'focused="false" scrollable="false" long-clickable="false" '
+            'password="false" selected="false" bounds="[0,0][1080,2148]">'
+            '<node index="0" text="" resource-id="" '
+            'class="android.widget.ScrollView" package="' + PACKAGE + '" '
+            'content-desc="" checkable="false" checked="false" '
+            'clickable="false" enabled="true" focusable="false" '
+            'focused="false" scrollable="true" long-clickable="false" '
+            'password="false" selected="false" bounds="[0,259][1080,2148]">'
+            + oracle_text_node("Home shelves", ctx["header"])
+            + rows + restore_container
+            + '</node></node></hierarchy>')
+
+
+
+
 # Measured real `am get-config` config lines (verbatim from the API 35 and
 # API 29 diagnostics) — fused, hyphen-qualified qualifier strings.
 API35_CONFIG_LINE = ("config: mcc310-mnc260-en-rUS-ldltr-sw411dp-w411dp-"
@@ -226,6 +349,30 @@ TAPMAP = [
     {"box": [920, 850, 1040, 936], "action": "toggle:IE"},   # composite page
     {"box": [920, 290, 1040, 376], "action": "toggle:IE"},   # paginated page
 ]
+
+
+def _shelf_tapmap_entries():
+    """Tap boxes for the Settings › Home shelves move controls at the EXACT
+    measured geometry (frozen stock signed 0.8.3 dump,
+    seed-return-to-top-01.xml): row slot i sits at y = 835 + 154*i; the
+    clickable 'Move up' container spans x 629..761 and 'Move down' spans
+    x 761..893, both 132px tall. Slot i ALWAYS belongs to the same fixed
+    display row (SettingsScreen.kt SHELF_PREF_TYPES): the labels never
+    move. The fake applies SettingsRepositoryImpl.moveShelf to the
+    PERSISTED domain order — one neighbor swap; a control whose persisted
+    index makes it disabled is a no-op, exactly like the real disabled
+    button."""
+    entries = []
+    for slot in range(6):
+        y = 835 + 154 * slot
+        entries.append({"box": [629, y, 761, y + 132],
+                        "action": f"shelfmove:up:{slot}"})
+        entries.append({"box": [761, y, 893, y + 132],
+                        "action": f"shelfmove:down:{slot}"})
+    return entries
+
+
+TAPMAP = TAPMAP + _shelf_tapmap_entries()
 
 FAKE_ADB = r'''#!/usr/bin/env python3
 """Fake adb: multiple serials, per-serial state, paginated settings, streamed
@@ -254,21 +401,139 @@ if serial not in accepted:
     fail("fake adb: unknown serial %r" % serial)
 cmd = argv[2:]
 
+# Settings › Home shelves state. The PERSISTED model is the domain shelf
+# ID order per Shelf.kt DEFAULT_SHELF_ORDER — seven entries including
+# POPULAR, which Settings NEVER displays. The DISPLAY is the FIXED
+# SettingsScreen.kt SHELF_PREF_TYPES row list: labels never move; the
+# persisted index of each displayed shelf only drives the move containers'
+# enabled flags (up: index > 0; down: index < last; index -1 → BOTH
+# disabled). This mirrors the real app: an enablement change is the ONLY
+# visible effect of a move.
+STOCK_SHELF_ORDER = ["CONTINUE_LISTENING", "RECOMMENDED", "POPULAR",
+                     "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "SAVED_SEARCH",
+                     "EXPLORE_GENRES"]
+SHELF_SLOTS = [
+    ("Continue listening", "CONTINUE_LISTENING"),
+    ("Continue your series", "CONTINUE_SERIES"),
+    ("New releases", "RECENTLY_AVAILABLE"),
+    ("Recommended for you", "RECOMMENDED"),
+    ("New releases", "SAVED_SEARCH"),
+    ("New releases", "EXPLORE_GENRES"),
+]
+
 DEFAULT_STATE = {
     "installed": False, "phase": "home", "swipes": 0,
     "pkg": {"firstInstallTime": "2026-12-14 09:00:00",
             "lastUpdateTime": "2026-12-14 09:00:00",
             "versionCode": "0", "versionName": "none"},
     "checked": {"LV": "true", "IA": "true", "KV": "false", "IE": "false"},
+    "shelf": list(STOCK_SHELF_ORDER),
 }
 states = model.setdefault("state_by_serial", {})
 st = states.setdefault(serial, json.loads(json.dumps(DEFAULT_STATE)))
+
+if "shelf" not in st:
+    st["shelf"] = list(STOCK_SHELF_ORDER)
+
+_SHELF_NODE = ('<node {index} text="{text}" resource-id="" class="{cls}" '
+               'package="org.readaloud.app" content-desc="{desc}" '
+               'checkable="{checkable}" checked="{checked}" '
+               'clickable="{clickable}" enabled="{enabled}" '
+               'focusable="{focusable}" focused="false" scrollable="false" '
+               'long-clickable="false" password="false" selected="false" '
+               'bounds="[{x1},{y1}][{x2},{y2}]" />')
+
+# Row slot geometry, verbatim from the frozen stock signed 0.8.3 dump: slot i
+# sits at y = 835 + 154*i; the label at x 44..629, the 'Move up' container at
+# x 629..761, 'Move down' at x 761..893, the visibility toggle at x
+# 893..1036, each container 132px tall with its content-desc child at
+# +33..+99 and the inner Button at +11..+121.
+def shelf_rows_xml(st, model, stale=False):
+    """The six FIXED display slots at the measured geometry, with enablement
+    computed from the PERSISTED domain order exactly like the real screen
+    (up enabled iff index > 0, down enabled iff index < last, index -1 →
+    both disabled). `stale` renders the PRE-move order for one dump — the
+    delayed-dump fixture. The labels NEVER depend on the persisted order."""
+    order = (st.get("shelf_prev") if stale and st.get("shelf_prev")
+             else None) or st.get("shelf") or list(STOCK_SHELF_ORDER)
+    fx = model.get("shelf_fixture") or {}
+    parts = []
+    for slot, (label, shelf_type) in enumerate(SHELF_SLOTS):
+        y = 835 + 154 * slot
+        index = order.index(shelf_type) if shelf_type in order else -1
+        up_enabled = "true" if index > 0 else "false"
+        down_enabled = "true" if 0 <= index < len(order) - 1 else "false"
+        parts.append(_SHELF_NODE.format(index='index="%d"' % (7 + 4 * slot),
+                     text=label, cls="android.widget.TextView", desc="",
+                     checkable="false", checked="false", clickable="false",
+                     enabled="true", focusable="false",
+                     x1=44, y1=y + 40, x2=629, y2=y + 92))
+        parts.append(_shelf_button("up", up_enabled, y))
+        if fx.get("omit_move_down_slot") == slot:
+            pass                 # fixture: this row's own Move down is GONE
+        else:
+            parts.append(_shelf_button("down", down_enabled, y))
+        if fx.get("extra_move_down_slot") == slot:
+            # fixture: a second Move down overlaps the row
+            parts.append(_shelf_button("down", "true", y + 6))
+        parts.append(_shelf_visibility(y))
+    return "".join(parts)
+
+def _shelf_button(direction, enabled, y):
+    # Verbatim measured subtree: a CLICKABLE android.view.View container
+    # carrying the enabled flag, the content-desc icon child (ALWAYS
+    # enabled=true, even when the container is disabled — the faded icon is
+    # not an enabled button) and an android.widget.Button.
+    x1, x2 = (629, 761) if direction == "up" else (761, 893)
+    dx1, dx2 = (662, 728) if direction == "up" else (794, 860)
+    desc = "Move up" if direction == "up" else "Move down"
+    return (f'<node index="0" text="" resource-id="" class="android.view.View" '
+            f'package="org.readaloud.app" content-desc="" checkable="false" '
+            f'checked="false" clickable="true" enabled="{enabled}" '
+            f'focusable="true" focused="false" scrollable="false" '
+            f'long-clickable="false" password="false" selected="false" '
+            f'bounds="[{x1},{y}][{x2},{y + 132}]">'
+            + _SHELF_NODE.format(index='index="0"', text="",
+                                 cls="android.view.View", desc=desc,
+                                 checkable="false", checked="false",
+                                 clickable="false", enabled="true",
+                                 focusable="false", x1=dx1, y1=y + 33,
+                                 x2=dx2, y2=y + 99)
+            + _SHELF_NODE.format(index='index="1"', text="",
+                                 cls="android.widget.Button", desc="",
+                                 checkable="false", checked="false",
+                                 clickable="false", enabled="true",
+                                 focusable="false", x1=x1 + 11, y1=y + 11,
+                                 x2=x2 - 11, y2=y + 121)
+            + '</node>')
+
+def _shelf_visibility(y):
+    # Verbatim measured visibility-toggle subtree (checkable, checked=true).
+    return (f'<node index="0" text="" resource-id="" class="android.view.View" '
+            f'package="org.readaloud.app" content-desc="" checkable="true" '
+            f'checked="true" clickable="true" enabled="true" focusable="true" '
+            f'focused="false" scrollable="false" long-clickable="false" '
+            f'password="false" selected="false" bounds="[893,{y}][1036,{y + 132}]">'
+            + _SHELF_NODE.format(index='index="0"', text="",
+                                 cls="android.view.View", desc="",
+                                 checkable="false", checked="false",
+                                 clickable="false", enabled="true",
+                                 focusable="false", x1=926, y1=y, x2=1058,
+                                 y2=y + 132)
+            + _SHELF_NODE.format(index='index="1"', text="",
+                                 cls="android.view.View", desc="",
+                                 checkable="false", checked="false",
+                                 clickable="false", enabled="true",
+                                 focusable="false", x1=893, y1=y + 22,
+                                 x2=1036, y2=y + 110)
+            + '</node>')
+
 
 def props(name):
     per = model.get("props_by_serial", {}).get(serial, {})
     return per.get(name, model["props"].get(name, ""))
 
-def render(phase):
+def render(phase, stale=False):
     ui_dir = os.path.join(fake_dir, "ui")
     if phase == "home":
         return open(os.path.join(ui_dir, "home.xml"), encoding="utf-8").read()
@@ -281,6 +546,8 @@ def render(phase):
     page = pages[min(st.get("swipes", 0), len(pages) - 1)]
     xml = open(os.path.join(ui_dir, page), encoding="utf-8").read()
     xml = xml.replace("@VERSION@", st["pkg"]["versionName"])
+    if "@SHELF_ROWS@" in xml:
+        xml = xml.replace("@SHELF_ROWS@", shelf_rows_xml(st, model, stale))
     for key, val in st["checked"].items():
         xml = xml.replace("@" + key + "@", val)
     return xml
@@ -397,6 +664,14 @@ elif cmd[:1] == ["shell"]:
                 st["pkg"]["firstInstallTime"] = "2026-12-15 11:%02d:00" % count
             if model.get("reset_on_upgrade"):
                 st["checked"] = {"LV": "true", "IA": "true", "KV": "false", "IE": "false"}
+                st["shelf"] = list(STOCK_SHELF_ORDER)
+            if model.get("reset_shelf_on_upgrade"):
+                # targeted control: ONLY the shelf order resets to the stock
+                # default (a candidate that drops the persisted preference)
+                st["shelf"] = list(STOCK_SHELF_ORDER)
+            if model.get("reset_on_upgrade") or model.get("reset_shelf_on_upgrade"):
+                st.pop("shelf_prev", None)
+                st.pop("shelf_lag", None)
             if model.get("crash_text"):
                 model["crash_buffer_post"] = model["crash_text"]
             st["phase"] = "home"   # an update kills the app process
@@ -415,7 +690,15 @@ elif cmd[:1] == ["shell"]:
     elif s[:1] == ["uiautomator"] and len(s) > 2 and s[1] == "dump":
         print("UI hierchary dumped to: %s" % s[2])
     elif s[:1] == ["cat"]:
-        sys.stdout.write(render(st["phase"]))
+        # The delayed-dump fixture (`shelf_dump_lag`): the FIRST dump after a
+        # shelf move renders the PRE-move enablement (a stale screen), the
+        # next dump is fresh. Purely a render-lag model: the persisted state
+        # is already updated, and NO repeat tap can ever be required.
+        stale = bool(st.get("shelf_lag"))
+        if stale:
+            st["shelf_lag"] = 0
+            save()
+        sys.stdout.write(render(st["phase"], stale))
     elif s[:2] == ["rm", "-f"]:
         pass
     elif s[:1] == ["am"] and len(s) > 1 and s[1] == "start":
@@ -453,6 +736,31 @@ elif cmd[:1] == ["shell"]:
                 elif action.startswith("toggle:"):
                     key = action.split(":", 1)[1]
                     st["checked"][key] = "false" if st["checked"][key] == "true" else "true"
+                elif action.startswith("shelfmove:"):
+                    # SettingsRepositoryImpl.moveShelf on the PERSISTED
+                    # domain order: locate the slot's own shelf type, swap
+                    # exactly ONE neighbor, and write only when the target
+                    # index is in range (index -1 or out-of-range target
+                    # returns without writing — the real disabled button
+                    # ignores the tap too). The DISPLAY never reorders: the
+                    # six slots render fixed labels and only enablement
+                    # changes.
+                    _, direction, slot_text = action.split(":")
+                    slot = int(slot_text)
+                    order = st.setdefault("shelf", list(STOCK_SHELF_ORDER))
+                    shelf_type = SHELF_SLOTS[slot][1]
+                    if shelf_type in order:
+                        index = order.index(shelf_type)
+                        target = index - 1 if direction == "up" else index + 1
+                        if target in range(len(order)):
+                            moved = order[:]
+                            moved.remove(shelf_type)
+                            moved.insert(target, shelf_type)
+                            if model.get("shelf_dump_lag"):
+                                # the NEXT dump renders the pre-move order once
+                                st["shelf_prev"] = order
+                                st["shelf_lag"] = 1
+                            st["shelf"] = moved
                 break
         save()
     elif s[:2] == ["input", "swipe"]:
@@ -572,6 +880,8 @@ class Harness:
         (self.ui / "page-sources.xml").write_text(SETTINGS_PAGE_SOURCES_XML, encoding="utf-8")
         (self.ui / "page-discovery-about.xml").write_text(
             SETTINGS_PAGE_DISCOVERY_ABOUT_XML, encoding="utf-8")
+        (self.ui / "page-home-shelves.xml").write_text(
+            SHELF_PAGE_XML, encoding="utf-8")
         (self.ui / "settings-no-kv.xml").write_text(SETTINGS_NO_KV_XML, encoding="utf-8")
         (self.ui / "settings-missing-kv-switch.xml").write_text(
             SETTINGS_MISSING_KV_SWITCH_XML, encoding="utf-8")
@@ -600,6 +910,10 @@ class Harness:
             "users_output": "Users:\n\tUserInfo{0, Owner:13}",
             "bmgr_enabled_output": "Backup Manager currently disabled",
             "settings_get_output": "0",
+            # Page 0 keeps the ENTIRE legacy composite content; page 1 is the
+            # measured Settings › Home shelves screen (frozen stock signed
+            # 0.8.3 dump) rendered from the per-device shelf order state.
+            "settings_pages": ["settings.xml", "page-home-shelves.xml"],
             "install_results_by_digest": {},
             "apk_versions_by_digest": {},
             "crash_buffer_pre": "",
@@ -621,7 +935,9 @@ class Harness:
         (self.root / "apksigner_model.json").write_text(json.dumps(self.apksigner_model))
 
     def dev(self, serial=SERIAL):
-        """Per-serial fixture state (installed/pkg/checked/phase/swipes)."""
+        """Per-serial fixture state (installed/pkg/checked/shelf/phase/swipes).
+        `shelf` is the PERSISTED domain order (Shelf.kt DEFAULT_SHELF_ORDER,
+        hidden POPULAR included); the DISPLAY is always the fixed slots."""
         states = self.model.setdefault("state_by_serial", {})
         return states.setdefault(serial, {
             "installed": False, "phase": "home", "swipes": 0,
@@ -629,6 +945,7 @@ class Harness:
                     "lastUpdateTime": "2026-12-14 09:00:00",
                     "versionCode": "0", "versionName": "none"},
             "checked": {"LV": "true", "IA": "true", "KV": "false", "IE": "false"},
+            "shelf": list(SHELF_DOMAIN_STOCK_ORDER),
         })
 
     def second_device(self, serial=SERIAL_B, healthy=True):
@@ -796,6 +1113,19 @@ class Harness:
                         count += direction == "down"
         return count
 
+    def tap_points(self):
+        """Every tap the driver issued, as (x, y). The fake log carries the
+        joined remote command string (the real adb concatenation), so the
+        coordinates are recovered by re-splitting it."""
+        import shlex
+        points = []
+        for argv in self.adb_log():
+            if len(argv) > 3 and argv[2] == "shell":
+                tokens = shlex.split(argv[-1])
+                if tokens[:2] == ["input", "tap"]:
+                    points.append((int(tokens[2]), int(tokens[3])))
+        return points
+
     def record(self, index=-1, run=0):
         inv = self.inv(index)
         if inv is None:
@@ -855,7 +1185,7 @@ class HappyPathTests(DriverTestCase):
         received = self.h.installs_received()
         self.assertEqual(len(received), 2)  # predecessor + candidate
         self.assertIn("UPGRADE DRIVER GREEN", out)
-        self.assertIn("2/8", out)  # D01.1 retention register: explicit counts
+        self.assertIn("3/8", out)  # D01.1 retention register: explicit counts
         self.assertIn("not covered", out)
 
     def test_record_carries_pins_and_in_place_evidence(self):
@@ -876,12 +1206,31 @@ class HappyPathTests(DriverTestCase):
                             evidence["after"]["lastUpdateTime"])
         self.assertEqual([obs["control"] for obs in record["seed"]["observations"]],
                          ["setting:include_external_in_recs",
-                          "source:internet_archive", "source:knigavuhe"])
-        self.assertEqual([obs["initial_state"] for obs in record["seed"]["observations"]],
-                         ["false", "true", "false"])
+                          "source:internet_archive", "source:knigavuhe",
+                          "home_shelf_order"])
+        initials = [obs["initial_state"] for obs in record["seed"]["observations"]]
+        self.assertEqual(initials[:3], ["false", "true", "false"])
+        self.assertEqual(initials[3]["head_label"], SHELF_HEAD_STOCK,
+                         "the stock persisted head is the unique disabled "
+                         "'Move up' row")
+        self.assertEqual(record["seed"]["observations"][-1]["state_before_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED,
+                         "the seeded persisted head is the deliberate "
+                         "single-move result")
         self.assertEqual([obs["control"] for obs in record["state_after_upgrade"]],
                          ["setting:include_external_in_recs",
-                          "source:internet_archive", "source:knigavuhe"])
+                          "source:internet_archive", "source:knigavuhe",
+                          "home_shelf_order"])
+        self.assertEqual(record["state_after_upgrade"][-1]["state_after_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED)
+        # the shelf journey archived its own section captures
+        record_dir = Path(record["record_path"]).parent
+        shelf_seed_captures = sorted(record_dir.glob("seed-shelf-order-*.xml"))
+        self.assertTrue(shelf_seed_captures, "seed shelf captures archived")
+        self.assertTrue(sorted(record_dir.glob("verify-shelf-order-*.xml")),
+                        "verify shelf capture archived")
+        for capture in record["seed"]["observations"][-1]["captures"]:
+            self.assertTrue(Path(capture).is_file(), capture)
         self.assertEqual(record["crashes_in_buffer"], 0)
         record_dir = Path(record["record_path"]).parent
         self.assertTrue((record_dir / "adb.log").is_file())
@@ -1119,7 +1468,8 @@ class HappyPathTests(DriverTestCase):
         # RED on revision 2: with sources on page 0 and About+discovery on the
         # last page, revision 2 visited About and then only swiped DOWN,
         # exhausting its bound before touching Internet Archive.
-        self.h.model["settings_pages"] = ["page-sources.xml", "page-discovery-about.xml"]
+        self.h.model["settings_pages"] = ["page-sources.xml", "page-home-shelves.xml",
+                                          "page-discovery-about.xml"]
         self.h.save()
         code, out, err = self.run_green()
         record = self.h.record()
@@ -1161,7 +1511,8 @@ class HappyPathTests(DriverTestCase):
         self.assertIn('text="ReadAloud 0.8.3"', xml)
 
     def test_row_below_fold_reached_by_bounded_scroll(self):
-        self.h.model["settings_pages"] = ["page-sources.xml", "page-discovery-about.xml"]
+        self.h.model["settings_pages"] = ["page-sources.xml", "page-home-shelves.xml",
+                                          "page-discovery-about.xml"]
         self.h.save()
         code, _out, _err = self.run_green()
         self.assertEqual(code, 0)
@@ -1220,7 +1571,7 @@ class HappyPathTests(DriverTestCase):
         # switch (seeding succeeds), the candidate screen replaces it with an
         # unrelated CHECKED checkbox whose center sits 10px below the label
         # bounds — inside revision 5's slack, outside the row's own span.
-        self.h.model["settings_pages"] = ["settings.xml"]
+        self.h.model["settings_pages"] = ["settings.xml", "page-home-shelves.xml"]
         self.h.model["post_settings_pages"] = ["settings-post-candidate-no-kv-switch.xml"]
         self.h.model["candidate_version_code"] = 32
         self.h.save()
@@ -1772,7 +2123,7 @@ class MidRunFailureTests(DriverTestCase):
         # checked android.widget.CheckBox placed INSIDE the row span. The
         # actual control class is part of the binding: a checkbox is a
         # different control and can never satisfy the readback.
-        self.h.model["settings_pages"] = ["settings.xml"]
+        self.h.model["settings_pages"] = ["settings.xml", "page-home-shelves.xml"]
         self.h.model["post_settings_pages"] = ["settings-post-candidate-no-kv-switch.xml"]
         self.h.model["candidate_version_code"] = 32
         self.h.save()
@@ -2179,19 +2530,30 @@ class RetentionRegisterTests(DriverTestCase):
             "mixed_setting must be evidenced by the real Include-external "
             "preference, independently of the source toggles")
         self.assertEqual(mixed["after_upgrade"][0]["state_after_upgrade"], "true")
-        for row_id in ("shelf_order", "follows", "progress", "saved_searches",
+        shelf = rows["shelf_order"]
+        self.assertEqual(shelf["status"], "asserted")
+        self.assertEqual(shelf["evidence_controls"], ["home_shelf_order"])
+        self.assertEqual(shelf["evidence"]["seed"][0]["state_before_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED)
+        self.assertEqual(shelf["evidence"]["seed"][0]["state_before_upgrade"]["head_precedes_label"],
+                         SHELF_HEAD_STOCK)
+        self.assertEqual(shelf["evidence"]["after_upgrade"][0]["state_after_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED)
+        self.assertNotIn("prerequisite", shelf,
+                         "asserted rows carry no prerequisite")
+        for row_id in ("follows", "progress", "saved_searches",
                        "credentials_scope", "old_book_work_links"):
             self.assertEqual(rows[row_id]["status"], "open")
             self.assertTrue(rows[row_id]["prerequisite"].strip(),
                             f"{row_id} must state its prerequisite")
             self.assertNotIn("evidence", rows[row_id],
                              "open rows must not carry (or imply) evidence")
-        self.assertEqual(record["retention_asserted"], 2)
+        self.assertEqual(record["retention_asserted"], 3)
         self.assertEqual(record["retention_total"], 8)
 
     def test_green_banner_reports_open_requirements(self):
         _code, out, _err = self.run_green()
-        self.assertIn("2/8", out)
+        self.assertIn("3/8", out)
         self.assertIn("not covered", out)
 
     def test_lost_include_external_fails_run(self):
@@ -2208,6 +2570,491 @@ class RetentionRegisterTests(DriverTestCase):
         self.h.save()
         code, _out, _err = self.h.run(self.h.write_manifest(self.h.default_manifest()))
         self.assertEqual(code, 1)
+
+
+class HomeShelfOrderTests(DriverTestCase):
+    """D01.1 shelf_order controls: the Settings › Home shelves journey —
+    the FIXED measured display shape, the observable persisted-order head
+    (the unique disabled 'Move up' container), the ONE verified move with
+    read-only polls, missing/ambiguous/disabled/inflated controls, the
+    delayed-dump no-repeat-tap control, and the default-reset failure.
+    Parse controls run against the BYTE-EXACT frozen stock signed 0.8.3
+    screen (MEASURED_STOCK_SHELF_ROWS) AND the byte-exact signed
+    single-move oracle captures (SIGNED_SHELF_ROWS_*); run controls run
+    against the fake device that renders the fixed display slots from a
+    persisted domain shelf order (hidden POPULAR included)."""
+
+    def measured_page(self):
+        page = measured_stock_shelf_page()
+        rows = driver.shelf_rows(page)
+        return page, rows
+
+    def shelf_taps(self):
+        x1, y1, x2, y2 = 629, 835, 893, 1841
+        return [(x, y) for x, y in self.h.tap_points()
+                if x1 <= x <= x2 and y1 <= y <= y2]
+
+    def test_stock_shelf_shape_matches_the_measured_signed_dump(self):
+        page, rows = self.measured_page()
+        self.assertEqual([row["label"] for row in rows], SHELF_STOCK_ORDER,
+                         "the frozen stock screen is the authority: the "
+                         "FIXED display order")
+        self.assertEqual(driver.shelf_display_shape(rows), SHELF_STOCK_ORDER)
+        head = driver.shelf_head_observation(rows)
+        # stock persisted-order signature: the unique disabled 'Move up'
+        # belongs to the Continue listening row, and that row can still
+        # move DOWN (a real head, not the index -1 both-disabled shape)
+        self.assertEqual(head["head_label"], SHELF_HEAD_STOCK)
+        self.assertTrue(rows[0]["up"]["enabled"] is False)
+        self.assertTrue(rows[0]["down"]["enabled"])
+        # the mover row can move up on stock
+        mover = driver.shelf_unique_row(rows, driver.SHELF_MOVER_LABEL)
+        self.assertTrue(mover["up"]["enabled"])
+        # measured enabled semantics: the bottom row cannot move down
+        self.assertFalse(rows[5]["down"]["enabled"])
+        self.assertTrue(rows[5]["up"]["enabled"])
+        # the faded-icon trap, byte-grounded: the DISABLED top-row container
+        # still carries an enabled=true 'Move up' icon child in the frozen
+        # bytes — the container flag is the only truth
+        self.assertIn(
+            'content-desc="Move up" checkable="false" checked="false" '
+            'clickable="false" enabled="true" focusable="false" focused="false" '
+            'scrollable="false" long-clickable="false" password="false" '
+            'selected="false" bounds="[662,868][728,934]"',
+            MEASURED_STOCK_SHELF_ROWS)
+        self.assertIn('clickable="true" enabled="false"', MEASURED_STOCK_SHELF_ROWS,
+                      "the frozen top row really renders a disabled container")
+        # dynamic tap binding at the measured geometry: the seed move is the
+        # MOVER row's own 'Move up' (NOT the old stock-first Move down — the
+        # persisted head never needs to move for this journey)
+        self.assertEqual(driver.shelf_move_binding(page, driver.SHELF_MOVER_LABEL, "up"),
+                         (695, 1363))
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_move_binding(page, "Continue listening", "up")
+        self.assertIn("DISABLED", str(ctx.exception))
+        self.assertIn("faded icon", str(ctx.exception))
+
+    def test_signed_single_move_oracle_is_fixture_truth(self):
+        """The coordinator's signed captures are the fixture truth: parse the
+        ACTUAL stock, one-move-after, and candidate-verify screens and prove
+        the exact observable delta — two container flags flip, nothing else
+        moves, and the signature binds at both scroll offsets."""
+        stock_page = signed_shelf_page(SIGNED_SHELF_ROWS_STOCK, "predecessor")
+        seeded_page = signed_shelf_page(SIGNED_SHELF_ROWS_SEEDED, "predecessor")
+        verify_page = signed_shelf_page(
+            SIGNED_SHELF_ROWS_VERIFY_CANDIDATE, "candidate")
+        stock_rows = driver.shelf_rows(stock_page)
+        seeded_rows = driver.shelf_rows(seeded_page)
+        verify_rows = driver.shelf_rows(verify_page)
+        # the static display labels are IDENTICAL in all three captures
+        for rows in (stock_rows, seeded_rows, verify_rows):
+            self.assertEqual(driver.shelf_display_shape(rows),
+                             SHELF_STOCK_ORDER)
+        # stock: unique disabled 'Move up' == Continue listening (down ON),
+        # mover can move up
+        stock_head = driver.shelf_head_observation(stock_rows)
+        self.assertEqual(stock_head["head_label"], SHELF_HEAD_STOCK)
+        self.assertTrue(stock_head["head"]["down_enabled"])
+        self.assertTrue(
+            driver.shelf_unique_row(stock_rows, driver.SHELF_MOVER_LABEL)["up"]["enabled"])
+        # after ONE real 'Move up' on the mover: the unique disabled 'Move
+        # up' belongs to the mover (down ON = real head), the former head
+        # reads BOTH controls enabled (interior position)
+        seeded_head = driver.shelf_head_observation(seeded_rows)
+        self.assertEqual(seeded_head["head_label"], SHELF_HEAD_SEEDED)
+        self.assertTrue(seeded_head["head"]["down_enabled"])
+        former = driver.shelf_unique_row(seeded_rows, SHELF_HEAD_STOCK)
+        self.assertTrue(former["up"]["enabled"] and former["down"]["enabled"])
+        # the candidate verify capture carries the SAME signature at a
+        # DIFFERENT scroll offset (dynamic binding, no hard-coded pixels)
+        verify_head = driver.shelf_head_observation(verify_rows)
+        self.assertEqual(verify_head["head_label"], SHELF_HEAD_SEEDED)
+        self.assertTrue(verify_head["head"]["down_enabled"])
+        verify_former = driver.shelf_unique_row(verify_rows, SHELF_HEAD_STOCK)
+        self.assertTrue(verify_former["up"]["enabled"]
+                        and verify_former["down"]["enabled"])
+        # geometry NEVER moves: every container center is identical between
+        # the stock and the one-move-after capture
+        for a, b in zip(stock_rows, seeded_rows):
+            self.assertEqual((a["up"]["cx"], a["up"]["cy"]),
+                             (b["up"]["cx"], b["up"]["cy"]))
+            self.assertEqual((a["down"]["cx"], a["down"]["cy"]),
+                             (b["down"]["cx"], b["down"]["cy"]))
+        # the single-move delta is EXACTLY two container flags
+        deltas = []
+        for a, b in zip(stock_rows, seeded_rows):
+            if a["up"]["enabled"] != b["up"]["enabled"]:
+                deltas.append((a["label"], "up"))
+            if a["down"]["enabled"] != b["down"]["enabled"]:
+                deltas.append((a["label"], "down"))
+        self.assertEqual(sorted(deltas),
+                         sorted([(SHELF_HEAD_STOCK, "up"),
+                                 (SHELF_HEAD_SEEDED, "up")]))
+        # dynamic tap binding on the SIGNED capture: the mover's own
+        # 'Move up' at its measured center (different from the frozen page's)
+        self.assertEqual(driver.shelf_move_binding(
+            stock_page, driver.SHELF_MOVER_LABEL, "up"), (695, 1457))
+
+    def test_shelf_order_seeded_and_retained_through_signed_upgrade(self):
+        code, out, _err = self.run_green()
+        self.assertIn("3/8", out)
+        record = self.h.record()
+        shelf_seed = record["seed"]["observations"][-1]
+        self.assertEqual(shelf_seed["control"], "home_shelf_order")
+        self.assertEqual(shelf_seed["initial_state"]["head_label"],
+                         SHELF_HEAD_STOCK)
+        self.assertEqual(shelf_seed["state_before_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED)
+        self.assertEqual(
+            shelf_seed["state_before_upgrade"]["head_precedes_label"],
+            SHELF_HEAD_STOCK)
+        # exactly ONE shelf tap happened, and it hit the MOVER row's own
+        # ENABLED 'Move up' control (slot 3 at the measured geometry; never
+        # a repeat tap, never a down control, never a neighbor)
+        shelf_taps = self.shelf_taps()
+        self.assertEqual(len(shelf_taps), 1)
+        x, y = shelf_taps[0]
+        self.assertTrue(629 <= x <= 761, f"'Move up' box expected, got {x},{y}")
+        self.assertTrue(1297 <= y <= 1429,
+                        "the tap hit the Recommended-for-you row's slot")
+        self.assertEqual(shelf_seed["move_taps"], 1)
+        # the fake device ended the run with the SEEDED persisted DOMAIN
+        # order (head changed; hidden POPULAR still in place) — read the
+        # DISK state, the fake process persisted it
+        final_state = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(final_state["state_by_serial"][SERIAL]["shelf"],
+                         SHELF_DOMAIN_SEEDED_ORDER)
+        # the candidate proved retention WITHOUT tapping any shelf control
+        shelf_after = record["state_after_upgrade"][-1]
+        self.assertEqual(shelf_after["state_after_upgrade"]["head_label"],
+                         SHELF_HEAD_SEEDED)
+        self.assertEqual(shelf_after["shelf_control_taps"], 0)
+        # the one shelf tap happened BEFORE the candidate install
+        log = self.h.adb_log()
+
+        def remote_tokens(argv):
+            import shlex
+            return shlex.split(argv[-1]) if len(argv) > 3 and argv[2] == "shell" \
+                else []
+
+        install_idxs = [i for i, argv in enumerate(log)
+                        if remote_tokens(argv)[:2] == ["pm", "install"]]
+        self.assertEqual(len(install_idxs), 2)
+        tap_idxs = [i for i, argv in enumerate(log)
+                    if remote_tokens(argv)[:2] == ["input", "tap"]
+                    and 629 <= int(remote_tokens(argv)[2]) <= 893
+                    and 835 <= int(remote_tokens(argv)[3]) <= 1841]
+        self.assertEqual(len(tap_idxs), 1)
+        self.assertLess(tap_idxs[0], install_idxs[1],
+                        "the seed tap must precede the candidate install")
+        # polls + settled re-observation are archived as captures
+        self.assertEqual(shelf_seed["poll_reads"], 1)
+        record_dir = Path(record["record_path"]).parent
+        self.assertTrue(sorted(record_dir.glob(
+            "seed-shelf-order-poll-00-section-*.xml")))
+        self.assertTrue(sorted(record_dir.glob(
+            "seed-shelf-order-settled-section-*.xml")))
+        for capture in shelf_seed["captures"]:
+            text = Path(capture).read_text(encoding="utf-8")
+            self.assertIn("Home shelves", text)
+            self.assertIn("Continue listening", text)
+        self.assertTrue(sorted(record_dir.glob("verify-shelf-order-*.xml")))
+
+    def test_fake_display_order_stays_fixed_while_model_head_changes(self):
+        """The blocker regression: the fake must render the FIXED display
+        labels before AND after the move while the persisted model head
+        changes — the R11 fake reordered the displayed labels instead."""
+        self.run_green()
+        record = self.h.record()
+        record_dir = Path(record["record_path"]).parent
+        seed_capture = sorted(
+            record_dir.glob("seed-shelf-order-section-*.xml"))[-1]
+        verify_capture = sorted(
+            record_dir.glob("verify-shelf-order-section-*.xml"))[-1]
+        seed_labels = driver.shelf_display_shape(
+            driver.shelf_rows(seed_capture.read_text(encoding="utf-8")))
+        verify_labels = driver.shelf_display_shape(
+            driver.shelf_rows(verify_capture.read_text(encoding="utf-8")))
+        self.assertEqual(seed_labels, SHELF_STOCK_ORDER)
+        self.assertEqual(verify_labels, SHELF_STOCK_ORDER)
+        # while the PERSISTED model head changed underneath
+        final_state = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        order = final_state["state_by_serial"][SERIAL]["shelf"]
+        self.assertEqual(order[0], "RECOMMENDED")
+        self.assertNotEqual(order, SHELF_DOMAIN_STOCK_ORDER)
+        self.assertIn("POPULAR", order,
+                      "the hidden persisted shelf stays in the model")
+
+    def test_delayed_dump_causes_zero_extra_taps(self):
+        """The delayed-dump fixture: the FIRST post-move dump still renders
+        the stock enablement. The journey must poll read-only and NEVER tap
+        again; the seeded signature is matched on a later dump."""
+        self.h.model["shelf_dump_lag"] = True
+        self.h.save()
+        code, _out, _err = self.run_green()
+        self.assertEqual(code, 0)
+        record = self.h.record()
+        shelf_seed = record["seed"]["observations"][-1]
+        self.assertEqual(shelf_seed["move_taps"], 1,
+                         "a delayed dump must never cause a second tap")
+        self.assertEqual(shelf_seed["poll_reads"], 2,
+                         "one stale read, then the fresh match")
+        self.assertEqual(len(self.shelf_taps()), 1)
+        record_dir = Path(record["record_path"]).parent
+        stale = driver.shelf_rows(
+            sorted(record_dir.glob(
+                "seed-shelf-order-poll-00-section-*.xml"))[-1]
+            .read_text(encoding="utf-8"))
+        fresh = driver.shelf_rows(
+            sorted(record_dir.glob(
+                "seed-shelf-order-poll-01-section-*.xml"))[-1]
+            .read_text(encoding="utf-8"))
+        settled = driver.shelf_rows(
+            sorted(record_dir.glob(
+                "seed-shelf-order-settled-section-*.xml"))[-1]
+            .read_text(encoding="utf-8"))
+        # the stale dump still shows the stock head; the driver did NOT tap
+        self.assertEqual(driver.shelf_head_observation(stale)["head_label"],
+                         SHELF_HEAD_STOCK)
+        self.assertEqual(driver.shelf_head_observation(fresh)["head_label"],
+                         SHELF_HEAD_SEEDED)
+        self.assertEqual(driver.shelf_head_observation(settled)["head_label"],
+                         SHELF_HEAD_SEEDED)
+        # the labels are identical even on the stale render (the display is
+        # fixed; only enablement lagged)
+        self.assertEqual(driver.shelf_display_shape(stale), SHELF_STOCK_ORDER)
+
+    def test_seed_refuses_already_reordered_order(self):
+        self.h.dev(SERIAL)["shelf"] = list(SHELF_DOMAIN_SEEDED_ORDER)
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("absent or already reordered", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1,
+                         "candidate must not install when the fixture is not clean")
+
+    def test_seed_refuses_when_section_absent(self):
+        # no settings page carries the section: the bounded scroll refuses
+        self.h.model["settings_pages"] = ["settings.xml"]
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("Home shelves section was not fully composed",
+                      record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_missing_type_renders_both_disabled_and_refuses(self):
+        """The index -1 signature: a displayed shelf MISSING from the
+        persisted order renders BOTH controls disabled (the real screen's
+        fail-closed shape) — two disabled 'Move up' rows can never be read
+        as an order."""
+        order = [t for t in SHELF_DOMAIN_STOCK_ORDER
+                 if t != "RECENTLY_AVAILABLE"]
+        self.h.dev(SERIAL)["shelf"] = order
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("expected exactly ONE Home shelves row", record["failure"])
+        self.assertIn("never resolved into an order", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_missing_move_control_fails_without_tapping_neighbor(self):
+        # The stock-first row's own Move down control is GONE; the neighbor's
+        # is present. The driver must refuse — never fall back to the
+        # neighbor's control.
+        self.h.model["shelf_fixture"] = {"omit_move_down_slot": 0}
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("Continue listening", record["failure"])
+        self.assertIn("no bound 'Move down' control", record["failure"])
+        self.assertIn("refusing to fall back", record["failure"])
+        disk_state = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(disk_state["state_by_serial"][SERIAL]["shelf"],
+                         SHELF_DOMAIN_STOCK_ORDER, "no move was performed")
+        for _x, _y in self.shelf_taps():
+            self.fail("a shelf move control was tapped")
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_ambiguous_move_control_fails_closed(self):
+        # A second Move down container overlaps the stock-first row: the
+        # binding declines instead of guessing.
+        self.h.model["shelf_fixture"] = {"extra_move_down_slot": 0}
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("binds two 'Move down' controls", record["failure"])
+        self.assertIn("refusing to tap or read a guess", record["failure"])
+        for _x, _y in self.shelf_taps():
+            self.fail("a shelf move control was tapped")
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_candidate_resetting_shelf_order_fails_verification(self):
+        # targeted control: ONLY the shelf order resets (everything else
+        # survives) — the verify journey must fail on its own oracle.
+        self.h.model["reset_shelf_on_upgrade"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.h.default_manifest())
+        code, _out, _err = self.h.run(path)
+        self.assertEqual(code, 1)
+        record = self.h.record()
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("RESET to the stock default", record["failure"])
+        self.assertIn(SHELF_HEAD_SEEDED, record["failure"])
+        self.assertIn(SHELF_HEAD_STOCK, record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 2,
+                         "both installs happened; the failure is the order reset")
+
+    def test_move_control_from_neighbor_row_is_never_bound(self):
+        page = measured_stock_shelf_page()
+        mutated = page.replace('[761,835][893,967]', '[761,989][893,1121]')
+        self.assertNotEqual(page, mutated)
+        with self.assertRaisesRegex(driver.CheckFailed, "outside its clickable XML ancestor"):
+            driver.shelf_rows(mutated)
+
+    def test_inflated_parent_never_binds(self):
+        page = measured_stock_shelf_page()
+        mutated = page.replace('[761,835][893,967]', '[0,835][893,967]')
+        self.assertNotEqual(page, mutated)
+        with self.assertRaisesRegex(driver.CheckFailed, "inflated parent / foreign box"):
+            driver.shelf_rows(mutated)
+
+        signed = signed_shelf_page(SIGNED_SHELF_ROWS_STOCK, "predecessor")
+        mutated_signed = signed.replace('[761,929][893,1061]', '[0,929][893,1061]')
+        self.assertNotEqual(signed, mutated_signed)
+        with self.assertRaisesRegex(driver.CheckFailed, "inflated parent / foreign box"):
+            driver.shelf_rows(mutated_signed)
+
+        # A real XML ancestor can wrap the button. The nearer ancestor owns
+        # the icon even when the outer node is also clickable.
+        root = ET.fromstring(page)
+        button = next(node for node in root.iter("node")
+                      if node.get("bounds") == "[761,835][893,967]")
+        parent = next(node for node in root.iter() if button in list(node))
+        index = list(parent).index(button)
+        parent.remove(button)
+        wrapper = ET.Element("node", clickable="true", enabled="false",
+                             bounds="[0,835][893,967]")
+        wrapper.append(button)
+        parent.insert(index, wrapper)
+        self.assertEqual(
+            driver.shelf_move_binding(ET.tostring(root, encoding="unicode"),
+                                      "Continue listening", "down"),
+            (827, 901),
+        )
+
+    def test_move_container_requires_explicit_enabled_state(self):
+        page = measured_stock_shelf_page()
+        root = ET.fromstring(page)
+        button = next(node for node in root.iter("node")
+                      if node.get("bounds") == "[629,835][761,967]")
+        del button.attrib["enabled"]
+        with self.assertRaisesRegex(driver.CheckFailed, "invalid enabled state"):
+            driver.shelf_rows(ET.tostring(root, encoding="unicode"))
+
+    def test_overlapping_up_and_down_refuse_tap(self):
+        page = measured_stock_shelf_page()
+        mutated = page.replace("[629,835][761,967]", "[629,835][1050,967]", 1)
+        self.assertNotEqual(page, mutated)
+        with self.assertRaisesRegex(driver.AmbiguousSwitch, "overlapping or reversed"):
+            driver.shelf_move_binding(mutated, "Continue listening", "up")
+
+    def test_geometrically_contained_sibling_stays_ambiguous(self):
+        root = ET.fromstring(measured_stock_shelf_page())
+        button = next(node for node in root.iter("node")
+                      if node.get("bounds") == "[629,835][761,967]")
+        parent = next(node for node in root.iter() if button in list(node))
+        sibling = ET.SubElement(parent, "node", clickable="true",
+                                enabled="true", bounds="[630,836][760,966]")
+        ET.SubElement(sibling, "node", bounds="[662,868][728,934]").set("content-desc", "Move up")
+        with self.assertRaisesRegex(driver.AmbiguousSwitch, "binds two 'Move up' controls"):
+            driver.shelf_rows(ET.tostring(root, encoding="unicode"))
+
+    def test_malformed_bounds_refuse_fail_closed(self):
+        """Bounds must fullmatch with positive extent; a truncated or
+        zero-width bounds attribute on a container or desc node refuses
+        instead of distorting the geometric rules."""
+        page = measured_stock_shelf_page()
+        truncated = page.replace('bounds="[761,835][893,967]"',
+                                 'bounds="761,835,893,967"', 1)
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_move_controls(truncated)
+        self.assertIn("malformed or non-positive", str(ctx.exception))
+        zero_width = page.replace('bounds="[761,835][893,967]"',
+                                  'bounds="[761,835][761,967]"', 1)
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_move_controls(zero_width)
+        self.assertIn("malformed or non-positive", str(ctx.exception))
+        bad_desc = page.replace('bounds="[794,868][860,934]"',
+                                'bounds="[794,868][860,93]"', 1)
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_move_controls(bad_desc)
+        self.assertIn("malformed or non-positive", str(ctx.exception))
+
+    def test_clipped_unrelated_clickable_does_not_block_shelf_controls(self):
+        # API 29 emitted a zero-area clickable subtree in the same dump as
+        # the fully visible shelf rows. The subtree has no move descriptions.
+        page = measured_stock_shelf_page()
+        clipped = (
+            '<node package="org.readaloud.app" class="android.view.View" '
+            'clickable="true" enabled="true" bounds="[0,0][0,0]">'
+            '<node text="" content-desc="" bounds="[0,0][0,0]" />'
+            '<node text="" content-desc="" bounds="[0,0][0,0]" />'
+            '</node>'
+        )
+        page = page.replace("</hierarchy>", clipped + "</hierarchy>", 1)
+        rows = driver.shelf_rows(page)
+        self.assertEqual(driver.shelf_head_observation(rows)["head_label"],
+                         "Continue listening")
+        self.assertEqual(driver.shelf_move_binding(page, "Continue listening", "down"),
+                         (827, 901))
+
+    def test_reordered_static_display_refuses(self):
+        """HIGH: a reordered static list, or a duplicate where a unique
+        label belongs, is never asserted from — the display shape must
+        equal the measured fixed order exactly."""
+        page = measured_stock_shelf_page()
+        # duplicate a unique label onto another row
+        dup = page.replace('text="Continue your series"',
+                           'text="Continue listening"', 1)
+        rows = driver.shelf_rows(dup)
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_display_shape(rows)
+        self.assertIn("static display order does not match", str(ctx.exception))
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_unique_row(rows, "Continue listening")
+        self.assertIn("appears 2 times", str(ctx.exception))
+        self.assertIn("never identifies a row", str(ctx.exception))
+        # reorder two labels (swap the two unique labels' texts)
+        swapped = page.replace('text="Continue listening"',
+                               'text="@TMP@"', 1)
+        swapped = swapped.replace('text="Recommended for you"',
+                                  'text="Continue listening"', 1)
+        swapped = swapped.replace('text="@TMP@"',
+                                  'text="Recommended for you"', 1)
+        rows2 = driver.shelf_rows(swapped)
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            driver.shelf_display_shape(rows2)
+        self.assertIn("reordered, missing, extra, or differently labeled",
+                      str(ctx.exception))
 
 
 class InvariantTests(DriverTestCase):

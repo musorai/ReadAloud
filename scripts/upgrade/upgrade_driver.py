@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External driver for the D01.4 signed in-place upgrade family (revision 3).
+"""External driver for the D01.4 signed in-place upgrade family (revision 13).
 
 Register (DISCOVERY_SINGLE_RELEASE_E2E.md, D01.4): an external runner installs
 each distinct pinned signed predecessor, seeds state through the UI, then
@@ -8,6 +8,55 @@ version, no data reset and the active D01.1 outcomes. Plan §"D01 production
 test target and devices": pin SHA-256, version code, application ID and
 signing certificate of both predecessor labels; identical bytes record both
 labels on one executed case; never clear storage; update in place.
+
+Revision 13 binds move controls through clickable XML ancestry, requires
+explicit container enabled state, and validates the tap geometry only for
+move controls. This admits clipped unrelated views captured on API 29.
+
+Revision 12 (independent Sol replay of R11 failed; D01.1 shelf journey
+reworked against the REAL enabled semantics):
+
+- BLOCKER fixed: the published b0c98da Settings screen AND the candidate
+  `SettingsScreen.kt` (lines 637-684) iterate `SHELF_PREF_TYPES` in a FIXED
+  display order (Continue listening, Continue your series, New releases,
+  Recommended for you, New releases, New releases). Slot indices in the
+  PERSISTED order only drive the move controls' ENABLED states — the
+  displayed labels never swap. R11 asserted a swapping displayed pair, so
+  its landing check could never read true on the real screen and it
+  blindly tapped the same row three times; the independent Sol replay
+  (real persisted stock + the fixed UI) failed exactly there.
+- The journey now binds the OBSERVABLE persisted relationship of
+  "Continue listening" and "Recommended for you" through the move
+  controls' container enabled flags: the row whose 'Move up' container is
+  the UNIQUE disabled one is the FIRST shelf of the persisted order
+  (`enabled = index > 0`), and its own 'Move down' must read ENABLED — a
+  row missing from the persisted order renders index -1 and BOTH controls
+  disabled (`SettingsRepositoryImpl.moveShelf`/`SettingsScreen`), which is
+  refused, never read as a head. On stock the unique disabled 'Move up'
+  belongs to "Continue listening" (`Shelf.kt DEFAULT_SHELF_ORDER` starts
+  CONTINUE_LISTENING, RECOMMENDED, POPULAR, ... — POPULAR is persisted but
+  NOT listed in Settings) and "Recommended for you" can move up. The seed
+  dispatches exactly ONE verified enabled 'Move up' on "Recommended for
+  you" (one `moveShelf` neighbor swap), then bounded READ-ONLY polls with
+  NO repeat tap until the unique disabled 'Move up' belongs to
+  "Recommended for you" while "Continue listening" reads BOTH controls
+  enabled (an interior position), re-observed with a settled second dump.
+  The candidate proves the same persisted head and relative pair order
+  WITHOUT tapping any shelf control.
+- Claim scope is precise: only the persisted head and that the named other
+  shelf precedes-under-it relationship survives are asserted. The whole
+  stored order is NOT claimed, and the other shelf's index beyond
+  "not first" is NOT observed (the Settings-hidden POPULAR entry and the
+  three duplicate 'New releases' rows are never distinguished).
+- Binding hardening (signed-replay driven): bounds must fullmatch with
+  positive width/height; a move control must sit RIGHT of its row's label
+  column and overlap exactly that row via the dump's own coordinates (no
+  hard-coded pixel shifts); descendant containment is kept and an INFLATED
+  clickable parent (the stock Move down parent altered from
+  [761,835][893,967] to [0,835][893,967] is the measured failure shape)
+  and foreign/neighbor boxes are rejected, never tapped or read.
+- Both section anchors ("Home shelves" header and "Restore defaults") are
+  captured with their bounds as part of every proof.
 
 Revision 8 (measured API 29 and 35 formats):
 - Read the active locale from the first comma-separated group of the
@@ -102,8 +151,28 @@ Revision 3 (review fixes on top of revision 2):
 - The D01.1 retention register seeds and verifies the real mixed
   recommendation preference `includeExternalInRecommendations` ("Include
   external titles in For you", default off) independently of the source
-  toggles; the six fixture-dependent journeys stay open with prerequisites
+  toggles; the fixture-dependent journeys stay open with prerequisites
   and are never claimed as covered.
+
+Revision 11 (D01.1 shelf_order through Settings › Home shelves):
+
+- The shelf ORDER becomes executable WITHOUT any catalogue fixture: the
+  order is controlled and read back through the REAL Settings › Home
+  shelves UI (move controls), which needs no catalogue entity. The driver
+  seeds a DELIBERATE nondefault reorder of the first unique adjacent pair
+  ("Continue listening" / "Continue your series") on the predecessor and
+  reads the order back after the in-place upgrade. The duplicate-labeled
+  rows (three "New releases") are never used for row identity, and no
+  resource-id is claimed (the real dump has none).
+- All shelf selectors are grounded in the frozen stock signed 0.8.3 UI
+  dumps; bounds are read dynamically from every dump. A move control is
+  the CLICKABLE container carrying a 'Move up'/'Move down' content-desc
+  descendant; the container carries the enabled flag (the faded icon
+  alone is never an enabled button). Bindings refuse missing, ambiguous,
+  disabled, or neighbor-row controls instead of guessing.
+- Scope is honest: this asserts the PERSISTED ORDER through the Settings
+  controls only. Populated Home shelf rendering is NOT claimed (D01 keeps
+  existing shelf behavior; separately covered by the shelf E2E).
 
 Exit codes mirror scripts/smoke-test-release.sh: 0 green, 1 one or more
 checks failed mid-run (records are written), 125 refused before touching the
@@ -121,9 +190,10 @@ import shutil
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-DRIVER_VERSION = "d01.4-driver-10"
+DRIVER_VERSION = "d01.4-driver-13"
 
 REFUSAL_EXIT = 125
 FAILURE_EXIT = 1
@@ -199,18 +269,94 @@ ROW_SCROLL_SWIPES = 6            # bound for bringing one settings row on screen
 # settings.includeExternalInRecommendations, default false).
 INCLUDE_EXTERNAL_LABEL = "Include external titles in For you"
 
+# Settings › Home shelves (D01.1 shelf_order). Every selector below is
+# grounded in the frozen stock signed 0.8.3 UI dumps
+# (inv-20261216T082855-fe40 run-01-baseline, seed-return-to-top-01.xml and
+# verify-return-to-top-01.xml) and in the signed single-move oracle
+# (inv-20261216T170642-6607 run-01-baseline: diagnostic-shelf-stock-section-
+# 03.xml / diagnostic-shelf-after-move-0-section-00.xml / diagnostic-shelf-
+# seed-readback-section-00.xml / diagnostic-shelf-verify-section-03.xml):
+# the 'Home shelves' section header and the 'Restore defaults' control
+# bracket the rows; each row carries right-hand CLICKABLE containers whose
+# subtree holds a child content-desc 'Move up'/'Move down'. Bounds are read
+# dynamically from every dump (the frozen seed/verify dumps differ by 11px
+# of scroll and the oracle seed/candidate captures by another 7px, so no
+# coordinate is hard-coded). No resource-id exists in the real dump and
+# none is claimed.
+#
+# REAL enabled semantics (SettingsScreen.kt:637-684, SettingsRepositoryImpl.
+# moveShelf, Shelf.kt DEFAULT_SHELF_ORDER): the screen iterates
+# SHELF_PREF_TYPES in a FIXED display order and renders the six rows in
+# exactly that order; the shelf's index in the PERSISTED order only drives
+# the move containers' enabled flags ('Move up' enabled iff index > 0,
+# 'Move down' enabled iff index < last; a shelf MISSING from the persisted
+# order renders index -1 and BOTH controls disabled). moveShelf swaps
+# exactly one persisted neighbor. The persisted order holds seven shelves —
+# POPULAR is real but Settings never displays it.
+SHELF_SECTION_HEADER = "Home shelves"
+SHELF_RESTORE_MARKER = "Restore defaults"
+SHELF_MOVE_UP_DESC = "Move up"
+SHELF_MOVE_DOWN_DESC = "Move down"
+SHELF_MOVE_DESCS = (SHELF_MOVE_UP_DESC, SHELF_MOVE_DOWN_DESC)
+# The FIXED display order, measured on the frozen stock signed 0.8.3 dump
+# and unchanged in every oracle capture (stock, after one move, seed
+# readback, candidate verify). Three DIFFERENT rows display 'New releases'
+# (positions 3, 5, 6); a duplicate label never identifies a row and the
+# rows behind duplicate labels are not claimed to be distinguished.
+SHELF_LABELS_DISPLAY = (
+    "Continue listening",      # CONTINUE_LISTENING (SettingsScreen.kt:637)
+    "Continue your series",    # CONTINUE_SERIES
+    "New releases",            # RECENTLY_AVAILABLE
+    "Recommended for you",     # RECOMMENDED
+    "New releases",            # SAVED_SEARCH
+    "New releases",            # EXPLORE_GENRES
+)
+# The two UNIQUE labels carrying every assertion. On stock the unique
+# disabled 'Move up' belongs to the persisted head shelf, rendered at the
+# "Continue listening" row (DEFAULT_SHELF_ORDER starts CONTINUE_LISTENING);
+# after the seed move it belongs to the "Recommended for you" row.
+SHELF_HEAD_LABEL_STOCK = "Continue listening"
+SHELF_MOVER_LABEL = "Recommended for you"
+SHELF_HEAD_LABEL_SEEDED = "Recommended for you"
+SHELF_SCROLL_SWIPES = 4          # bound for bringing the whole section on screen
+SHELF_SEED_POLLS = 4             # bounded READ-ONLY polls after the ONE tap
+
+# The precise claim this journey makes (recorded verbatim in every shelf
+# observation, so the evidence can never be over-read).
+SHELF_CLAIM_SCOPE = (
+    "Observed: the row whose 'Move up' container is the UNIQUE disabled one "
+    "is the FIRST shelf of the persisted order (the screen enables 'Move up' "
+    "only for persisted index > 0), and that row's own 'Move down' reads "
+    "enabled (a shelf missing from the persisted order renders BOTH controls "
+    "disabled and is refused, never read as a head). Asserted retention: the "
+    "persisted head label and that the named other shelf reads enabled to "
+    "move up — hence the head shelf precedes it. NOT observed and NOT "
+    "claimed: the rest of the stored order, the other shelf's index beyond "
+    "'not first', the Settings-hidden POPULAR entry, and which shelves sit "
+    "behind the three duplicate 'New releases' rows."
+)
+
 # D01.1 register row, kept explicit: every requirement is either asserted by
 # this driver with its OWN evidence, or open with its stated prerequisite.
 # Open rows are never claimed as covered.
 D01_1_RETENTION_REQUIREMENTS = (
     {
         "id": "shelf_order",
-        "surface": "Home/Library shelves",
-        "requirement": "Shelf order preserved across the in-place upgrade",
-        "executable": False,
-        "prerequisite": "needs a UI journey that seeds a populated multi-card "
-                        "shelf on the predecessor first (catalogue fixture, "
-                        "network-bound); lands with its D01.1 family",
+        "surface": "Settings › Home shelves",
+        "requirement": "Persisted shelf order preserved across the in-place "
+                       "upgrade: the observable persisted HEAD (the unique "
+                       "disabled 'Move up' container) and the head-precedes "
+                       "relationship of 'Continue listening' / 'Recommended "
+                       "for you' is seeded with ONE verified move on the "
+                       "predecessor and read back unchanged after the "
+                       "upgrade, through the REAL Settings › Home shelves "
+                       "move controls only (the displayed labels never "
+                       "move). The whole stored order is NOT claimed; "
+                       "populated Home shelf rendering is NOT claimed "
+                       "(existing shelf behavior is separately covered by "
+                       "the shelf E2E).",
+        "executable": True,
+        "evidence_controls": ("home_shelf_order",),
     },
     {
         "id": "follows",
@@ -708,6 +854,305 @@ def read_switch_exact(xml, label, description=None):
     if winner is None:
         return None
     return "true" if winner[2] else "false"
+
+
+# ---------------------------------------------------------------------------
+# Settings › Home shelves parsing (D01.1 shelf_order; grounded in the frozen
+# stock signed 0.8.3 dump). The flat regex helpers above cannot express the
+# move-button structure: the CLICKABLE container carries the enabled flag
+# while the 'Move up'/'Move down' content-desc lives on a NON-clickable child
+# (the child reads enabled="true" even when the whole button is disabled —
+# a faded icon alone is never an enabled button). The dump is therefore
+# parsed as real XML with geometric containment.
+# ---------------------------------------------------------------------------
+
+def _parse_ui_xml(xml):
+    try:
+        return ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise CheckFailed(f"uiautomator dump is not parseable XML: {exc}") from exc
+
+
+def _bounds_of(node):
+    """FULLMATCHED positive bounds only: `re.match` accepted prefixes and a
+    zero/negative extent would silently distort every geometric rule below
+    (containment, same-row, right-of-label-column), so a malformed bounds
+    attribute returns None and every caller refuses fail-closed."""
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                         node.get("bounds", ""))
+    if not match:
+        return None
+    x1, y1, x2, y2 = (int(match.group(i)) for i in (1, 2, 3, 4))
+    if x2 <= x1 or y2 <= y1:
+        return None
+    return x1, y1, x2, y2
+
+
+def shelf_move_controls(xml):
+    """Bind each move icon to its nearest clickable XML ancestor.
+
+    The container supplies enabled state and tap bounds. Unrelated views,
+    including clipped views with zero-area bounds, cannot own a move. XML
+    siblings remain distinct candidates even when their bounds overlap.
+    """
+    root = _parse_ui_xml(xml)
+    parents = {child: node for node in root.iter() for child in node}
+    controls = {}
+    for icon in root.iter("node"):
+        desc = icon.get("content-desc")
+        if desc not in SHELF_MOVE_DESCS:
+            continue
+        node = parents.get(icon)
+        while node is not None and node.get("clickable") != "true":
+            node = parents.get(node)
+        if node is None:
+            raise CheckFailed(f"{desc!r} has no clickable XML ancestor")
+        if node in controls:
+            raise AmbiguousSwitch("a clickable container owns multiple move descriptions")
+        bounds = _bounds_of(node)
+        inner = _bounds_of(icon)
+        if bounds is None or inner is None:
+            raise CheckFailed(
+                f"{desc!r} has malformed or non-positive move control or icon bounds: "
+                f"{node.get('bounds')!r}, {icon.get('bounds')!r}"
+            )
+        x1, y1, x2, y2 = bounds
+        if not (x1 <= inner[0] and inner[2] <= x2
+                and y1 <= inner[1] and inner[3] <= y2):
+            raise CheckFailed(f"{desc!r} icon bounds fall outside its clickable XML ancestor")
+        enabled = node.get("enabled")
+        if enabled not in ("true", "false"):
+            raise CheckFailed(f"{desc!r} container has invalid enabled state {enabled!r}")
+        controls[node] = {
+            "desc": desc,
+            "enabled": enabled == "true",
+            "x1": x1, "y1": y1, "x2": x2, "y2": y2,
+            "cx": (x1 + x2) // 2, "cy": (y1 + y2) // 2,
+            "desc_bounds": inner,
+        }
+    return list(controls.values())
+
+
+def shelf_rows(xml):
+    """The visible Home shelves rows from ONE complete dump, in on-screen
+    order. The section must be bracketed by the 'Home shelves' header and
+    the 'Restore defaults' control, each present EXACTLY once. A row is a
+    label strictly between them; its move controls are the qualifying
+    clickable containers whose vertical span OVERLAPS the label's own span
+    AND whose left edge sits at or RIGHT of the label column's right edge —
+    the dump's own coordinates, never hard-coded pixels. A container whose
+    left edge reaches INTO the label column is an inflated parent or a
+    foreign box (the measured altered shape [0,835][893,967] starts at x=0,
+    far left of the label column's right edge 629) and is rejected, never
+    bound, tapped or read. A control is bound only to a row it
+    geometrically overlaps — never to a neighboring row. Refuses — instead
+    of guessing — when the section is absent or not fully composed, when a
+    rejected container overlaps a row with no accepted control behind it,
+    when a control overlaps two rows or two controls of one direction
+    overlap one row, when a row misses either direction (no fallback to the
+    neighbor's control), or when a move control binds no row at all. Row
+    dicts carry {label, x1, y1, x2, y2, up, down} with up/down =
+    {enabled, cx, cy}."""
+    root = _parse_ui_xml(xml)
+
+    def unique_text_node(label):
+        matches = [e for e in root.iter("node") if e.get("text") == label]
+        if len(matches) != 1:
+            return None
+        return _bounds_of(matches[0])
+
+    header = unique_text_node(SHELF_SECTION_HEADER)
+    restore = unique_text_node(SHELF_RESTORE_MARKER)
+    if not header or not restore or not (header[3] <= restore[1]):
+        raise CheckFailed(
+            "the Home shelves section is not fully composed in one dump "
+            f"({SHELF_SECTION_HEADER!r} header and {SHELF_RESTORE_MARKER!r} "
+            f"control must both be present exactly once, header above "
+            f"restore; got header={header}, restore={restore})"
+        )
+    controls = shelf_move_controls(xml)
+    labels = []
+    for node in root.iter("node"):
+        text = node.get("text")
+        if not text or text in (SHELF_SECTION_HEADER, SHELF_RESTORE_MARKER):
+            continue
+        bounds = _bounds_of(node)
+        if bounds and header[3] <= bounds[1] and bounds[3] <= restore[1]:
+            labels.append((text, bounds))
+    rows = []
+    for label, (lx1, ly1, lx2, ly2) in labels:
+        row = {"label": label, "x1": lx1, "y1": ly1, "x2": lx2, "y2": ly2,
+               "up": None, "down": None}
+        rejected = []
+        for control in controls:
+            if not (ly1 < control["y2"] and control["y1"] < ly2):
+                continue  # different row: a neighbor control is never bound
+            if control["x1"] < lx2:
+                # Reaches INTO the label column: an inflated parent or a
+                # foreign box. The real move containers sit at or right of
+                # the label column in every measured capture.
+                rejected.append(control)
+                continue
+            key = "up" if control["desc"] == SHELF_MOVE_UP_DESC else "down"
+            if row[key] is not None:
+                raise AmbiguousSwitch(
+                    f"shelf row {label!r} binds two {control['desc']!r} "
+                    f"controls (bounds y {control['y1']}..{control['y2']}); "
+                    f"refusing to tap or read a guess"
+                )
+            row[key] = control
+            control["bound_rows"] = control.get("bound_rows", 0) + 1
+        for direction in SHELF_MOVE_DESCS:
+            key = "up" if direction == SHELF_MOVE_UP_DESC else "down"
+            if row[key] is not None:
+                continue
+            detail = ""
+            bad = [c for c in rejected if c["desc"] == direction]
+            if bad:
+                shown = ", ".join(
+                    f"[{c['x1']},{c['y1']}][{c['x2']},{c['y2']}]"
+                    for c in bad)
+                detail = (
+                    f"; rejecting the inflated parent / foreign box at "
+                    f"{shown} whose left edge reaches into the label column "
+                    f"(right edge {lx2})"
+                )
+            raise CheckFailed(
+                f"shelf row {label!r} has no bound {direction!r} control of "
+                f"its own{detail}; refusing to fall back to a neighboring "
+                f"row's control or to tap a rejected box"
+            )
+        up, down = row["up"], row["down"]
+        if up["x2"] > down["x1"]:
+            raise AmbiguousSwitch(
+                f"shelf row {label!r} has overlapping or reversed move controls"
+            )
+        if not all(ly1 <= control["cy"] < ly2 for control in (up, down)):
+            raise AmbiguousSwitch(
+                f"shelf row {label!r} has a move tap outside its own label's vertical band"
+            )
+        rows.append(row)
+    for control in controls:
+        if control.get("bound_rows", 0) != 1:
+            raise AmbiguousSwitch(
+                f"{control['desc']!r} control at bounds "
+                f"[{control['x1']},{control['y1']}][{control['x2']},{control['y2']}] "
+                f"binds {control.get('bound_rows', 0)} label rows (exactly one "
+                f"required); refusing to tap or read a guess"
+            )
+    rows.sort(key=lambda r: r["y1"])
+    return rows
+
+
+def shelf_display_shape(rows):
+    """The STATIC display shape: the six on-screen labels in the measured
+    FIXED order (SettingsScreen.kt iterates SHELF_PREF_TYPES in that order;
+    the displayed labels never move, only the enabled flags change). The
+    sequence must equal SHELF_LABELS_DISPLAY exactly — a reordered static
+    list, a different label, a missing row, or a duplicate label anywhere
+    other than the three measured 'New releases' positions refuses."""
+    labels = tuple(row["label"] for row in rows)
+    if labels != SHELF_LABELS_DISPLAY:
+        raise CheckFailed(
+            "the Home shelves static display order does not match the "
+            f"measured fixed screen order {list(SHELF_LABELS_DISPLAY)!r}: "
+            f"got {list(labels)!r}. The screen renders SHELF_PREF_TYPES in "
+            "a fixed display order and only the move controls' enabled "
+            "states move — a reordered, missing, extra, or differently "
+            "labeled row is never asserted from"
+        )
+    return list(labels)
+
+
+def shelf_unique_row(rows, label):
+    """The ONE row carrying a stock-unique label. The duplicate
+    'New releases' rows are never addressable by label; a label that is
+    not unique (or absent) refuses."""
+    mine = [row for row in rows if row["label"] == label]
+    if len(mine) != 1:
+        raise CheckFailed(
+            f"shelf row {label!r} appears {len(mine)} times in the Home "
+            f"shelves section (expected exactly once); a duplicate label "
+            f"never identifies a row (visible order: "
+            f"{[row['label'] for row in rows]!r})"
+        )
+    return mine[0]
+
+
+def shelf_head_observation(rows):
+    """The OBSERVABLE persisted-order head from the move controls' container
+    enabled flags. Exactly ONE row must read a disabled 'Move up' container
+    (the screen enables 'Move up' only for persisted index > 0, so the
+    disabled one is the FIRST shelf of the persisted order); zero or two+
+    disabled rows refuse — a conflicting/ambiguous enabled signature is
+    never read as an order. The head's own 'Move down' must read ENABLED:
+    a shelf MISSING from the persisted order renders index -1 and BOTH
+    controls disabled (SettingsScreen.kt: `index > 0` and
+    `index in 0 until lastIndex`), which is refused, never read as a head.
+    Returns {head_label, labels, head, rows} with rows carrying the
+    positional enabled truth."""
+    disabled = [row for row in rows if not row["up"]["enabled"]]
+    if len(disabled) != 1:
+        states = [f"{row['label']!r}:up={'on' if row['up']['enabled'] else 'OFF'}"
+                  for row in rows]
+        raise CheckFailed(
+            f"expected exactly ONE Home shelves row whose 'Move up' "
+            f"container reads disabled (the persisted-order head), got "
+            f"{len(disabled)}: {states}. A missing or ambiguous disabled "
+            f"state is never resolved into an order"
+        )
+    head = disabled[0]
+    if not head["down"]["enabled"]:
+        raise CheckFailed(
+            f"the unique disabled 'Move up' row {head['label']!r} ALSO "
+            f"reads a disabled 'Move down' container: that is the "
+            f"index -1 signature of a shelf MISSING from the persisted "
+            f"order (both controls disabled), not a head — refusing to "
+            f"read it as the persisted first shelf"
+        )
+    return {
+        "head_label": head["label"],
+        "labels": [row["label"] for row in rows],
+        "head": {"up_enabled": head["up"]["enabled"],
+                 "down_enabled": head["down"]["enabled"],
+                 "bounds": [head["up"]["x1"], head["up"]["y1"],
+                            head["up"]["x2"], head["up"]["y2"]]},
+        "rows": [
+            {"label": row["label"],
+             "up_enabled": row["up"]["enabled"],
+             "down_enabled": row["down"]["enabled"]}
+            for row in rows
+        ],
+    }
+
+
+def shelf_move_binding(xml, label, direction):
+    """The tap binding for ONE row's own move control: the row's bound
+    control for `direction` ('up'/'down'), which must be an ENABLED,
+    CLICKABLE container — a disabled (faded) control is refused even when
+    its icon child reads enabled. Returns (cx, cy); raises when the row or
+    control is absent, ambiguous, or disabled."""
+    if direction not in ("up", "down"):
+        raise CheckFailed(f"unknown move direction {direction!r}")
+    rows = shelf_rows(xml)
+    mine = [row for row in rows if row["label"] == label]
+    if len(mine) != 1:
+        raise CheckFailed(
+            f"shelf row {label!r} appears {len(mine)} times; a duplicate "
+            f"label never identifies a row"
+        )
+    control = mine[0][direction]
+    if control is None:
+        raise CheckFailed(
+            f"shelf row {label!r} has no bound {direction} control"
+        )
+    if not control["enabled"]:
+        raise CheckFailed(
+            f"the {control['desc']!r} control of shelf row {label!r} is "
+            f"DISABLED (clickable container enabled=false); a faded icon is "
+            f"not an enabled button and is never tapped"
+        )
+    return control["cx"], control["cy"]
 
 
 # ---------------------------------------------------------------------------
@@ -1531,6 +1976,213 @@ class UpgradeDriver:
                 )
         return xml
 
+    # -- Settings › Home shelves (D01.1 shelf_order) --------------------------
+
+    def _shelf_section_visible(self, xml):
+        """Cheap scroll predicate: the bracketing header and restore control
+        AND the two unique assertion-bearing labels are composed, with the
+        restore control BELOW them (the measured dump carries the whole
+        section in one screen). Exact binding is done later by shelf_rows()."""
+        header = find_label_bounds(xml, SHELF_SECTION_HEADER)
+        restore = find_label_bounds(xml, SHELF_RESTORE_MARKER)
+        pair_a = find_label_bounds(xml, SHELF_HEAD_LABEL_STOCK)
+        pair_b = find_label_bounds(xml, SHELF_MOVER_LABEL)
+        return bool(header and restore and pair_a and pair_b
+                    and restore[0] >= pair_b[1])
+
+    def _read_shelf_order(self, adb, run_dir, name):
+        """Bounded scroll to the fully composed section, then an exact parse:
+        the STATIC display shape (fixed label order), the OBSERVABLE
+        persisted-order head (unique disabled 'Move up' container), and both
+        section anchors with their bounds. Mirrors _scroll_until (dump,
+        check, bounded swipe) but returns the ACTUAL archived section dump
+        path with the result; every dump stays in run_dir as evidence."""
+        section_name = f"{name}-section"
+        xml = None
+        dump_name = None
+        for attempt in range(SHELF_SCROLL_SWIPES + 1):
+            dump_name = f"{section_name}-{attempt:02d}"
+            xml = self._dump(adb, run_dir, dump_name)
+            if xml is not None and self._shelf_section_visible(xml):
+                break
+            xml, dump_name = None, None
+            if attempt == SHELF_SCROLL_SWIPES:
+                break
+            adb.shell("input", "swipe", "540", "1700", "540", "800", "300")
+            _sleep(1)
+        if xml is None:
+            raise CheckFailed(
+                f"the Home shelves section was not fully composed within "
+                f"{SHELF_SCROLL_SWIPES} swipes (bounded scroll; dumps archived "
+                f"under {run_dir} as {section_name}-*.xml)"
+            )
+        rows = shelf_rows(xml)          # precise refusals, raises on any doubt
+        labels = shelf_display_shape(rows)
+        head = shelf_head_observation(rows)
+        root = _parse_ui_xml(xml)
+        anchors = {}
+        for node in root.iter("node"):
+            text = node.get("text")
+            if text in (SHELF_SECTION_HEADER, SHELF_RESTORE_MARKER) \
+                    and text not in anchors:
+                anchors[text] = list(_bounds_of(node))
+        return {"labels": labels,
+                "head_label": head["head_label"],
+                "head": head["head"],
+                "rows": head["rows"],
+                "anchors": anchors,
+                "capture": os.path.join(run_dir, f"{dump_name}.xml")}, xml
+
+    def seed_home_shelf_order(self, adb, run_dir):
+        """Seed a DELIBERATE nondefault persisted-order change through the
+        REAL Settings › Home shelves controls on the predecessor: assert the
+        stock signature (the unique disabled 'Move up' belongs to the
+        'Continue listening' row and 'Recommended for you' can move up),
+        dispatch exactly ONE verified enabled 'Move up' on 'Recommended for
+        you' (one moveShelf neighbor swap), then bounded READ-ONLY polls —
+        NO repeat tap — until the unique disabled 'Move up' belongs to
+        'Recommended for you' while 'Continue listening' reads BOTH controls
+        enabled (an interior position), re-observed with a settled second
+        dump. The displayed labels must stay fixed throughout. This asserts
+        the persisted ORDER through the Settings controls only — populated
+        Home shelf rendering is NOT claimed."""
+        observed, xml = self._read_shelf_order(adb, run_dir, "seed-shelf-order")
+        if observed["head_label"] != SHELF_HEAD_LABEL_STOCK:
+            raise CheckFailed(
+                f"clean-fixture guard: the stock shelf-order signature is "
+                f"absent or already reordered (the unique disabled 'Move up' "
+                f"container belongs to {observed['head_label']!r}, stock is "
+                f"{SHELF_HEAD_LABEL_STOCK!r}); only the stock persisted "
+                f"order qualifies for a deliberate reorder seed"
+            )
+        captures = [observed["capture"]]
+        # The seed move binding comes from the SAME composed dump the stock
+        # signature was read from: one verified enabled 'Move up' on the
+        # mover row, then never another shelf tap in this journey.
+        coords = shelf_move_binding(xml, SHELF_MOVER_LABEL, "up")
+        self._tap(adb, coords)
+        move_taps = 1
+        matched = None
+        poll_reads = 0
+        after = None
+        for poll in range(SHELF_SEED_POLLS):
+            after, _xml = self._read_shelf_order(
+                adb, run_dir, f"seed-shelf-order-poll-{poll:02d}")
+            captures.append(after["capture"])
+            poll_reads += 1
+            if self._seeded_signature_matches(after):
+                matched = after
+                break
+            _sleep(POLL_INTERVAL_S)   # a delayed dump: read again, NEVER tap
+        if matched is None:
+            raise CheckFailed(
+                f"the single 'Move up' tap on {SHELF_MOVER_LABEL!r} did not "
+                f"land within {SHELF_SEED_POLLS} READ-ONLY polls (no repeat "
+                f"tap was made): the unique disabled 'Move up' still reads "
+                f"{after['head_label']!r}, expected "
+                f"{SHELF_HEAD_LABEL_SEEDED!r}"
+            )
+        # Settled second dump: a fresh observation that must agree with the
+        # matched poll — a flip-flopping or late-rendering screen refuses.
+        settled, _xml = self._read_shelf_order(
+            adb, run_dir, "seed-shelf-order-settled")
+        captures.append(settled["capture"])
+        if not self._seeded_signature_matches(settled):
+            raise CheckFailed(
+                f"the seeded shelf-order signature did not hold on the "
+                f"settled re-observation: head reads "
+                f"{settled['head_label']!r}, expected "
+                f"{SHELF_HEAD_LABEL_SEEDED!r}"
+            )
+        return {
+            "control": "home_shelf_order",
+            "label": "Settings › Home shelves persisted order",
+            "initial_state": {"head_label": SHELF_HEAD_LABEL_STOCK,
+                              "labels": observed["labels"],
+                              "anchors": observed["anchors"]},
+            "state_before_upgrade": {
+                "head_label": SHELF_HEAD_LABEL_SEEDED,
+                "head_precedes_label": SHELF_HEAD_LABEL_STOCK,
+                "labels": settled["labels"],
+                "anchors": settled["anchors"],
+            },
+            "move_taps": move_taps,
+            "poll_reads": poll_reads,
+            "captures": captures,
+            "scope": SHELF_CLAIM_SCOPE,
+        }
+
+    def _seeded_signature_matches(self, observed):
+        """The seeded persisted-order signature: the unique disabled 'Move
+        up' belongs to the mover row (with its own 'Move down' enabled —
+        the real-head shape, never the index -1 both-disabled shape), the
+        former head row reads BOTH controls enabled (an interior position
+        after the one-neighbor swap), and the static display labels did not
+        move. Display shape and head validity are already enforced by the
+        parsers; the remaining named-row states are checked here."""
+        if observed["head_label"] != SHELF_HEAD_LABEL_SEEDED:
+            return False
+        rows = observed["rows"]
+        former = shelf_unique_row(rows, SHELF_HEAD_LABEL_STOCK)
+        if not (former["up_enabled"] and former["down_enabled"]):
+            return False
+        mover = shelf_unique_row(rows, SHELF_HEAD_LABEL_SEEDED)
+        return bool(mover["down_enabled"])
+
+    def verify_home_shelf_order(self, adb, run_dir, seeded_state):
+        """After the in-place upgrade and a new launch: read the persisted
+        order back through the same REAL Settings controls WITHOUT tapping
+        any shelf control, and assert the seeded relationship: the unique
+        disabled 'Move up' still belongs to the same head row, the other
+        named shelf still reads enabled to move up (the head therefore
+        still precedes it), and the static display labels are unchanged. A
+        reset to the stock order is reported as exactly that; any other
+        divergence is reported as not retained."""
+        observed, xml = self._read_shelf_order(
+            adb, run_dir, "verify-shelf-order")
+        expected_head = seeded_state["head_label"]
+        if observed["head_label"] != expected_head:
+            if observed["head_label"] == SHELF_HEAD_LABEL_STOCK:
+                raise CheckFailed(
+                    f"shelf order RESET to the stock default (the unique "
+                    f"disabled 'Move up' belongs to "
+                    f"{SHELF_HEAD_LABEL_STOCK!r} again): the seeded head "
+                    f"{expected_head!r} did not survive the in-place upgrade"
+                )
+            raise CheckFailed(
+                f"shelf order not retained: the unique disabled 'Move up' "
+                f"belongs to {observed['head_label']!r}, seeded "
+                f"{expected_head!r}"
+            )
+        rows = observed["rows"]
+        other = shelf_unique_row(rows, seeded_state["head_precedes_label"])
+        if not other["up_enabled"]:
+            raise CheckFailed(
+                f"the seeded relationship is broken: "
+                f"{seeded_state['head_precedes_label']!r} no longer reads "
+                f"an ENABLED 'Move up' container, so the persisted head "
+                f"{expected_head!r} preceding it is not observable"
+            )
+        if not other["down_enabled"]:
+            raise CheckFailed(
+                f"{seeded_state['head_precedes_label']!r} reads a disabled "
+                f"'Move down' container: an ambiguous interior position "
+                f"instead of the seeded both-enabled state"
+            )
+        return {
+            "control": "home_shelf_order",
+            "state_after_upgrade": {
+                "head_label": observed["head_label"],
+                "head_precedes_label": seeded_state["head_precedes_label"],
+                "labels": observed["labels"],
+                "anchors": observed["anchors"],
+            },
+            "labels_after_upgrade": observed["labels"],
+            "shelf_control_taps": 0,
+            "captures": [observed["capture"]],
+            "scope": SHELF_CLAIM_SCOPE,
+        }
+
     # -- seed and verify -----------------------------------------------------
 
     def seed_state(self, adb, run_dir, predecessor, user_id):
@@ -1607,6 +2259,12 @@ class UpgradeDriver:
             )
         with open(os.path.join(run_dir, "seed-final.xml"), "w", encoding="utf-8") as handle:
             handle.write(final)
+        # D01.1 shelf_order: seed the deliberate nondefault reorder through
+        # the REAL Settings › Home shelves controls. Runs AFTER seed-final.xml
+        # so the existing evidence slice keeps its exact semantics; the shelf
+        # journey archives its own captures and appends its observation.
+        shelf = self.seed_home_shelf_order(adb, run_dir)
+        seed["observations"].append(shelf)
         return seed
 
     def verify_state(self, adb, run_dir, predecessor, candidate, seed, user_id):
@@ -1654,6 +2312,20 @@ class UpgradeDriver:
             })
         with open(os.path.join(run_dir, "verify-final.xml"), "w", encoding="utf-8") as handle:
             handle.write(xml)
+        # D01.1 shelf_order: read the seeded order back through the same
+        # REAL Settings controls after the in-place upgrade and new launch.
+        # Runs AFTER verify-final.xml so the existing evidence slice keeps
+        # its exact semantics.
+        seeded = {obs["control"]: obs
+                  for obs in seed["observations"]}.get("home_shelf_order")
+        if seeded is None:
+            raise CheckFailed(
+                "the seed record carries no home_shelf_order observation; "
+                "the verify journey refuses to assert shelf retention from "
+                "a missing seed"
+            )
+        observations.append(self.verify_home_shelf_order(
+            adb, run_dir, seeded["state_before_upgrade"]))
         return observations
 
     # -- retention register ---------------------------------------------------

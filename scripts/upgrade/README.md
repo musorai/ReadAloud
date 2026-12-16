@@ -1,4 +1,4 @@
-# Signed in-place upgrade driver (D01.4, revision 3)
+# Signed in-place upgrade driver (D01.4, revision 13)
 
 External driver + host tests for the D01.4 register family: "External runner
 installs each distinct pinned signed predecessor, seeds each through UI, then
@@ -10,12 +10,27 @@ Files:
 
 - [upgrade_driver.py](upgrade_driver.py) — the driver (Python 3 stdlib only).
 - [upgrade_driver_test.py](upgrade_driver_test.py) — host tests; run with
-  `python3 scripts/upgrade/upgrade_driver_test.py` (80 tests, no device, no
+  `python3 scripts/upgrade/upgrade_driver_test.py` (no device, no
   Gradle). Fixtures: a stateful fake `adb` simulating multiple serials with
   per-device install/UI state, paginated settings screens (sources on top,
-  About at the bottom — the real 0.8.3 layout), stdin-streamed installs keyed
-  by received-bytes digest (path installs refused), and fake
-  `aapt`/`apksigner`.
+  About at the bottom — the real 0.8.3 layout, plus the measured
+  Settings › Home shelves screen), stdin-streamed installs keyed by
+  received-bytes digest (path installs refused), and fake
+  `aapt`/`apksigner`. The Home shelves fixture page is the frozen stock
+  signed 0.8.3 screen; the test file embeds its byte-exact row region
+  (`MEASURED_STOCK_SHELF_ROWS`), the splice-verified context template
+  (`SHELF_PAGE_XML`), and the BYTE-EXACT signed single-move oracle row
+  regions (`SIGNED_SHELF_ROWS_STOCK/SEEDED/VERIFY_CANDIDATE` — actual
+  API-29 captures of stock, the instant after the ONE seed move, and the
+  candidate verify screen). The fake renders the six FIXED display slots
+  (SettingsScreen.kt `SHELF_PREF_TYPES` order — labels never move) from a
+  PERSISTED domain shelf order (`Shelf.kt DEFAULT_SHELF_ORDER`, the
+  Settings-hidden POPULAR entry included), computes enabled states exactly
+  like the real screen ('Move up' enabled iff index > 0, 'Move down'
+  enabled iff index < last, index -1 → BOTH disabled), applies
+  `SettingsRepositoryImpl.moveShelf` (exactly one neighbor swap), honors a
+  disabled control as a no-op, and can lag its render one dump behind a
+  move (`shelf_dump_lag`) for the delayed-dump negative control.
 - [run_manifest.example.json](run_manifest.example.json) — manifest template.
 
 ## Required predecessor identities
@@ -173,7 +188,24 @@ known).
    read-back; the predecessor's REAL About section (About heading + version
    row in one dump; the row renders the installed versionName); then a bounded
    RETURN TO TOP before touching the source rows (sources sit at the top of
-   the real screen): Internet Archive off, Книга в Ухе on.
+   the real screen): Internet Archive off, Книга в Ухе on. Finally the
+   D01.1 shelf journey runs on the SAME screen: a bounded scroll to the
+   fully composed Settings › Home shelves section, the STATIC display
+   shape asserted (the six labels in the measured fixed
+   `SHELF_PREF_TYPES` order — the labels NEVER move), and the stock
+   persisted-order signature asserted (the unique disabled 'Move up'
+   container belongs to the 'Continue listening' row with its own 'Move
+   down' enabled; 'Recommended for you' can move up), then a DELIBERATE
+   persisted-order change — exactly ONE verified enabled 'Move up' on
+   'Recommended for you' (one `moveShelf` neighbor swap) — followed by
+   bounded READ-ONLY polls (NO repeat tap) until the unique disabled
+   'Move up' belongs to 'Recommended for you' while 'Continue listening'
+   reads BOTH controls enabled (an interior position), re-observed with a
+   settled second dump. Every step archives its dump under the run
+   directory (`seed-shelf-order-*-section-*.xml` — polls and the settled
+   re-observation included) and the record carries the observed head
+   labels, the precise claim scope, the move-tap count, and the capture
+   paths.
 6. **Exact switch row binding, for taps AND every read** — the switch must
    lie within the label's own row bounds; a missing row/switch fails
    fail-closed; a near-tie neighbor or disagreeing overlapping nodes raise
@@ -196,7 +228,10 @@ known).
    candidate pin, `firstInstallTime` UNCHANGED, `lastUpdateTime` changed; UI
    relaunch: Include-external still on, the REAL About section shows the
    candidate version (old version absent), return to top, both source toggles
-   read back as seeded, bottom tabs render.
+   read back as seeded, the seeded Home shelves persisted-order head and
+   relative pair order read back through
+   the same Settings controls (a reset to the stock order fails with its own
+   message), bottom tabs render.
 9. **Crash buffer, run-scoped and never cleared** — the device time is
    captured once per case before any install (the `date` format and the
    `logcat -T` timestamp are shell-quoted remote arguments); the verdict
@@ -212,16 +247,43 @@ known).
 
 Every record carries all 8 register requirements:
 
-- **asserted (2)**, each with its OWN controls' evidence: `exclusions` (the
-  two source toggles) and `mixed_setting` (the real "Include external titles
+- **asserted (3)**, each with its OWN controls' evidence: `exclusions` (the
+  two source toggles), `mixed_setting` (the real "Include external titles
   in For you" preference, seeded and verified independently of the source
-  toggles);
-- **open (6)**, never claimed as covered: `shelf_order`, `follows`,
+  toggles), and `shelf_order` — the OBSERVABLE persisted-order relationship
+  seeded through the REAL Settings › Home shelves move controls on the
+  predecessor (exactly ONE verified enabled 'Move up' on the "Recommended
+  for you" row) and read back after the in-place upgrade WITHOUT tapping
+  any shelf control. The shelf journey asserts the persisted order through
+  the Settings controls only; populated Home shelf rendering is NOT
+  claimed (existing shelf behavior is separately covered by the shelf
+  E2E). All shelf selectors are grounded in the frozen stock signed 0.8.3
+  UI dumps AND in the signed single-move oracle captures; the precise
+  claim is recorded verbatim in every observation: the unique disabled
+  'Move up' container identifies the persisted HEAD shelf, its own 'Move
+  down' must read enabled (a shelf missing from the persisted order
+  renders BOTH controls disabled — the index -1 signature — and is
+  refused, never read as a head), and the head-precedes relationship of
+  "Continue listening" / "Recommended for you" is what survives the
+  upgrade. The WHOLE stored order is NOT claimed, the other shelf's index
+  beyond "not first" is NOT observed, the Settings-hidden POPULAR entry is
+  not displayed anywhere, the three duplicate 'New releases' rows are
+  never used for row identity, and the underlying shelf IDs are not
+  claimed to be observed. A move control is the CLICKABLE container
+  carrying a 'Move up'/'Move down' child desc; the CONTAINER's enabled
+  flag is the only button truth (the faded icon is never an enabled
+  button), the container must sit right of its row's label column at the
+  dump's own coordinates (an inflated parent such as the measured
+  [0,835][893,967] alteration and foreign/neighbor boxes are rejected,
+  never tapped), and missing, ambiguous, duplicate, disabled, or
+  neighbor-row controls refuse instead of guessing. The seed taps ONCE and
+  then polls read-only — a delayed dump can never cause a second tap.
+- **open (5)**, never claimed as covered: `follows`,
   `progress`, `saved_searches`, `credentials_scope`, `old_book_work_links` —
   each carries its prerequisite (catalogue / playback / imported-library /
   account fixtures) and lands with its D01.1 family.
 
-The banner and `execution.json.retention` report `2/8` and say so.
+The banner and `execution.json.retention` report `3/8` and say so.
 
 ## Evidence (per invocation)
 
@@ -274,9 +336,15 @@ bounded scroll sequences), `adb-audit.jsonl` + per-run `adb.log`, and
 3. **Real execution**: run on the provisioned isolated emulator (execution
    record: `ReadAloud_D01_API29` on `emulator-5558`) with its explicit
    serial; archive the invocation evidence directory.
-4. **Six D01.1 journeys are NOT covered and must not be claimed**: shelf
-   order, follows, progress, saved searches, credential scope, and old
-   book/work links each need their fixture-dependent seeding journey
-   (prerequisites stated per row in every record).
+4. **Five D01.1 journeys are NOT covered and must not be claimed**: follows,
+   progress, saved searches, credential scope, and old book/work links each
+   need their fixture-dependent seeding journey (prerequisites stated per row
+   in every record). `shelf_order` IS asserted — but only the observable
+   persisted-order head and the head-precedes relationship of the two
+   unique labels through the Settings › Home shelves controls (never the
+   whole stored order); populated shelf
+   rendering remains with the shelf E2E, and the real-device qualification
+   of the shelf journey (the exact frozen-screen scroll behavior under
+   bounded swipes) is pending the coordinator-owned device run.
 5. **Physical device**: the D15 repeat with final signed bytes, one isolated
    install per distinct predecessor, `device.require_emulator=false`.
