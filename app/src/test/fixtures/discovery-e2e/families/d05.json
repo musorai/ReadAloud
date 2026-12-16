@@ -1,0 +1,818 @@
+{
+  "package": "D05",
+  "families": [
+    {
+      "id": "D05.1",
+      "surface": "Library",
+      "outcome": "Import books, My books, All, Downloaded, downloaded Play, Following, Saved searches, Updates and Trash are reachable from the bottom tab; each destination opens, existing management actions work and return; tabs and playback survive import; the Discovery data link lands directly on Downloaded.",
+      "anchors": [
+        "design.screens.library",
+        "design.review.5",
+        "register.D05.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Library",
+        "renderers": [
+          "libraryPage"
+        ]
+      },
+      "expands": [
+        "libraryDestinations",
+        "libraryManage"
+      ],
+      "elements": [
+        {
+          "id": "D05.1.e1",
+          "kind": "entry-path",
+          "name": "Library destinations",
+          "variants": [],
+          "coveredBy": [
+            "D05.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.1.c1",
+          "title": "Open each destination from the bottom tab, exercise its management action, return; playback survives import",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.1.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "both import entry paths preserved",
+            "existing destinations retained"
+          ],
+          "forbidden": [
+            "destination removal"
+          ],
+          "parameters": [
+            {
+              "id": "import-books",
+              "result": "open"
+            },
+            {
+              "id": "my-books",
+              "result": "open"
+            },
+            {
+              "id": "all",
+              "result": "open"
+            },
+            {
+              "id": "downloaded",
+              "result": "open"
+            },
+            {
+              "id": "downloaded-play",
+              "result": "open"
+            },
+            {
+              "id": "Following",
+              "result": "open"
+            },
+            {
+              "id": "Saved searches",
+              "result": "open"
+            },
+            {
+              "id": "Updates",
+              "result": "open"
+            },
+            {
+              "id": "Trash",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.LibraryE2ETest",
+          "method": "downloadedTabShowsManagement",
+          "covers": "adjacent today: Downloaded management actions"
+        },
+        {
+          "class": "org.readaloud.app.ui.LibraryE2ETest",
+          "method": "rowTapNavigatesToDetail",
+          "covers": "adjacent today: row navigation"
+        },
+        {
+          "class": "org.readaloud.app.ui.LibraryE2ETest",
+          "method": "swipeRemovesContinueRowAndUndoRestores",
+          "covers": "adjacent today: swipe remove with undo"
+        },
+        {
+          "class": "org.readaloud.app.ui.TrashE2ETest",
+          "method": "trashListsRemovedBooksWithIdentity",
+          "covers": "adjacent today: Trash destination contract"
+        },
+        {
+          "class": "org.readaloud.app.ui.UpdatesE2ETest",
+          "method": "markAllSeenClearsTheActionAndTapOpensTheBook",
+          "covers": "adjacent today: Updates destination contract"
+        },
+        {
+          "class": "org.readaloud.app.ui.SavedSearchesE2ETest",
+          "method": "pinAndDeleteASavedSearch",
+          "covers": "adjacent today: Saved searches management"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:listening-play",
+          "resolution": "Downloaded 'Play' plays the exact recording through Media3.",
+          "caseId": "D05.1.c1",
+          "status": "open",
+          "parameter": "downloaded-play"
+        },
+        {
+          "mock": "demo:library-following",
+          "resolution": "Following opens the real Following destination.",
+          "caseId": "D05.1.c1",
+          "status": "open",
+          "parameter": "Following"
+        },
+        {
+          "mock": "demo:library-saved-searches",
+          "resolution": "Saved searches opens the real Saved searches destination.",
+          "caseId": "D05.1.c1",
+          "status": "open",
+          "parameter": "Saved searches"
+        },
+        {
+          "mock": "demo:library-updates",
+          "resolution": "Updates opens the real Updates destination.",
+          "caseId": "D05.1.c1",
+          "status": "open",
+          "parameter": "Updates"
+        },
+        {
+          "mock": "demo:library-trash",
+          "resolution": "Trash opens the real Trash destination.",
+          "caseId": "D05.1.c1",
+          "status": "open",
+          "parameter": "Trash"
+        }
+      ]
+    },
+    {
+      "id": "D05.2",
+      "surface": "Import",
+      "outcome": "Library and My books entries open the same chooser and reminders; Back steps through guides; explicit Cancel from preview exits to origin and cleans staging; success opens My books exactly once.",
+      "anchors": [
+        "design.import.guided",
+        "design.import.automatic",
+        "register.D05.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "expands": [
+        "importSteps"
+      ],
+      "elements": [
+        {
+          "id": "D05.2.e1",
+          "kind": "entry-path",
+          "name": "Both Import books entries",
+          "variants": [],
+          "coveredBy": [
+            "D05.2.c1"
+          ]
+        },
+        {
+          "id": "D05.2.e2",
+          "kind": "control",
+          "name": "Choose an existing export / Import options",
+          "variants": [],
+          "coveredBy": [
+            "D05.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.2.c1",
+          "title": "Same chooser and reminders from both paths; Back steps guides",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.2.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "identical chooser from both entries"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "start",
+              "result": "open"
+            },
+            {
+              "id": "guide",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D05.2.c2",
+          "title": "Cancel from preview exits to origin and cleans staging; success opens My books once",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D05.2.e2"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "staging cleaned on cancel"
+          ],
+          "forbidden": [
+            "double My books navigation"
+          ],
+          "parameters": [
+            {
+              "id": "pick",
+              "result": "open"
+            },
+            {
+              "id": "preview",
+              "result": "open"
+            },
+            {
+              "id": "error",
+              "result": "open"
+            },
+            {
+              "id": "waiting",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "baselineNote": "No import surface exists at baseline b0c98da; the first D05 change grounds these cases.",
+      "mockResolutions": []
+    },
+    {
+      "id": "D05.3",
+      "surface": "Import",
+      "outcome": "Kindle and Audible guides × ten account regions verify the browser target, independent storefront, help fallback, original archive from Downloads and return path; category and email steps validated with real accounts before release.",
+      "anchors": [
+        "design.import.guided",
+        "design.import.e2e",
+        "register.D05.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importGuide",
+          "externalLink"
+        ]
+      },
+      "expands": [
+        "amazonGuides",
+        "amazonRegions"
+      ],
+      "elements": [
+        {
+          "id": "D05.3.e1",
+          "kind": "control",
+          "name": "Amazon account region selector",
+          "variants": [],
+          "coveredBy": [
+            "D05.3.c1"
+          ]
+        },
+        {
+          "id": "D05.3.e2",
+          "kind": "control",
+          "name": "Request page link + help disclosure + I've requested / I have the ZIP",
+          "variants": [],
+          "coveredBy": [
+            "D05.3.c1",
+            "D05.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.3.c1",
+          "title": "Guide × region matrix (Kindle and Audible across ten account regions): browser target, independent storefront, help fallback, return path",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.3.e1",
+            "D05.3.e2"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "correct regional Amazon host per region",
+            "deep links verified before enabling"
+          ],
+          "forbidden": [
+            "asking users to unpack or re-zip"
+          ],
+          "parameters": [
+            {
+              "id": "Kindle:UK",
+              "result": "open",
+              "note": "Kindle guide × UK account region"
+            },
+            {
+              "id": "Kindle:US",
+              "result": "open",
+              "note": "Kindle guide × US account region"
+            },
+            {
+              "id": "Kindle:Germany",
+              "result": "open",
+              "note": "Kindle guide × Germany account region"
+            },
+            {
+              "id": "Kindle:France",
+              "result": "open",
+              "note": "Kindle guide × France account region"
+            },
+            {
+              "id": "Kindle:Canada",
+              "result": "open",
+              "note": "Kindle guide × Canada account region"
+            },
+            {
+              "id": "Kindle:Australia",
+              "result": "open",
+              "note": "Kindle guide × Australia account region"
+            },
+            {
+              "id": "Kindle:India",
+              "result": "open",
+              "note": "Kindle guide × India account region"
+            },
+            {
+              "id": "Kindle:Japan",
+              "result": "open",
+              "note": "Kindle guide × Japan account region"
+            },
+            {
+              "id": "Kindle:Italy",
+              "result": "open",
+              "note": "Kindle guide × Italy account region"
+            },
+            {
+              "id": "Kindle:Spain",
+              "result": "open",
+              "note": "Kindle guide × Spain account region"
+            },
+            {
+              "id": "Audible:UK",
+              "result": "open",
+              "note": "Audible guide × UK account region"
+            },
+            {
+              "id": "Audible:US",
+              "result": "open",
+              "note": "Audible guide × US account region"
+            },
+            {
+              "id": "Audible:Germany",
+              "result": "open",
+              "note": "Audible guide × Germany account region"
+            },
+            {
+              "id": "Audible:France",
+              "result": "open",
+              "note": "Audible guide × France account region"
+            },
+            {
+              "id": "Audible:Canada",
+              "result": "open",
+              "note": "Audible guide × Canada account region"
+            },
+            {
+              "id": "Audible:Australia",
+              "result": "open",
+              "note": "Audible guide × Australia account region"
+            },
+            {
+              "id": "Audible:India",
+              "result": "open",
+              "note": "Audible guide × India account region"
+            },
+            {
+              "id": "Audible:Japan",
+              "result": "open",
+              "note": "Audible guide × Japan account region"
+            },
+            {
+              "id": "Audible:Italy",
+              "result": "open",
+              "note": "Audible guide × Italy account region"
+            },
+            {
+              "id": "Audible:Spain",
+              "result": "open",
+              "note": "Audible guide × Spain account region"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D05.3.c2",
+          "title": "Category and email steps verified with real accounts (manual, recorded proof)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.3.e2"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "recorded redacted proof per region"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "baselineNote": "Import guides do not exist at baseline; regional validation needs coordinator-owned live account evidence.",
+      "mockResolutions": []
+    },
+    {
+      "id": "D05.4",
+      "surface": "Import",
+      "outcome": "I've requested my data, Resume, Choose downloaded ZIP, Review instructions and Dismiss reminder: create both pending requests, restart, resume from the other entry; dismiss one, cancel selection and successfully import the other; no invented remote status.",
+      "anchors": [
+        "design.import.guided",
+        "register.D05.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D05.4.e1",
+          "kind": "control",
+          "name": "Pending reminder lifecycle",
+          "variants": [
+            "created",
+            "resumed",
+            "dismissed"
+          ],
+          "coveredBy": [
+            "D05.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.4.c1",
+          "title": "Both pending requests created; restart; resume from other entry; dismiss one; import other",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.4.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "reminder states local only",
+            "records the user's statement, never Amazon's status"
+          ],
+          "forbidden": [
+            "invented remote status"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D05.5",
+      "surface": "Import",
+      "outcome": "Goodreads guide with export and help links, I have the CSV; CSV and JSON guides with Download example and I have my file; desktop fallback and browser return verified; each UTF-8 template saved, edited and imported with correct MIME, filename, one example row and expected fields.",
+      "anchors": [
+        "design.import.guided",
+        "register.D05.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importGuide",
+          "externalLink"
+        ]
+      },
+      "expands": [
+        "nonAmazonFormats"
+      ],
+      "elements": [
+        {
+          "id": "D05.5.e1",
+          "kind": "control",
+          "name": "Goodreads guide links",
+          "variants": [],
+          "coveredBy": [
+            "D05.5.c1"
+          ]
+        },
+        {
+          "id": "D05.5.e2",
+          "kind": "control",
+          "name": "Downloadable templates",
+          "variants": [],
+          "coveredBy": [
+            "D05.5.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.5.c1",
+          "title": "Goodreads export page, desktop fallback, browser return",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.5.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "fallback guidance on narrow screens"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "Goodreads",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D05.5.c2",
+          "title": "Template round trip: save, edit, import; correct MIME, filename, example row, expected fields",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.5.e2"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "one fictional example row",
+            "UTF-8"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "CSV",
+              "result": "open"
+            },
+            {
+              "id": "JSON",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D05.6",
+      "surface": "Import",
+      "outcome": "Open Document local/cloud, picker cancel, Share to ReadAloud cold/warm, denied or expired URI: real intents and content provider, renamed files auto-detected, cancel returns to caller, no lingering temporary files, failed reads allow reselection.",
+      "anchors": [
+        "design.import.automatic",
+        "design.import.e2e",
+        "register.D05.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D05.6.e1",
+          "kind": "entry-path",
+          "name": "System picker and share entry",
+          "variants": [
+            "picker-local",
+            "picker-cloud",
+            "share-cold",
+            "share-warm",
+            "denied-uri",
+            "expired-uri"
+          ],
+          "coveredBy": [
+            "D05.6.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.6.c1",
+          "title": "Real intent and content-provider acquisition incl. renamed detection, cancel returns, staging cleanup",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D05.6.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "cancel returns to caller app",
+            "no temp leftovers"
+          ],
+          "forbidden": [
+            "filename-only detection"
+          ],
+          "parameters": [
+            {
+              "id": "picker-local",
+              "result": "open"
+            },
+            {
+              "id": "picker-cloud",
+              "result": "open"
+            },
+            {
+              "id": "share-cold",
+              "result": "open"
+            },
+            {
+              "id": "share-warm",
+              "result": "open"
+            },
+            {
+              "id": "denied-uri",
+              "result": "open"
+            },
+            {
+              "id": "expired-uri",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D05.7",
+      "surface": "Import",
+      "outcome": "Selecting each of five formats plus wrong file, damaged/partial ZIP, oversized archive and malformed rows: bounded streamed entries, media and irrelevant files rejected, reason shown, recovery without data changes, row/source ambiguity resolution and rotation survival.",
+      "anchors": [
+        "design.import.automatic",
+        "register.D05.7"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "expands": [
+        "importFormats"
+      ],
+      "elements": [
+        {
+          "id": "D05.7.e1",
+          "kind": "state",
+          "name": "Unsupported, damaged, oversized and malformed inputs",
+          "variants": [
+            "wrong-file",
+            "damaged-zip",
+            "partial-zip",
+            "oversized",
+            "malformed-rows"
+          ],
+          "coveredBy": [
+            "D05.7.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D05.7.c1",
+          "title": "Per-format detection and error recovery with Choose another file and the appropriate guide",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D05.7.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "reason shown per failure",
+            "no data changes on failure"
+          ],
+          "forbidden": [
+            "unbounded archive reads"
+          ],
+          "parameters": [
+            {
+              "id": "Kindle",
+              "result": "open"
+            },
+            {
+              "id": "Audible",
+              "result": "open"
+            },
+            {
+              "id": "Goodreads",
+              "result": "open"
+            },
+            {
+              "id": "CSV",
+              "result": "open"
+            },
+            {
+              "id": "JSON",
+              "result": "open"
+            },
+            {
+              "id": "wrong-file",
+              "result": "open"
+            },
+            {
+              "id": "damaged-zip",
+              "result": "open"
+            },
+            {
+              "id": "partial-zip",
+              "result": "open"
+            },
+            {
+              "id": "oversized",
+              "result": "open"
+            },
+            {
+              "id": "malformed-rows",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    }
+  ]
+}

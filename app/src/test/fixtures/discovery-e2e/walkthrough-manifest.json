@@ -1,0 +1,855 @@
+{
+  "source": {
+    "path": "readaloud-internal-docs/wireframes/discovery-single-release.html",
+    "sha256": "1f478a67ae5c62d413813893fdedd70c26cb7b3209a4ba643fb12e972a9e9dad"
+  },
+  "note": "Extracted from the walkthrough HTML. Renderer names are the JS functions that draw each screen; renderBody:<Name> denotes the switch case in renderBody(). Only static prose is exempt from enumeration (plan coverage rule 2). Walkthrough-only affordances (routes bar, notes pane, scenario selector) are recorded under chrome and must never appear as production shortcuts.",
+  "screens": [
+    "Home",
+    "Discover",
+    "Profile",
+    "Book",
+    "Series",
+    "Ratings",
+    "My books",
+    "Import",
+    "Interests",
+    "Sources",
+    "Priority",
+    "Discovery data",
+    "Sync",
+    "Profiles",
+    "Settings",
+    "Library"
+  ],
+  "renderers": {
+    "Home": [
+      "home",
+      "tile",
+      "shelf",
+      "feature",
+      "sampleCard",
+      "nextVolume",
+      "seriesLink"
+    ],
+    "Discover": [
+      "discover",
+      "sampleCard",
+      "scanPrompt",
+      "feature",
+      "seriesLink"
+    ],
+    "Profile": [
+      "editor"
+    ],
+    "Book": [
+      "renderBody:Book",
+      "volumePage",
+      "feature",
+      "seriesLink"
+    ],
+    "Series": [
+      "seriesPage",
+      "nextVolume",
+      "volumePage",
+      "seriesLink"
+    ],
+    "Ratings": [
+      "ratings"
+    ],
+    "My books": [
+      "renderBody:My books",
+      "scanPrompt",
+      "seriesLink"
+    ],
+    "Import": [
+      "importView",
+      "importGuide",
+      "guideSteps",
+      "externalLink"
+    ],
+    "Interests": [
+      "renderBody:Interests"
+    ],
+    "Sources": [
+      "renderBody:Sources"
+    ],
+    "Priority": [
+      "renderBody:Priority",
+      "sorter",
+      "moveItem"
+    ],
+    "Discovery data": [
+      "dataPage",
+      "dataRow",
+      "recovery"
+    ],
+    "Sync": [
+      "renderBody:Sync"
+    ],
+    "Profiles": [
+      "manager",
+      "sorter",
+      "restoreTemplates"
+    ],
+    "Settings": [
+      "renderBody:Settings"
+    ],
+    "Library": [
+      "libraryPage"
+    ]
+  },
+  "chrome": [
+    {
+      "id": "routes",
+      "kind": "walkthrough-only",
+      "note": "#routes bar with all 16 route buttons; review only, never a production shortcut (design contract)."
+    },
+    {
+      "id": "header-back",
+      "kind": "platform",
+      "note": "Header Back mirrors the platform back stack; maps to system back in Android."
+    },
+    {
+      "id": "header-settings",
+      "kind": "platform",
+      "note": "Header Settings maps to the Home toolbar Settings entry (D02.1)."
+    },
+    {
+      "id": "bottom-nav",
+      "kind": "platform",
+      "note": "Home / Discover / Library bottom tabs; the current app ships Home / Search / Library and D02 owns the Discover tab."
+    },
+    {
+      "id": "notice",
+      "kind": "platform",
+      "note": "role=status notice element; maps to TalkBack announcements."
+    },
+    {
+      "id": "notes",
+      "kind": "walkthrough-only",
+      "note": "Explanatory notes pane; not an app surface."
+    },
+    {
+      "id": "scenario-selector",
+      "kind": "walkthrough-only",
+      "note": "Discovery data scenario picker in the notes pane; each scenario maps to an induced production condition (D09.4)."
+    }
+  ],
+  "variantDimensions": [
+    {
+      "id": "templates",
+      "values": [
+        "Balanced",
+        "Bestsellers",
+        "Hidden gems",
+        "From my library",
+        "Free audiobooks",
+        "Similar to my favourites",
+        "New releases",
+        "Surprise me"
+      ],
+      "source": "const profiles"
+    },
+    {
+      "id": "importFormats",
+      "values": [
+        "Kindle",
+        "Audible",
+        "Goodreads",
+        "CSV",
+        "JSON"
+      ],
+      "source": "const importTypes"
+    },
+    {
+      "id": "nonAmazonFormats",
+      "values": [
+        "Goodreads",
+        "CSV",
+        "JSON"
+      ],
+      "source": "Import guides that do not route through Amazon"
+    },
+    {
+      "id": "amazonGuides",
+      "values": [
+        "Kindle",
+        "Audible"
+      ],
+      "source": "Import guides routed through Amazon (importGuide for importSource<2)"
+    },
+    {
+      "id": "amazonRegions",
+      "values": [
+        "UK",
+        "US",
+        "Germany",
+        "France",
+        "Canada",
+        "Australia",
+        "India",
+        "Japan",
+        "Italy",
+        "Spain"
+      ],
+      "source": "const shops; 10 account regions"
+    },
+    {
+      "id": "publicProviders",
+      "values": [
+        "Audible",
+        "Apple Books",
+        "Litres",
+        "Yandex Books"
+      ],
+      "source": "const enabled seed set"
+    },
+    {
+      "id": "weightDimensions",
+      "values": [
+        "Taste and history",
+        "Similarity",
+        "Authors and narrators",
+        "Popularity",
+        "Published ratings",
+        "Availability",
+        "New releases",
+        "Exploration"
+      ],
+      "source": "const dimensions"
+    },
+    {
+      "id": "presets",
+      "values": [
+        "Balanced",
+        "Quality first",
+        "Availability first",
+        "Custom"
+      ],
+      "source": "Weight preset select"
+    },
+    {
+      "id": "accessOptions",
+      "values": [
+        "Inherit",
+        "Accessible only",
+        "Include external"
+      ],
+      "source": "Access select"
+    },
+    {
+      "id": "profileLanguageOptions",
+      "values": [
+        "English",
+        "Русский"
+      ],
+      "source": "Listening languages checkboxes"
+    },
+    {
+      "id": "sortOptions",
+      "values": [
+        "Recommended",
+        "Title"
+      ],
+      "source": "Sort select"
+    },
+    {
+      "id": "discoverTabs",
+      "values": [
+        "Picks",
+        "Charts",
+        "Catalogue"
+      ],
+      "source": "Discover tabs"
+    },
+    {
+      "id": "libraryTabs",
+      "values": [
+        "All",
+        "Downloaded"
+      ],
+      "source": "Library tab pair"
+    },
+    {
+      "id": "libraryManage",
+      "values": [
+        "Following",
+        "Saved searches",
+        "Updates",
+        "Trash"
+      ],
+      "source": "Library manage links"
+    },
+    {
+      "id": "genres",
+      "values": [
+        "Mystery",
+        "Science fiction",
+        "Classics",
+        "Fantasy",
+        "History",
+        "Memoir"
+      ],
+      "source": "Interests chips"
+    },
+    {
+      "id": "dataFiles",
+      "values": [
+        "English",
+        "Русский",
+        "Multilingual search model"
+      ],
+      "source": "const dataFiles"
+    },
+    {
+      "id": "modelStates",
+      "values": [
+        "absent",
+        "mismatched",
+        "interrupted",
+        "removed"
+      ],
+      "source": "Register D13.2 model lifecycle states"
+    },
+    {
+      "id": "dataScenarios",
+      "values": [
+        "Installed",
+        "First use",
+        "Update available",
+        "Interrupted",
+        "Verification failed",
+        "Offline",
+        "Waiting for Wi-Fi",
+        "Storage full",
+        "Incompatible"
+      ],
+      "source": "Scenario select + recovery() messages (9 selector values, 8 recovery states)"
+    },
+    {
+      "id": "sampleBooks",
+      "values": [
+        "The Glass City",
+        "Paper Satellites",
+        "A Map of Quiet",
+        "The Night Ferry",
+        "The Elm House",
+        "North Star",
+        "River at Dawn",
+        "The Clock Garden",
+        "Остров туманов"
+      ],
+      "source": "const sampleBooks; includes the Russian-language entry"
+    },
+    {
+      "id": "languages",
+      "values": [
+        "EN",
+        "RU"
+      ],
+      "source": "Bilingual requirement (values-ru, EN default)"
+    },
+    {
+      "id": "scoreStates",
+      "values": [
+        "aggregate-two-sources",
+        "single-source",
+        "no-score"
+      ],
+      "source": "ratings(): 2-community aggregate, narration-only score, 'No public score available'"
+    },
+    {
+      "id": "stars",
+      "values": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "clear"
+      ],
+      "source": "Ratings star buttons + Clear"
+    },
+    {
+      "id": "importCountCategories",
+      "values": [
+        "new",
+        "updated",
+        "duplicates",
+        "possible-matches",
+        "unreadable"
+      ],
+      "source": "Preview counts: New 93 / Updated 12 / Duplicates 14 / Possible matches 4 / Unreadable 1"
+    },
+    {
+      "id": "importSteps",
+      "values": [
+        "start",
+        "guide",
+        "waiting",
+        "pick",
+        "error",
+        "preview"
+      ],
+      "source": "const importStep transitions"
+    },
+    {
+      "id": "priorityGroups",
+      "values": [
+        "Categories",
+        "Free recordings",
+        "Purchases"
+      ],
+      "source": "orderGroup select"
+    },
+    {
+      "id": "priorityCategories",
+      "values": [
+        "My downloads",
+        "My library",
+        "Free recordings",
+        "Subscriptions",
+        "Purchases"
+      ],
+      "source": "const sourceOrder"
+    },
+    {
+      "id": "freeRecordingProviders",
+      "values": [
+        "LibriVox",
+        "Internet Archive"
+      ],
+      "source": "providerOrder['Free recordings']"
+    },
+    {
+      "id": "purchaseProviders",
+      "values": [
+        "Libro.fm",
+        "Litres"
+      ],
+      "source": "providerOrder['Purchases']"
+    },
+    {
+      "id": "bookVariants",
+      "values": [
+        "listening-detail",
+        "sample-detail",
+        "volume-detail",
+        "glass-city-constrained"
+      ],
+      "source": "renderBody Book cases: listeningTitle / selectedSample / volumePage / The Glass City with bookLimit"
+    },
+    {
+      "id": "seeAllStates",
+      "values": [
+        "listening-expanded",
+        "listening-collapsed",
+        "series-expanded",
+        "series-collapsed"
+      ],
+      "source": "Two independently required Home rows (Continue listening, Continue your series) each expand and collapse"
+    },
+    {
+      "id": "shelfStates",
+      "values": [
+        "single-item",
+        "empty",
+        "loading",
+        "error",
+        "retry"
+      ],
+      "source": "Register D12.2 required shelf states"
+    },
+    {
+      "id": "myBooksFilters",
+      "values": [
+        "Source",
+        "Format",
+        "Status",
+        "Stars",
+        "Audio"
+      ],
+      "source": "My books filter chips"
+    },
+    {
+      "id": "consentStates",
+      "values": [
+        "off",
+        "pending",
+        "active",
+        "paused",
+        "revoked"
+      ],
+      "source": "scan / scanPending / paused / revoke state machine"
+    },
+    {
+      "id": "identityConfusions",
+      "values": [
+        "same-title-different-authors",
+        "translated-title",
+        "subtitle",
+        "transliteration",
+        "reordered-authors",
+        "changed-volume",
+        "abridgement",
+        "adaptation",
+        "cast",
+        "conflicting-ids"
+      ],
+      "source": "Register D03.3 row"
+    },
+    {
+      "id": "policyRows",
+      "values": [
+        "fresh-install",
+        "legacy-empty",
+        "legacy-nonempty",
+        "provider-off",
+        "gate-cross",
+        "private-no-approval",
+        "pending-approved-scan"
+      ],
+      "source": "Plan mandatory policy table"
+    },
+    {
+      "id": "privacyRoutes",
+      "values": [
+        "imported-title",
+        "personal-library",
+        "inferred-series-gap",
+        "saved-search",
+        "retry",
+        "background-job",
+        "tab-change",
+        "restart",
+        "offline-library"
+      ],
+      "source": "Register D02.6 row"
+    },
+    {
+      "id": "bookEntryPaths",
+      "values": [
+        "chart",
+        "search",
+        "home",
+        "my-books",
+        "series",
+        "old-deep-link",
+        "connected-external"
+      ],
+      "source": "Register D04.1 row"
+    },
+    {
+      "id": "libraryDestinations",
+      "values": [
+        "import-books",
+        "my-books",
+        "all",
+        "downloaded",
+        "downloaded-play",
+        "Following",
+        "Saved searches",
+        "Updates",
+        "Trash"
+      ],
+      "source": "Register D05.1 row"
+    },
+    {
+      "id": "rankingFeeds",
+      "values": [
+        "current-charts",
+        "historical-charts",
+        "awards",
+        "editorial",
+        "genre-entity",
+        "holdings",
+        "similar-works",
+        "new-releases"
+      ],
+      "source": "Register D10.4 row"
+    },
+    {
+      "id": "tasteSignals",
+      "values": [
+        "taste",
+        "repeated-sessions",
+        "completion",
+        "dislike",
+        "abandonment",
+        "ownership",
+        "dismissal",
+        "exploration",
+        "missing"
+      ],
+      "source": "Register D10.5 row"
+    },
+    {
+      "id": "markets",
+      "values": [
+        "GB",
+        "RU"
+      ],
+      "source": "Plan market evidence table"
+    },
+    {
+      "id": "seriesDecisionRows",
+      "values": [
+        "start",
+        "up-next",
+        "resume",
+        "fill-gap",
+        "find-missing",
+        "uncertain",
+        "caught-up"
+      ],
+      "source": "Design decision table + walkthrough nextVolume labels"
+    },
+    {
+      "id": "journeySteps",
+      "values": [
+        "fresh-install",
+        "import-kindle",
+        "rate-five",
+        "pin-en-ru",
+        "attributed-result",
+        "uncached-library-copy",
+        "free-copy",
+        "change-narrator",
+        "connect-return",
+        "play",
+        "finish",
+        "listen-again",
+        "series-progression",
+        "second-device-restore",
+        "offline-recovery"
+      ],
+      "source": "Design acceptance journey + register D15.1"
+    },
+    {
+      "id": "localeMatrix",
+      "values": [
+        "EN-light-normal-tbOff",
+        "EN-light-normal-tbOn",
+        "EN-light-large-tbOff",
+        "EN-light-large-tbOn",
+        "EN-dark-normal-tbOff",
+        "EN-dark-normal-tbOn",
+        "EN-dark-large-tbOff",
+        "EN-dark-large-tbOn",
+        "RU-light-normal-tbOff",
+        "RU-light-normal-tbOn",
+        "RU-light-large-tbOff",
+        "RU-light-large-tbOn",
+        "RU-dark-normal-tbOff",
+        "RU-dark-normal-tbOn",
+        "RU-dark-large-tbOff",
+        "RU-dark-large-tbOn"
+      ],
+      "source": "D15.2 16-configuration matrix"
+    },
+    {
+      "id": "testTargets",
+      "values": [
+        "API 29 emulator",
+        "current API emulator",
+        "physical device"
+      ],
+      "source": "Plan coverage rule 6 and D01 production target: three verification targets"
+    }
+  ],
+  "mandatoryDimensions": {
+    "templates": 8,
+    "importFormats": 5,
+    "amazonRegions": 10,
+    "publicProviders": 4,
+    "weightDimensions": 8,
+    "dataScenarios": 9,
+    "languages": 2,
+    "scoreStates": 3
+  },
+  "mockActions": [
+    {
+      "id": "demo:listening-play",
+      "behavior": "Library → North of the Wind 'Play' shows 'Illustrative action · Play'.",
+      "note": "Real resolution: exact-recording playback through Media3 from the downloaded row.",
+      "walkthroughControl": "libraryPage(): North of the Wind row"
+    },
+    {
+      "id": "demo:book-play-library",
+      "behavior": "The 9h24 library offer row 'Play' shows the illustrative notice.",
+      "note": "Real resolution: exact-recording playback of the LIBRARY narration (media ID asserted).",
+      "walkthroughControl": "renderBody:Book Audiobookshelf offer row"
+    },
+    {
+      "id": "demo:book-play-free",
+      "behavior": "The 10h12 free offer row 'Play' shows the illustrative notice.",
+      "note": "Real resolution: exact-recording playback of the FREE narration.",
+      "walkthroughControl": "renderBody:Book free recording offer row"
+    },
+    {
+      "id": "demo:book-listing-audible",
+      "behavior": "The Audible narration row 'View listing' shows the illustrative notice.",
+      "note": "Real resolution: the Audible listing URI verification.",
+      "walkthroughControl": "renderBody:Book Audible narration row"
+    },
+    {
+      "id": "demo:book-listing-librofm",
+      "behavior": "The Libro.fm row 'Open listing' shows the illustrative notice.",
+      "note": "Real resolution: the Libro.fm listing URI verification.",
+      "walkthroughControl": "renderBody:Book Libro.fm row"
+    },
+    {
+      "id": "demo:listen-again-compare",
+      "behavior": "My books Listen again 'Compare' (North of the Wind) shows the illustrative notice.",
+      "note": "Real resolution: alternate narration comparison on the finished work.",
+      "walkthroughControl": "renderBody:My books Listen again rows"
+    },
+    {
+      "id": "demo:abs-manage",
+      "behavior": "Sources → Audiobookshelf 'Manage' shows the illustrative notice.",
+      "note": "Real resolution: the Audiobookshelf account management destination.",
+      "walkthroughControl": "renderBody:Sources Audiobookshelf row"
+    },
+    {
+      "id": "demo:sync-export",
+      "behavior": "Sync → 'Export' shows the illustrative notice.",
+      "note": "Real resolution: the encrypted backup export flow.",
+      "walkthroughControl": "renderBody:Sync Encrypted backup row"
+    },
+    {
+      "id": "demo:sync-restore",
+      "behavior": "Sync → 'Restore from backup' shows the illustrative notice.",
+      "note": "Real resolution: the transactional restore flow.",
+      "walkthroughControl": "renderBody:Sync restore link"
+    },
+    {
+      "id": "demo:sync-test-connection",
+      "behavior": "Sync → 'Test connection' shows the illustrative notice.",
+      "note": "Real resolution: a real WebDAV/Nextcloud probe.",
+      "walkthroughControl": "renderBody:Sync server section"
+    },
+    {
+      "id": "demo:sync-conflict-keep",
+      "behavior": "Sync conflict example 'Keep 5 stars' shows the illustrative notice.",
+      "note": "Real resolution: the keep-local conflict resolution.",
+      "walkthroughControl": "renderBody:Sync conflict row"
+    },
+    {
+      "id": "demo:sync-conflict-use",
+      "behavior": "Sync conflict example 'Use 4 stars' shows the illustrative notice.",
+      "note": "Real resolution: the use-remote conflict resolution.",
+      "walkthroughControl": "renderBody:Sync conflict row"
+    },
+    {
+      "id": "resumeBook",
+      "behavior": "Replaces the button text with 'Playback simulated · <title>'.",
+      "note": "Real resolution resumes the exact recording via Media3 (D12.6)."
+    },
+    {
+      "id": "recover",
+      "behavior": "Transitions the simulated Discovery data scenario and check status.",
+      "note": "Real resolution induces the production condition and verifies recovery (D09.4)."
+    },
+    {
+      "id": "oneLookup",
+      "behavior": "Clears the simulated private lookup state after a single confirmed search.",
+      "note": "Real resolution performs the one approved public lookup with recorded payload and recipients (D02.7)."
+    },
+    {
+      "id": "started",
+      "behavior": "Implicit post-'Allow scan' state; walkthrough keeps simulating progress.",
+      "note": "Real resolution activates only the approved recipient scope and persists it (D06.5)."
+    },
+    {
+      "id": "demo:library-following",
+      "behavior": "Library manage link 'Following' shows the illustrative notice.",
+      "note": "Real resolution: the Following destination opens.",
+      "walkthroughControl": "libraryPage() manage links"
+    },
+    {
+      "id": "demo:library-saved-searches",
+      "behavior": "Library manage link 'Saved searches' shows the illustrative notice.",
+      "note": "Real resolution: the Saved searches destination opens.",
+      "walkthroughControl": "libraryPage() manage links"
+    },
+    {
+      "id": "demo:library-updates",
+      "behavior": "Library manage link 'Updates' shows the illustrative notice.",
+      "note": "Real resolution: the Updates destination opens.",
+      "walkthroughControl": "libraryPage() manage links"
+    },
+    {
+      "id": "demo:library-trash",
+      "behavior": "Library manage link 'Trash' shows the illustrative notice.",
+      "note": "Real resolution: the Trash destination opens.",
+      "walkthroughControl": "libraryPage() manage links"
+    },
+    {
+      "id": "demo:mybooks-filter-source",
+      "behavior": "My books filter chip 'Source' shows the illustrative notice.",
+      "note": "Real resolution: the filter applies to My books results.",
+      "walkthroughControl": "renderBody:My books filter chips"
+    },
+    {
+      "id": "demo:mybooks-filter-format",
+      "behavior": "My books filter chip 'Format' shows the illustrative notice.",
+      "note": "Real resolution: the filter applies to My books results.",
+      "walkthroughControl": "renderBody:My books filter chips"
+    },
+    {
+      "id": "demo:mybooks-filter-status",
+      "behavior": "My books filter chip 'Status' shows the illustrative notice.",
+      "note": "Real resolution: the filter applies to My books results.",
+      "walkthroughControl": "renderBody:My books filter chips"
+    },
+    {
+      "id": "demo:mybooks-filter-stars",
+      "behavior": "My books filter chip 'Stars' shows the illustrative notice.",
+      "note": "Real resolution: the filter applies to My books results.",
+      "walkthroughControl": "renderBody:My books filter chips"
+    },
+    {
+      "id": "demo:mybooks-filter-audio",
+      "behavior": "My books filter chip 'Audio' shows the illustrative notice.",
+      "note": "Real resolution: the filter applies to My books results.",
+      "walkthroughControl": "renderBody:My books filter chips"
+    },
+    {
+      "id": "demo:volume-listen",
+      "behavior": "volumePage 'Listen' shows the illustrative notice.",
+      "note": "Real resolution: exact-recording playback for that volume.",
+      "walkthroughControl": "volumePage() generated Listen control"
+    },
+    {
+      "id": "demo:sample-play",
+      "behavior": "Sample-book branch 'Play' shows the illustrative notice.",
+      "note": "Real resolution: exact-recording playback for the sample book.",
+      "walkthroughControl": "renderBody:Book sample branch Play"
+    },
+    {
+      "id": "demo:sample-view-listing",
+      "behavior": "Sample-book branch 'View listing' shows the illustrative notice.",
+      "note": "Real resolution: the external listing URI for the sample book.",
+      "walkthroughControl": "renderBody:Book sample branch View listing"
+    }
+  ],
+  "mockNote": "The walkthrough implements every demo occurrence through one shared 'demo' handler. The manifest therefore enumerates each occurrence individually: one family resolution for the handler cannot satisfy the checker while another occurrence has no mapping.",
+  "generatedItemGroups": [
+    {
+      "id": "sampleBooks",
+      "count": 9,
+      "note": "Generated Discover/Home cards; index 8 is the Russian entry"
+    },
+    {
+      "id": "volumes",
+      "count": 4,
+      "note": "Series reading order plus the optional novella 'The Ferryman'"
+    },
+    {
+      "id": "listeningQueue",
+      "count": 4,
+      "note": "Continue listening tiles with progress fills and Resume glyphs"
+    }
+  ]
+}

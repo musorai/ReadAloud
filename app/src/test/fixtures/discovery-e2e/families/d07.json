@@ -1,0 +1,626 @@
+{
+  "package": "D07",
+  "families": [
+    {
+      "id": "D07.1",
+      "surface": "Series",
+      "outcome": "Series glyph and position on recommendation, chart, Discover, My books, connected/external detail and Home open separately from body and score, highlight the originating volume, restore row and source scroll after opening another volume; multiple memberships, Find series, title/author match chooser and ambiguous names handled.",
+      "anchors": [
+        "design.series.recommendation",
+        "design.contract.series",
+        "register.D07.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Book",
+        "renderers": [
+          "seriesLink",
+          "renderBody:Book"
+        ],
+        "screens": [
+          "Home",
+          "Series",
+          "My books"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D07.1.e1",
+          "kind": "control",
+          "name": "Series glyph and position label per surface",
+          "variants": [
+            "recommendation",
+            "chart",
+            "discover",
+            "my-books",
+            "detail",
+            "home"
+          ],
+          "coveredBy": [
+            "D07.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.1.c1",
+          "title": "Tap separates from body/score; origin highlighted; row and scroll restored; multiple memberships and Find series with match chooser",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.1.e1"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "no per-card network fan-out"
+          ],
+          "forbidden": [
+            "auto-attaching a namesake series"
+          ],
+          "parameters": [
+            {
+              "id": "recommendation",
+              "result": "open",
+              "firstRunnable": "D07"
+            },
+            {
+              "id": "chart",
+              "result": "open",
+              "firstRunnable": "D10"
+            },
+            {
+              "id": "discover",
+              "result": "open",
+              "firstRunnable": "D07"
+            },
+            {
+              "id": "my-books",
+              "result": "open",
+              "firstRunnable": "D07"
+            },
+            {
+              "id": "detail",
+              "result": "open",
+              "firstRunnable": "D07"
+            },
+            {
+              "id": "home",
+              "result": "open",
+              "firstRunnable": "D12"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+          "method": "bookDetailRecordsSeriesMembershipLocally",
+          "covers": "adjacent today: series membership recorded from detail"
+        },
+        {
+          "class": "org.readaloud.app.ui.EntitySearchE2ETest",
+          "method": "seriesDetailRouteRoundTripsSpecialCharacters",
+          "covers": "adjacent today: series route round trip"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D07.2",
+      "surface": "Series",
+      "outcome": "Follow outlined/filled star, progress, count, thumbnail and fallback, selected row, Open, View all, reading order, side stories and collections: provider labels, fractional positions, alternate orders, translated and unavailable works, announced dates, reliable vs partial totals, follow independent of completion, accessibility states asserted.",
+      "anchors": [
+        "design.series.page",
+        "design.contract.series",
+        "register.D07.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Series",
+        "renderers": [
+          "seriesPage",
+          "nextVolume"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D07.2.e1",
+          "kind": "control",
+          "name": "Follow star with states",
+          "variants": [
+            "outlined",
+            "filled"
+          ],
+          "coveredBy": [
+            "D07.2.c1"
+          ]
+        },
+        {
+          "id": "D07.2.e2",
+          "kind": "non-text",
+          "name": "Thumbnail with title fallback",
+          "variants": [],
+          "coveredBy": [
+            "D07.2.c1"
+          ]
+        },
+        {
+          "id": "D07.2.e3",
+          "kind": "state",
+          "name": "Completion count and totals",
+          "variants": [
+            "reliable-total",
+            "partial-notice"
+          ],
+          "coveredBy": [
+            "D07.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.2.c1",
+          "title": "Follow toggle independent of completion; accessible states; thumbnail fallback; reading order with fractional and alternate labels",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.2.e1",
+            "D07.2.e2"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "provider labels verbatim",
+            "side stories separate"
+          ],
+          "forbidden": [
+            "optional novella displacing a main sequel"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D07.2.c2",
+          "title": "Reliable totals vs 'N finished · M known' with partial-list notice",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.2.e3"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "no false completeness"
+          ],
+          "forbidden": [
+            "invented totals"
+          ],
+          "parameters": [
+            {
+              "id": "reliable-total",
+              "result": "open"
+            },
+            {
+              "id": "partial-notice",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.repository.SeriesRepositoryTest",
+          "method": "fractionalAndUnknownPositionsStayVerbatim",
+          "covers": "adjacent today: fractional positions preserved verbatim"
+        },
+        {
+          "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+          "method": "seriesPageShowsOrderAndEvidencedGap",
+          "covers": "adjacent today: order and evidenced gap"
+        },
+        {
+          "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+          "method": "mergedSeriesPageLabelsEveryRow",
+          "covers": "adjacent today: merged rows carry provider labels"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D07.3",
+      "surface": "Series",
+      "outcome": "Load more, Retry, Find missing book, Find audio, partial inventory and unavailable volume: pack, provider and imported pages merged on demand, sequence kept under language filters, no false completeness, exact origin restored after scoped search; outage, empty personal library and public denial handled.",
+      "anchors": [
+        "design.series.page",
+        "design.review.1",
+        "register.D07.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Series",
+        "renderers": [
+          "seriesPage",
+          "nextVolume"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D07.3.e1",
+          "kind": "control",
+          "name": "Load more / Retry",
+          "variants": [],
+          "coveredBy": [
+            "D07.3.c1"
+          ]
+        },
+        {
+          "id": "D07.3.e2",
+          "kind": "control",
+          "name": "Find missing book / Find audio (scoped search)",
+          "variants": [],
+          "coveredBy": [
+            "D07.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.3.c1",
+          "title": "Pagination merge across pack/provider/imports with outage and retry",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.3.e1"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "language filters keep the whole sequence visible"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D07.3.c2",
+          "title": "Scoped search from the series page restores the exact origin; empty personal library and public denial states",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D07.3.e2"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "origin row and scroll restored"
+          ],
+          "forbidden": [
+            "silent advancement past a missing volume"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+          "method": "removedFinishedRecordingKeepsItsSeriesPageState",
+          "covers": "adjacent today: series page state survives source removal"
+        },
+        {
+          "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+          "method": "anUnlabelledPartnerIsNotGuessedAsTheNext",
+          "covers": "adjacent today: unlabelled partner never guessed"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D07.4",
+      "surface": "Series",
+      "outcome": "Mark as read, Mark unread, Hide from Home, Restore on Home, skip, restore and Follow: corrections persist independently of playback and subscription; all affected screens update on re-import, rollback, sync, new edition and language change; different works numbered 2 stay distinct.",
+      "anchors": [
+        "design.series.page",
+        "design.review.4",
+        "register.D07.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Series",
+        "renderers": [
+          "seriesPage"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D07.4.e1",
+          "kind": "control",
+          "name": "Mark as read / Mark unread per row",
+          "variants": [],
+          "coveredBy": [
+            "D07.4.c1"
+          ]
+        },
+        {
+          "id": "D07.4.e2",
+          "kind": "control",
+          "name": "Hide from Home / Restore on Home",
+          "variants": [],
+          "coveredBy": [
+            "D07.4.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.4.c1",
+          "title": "Corrections override imported status without fabricating or deleting history; survive re-import, rollback, sync, new edition, language change",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.4.e1"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "recording-specific progress preserved"
+          ],
+          "forbidden": [
+            "two works numbered 2 merged"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D07.4.c2",
+          "title": "Hide/restore reversibly without changing follow or completion state",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D07.4.e2"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "reversible"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+          "method": "restoreClearsTheMark",
+          "covers": "adjacent today: removal mark reversible"
+        },
+        {
+          "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+          "method": "skipHidesTheRowAndUndoRestoresIt",
+          "covers": "adjacent today: skip/undo reversible"
+        },
+        {
+          "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+          "method": "removedFinishedInstalmentStaysFinishedForThePlanner",
+          "covers": "adjacent today: finished state independent of availability"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D07.5",
+      "surface": "Series",
+      "outcome": "Start with book 1, Up next, Resume, Continue in original format, Fill a gap, continue after gap, View series and Caught up exercise every decision table row including missing 2 with playable 3, uncertain order and new release; no silent skip; optional novella, omnibus, spin-off or unclassified fraction cannot displace a main sequel; mismatched partner numbering tested.",
+      "anchors": [
+        "design.series.table.no-history",
+        "design.series.table.one-two-finished",
+        "design.series.table.in-progress",
+        "design.series.table.gap",
+        "design.series.table.missing",
+        "design.series.table.uncertain",
+        "design.series.table.caught-up",
+        "register.D07.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Series",
+        "renderers": [
+          "nextVolume",
+          "seriesPage"
+        ]
+      },
+      "expands": [
+        "seriesDecisionRows"
+      ],
+      "elements": [
+        {
+          "id": "D07.5.e1",
+          "kind": "state",
+          "name": "Decision table suggested actions",
+          "variants": [],
+          "coveredBy": [
+            "D07.5.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.5.c1",
+          "title": "Every decision row produces its required action; edge structures never displace the main sequel",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.5.e1"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "each row's suggested action shown"
+          ],
+          "forbidden": [
+            "silent skip",
+            "novella/omnibus displacing sequel"
+          ],
+          "parameters": [
+            {
+              "id": "start",
+              "result": "open"
+            },
+            {
+              "id": "up-next",
+              "result": "open"
+            },
+            {
+              "id": "resume",
+              "result": "open"
+            },
+            {
+              "id": "fill-gap",
+              "result": "open"
+            },
+            {
+              "id": "find-missing",
+              "result": "open"
+            },
+            {
+              "id": "uncertain",
+              "result": "open"
+            },
+            {
+              "id": "caught-up",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+          "method": "currentBookSuppressesItsSeriesLane",
+          "covers": "adjacent today: in-progress book suppresses its lane"
+        },
+        {
+          "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+          "method": "followedSeriesShowsNextUnfinishedInstalment",
+          "covers": "adjacent today: next unfinished instalment"
+        },
+        {
+          "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+          "method": "continueYourSeriesPlansAcrossSources",
+          "covers": "adjacent today: cross-source planning"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D07.6",
+      "surface": "Series",
+      "outcome": "Continue your series with and without follow: finish Kindle 1 and audio 2, verify one suggestion per series for book 3, start and resume the correct recording, complete and reverse; repeat per import type and manual mark; rating, ownership or a single start never imply completion.",
+      "anchors": [
+        "design.series.when",
+        "design.review.4",
+        "register.D07.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "nextVolume"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D07.6.e1",
+          "kind": "state",
+          "name": "Continue-your-series candidate loader",
+          "variants": [
+            "with-follow",
+            "without-follow",
+            "manual-mark"
+          ],
+          "coveredBy": [
+            "D07.6.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D07.6.c1",
+          "title": "Cross-format completion drives one suggestion; reversal and manual marks respected; weak evidence never implies completion",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D07.6.e1"
+          ],
+          "firstRunnable": "D07",
+          "expected": [
+            "exactly one suggestion per series"
+          ],
+          "forbidden": [
+            "completion inferred from ownership/rating/single start"
+          ],
+          "parameters": [
+            {
+              "id": "with-follow",
+              "result": "open"
+            },
+            {
+              "id": "without-follow",
+              "result": "open"
+            },
+            {
+              "id": "manual-mark",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+          "method": "continueYourSeriesPlansAcrossSources",
+          "covers": "adjacent today: cross-source planner"
+        },
+        {
+          "class": "org.readaloud.app.ui.RecommendationShelfE2ETest",
+          "method": "removedFinishedBookStaysSuppressed",
+          "covers": "adjacent today: finished suppression"
+        },
+        {
+          "class": "org.readaloud.app.ui.FollowingE2ETest",
+          "method": "followAuthorFromDetailShowsInFollowingList",
+          "covers": "adjacent today: explicit follows"
+        }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "package": "D10",
+  "families": [
+    {
+      "id": "D10.1",
+      "surface": "Discover",
+      "outcome": "Charts with provider and market lists, date, language, next page, See all, no-enabled-chart-source and Manage sources: native order and attribution preserved through detail; sales, listener counts, free popularity, awards and top-rated kept distinct; combined only within matching period, geography and format; disabling Audible mid-load handled; Yandex listeners and Litres free sort never presented as sales.",
+      "anchors": ["design.pipeline.5", "design.screens.discover", "plan.evidence", "register.D10.1"],
+      "walkthrough": { "applies": true, "screen": "Discover", "renderers": ["discover"] },
+      "elements": [
+        { "id": "D10.1.e1", "kind": "screen", "name": "Charts tab", "variants": ["populated", "no-enabled-source"], "coveredBy": ["D10.1.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.1.c1", "title": "Native order, attribution, measure separation, mid-load disable, no-enabled-source state", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.1.e1"], "firstRunnable": "D10", "expected": ["rank and date per source"], "forbidden": ["relabelling listeners or free popularity as sales"], "parameters": [ { "id": "populated", "result": "open" }, { "id": "no-enabled-source", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.PopularE2ETest", "method": "chartRowsJoinThePopularLaneWithMeasureLabelsAndRatings", "covers": "adjacent today: chart rows carry measure labels" },
+        { "class": "org.readaloud.app.ui.PopularE2ETest", "method": "popularLaneOrdersByPublishedProof", "covers": "adjacent today: published-proof ordering" },
+        { "class": "org.readaloud.app.ui.PopularE2ETest", "method": "popularHidesWhenNothingCarriesPublishedProof", "covers": "adjacent today: no-proof hides the lane" },
+        { "class": "org.readaloud.app.ui.SearchE2ETest", "method": "zeroSourcesShowsManageSourcesNotice", "covers": "adjacent today: no-source names Manage sources" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D10.2",
+      "surface": "Ratings",
+      "outcome": "Score on each card and Book with breakdown, original scores, scales, votes, scope, exclusions, community count and narrator recording: two independent sources, syndicated duplicate, tiny sample, zero votes, missing scale, one source and none compared against an independent calculation; narration, story and personal stars never combined with the book score.",
+      "anchors": ["design.pipeline.4", "design.contract.ratings", "register.D10.2"],
+      "walkthrough": { "applies": true, "screen": "Ratings", "renderers": ["ratings"], "screens": ["Home", "Book"] },
+      "expands": ["scoreStates"],
+      "elements": [
+        { "id": "D10.2.e1", "kind": "screen", "name": "Ratings breakdown", "variants": [], "coveredBy": ["D10.2.c1"] },
+        { "id": "D10.2.e2", "kind": "state", "name": "Recording score separation", "variants": [], "coveredBy": ["D10.2.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.2.c1", "title": "Displayed aggregate equals independent calculation; separation rules hold; attribution with one source", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.2.e1", "D10.2.e2"], "firstRunnable": "D10", "expected": ["no stars for zero votes"], "forbidden": ["mixing narration/story/personal with book score"], "parameters": [ { "id": "aggregate-two-sources", "result": "open" }, { "id": "single-source", "result": "open" }, { "id": "no-score", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.PopularE2ETest", "method": "chartRowsJoinThePopularLaneWithMeasureLabelsAndRatings", "covers": "adjacent today: per-source measure labels incl. ratings" },
+        { "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest", "method": "enabledExactMatchLinksTheWorkWithProvenance", "covers": "adjacent today: provenance recorded with linked evidence" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D10.3",
+      "surface": "Ratings",
+      "outcome": "Rate this book, stars 1 through 5, selected value, Clear and imported conflict resolution across two works, an unresolved item and an unrated book: local edits beat imports after restart; private ranking changes while public scores stay unchanged across screens.",
+      "anchors": ["design.contract.ratings", "design.import.taste.ratings", "register.D10.3"],
+      "walkthrough": { "applies": true, "screen": "Ratings", "renderers": ["ratings"] },
+      "expands": ["stars"],
+      "elements": [
+        { "id": "D10.3.e1", "kind": "control", "name": "Star buttons and text value", "variants": [], "coveredBy": ["D10.3.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.3.c1", "title": "Each star, Clear, conflict resolution, persistence and privacy", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.3.e1"], "firstRunnable": "D10", "expected": ["public score unchanged by personal stars"], "forbidden": ["personal stars leaking into aggregates"], "parameters": [ { "id": "1", "result": "open" }, { "id": "2", "result": "open" }, { "id": "3", "result": "open" }, { "id": "4", "result": "open" }, { "id": "5", "result": "open" }, { "id": "clear", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "baselineNote": "No per-work personal rating UI exists at baseline; grounded with D10.",
+      "mockResolutions": []
+    },
+    {
+      "id": "D10.4",
+      "surface": "Ranking",
+      "outcome": "Current and historical charts, awards, editorial, genre/entity, holdings, similar works and new releases feeds isolated with their reason; a sixth strong candidate wins; search alone never seeds a shelf; public evidence improves an accessible edition elsewhere; disabled evidence excluded with partial coverage shown.",
+      "anchors": ["design.pipeline.1", "design.pipeline.2", "register.D10.4"],
+      "walkthrough": { "applies": true, "screen": "Home", "renderers": ["home", "feature", "sampleCard"] },
+      "expands": ["rankingFeeds"],
+      "elements": [
+        { "id": "D10.4.e1", "kind": "state", "name": "Candidate pools with per-item qualification reasons", "variants": [], "coveredBy": ["D10.4.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.4.c1", "title": "Feed isolation with reasons; sixth-candidate win; search-alone exclusion; disabled-evidence recompute", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.4.e1"], "firstRunnable": "D10", "expected": ["every item explains why it qualifies"], "forbidden": ["search result seeding a shelf alone"], "parameters": [ { "id": "current-charts", "result": "open" }, { "id": "historical-charts", "result": "open" }, { "id": "awards", "result": "open" }, { "id": "editorial", "result": "open" }, { "id": "genre-entity", "result": "open" }, { "id": "holdings", "result": "open" }, { "id": "similar-works", "result": "open" }, { "id": "new-releases", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.RecommendationShelfE2ETest", "method": "followedAuthorDrivesTheLaneWithAGroundedReason", "covers": "adjacent today: grounded reason on the lane" },
+        { "class": "org.readaloud.app.ui.UpdatesE2ETest", "method": "rowsCarryGroundedReasonsAndDismissHidesThem", "covers": "adjacent today: grounded reasons and dismissal" },
+        { "class": "org.readaloud.app.ui.EntitySearchE2ETest", "method": "genrePageLoadsThroughTheServerGenreFilter", "covers": "adjacent today: entity/genre feed" },
+        { "class": "org.readaloud.app.ui.ExploreGenresE2ETest", "method": "serverGenreChipRunsTheFederatedGenreSearch", "covers": "adjacent today: federated genre feed" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D10.5",
+      "surface": "Ranking",
+      "outcome": "Taste, repeated sessions, completion, dislike, abandonment, ownership, dismissal, exploration and missing signals: judged order with explicit positive over completion, neutral ownership/abandonment, negative affinity, daily stability, diversity and series entry; current, dismissed and verified finished translations excluded from personalised pools; unknown access only with Find a copy.",
+      "anchors": ["design.pipeline.3", "design.import.taste.ratings", "register.D10.5"],
+      "walkthrough": { "applies": true, "screen": "Home", "renderers": ["home"] },
+      "expands": ["tasteSignals"],
+      "elements": [
+        { "id": "D10.5.e1", "kind": "state", "name": "Signal weighting and exclusions", "variants": [], "coveredBy": ["D10.5.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.5.c1", "title": "Judged order per signal; exclusions; diversity; daily tie-break stability", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.5.e1"], "firstRunnable": "D10", "expected": ["stable daily tie-break"], "forbidden": ["finished translations in personalised pools", "unknown access without Find a copy"], "parameters": [ { "id": "taste", "result": "open" }, { "id": "repeated-sessions", "result": "open" }, { "id": "completion", "result": "open" }, { "id": "dislike", "result": "open" }, { "id": "abandonment", "result": "open" }, { "id": "ownership", "result": "open" }, { "id": "dismissal", "result": "open" }, { "id": "exploration", "result": "open" }, { "id": "missing", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.RecommendationShelfE2ETest", "method": "coldStartWithoutSignalsShowsNoRecommendations", "covers": "adjacent today: no signals → no recommendations" },
+        { "class": "org.readaloud.app.ui.RecommendationShelfE2ETest", "method": "notInterestedDismissesAndUndoRestores", "covers": "adjacent today: dismissal with undo" },
+        { "class": "org.readaloud.app.ui.HomeE2ETest", "method": "dismissButtonRemovesCardAndUndoRestores", "covers": "adjacent today: dismissal semantics" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D10.6",
+      "surface": "Discover",
+      "outcome": "Live market and source qualification: each required GB/English and RU/Russian supplier run separately and combined under the market gate; date, market, format, provenance, source URL, rank and votes compared with live observations; disabling each source recomputes or loses the aggregate; stale or unavailable feeds fail qualification.",
+      "anchors": ["plan.policy", "plan.evidence", "register.D10.6"],
+      "walkthrough": { "applies": false, "reason": "Live provider qualification has no walkthrough counterpart; fixtures cannot close these gates." },
+      "expands": ["markets"],
+      "elements": [
+        { "id": "D10.6.e1", "kind": "outcome", "name": "Market-gated supplier qualification with recorded product-owner thresholds", "variants": [], "coveredBy": ["D10.6.c1"] }
+      ],
+      "cases": [
+        { "id": "D10.6.c1", "title": "Per-supplier, pair and conflicting-pair runs against live observations under the recorded gate", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D10.6.e1"], "firstRunnable": "D10", "expected": ["latest period ≤31 days for sales, ratings refreshed ≤7 days", "live reachability within 24h of release"], "forbidden": ["inventing sales from undocumented order", "single source substituting multi-source evidence"], "parameters": [ { "id": "GB", "result": "open" }, { "id": "RU", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "baselineNote": "Requires coordinator-owned external evidence: named feed owner, rights approver and dated threshold decision per market before qualification.",
+      "mockResolutions": []
+    }
+  ]
+}

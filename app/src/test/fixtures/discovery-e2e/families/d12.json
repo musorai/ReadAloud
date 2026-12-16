@@ -1,0 +1,620 @@
+{
+  "package": "D12",
+  "families": [
+    {
+      "id": "D12.1",
+      "surface": "Home",
+      "outcome": "Continue listening, Continue your series, Balanced, Bestsellers, the other six pinned templates and custom profiles: each populated enough to overflow; two shelves swiped independently; a later card opened and Back; repeated via See all; vertical and horizontal positions, order and stable selection survive late offers, rotation and shelf reorder.",
+      "anchors": [
+        "design.screens.home",
+        "design.acceptance.android",
+        "register.D12.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "shelf",
+          "tile"
+        ]
+      },
+      "expands": [
+        "templates"
+      ],
+      "elements": [
+        {
+          "id": "D12.1.e1",
+          "kind": "screen",
+          "name": "Horizontal shelf lanes keyed by stable shelf/profile ID",
+          "variants": [],
+          "coveredBy": [
+            "D12.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.1.c1",
+          "title": "Independent scroll restoration per lane; order and selection stability under late offers, rotation and reorder",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.1.e1"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "positions restored by shelf ID and work ID"
+          ],
+          "forbidden": [
+            "cross-lane anchor bleed"
+          ],
+          "parameters": [
+            {
+              "id": "Balanced",
+              "result": "open"
+            },
+            {
+              "id": "Bestsellers",
+              "result": "open"
+            },
+            {
+              "id": "Hidden gems",
+              "result": "open"
+            },
+            {
+              "id": "From my library",
+              "result": "open"
+            },
+            {
+              "id": "Free audiobooks",
+              "result": "open"
+            },
+            {
+              "id": "Similar to my favourites",
+              "result": "open"
+            },
+            {
+              "id": "New releases",
+              "result": "open"
+            },
+            {
+              "id": "Surprise me",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.HomeShelvesE2ETest",
+          "method": "sharedCardAcrossLanes",
+          "covers": "adjacent today: the same card across lanes stays consistent"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeShelvesE2ETest",
+          "method": "laneErrorIsolation",
+          "covers": "adjacent today: one lane's error isolates"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "coldStartShowsRecentlyAvailableLane",
+          "covers": "adjacent today: cold start lanes"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D12.2",
+      "surface": "Home",
+      "outcome": "See all per row, Show less for expanded listening and series, Resume, progress, Manage profiles and Edit interests: expand and collapse both rows, verify progress and Media3 ID, profile and chart destinations with matching order, language and filters; single item, empty, loading, error and retry states.",
+      "anchors": [
+        "design.screens.home",
+        "register.D12.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "shelf",
+          "home"
+        ]
+      },
+      "expands": [
+        "seeAllStates",
+        "shelfStates"
+      ],
+      "elements": [
+        {
+          "id": "D12.2.e1",
+          "kind": "control",
+          "name": "See all / Show less",
+          "variants": [
+            "expanded",
+            "collapsed"
+          ],
+          "coveredBy": [
+            "D12.2.c1"
+          ]
+        },
+        {
+          "id": "D12.2.e2",
+          "kind": "state",
+          "name": "Shelf states: single item, empty, loading, error, retry",
+          "variants": [],
+          "coveredBy": [
+            "D12.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.2.c1",
+          "title": "Expand and collapse BOTH independently required rows (Continue listening, Continue your series) with snapshot parity",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.2.e1"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "See all reads the same ordered snapshot"
+          ],
+          "forbidden": [
+            "order drift between shelf and See all"
+          ],
+          "parameters": [
+            {
+              "id": "listening-expanded",
+              "result": "open",
+              "note": "Continue listening row expanded"
+            },
+            {
+              "id": "listening-collapsed",
+              "result": "open",
+              "note": "Continue listening row collapsed"
+            },
+            {
+              "id": "series-expanded",
+              "result": "open",
+              "note": "Continue your series row expanded"
+            },
+            {
+              "id": "series-collapsed",
+              "result": "open",
+              "note": "Continue your series row collapsed"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D12.2.c2",
+          "title": "Each required shelf state renders with its contract: single item, empty, loading, error, retry",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.2.e2"
+          ],
+          "firstRunnable": "D12",
+          "parameters": [
+            {
+              "id": "single-item",
+              "result": "open"
+            },
+            {
+              "id": "empty",
+              "result": "open"
+            },
+            {
+              "id": "loading",
+              "result": "open"
+            },
+            {
+              "id": "error",
+              "result": "open"
+            },
+            {
+              "id": "retry",
+              "result": "open"
+            }
+          ],
+          "expected": [
+            "each state named and reachable"
+          ],
+          "forbidden": [
+            "error rendered as empty"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ShelfListE2ETest",
+          "method": "seeAllOpensTheFullFeedList",
+          "covers": "adjacent today: See all opens the full list"
+        },
+        {
+          "class": "org.readaloud.app.ui.ShelfListE2ETest",
+          "method": "lanesWithoutPaginationDoNotOfferSeeAll",
+          "covers": "adjacent today: See all affordance bounds"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeShelvesE2ETest",
+          "method": "resumeFromCard",
+          "covers": "adjacent today: resume from card"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D12.3",
+      "surface": "Home",
+      "outcome": "Card art and fallback, rating badge, author, reason, availability, series glyph, body and overflow menu bind to the correct work with separate touch targets and accessible labels; score opens Ratings, glyph opens Series, body opens Book; explicit unknown and verified states; no new requests on swipe.",
+      "anchors": [
+        "design.screens.home",
+        "design.contract.series",
+        "register.D12.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "tile",
+          "feature"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D12.3.e1",
+          "kind": "control",
+          "name": "Card sub-targets",
+          "variants": [
+            "art",
+            "rating-badge",
+            "series-glyph",
+            "body",
+            "overflow-menu"
+          ],
+          "coveredBy": [
+            "D12.3.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.3.c1",
+          "title": "Sub-target routing and a11y labels; fallback art; availability states; no requests on swipe",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.3.e1"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "separate tap targets preserved"
+          ],
+          "forbidden": [
+            "network requests from recomposition"
+          ],
+          "parameters": [
+            {
+              "id": "art",
+              "result": "open"
+            },
+            {
+              "id": "rating-badge",
+              "result": "open"
+            },
+            {
+              "id": "series-glyph",
+              "result": "open"
+            },
+            {
+              "id": "body",
+              "result": "open"
+            },
+            {
+              "id": "overflow-menu",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "longPressMenuRemovesCard",
+          "covers": "adjacent today: card menu action"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "removedBooksLeaveTheContinueLane",
+          "covers": "adjacent today: card removal binding"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D12.4",
+      "surface": "Home",
+      "outcome": "More like this, Show less feedback, Already finished, Undo and the existing remove and skip actions stay distinct from row collapse; verify rank, suppression, history and Listen again changes, undo, persistence and no cross-profile identity corruption.",
+      "anchors": [
+        "design.screens.home",
+        "design.pipeline.3",
+        "register.D12.4"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "The card overflow menu is a design requirement without a walkthrough counterpart; anchored to the design Home paragraph."
+      },
+      "elements": [
+        {
+          "id": "D12.4.e1",
+          "kind": "control",
+          "name": "Card menu feedback actions",
+          "variants": [
+            "more-like-this",
+            "show-less",
+            "already-finished",
+            "undo"
+          ],
+          "coveredBy": [
+            "D12.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.4.c1",
+          "title": "Each feedback action with rank/suppression/history effects, undo, persistence, profile isolation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.4.e1"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "effects scoped to the acting profile"
+          ],
+          "forbidden": [
+            "cross-profile identity corruption"
+          ],
+          "parameters": [
+            {
+              "id": "more-like-this",
+              "result": "open"
+            },
+            {
+              "id": "show-less",
+              "result": "open"
+            },
+            {
+              "id": "already-finished",
+              "result": "open"
+            },
+            {
+              "id": "undo",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "dismissButtonRemovesCardAndUndoRestores",
+          "covers": "adjacent today: dismissal + undo"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "removedCardNeverReappearsOnItsOwn",
+          "covers": "adjacent today: suppression persistence"
+        },
+        {
+          "class": "org.readaloud.app.ui.RecommendationShelfE2ETest",
+          "method": "notInterestedDismissesAndUndoRestores",
+          "covers": "adjacent today: not-interested feedback"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D12.5",
+      "surface": "Home",
+      "outcome": "Native chart row and partially visible next card: inherited external recommendations off and editable Bestsellers unpinned leave an independent chart row with each eligible card and See all source, market, language and native order; at 360 and 390 dp a trailing card is partly visible by clipped bounds and screenshot before swiping, rechecked after Back.",
+      "anchors": [
+        "design.screens.home",
+        "design.pipeline.5",
+        "register.D12.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "shelf"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D12.5.e1",
+          "kind": "state",
+          "name": "Independent native chart row",
+          "variants": [
+            "360dp",
+            "390dp"
+          ],
+          "coveredBy": [
+            "D12.5.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.5.c1",
+          "title": "Chart independence from editable profiles; partial-card visibility verified by clipped bounds and screenshot at both widths",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.5.e1"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "native order preserved",
+            "partial next card visible"
+          ],
+          "forbidden": [
+            "profile edit mutating the native chart"
+          ],
+          "parameters": [
+            {
+              "id": "360dp",
+              "result": "open"
+            },
+            {
+              "id": "390dp",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.PopularE2ETest",
+          "method": "chartRowsJoinThePopularLaneWithMeasureLabelsAndRatings",
+          "covers": "adjacent today: chart rows in a lane with labels"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D12.6",
+      "surface": "Home",
+      "outcome": "Continue listening play glyph, progress fill and card body: the glyph resumes the exact recording and position via Media3; the body separately opens detail without starting playback; focus targets, progress visual and independent rating and series actions verified where present.",
+      "anchors": [
+        "design.screens.home",
+        "design.contract.series",
+        "register.D12.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "tile",
+          "home"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D12.6.e1",
+          "kind": "control",
+          "name": "Play glyph vs card body",
+          "variants": [
+            "glyph",
+            "body"
+          ],
+          "coveredBy": [
+            "D12.6.c1"
+          ]
+        },
+        {
+          "id": "D12.6.e2",
+          "kind": "non-text",
+          "name": "Progress fill",
+          "variants": [],
+          "coveredBy": [
+            "D12.6.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D12.6.c1",
+          "title": "Glyph resumes exact recording+position via Media3; body opens detail without playback; focus and visuals verified",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D12.6.e1",
+            "D12.6.e2"
+          ],
+          "firstRunnable": "D12",
+          "expected": [
+            "exact media ID and position asserted"
+          ],
+          "forbidden": [
+            "body tap starting playback"
+          ],
+          "parameters": [
+            {
+              "id": "glyph",
+              "result": "open"
+            },
+            {
+              "id": "body",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.HomeShelvesE2ETest",
+          "method": "resumeFromCard",
+          "covers": "adjacent today: resume from a card"
+        },
+        {
+          "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+          "method": "tapOpensPlayer",
+          "covers": "adjacent today: player entry points"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "continueListeningLaneResumeOpensPlayer",
+          "covers": "adjacent today: continue lane resume"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "resumeBook",
+          "resolution": "Real resolution: glyph resumes the exact recording and position through Media3.",
+          "caseId": "D04.3.c1",
+          "status": "open",
+          "parameter": "resume"
+        }
+      ]
+    }
+  ]
+}

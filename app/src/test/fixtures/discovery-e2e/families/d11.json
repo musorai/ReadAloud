@@ -1,0 +1,130 @@
+{
+  "package": "D11",
+  "families": [
+    {
+      "id": "D11.1",
+      "surface": "Profiles",
+      "outcome": "Manage profiles from Home and Discover, Settings entry, Edit profile, New, Duplicate, Edit, Save profile, Cancel and Back: all eight named defaults with independent drafts and stable IDs; New uses Balanced after deletion; Duplicate unpinned; Cancel discards; Save updates Home, Discover and the manager after recreation.",
+      "anchors": ["design.screens.profiles", "design.contract.profiles", "design.contract.manage", "register.D11.1"],
+      "walkthrough": { "applies": true, "screen": "Profiles", "renderers": ["manager"] },
+      "expands": ["templates"],
+      "elements": [
+        { "id": "D11.1.e1", "kind": "control", "name": "New / Duplicate / Edit entries", "variants": [], "coveredBy": ["D11.1.c1", "D11.1.c2"] },
+        { "id": "D11.1.e2", "kind": "design-rule", "name": "Immutable profile IDs; Save updates every reference by stable ID incl. Home labels", "variants": [], "coveredBy": ["D11.1.c2"] }
+      ],
+      "cases": [
+        { "id": "D11.1.c1", "title": "Manager entries and the eight defaults with independent drafts", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.1.e1"], "firstRunnable": "D11", "expected": ["all eight built-ins present", "cancel discards"], "forbidden": [], "parameters": [ { "id": "Balanced", "result": "open" }, { "id": "Bestsellers", "result": "open" }, { "id": "Hidden gems", "result": "open" }, { "id": "From my library", "result": "open" }, { "id": "Free audiobooks", "result": "open" }, { "id": "Similar to my favourites", "result": "open" }, { "id": "New releases", "result": "open" }, { "id": "Surprise me", "result": "open" } ], "evidence": [] },
+        { "id": "D11.1.c2", "title": "New uses the Balanced template after deletion; duplicate unpinned; save updates references after recreation", "status": "open", "result": "open", "locales": ["EN"], "elementIds": ["D11.1.e1", "D11.1.e2"], "firstRunnable": "D11", "expected": ["stable IDs across save"], "forbidden": ["duplicate inheriting pin"], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.SavedSearchShelfE2ETest", "method": "pinnedSavedSearchRendersAsHomeShelf", "covers": "adjacent today: pinned library items render as Home shelves (pin precedent)" },
+        { "class": "org.readaloud.app.ui.ShelfPrefsE2ETest", "method": "hideRemovesTheLaneAndRestoreBringsItBack", "covers": "adjacent today: shelf visibility prefs (order precedent)" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.2",
+      "surface": "Profile",
+      "outcome": "Profile name, error indicator, Pin to Home, English, Russian, Access and Under 10 hours: blank, whitespace, duplicate, case and length boundaries plus no-language validation; trimmed unique names; Inherit, Accessible only and Include external with the global gate both ways and translated offers.",
+      "anchors": ["design.contract.profiles", "design.screens.profiles", "register.D11.2"],
+      "walkthrough": { "applies": true, "screen": "Profile", "renderers": ["editor"] },
+      "expands": ["accessOptions", "profileLanguageOptions"],
+      "elements": [
+        { "id": "D11.2.e1", "kind": "control", "name": "Name field with error indicator", "variants": ["blank", "whitespace", "duplicate", "case-variant", "length-boundary"], "coveredBy": ["D11.2.c1"] },
+        { "id": "D11.2.e2", "kind": "control", "name": "Access select + Under 10 hours", "variants": [], "coveredBy": ["D11.2.c2"] }
+      ],
+      "cases": [
+        { "id": "D11.2.c1", "title": "Name validation boundaries; at least one language required", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.2.e1"], "firstRunnable": "D11", "expected": ["trimmed unique names accepted"], "forbidden": ["silent duplicate"], "parameters": [ { "id": "blank", "result": "open" }, { "id": "whitespace", "result": "open" }, { "id": "duplicate", "result": "open" }, { "id": "case-variant", "result": "open" }, { "id": "length-boundary", "result": "open" } ], "evidence": [] },
+        { "id": "D11.2.c2", "title": "Access options with global gate both ways; translated offers satisfy language preference", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.2.e2"], "firstRunnable": "D11", "expected": ["Inherit/Accessible only/Include external honored"], "forbidden": ["paid access leaking through Accessible only"], "parameters": [ { "id": "Inherit", "result": "open" }, { "id": "Accessible only", "result": "open" }, { "id": "Include external", "result": "open" }, { "id": "English", "result": "open" }, { "id": "Русский", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.3",
+      "surface": "Profile",
+      "outcome": "Balanced, Quality first, Availability first, Custom and Restore default weights: values and order changes, custom selection on edit, reset without losing name, language or pin; same first result on Home and See all.",
+      "anchors": ["design.screens.profiles", "design.contract.profiles", "register.D11.3"],
+      "walkthrough": { "applies": true, "screen": "Profile", "renderers": ["editor"] },
+      "expands": ["presets"],
+      "elements": [
+        { "id": "D11.3.e1", "kind": "control", "name": "Weight preset select + Restore default weights", "variants": [], "coveredBy": ["D11.3.c1"] }
+      ],
+      "cases": [
+        { "id": "D11.3.c1", "title": "Preset values change ranking; custom on edit; reset preserves name/language/pin; Home/See-all parity", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.3.e1"], "firstRunnable": "D11", "expected": ["same first result on Home and See all"], "forbidden": [], "parameters": [ { "id": "Balanced", "result": "open" }, { "id": "Quality first", "result": "open" }, { "id": "Availability first", "result": "open" }, { "id": "Custom", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.4",
+      "surface": "Profile",
+      "outcome": "Taste and history, Similarity, Authors and narrators, Popularity, Published ratings, Availability, New releases and Exploration sliders with numerical outputs: every slider via touch and accessibility at minimum, middle and maximum; reopened order or exploration share comparable; all-zero fallback restores Balanced after an explicit prompt with Cancel preserving the draft.",
+      "anchors": ["design.pipeline.3", "design.contract.profiles", "register.D11.4"],
+      "walkthrough": { "applies": true, "screen": "Profile", "renderers": ["editor"] },
+      "expands": ["weightDimensions"],
+      "elements": [
+        { "id": "D11.4.e1", "kind": "control", "name": "Weight sliders with outputs", "variants": ["min", "middle", "max"], "coveredBy": ["D11.4.c1"] }
+      ],
+      "cases": [
+        { "id": "D11.4.c1", "title": "Each slider driven at min/mid/max via touch and a11y; reopen and compare; all-zero fallback", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.4.e1"], "firstRunnable": "D11", "expected": ["weights connect to the real ranking engine"], "forbidden": [], "parameters": [ { "id": "Taste and history", "result": "open" }, { "id": "Similarity", "result": "open" }, { "id": "Authors and narrators", "result": "open" }, { "id": "Popularity", "result": "open" }, { "id": "Published ratings", "result": "open" }, { "id": "Availability", "result": "open" }, { "id": "New releases", "result": "open" }, { "id": "Exploration", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.5",
+      "surface": "Profiles",
+      "outcome": "Pin, Unpin, empty Home order, drag grip, up/down, cancel drag, Delete, Cancel, Delete profile and Undo: bounds, accessible announcements, order after restart, last-profile protection, deleting the active profile, cancel and restore of exact ID and prior position.",
+      "anchors": ["design.contract.profiles", "design.acceptance.android", "register.D11.5"],
+      "walkthrough": { "applies": true, "screen": "Profiles", "renderers": ["manager", "sorter"] },
+      "elements": [
+        { "id": "D11.5.e1", "kind": "control", "name": "Pin/Unpin and Home order sorter", "variants": [], "coveredBy": ["D11.5.c1"] },
+        { "id": "D11.5.e2", "kind": "control", "name": "Delete with confirmation and Undo", "variants": [], "coveredBy": ["D11.5.c2"] }
+      ],
+      "cases": [
+        { "id": "D11.5.c1", "title": "Pin bounds, announcements, order after restart, cancelled drag", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.5.e1"], "firstRunnable": "D11", "expected": ["'Pin a profile' empty state", "exact order after restart"], "forbidden": [], "evidence": [] },
+        { "id": "D11.5.c2", "title": "Delete confirmation, last-profile protection, delete active, undo restores exact ID and prior pin position", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.5.e2"], "firstRunnable": "D11", "expected": ["stale deletion Undo invalidated on restore-defaults"], "forbidden": ["deleting the last profile"], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.ShelfPrefsE2ETest", "method": "reorderChangesTheLaneSequence", "covers": "adjacent today: reorder controls precedent" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.6",
+      "surface": "Discover",
+      "outcome": "Picks, Charts, Catalogue tabs, profile selector, Filters, duration, Sort Recommended/Title, Save as profile and Manage discovery data: query, chips, order and independent scroll persist across tabs, book, Priority and return; saved filter reopens from Home after restart; enabled edition selection; active profile kept.",
+      "anchors": ["design.contract.discover", "design.review.3", "register.D11.6"],
+      "walkthrough": { "applies": true, "screen": "Discover", "renderers": ["discover"] },
+      "expands": ["discoverTabs", "sortOptions"],
+      "elements": [
+        { "id": "D11.6.e1", "kind": "control", "name": "Tab bar with per-tab state", "variants": [], "coveredBy": ["D11.6.c1"] },
+        { "id": "D11.6.e2", "kind": "control", "name": "Filters disclosure, duration chip, sort, Save as profile", "variants": [], "coveredBy": ["D11.6.c2"] }
+      ],
+      "cases": [
+        { "id": "D11.6.c1", "title": "Per-tab state survives round trips through detail and Priority; restart recovery", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.6.e1"], "firstRunnable": "D11", "expected": ["independent cursors per tab"], "forbidden": ["state bleed between tabs"], "parameters": [ { "id": "Picks", "result": "open" }, { "id": "Charts", "result": "open" }, { "id": "Catalogue", "result": "open" } ], "evidence": [] },
+        { "id": "D11.6.c2", "title": "Filters, duration, sort and Save-as-profile produce a reusable saved filter reachable from Home after restart", "status": "open", "result": "open", "locales": ["EN"], "elementIds": ["D11.6.e2"], "firstRunnable": "D11", "expected": ["saved filter reopens with same results"], "forbidden": [], "parameters": [ { "id": "Recommended", "result": "open" }, { "id": "Title", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.NavigationE2ETest", "method": "searchQuerySurvivesTabSwitch", "covers": "adjacent today: query survives tab switch (state preservation precedent)" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D11.7",
+      "surface": "Profiles",
+      "outcome": "Restore default profiles with confirmation, Cancel and Back: edit one built-in, delete another, create a custom name collision and pin a custom; Cancel mutates nothing; confirm restores all eight IDs, active selection, pin order, deleted unpinned, collision suffixed (2), no stale Undo and custom data untouched; repeat after restart and contrast weight-only reset.",
+      "anchors": ["design.contract.profiles", "register.D11.7"],
+      "walkthrough": { "applies": true, "screen": "Profiles", "renderers": ["manager", "restoreTemplates"] },
+      "elements": [
+        { "id": "D11.7.e1", "kind": "control", "name": "Restore default profiles + confirmation", "variants": [], "coveredBy": ["D11.7.c1"] }
+      ],
+      "cases": [
+        { "id": "D11.7.c1", "title": "Full restore scenario with collision suffix and custom preservation; contrast weight-only reset", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D11.7.e1"], "firstRunnable": "D11", "expected": ["eight restored IDs", "collision suffixed (2)"], "forbidden": ["custom profiles deleted", "stale Undo"], "evidence": [] }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    }
+  ]
+}

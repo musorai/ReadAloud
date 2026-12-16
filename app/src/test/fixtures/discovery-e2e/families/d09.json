@@ -1,0 +1,402 @@
+{
+  "package": "D09",
+  "families": [
+    {
+      "id": "D09.1",
+      "surface": "Discovery data",
+      "outcome": "First use with no account: suggested languages, size before download, Skip downloads nothing, Settings reopens, Check for updates without installing, last successful check and installed version displayed; ordinary shelves and online search keep working with no packs.",
+      "anchors": [
+        "design.data.firstrun.1",
+        "design.data.firstrun.2",
+        "register.D09.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discovery data",
+        "renderers": [
+          "dataPage",
+          "recovery"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D09.1.e1",
+          "kind": "screen",
+          "name": "First-use state",
+          "variants": [
+            "suggested-languages",
+            "size-shown",
+            "skip"
+          ],
+          "coveredBy": [
+            "D09.1.c1"
+          ]
+        },
+        {
+          "id": "D09.1.e2",
+          "kind": "control",
+          "name": "Check for updates + status line",
+          "variants": [],
+          "coveredBy": [
+            "D09.1.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D09.1.c1",
+          "title": "Fresh start: skip downloads nothing; no-pack state keeps ordinary search and shelves working",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D09.1.e1"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "no install without consent"
+          ],
+          "forbidden": [
+            "manifest check installing a pack"
+          ],
+          "parameters": [
+            {
+              "id": "suggested-languages",
+              "result": "open"
+            },
+            {
+              "id": "size-shown",
+              "result": "open"
+            },
+            {
+              "id": "skip",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D09.1.c2",
+          "title": "Check for updates displays actual version, origin and bytes without installing",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D09.1.e2"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "actual values, not placeholders"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "typingFiltersResults",
+          "covers": "adjacent today: standard search works without packs (must keep working)"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "recover",
+          "resolution": "First use → Skip resolves to 'no pack installed, everything still works'.",
+          "caseId": "D09.4.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D09.2",
+      "surface": "Discovery data",
+      "outcome": "English, Russian and the multilingual model each Download, Pause, Resume, Cancel, Remove and Remove-file-confirmation independently, including restart mid-transfer; totals, derived index removal, ordinary search fallback, other packs, collection, ratings and audio preserved.",
+      "anchors": [
+        "design.data.firstrun.2",
+        "register.D09.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discovery data",
+        "renderers": [
+          "dataRow",
+          "dataPage"
+        ]
+      },
+      "expands": [
+        "dataFiles"
+      ],
+      "elements": [
+        {
+          "id": "D09.2.e1",
+          "kind": "control",
+          "name": "Per-file lifecycle controls",
+          "variants": [
+            "download",
+            "pause",
+            "resume",
+            "cancel",
+            "remove",
+            "remove-confirm"
+          ],
+          "coveredBy": [
+            "D09.2.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D09.2.c1",
+          "title": "Independent lifecycle for all three files with restart mid-transfer and derived-index removal",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D09.2.e1"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "removing a pack removes its derived index only",
+            "model removal falls back to standard search"
+          ],
+          "forbidden": [
+            "collection/ratings/audio deleted"
+          ],
+          "parameters": [
+            {
+              "id": "English",
+              "result": "open"
+            },
+            {
+              "id": "Русский",
+              "result": "open"
+            },
+            {
+              "id": "Multilingual search model",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D09.3",
+      "surface": "Discovery data",
+      "outcome": "Update installed files automatically and Download over Wi-Fi only toggled both ways with WorkManager observed across a daily boundary and metered transition; manual check respects preferences; only installed assets update; Manage live catalogue sources and Go to audiobook downloads land on exact screens and return.",
+      "anchors": [
+        "design.data.firstrun.3",
+        "design.screens.settings",
+        "register.D09.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discovery data",
+        "renderers": [
+          "dataPage"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D09.3.e1",
+          "kind": "control",
+          "name": "Auto-update and Wi-Fi-only toggles",
+          "variants": [
+            "on",
+            "off"
+          ],
+          "coveredBy": [
+            "D09.3.c1"
+          ]
+        },
+        {
+          "id": "D09.3.e2",
+          "kind": "control",
+          "name": "Manage live catalogue sources / Go to audiobook downloads links",
+          "variants": [],
+          "coveredBy": [
+            "D09.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D09.3.c1",
+          "title": "WorkManager observed across daily boundary and metered transition; only installed assets update",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D09.3.e1"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "daily check at most in background"
+          ],
+          "forbidden": [
+            "uninstalled file updating"
+          ],
+          "parameters": [
+            {
+              "id": "on",
+              "result": "open"
+            },
+            {
+              "id": "off",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D09.3.c2",
+          "title": "Deep links land on exact screens and return",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D09.3.e2"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "Downloaded reached directly"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.NavigationE2ETest",
+          "method": "downloadsManagementLivesInLibraryTab",
+          "covers": "adjacent today: audiobook downloads destination exists"
+        },
+        {
+          "class": "org.readaloud.app.data.notifications.UpdateDigestSchedulerTest",
+          "method": "coldStartKeepsTheScheduledJobInsteadOfResettingIt",
+          "covers": "adjacent today: scheduling keeps existing jobs (WorkManager precedent)"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D09.4",
+      "surface": "Discovery data",
+      "outcome": "Install update, Retry, Resume, Keep current version, offline, waiting for Wi-Fi, storage full, interrupted, verification failed and incompatible states induced for real with recovery and last good version after process death during swap; delta and full replacement exercised with wrong-revision recovery and retry.",
+      "anchors": [
+        "design.data.firstrun.3",
+        "register.D09.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discovery data",
+        "renderers": [
+          "recovery",
+          "dataPage"
+        ]
+      },
+      "expands": [
+        "dataScenarios"
+      ],
+      "elements": [
+        {
+          "id": "D09.4.e1",
+          "kind": "state",
+          "name": "Update failure and recovery states",
+          "variants": [],
+          "coveredBy": [
+            "D09.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D09.4.c1",
+          "title": "Each real state induced; recovery keeps the last good version through process death during swap",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D09.4.e1"
+          ],
+          "firstRunnable": "D09",
+          "expected": [
+            "never silently substitute a different language",
+            "working data preserved after failed update"
+          ],
+          "forbidden": [
+            "overwriting working data"
+          ],
+          "parameters": [
+            {
+              "id": "Installed",
+              "result": "open"
+            },
+            {
+              "id": "First use",
+              "result": "open"
+            },
+            {
+              "id": "Update available",
+              "result": "open"
+            },
+            {
+              "id": "Interrupted",
+              "result": "open"
+            },
+            {
+              "id": "Verification failed",
+              "result": "open"
+            },
+            {
+              "id": "Offline",
+              "result": "open"
+            },
+            {
+              "id": "Waiting for Wi-Fi",
+              "result": "open"
+            },
+            {
+              "id": "Storage full",
+              "result": "open"
+            },
+            {
+              "id": "Incompatible",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": [
+        {
+          "mock": "recover",
+          "resolution": "Each scenario's action induces the production condition and verifies the recovery path.",
+          "caseId": "D09.4.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    }
+  ]
+}

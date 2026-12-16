@@ -1,0 +1,343 @@
+{
+  "note": "Snapshot of the actual Android test entry points that grounded inventory cases reference, generated from the worktree at baseline b0c98da plus this slice's new JVM checker tests. The checker verifies each grounded reference against this snapshot AND against the live source trees; drift in either direction fails the gate. Grounded references require a runnable @Test method: removing the annotation or adding @Ignore fails the gate even when the fun declaration survives.",
+  "generatedAt": "D01 slice revision 2 (Sol findings fixed), baseline b0c98da (Release 0.8.3, versionCode 31, Room version 14)",
+  "entries": [
+    {
+      "class": "org.readaloud.app.data.local.db.BookDaoTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/local/db/BookDaoTest.kt",
+      "methods": [
+        "reCacheKeepsUserOwnedFields",
+        "sameIdDifferentSourcesDoNotCollide"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/local/db/MigrationChainTest.kt",
+      "methods": [
+        "fromVersion1",
+        "fromVersion2",
+        "fromVersion3",
+        "fromVersion8",
+        "fromVersion9",
+        "fromVersion10",
+        "fromVersion11",
+        "fromVersion11GainsTheStaleMarker",
+        "fromVersion12",
+        "fromVersion13GainsTheDiscoveryTables",
+        "migratedSchemaServesThePreservationSave"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/local/db/PlaybackPositionDaoTest.kt",
+      "methods": [
+        "saveAndGet",
+        "positionsAreScopedPerSource"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/remote/abs/AbsModuleTest.kt",
+      "methods": [
+        "noClientCarriesAbsAuthExceptAbs",
+        "downloadClientCarriesOnlyTheUserAgent"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/repository/EnrichmentRepositoryTest.kt",
+      "methods": [
+        "queryCarriesOnlyBibliographicData"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/repository/FollowRepositoryTest.kt",
+      "methods": [
+        "sameExternalIdDifferentSourceIsADifferentFollow",
+        "sameExternalIdDifferentTypeIsADifferentFollow",
+        "followThenObserve",
+        "unfollowDeletesOnlyTheMatchingIdentity"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/repository/RoomPlaybackRepositoryTest.kt",
+      "methods": [
+        "positionWithinThirtySecondsOfLastChapterEndIsFinished",
+        "removedFinishedBookStaysFinishedForSuppression"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/repository/SavedSearchRepositoryTest.kt",
+      "methods": [
+        "saveThenObserveRoundTripsTheQuery",
+        "discoveryFacetsSurviveTheRoundTrip"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.data.updates.UpdatesScanWorkerTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/data/updates/UpdatesScanWorkerTest.kt",
+      "methods": [
+        "aThrownScanRetriesAndPostsNothing"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/service/PlaybackServiceIntegrationTest.kt",
+      "methods": [
+        "rebuildCannotOverrideANewUserRequest"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.testing.FakePersistenceModuleTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/testing/FakePersistenceModuleTest.kt",
+      "methods": [
+        "theDatabaseIsInMemory"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.testing.WorkManagerTestRuleIsolationTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/testing/WorkManagerTestRuleIsolationTest.kt",
+      "methods": [
+        "withoutTheRuleWorkManagerIsNotInitialized"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/testing/WorkManagerTestRuleTest.kt",
+      "methods": [
+        "workManagerIsInitializedForTheTestProcess",
+        "theQueueIsEmptyWhenTheTestStarts",
+        "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+      "source": "jvm",
+      "file": "test/java/org/readaloud/app/testing/discoverye2e/DiscoveryInventoryCheckerTest.kt",
+      "methods": [
+        "groundedEntryPointsResolveAgainstTheAndroidTestTree",
+        "inventoryLoadsAndPassesAllChecks",
+        "mutationActivationMismatchFailsTheChecker",
+        "mutationAssertionDeletionFailsTheChecker",
+        "mutationBacktickedIgnoreFailsGrounding",
+        "mutationBlankObservationFailsTheChecker",
+        "mutationCommentedAndAliasIgnoreFailsGrounding",
+        "mutationCommentedImportAndShadowedTestFailsGrounding",
+        "mutationDeleteCompleteMappingFailsTheChecker",
+        "mutationDeleteElementAndSoleCaseFailsTheChecker",
+        "mutationDeleteRequiredParameterFailsTheChecker",
+        "mutationDuplicateIdFailsTheChecker",
+        "mutationFailedEvidenceRecordFailsTheChecker",
+        "mutationFakeTestAnnotationFailsGrounding",
+        "mutationFragmentOutcomeFailsTheChecker",
+        "mutationFrozenContextSwapFailsTheChecker",
+        "mutationGreenWithoutAssertionsFailsTheChecker",
+        "mutationGreenWithoutEvidenceFailsTheChecker",
+        "mutationHiddenImportViaNestedCommentsFailsGrounding",
+        "mutationIgnoreAboveTriviaFailsGrounding",
+        "mutationIgnoredAnnotationFailsGrounding",
+        "mutationIgnoredOnlyResultFailsTheChecker",
+        "mutationInlineShadowedTestFailsGrounding",
+        "mutationLineageOnlyUpgradeFailsTheChecker",
+        "mutationLockedOpenFailedRecordFailsTheChecker",
+        "mutationLockedOpenParameterRecordFailsTheChecker",
+        "mutationMappingOutcomeDriftFailsTheChecker",
+        "mutationMissingLocaleEvidenceFailsTheChecker",
+        "mutationMissingMappingFailsTheChecker",
+        "mutationMissingParameterResultFailsTheChecker",
+        "mutationMissingSingleEvidenceRecordFailsTheChecker",
+        "mutationMissingTreeFailsTheChecker",
+        "mutationMissingVariantFailsTheChecker",
+        "mutationMockOccurrenceDeletionFailsTheChecker",
+        "mutationMockRemapFailsTheChecker",
+        "mutationMultiLineIgnoreAnnotationFailsGrounding",
+        "mutationNestedCommentAndPublicShadowedTestFailsGrounding",
+        "mutationNonUnitExpressionBodyFailsGrounding",
+        "mutationNonZeroArgTestFailsGrounding",
+        "mutationNullObservationFailsTheChecker",
+        "mutationOpenParameterBlocksGreenCase",
+        "mutationOrphanCaseFailsTheChecker",
+        "mutationParameterGroundingSwapFailsTheChecker",
+        "mutationParameterOracleOverrideFailsTheChecker",
+        "mutationParameterOutcomeReuseFailsTheChecker",
+        "mutationPublicShadowedTestFailsGrounding",
+        "mutationQualifiedAndMultilineIgnoreFailsGrounding",
+        "mutationReciprocalMappingFailsTheChecker",
+        "mutationRecursiveLockedOpenFailsTheChecker",
+        "mutationRecursiveSignedUpgradeGroundingFailsTheChecker",
+        "mutationRequiredLocaleDeletionFailsTheChecker",
+        "mutationSameLineAndForeignClassIgnoreFailsGrounding",
+        "mutationSharedArtifactRunMismatchFailsTheChecker",
+        "mutationSharedArtifactSubstituteFailsTheChecker",
+        "mutationSharedExecutionDeviceMismatchFailsTheChecker",
+        "mutationSharedExecutionTupleCollisionFailsTheChecker",
+        "mutationSignedUpgradeGroundingFailsTheChecker",
+        "mutationStaleEvidenceFailsTheChecker",
+        "mutationSwapMappingsPreservingIdsFailsTheChecker",
+        "mutationTestReferenceSwapFailsTheChecker",
+        "mutationTopLevelAndTestOnlyFailsGrounding",
+        "mutationUnboundOracleExpectedFailsTheChecker",
+        "mutationUnresolvedGroundingFailsTheChecker",
+        "mutationUnresolvedMockFailsTheChecker",
+        "mutationUnsupportedComparisonFailsTheChecker",
+        "mutationWalkthroughObligationFailsTheChecker",
+        "mutationWrongAssertionOutcomeFailsTheChecker",
+        "mutationWrongVariantEvidenceFailsTheChecker",
+        "namedRegisterTestClassesExist",
+        "registerCoversAllSeventyEightFamilies",
+        "shippedInventoryClaimsNoExecution",
+        "walkthroughManifestCarriesMandatoryVariantDimensions"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/ContinueSeriesE2ETest.kt",
+      "methods": [
+        "followedSeriesShowsNextUnfinishedInstalment"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/DiscoveryBookE2ETest.kt",
+      "methods": [
+        "externalListingRouteRestoresLocallyWithoutRequests"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/DiscoveryHomeE2ETest.kt",
+      "methods": [
+        "invitationIsOfferedOnAColdStart",
+        "skipCompletesSetupWithoutRecordingSelections",
+        "savePersistsGenresAndCompletesSetup"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/DiscoverySearchE2ETest.kt",
+      "methods": [
+        "typingNeverQueriesExternalProviders"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/DiscoverySettingsE2ETest.kt",
+      "methods": [
+        "searchExternalSwitchPersistsTheChoice"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/ExpandedDiscoveryE2ETest.kt",
+      "methods": [
+        "personalScopeRequiresExplicitConfirmation"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/KnigavuheSeriesE2ETest.kt",
+      "methods": [
+        "mergedSeriesPageLabelsEveryRow"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/MiniPlayerE2ETest.kt",
+      "methods": [
+        "playPauseResumesTheSessionsBookNotTheMostRecent"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.NavigationE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/NavigationE2ETest.kt",
+      "methods": [
+        "startsOnHomeScreen",
+        "bottomNavSwitchesToSearchAndLibrary",
+        "downloadsManagementLivesInLibraryTab",
+        "pushedFlowSwitchTabBackReturnsToLastTab",
+        "settingsOpensAndBackReturns",
+        "searchQuerySurvivesTabSwitch",
+        "regressionSearchTabFromBookDetailLandsOnSearch",
+        "regressionSearchTabFromSettingsAfterDetailLandsOnSearch"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.SavedSearchesE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/SavedSearchesE2ETest.kt",
+      "methods": [
+        "saveQueryFromSearchThenRunItFromLibrary"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/SeriesAbsE2ETest.kt",
+      "methods": [
+        "seriesPageShowsOrderAndEvidencedGap"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/SettingsAbsE2ETest.kt",
+      "methods": [
+        "wifiAndDestinationPersistToSettings"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.SettingsE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/SettingsE2ETest.kt",
+      "methods": [
+        "sourceTogglePersists",
+        "knigavuheOptInRoundTrip",
+        "libroFmOptInRoundTrip",
+        "yandexBooksOptInRoundTrip",
+        "narrationPreferencePersists"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/ShelfPrefsE2ETest.kt",
+      "methods": [
+        "hideRemovesTheLaneAndRestoreBringsItBack",
+        "reorderChangesTheLaneSequence"
+      ]
+    },
+    {
+      "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+      "source": "androidTest",
+      "file": "androidTest/java/org/readaloud/app/ui/UnifiedSearchE2ETest.kt",
+      "methods": [
+        "failingSourceIsReportedAndOthersSurvive"
+      ]
+    }
+  ]
+}

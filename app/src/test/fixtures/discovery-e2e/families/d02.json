@@ -1,0 +1,1294 @@
+{
+  "package": "D02",
+  "families": [
+    {
+      "id": "D02.1",
+      "surface": "Settings",
+      "outcome": "Home toolbar Settings, system Back, toolbar Back and bottom tabs reach each real destination and restore the originating route, selection and offsets with no duplicate navigation; repeat from nested detail and after recreation.",
+      "anchors": [
+        "design.screens.settings",
+        "design.review.1",
+        "design.contract.manage",
+        "register.D02.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Settings",
+        "renderers": [
+          "renderBody:Settings"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.1.e1",
+          "kind": "entry-path",
+          "name": "Home toolbar Settings",
+          "variants": [],
+          "coveredBy": [
+            "D02.1.c1"
+          ]
+        },
+        {
+          "id": "D02.1.e2",
+          "kind": "control",
+          "name": "System Back and toolbar Back",
+          "variants": [],
+          "coveredBy": [
+            "D02.1.c1"
+          ]
+        },
+        {
+          "id": "D02.1.e3",
+          "kind": "control",
+          "name": "Bottom tabs",
+          "variants": [
+            "Home",
+            "Discover (D02)",
+            "Library"
+          ],
+          "coveredBy": [
+            "D02.1.c1"
+          ]
+        },
+        {
+          "id": "D02.1.e4",
+          "kind": "design-rule",
+          "name": "No duplicate navigation; restore origin, selection and offsets after recreation",
+          "variants": [],
+          "coveredBy": [
+            "D02.1.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.1.c1",
+          "title": "Reach every destination from Settings and tabs; restore origin, selection, offsets from nested detail and after recreation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.1.e1",
+            "D02.1.e2",
+            "D02.1.e3"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "exact destinations",
+            "restored origin"
+          ],
+          "forbidden": [
+            "duplicate navigation"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.1.c2",
+          "title": "No duplicate navigation across repeated entry and recreation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.1.e4"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "single back stack entry per navigation"
+          ],
+          "forbidden": [
+            "double destinations"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.NavigationE2ETest",
+          "method": "settingsOpensAndBackReturns",
+          "covers": "adjacent today: Settings opens from toolbar and Back restores; offsets/selection restoration expands at D02"
+        },
+        {
+          "class": "org.readaloud.app.ui.NavigationE2ETest",
+          "method": "bottomNavSwitchesToSearchAndLibrary",
+          "covers": "adjacent today: current Home/Search/Library tabs; Discover tab is added by D02"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.2",
+      "surface": "Settings",
+      "outcome": "Recommendation profiles, Listening interests, Discovery sources, Source priority, Discovery data and Backup and sync each open their exact destination and return to the same Settings position; changes persist across restart.",
+      "anchors": [
+        "design.screens.settings",
+        "register.D02.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Settings",
+        "renderers": [
+          "renderBody:Settings"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.2.e1",
+          "kind": "control",
+          "name": "Recommendation profiles entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        },
+        {
+          "id": "D02.2.e2",
+          "kind": "control",
+          "name": "Listening interests entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        },
+        {
+          "id": "D02.2.e3",
+          "kind": "control",
+          "name": "Discovery sources entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        },
+        {
+          "id": "D02.2.e4",
+          "kind": "control",
+          "name": "Source priority entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        },
+        {
+          "id": "D02.2.e5",
+          "kind": "control",
+          "name": "Discovery data entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        },
+        {
+          "id": "D02.2.e6",
+          "kind": "control",
+          "name": "Backup and sync entry",
+          "variants": [],
+          "coveredBy": [
+            "D02.2.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.2.c1",
+          "title": "Open each exact Settings destination and return to the same position; persisted changes survive restart",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.2.e1",
+            "D02.2.e2",
+            "D02.2.e3",
+            "D02.2.e4",
+            "D02.2.e5",
+            "D02.2.e6"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "same scroll position on return",
+            "changes persist"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "Recommendation profiles",
+              "result": "open"
+            },
+            {
+              "id": "Listening interests",
+              "result": "open"
+            },
+            {
+              "id": "Discovery sources",
+              "result": "open"
+            },
+            {
+              "id": "Source priority",
+              "result": "open"
+            },
+            {
+              "id": "Discovery data",
+              "result": "open"
+            },
+            {
+              "id": "Backup and sync",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsE2ETest",
+          "method": "allControlsRender",
+          "covers": "adjacent today: existing Settings controls render; new destinations arrive with D02"
+        },
+        {
+          "class": "org.readaloud.app.ui.NavigationE2ETest",
+          "method": "downloadsManagementLivesInLibraryTab",
+          "covers": "adjacent today: existing Library destination contract"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.3",
+      "surface": "Settings",
+      "outcome": "Include external titles in inherited profiles, external submitted search, connected-only and existing opt-ins exercise all combinations with inherited and explicit gates; broad recommendations never enable adapters or override exclusions; charts keep independent eligibility.",
+      "anchors": [
+        "design.screens.settings",
+        "design.review.2",
+        "plan.policy",
+        "register.D02.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Settings",
+        "renderers": [
+          "renderBody:Settings"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.3.e1",
+          "kind": "control",
+          "name": "Include external titles in inherited profiles on/off",
+          "variants": [],
+          "coveredBy": [
+            "D02.3.c1"
+          ]
+        },
+        {
+          "id": "D02.3.e2",
+          "kind": "control",
+          "name": "External submitted search switch",
+          "variants": [],
+          "coveredBy": [
+            "D02.3.c1"
+          ]
+        },
+        {
+          "id": "D02.3.e3",
+          "kind": "control",
+          "name": "Connected-only choice",
+          "variants": [],
+          "coveredBy": [
+            "D02.3.c1"
+          ]
+        },
+        {
+          "id": "D02.3.e4",
+          "kind": "state",
+          "name": "Combination matrix with inherited and explicit gates",
+          "variants": [
+            "inherit",
+            "explicit-zero",
+            "explicit-allow"
+          ],
+          "coveredBy": [
+            "D02.3.c1",
+            "D02.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.3.c1",
+          "title": "Cross each gate independently with public participation; narrowest scope per operation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.3.e1",
+            "D02.3.e2",
+            "D02.3.e3",
+            "D02.3.e4"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "gate intersections hold"
+          ],
+          "forbidden": [
+            "adapters activated by recommendations",
+            "exclusions overridden"
+          ],
+          "parameters": [
+            {
+              "id": "include-external-on",
+              "result": "open"
+            },
+            {
+              "id": "include-external-off",
+              "result": "open"
+            },
+            {
+              "id": "external-search-off",
+              "result": "open"
+            },
+            {
+              "id": "connected-only-on",
+              "result": "open"
+            },
+            {
+              "id": "inherit-gate",
+              "result": "open"
+            },
+            {
+              "id": "explicit-gate",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.3.c2",
+          "title": "Charts retain independent eligibility from profile gates",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.3.e4"
+          ],
+          "firstRunnable": "D10",
+          "expected": [
+            "chart eligibility independent"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+          "method": "searchExternalSwitchPersistsTheChoice",
+          "covers": "adjacent today: external search switch persists"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+          "method": "mixedModeSurfacesRetainedExternalListingsInTheForYouLane",
+          "covers": "adjacent today: mixed setting is the inherited access gate precedent"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.4",
+      "surface": "Sources",
+      "outcome": "Each public provider switch toggled individually during a delayed lookup and after caching stops requests, drops pack and cached evidence and derived scores, updates chart and rank, preserves personal data; re-enabling grants no playback or private consent.",
+      "anchors": [
+        "design.screens.settings",
+        "design.review.2",
+        "register.D02.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sources",
+        "renderers": [
+          "renderBody:Sources"
+        ]
+      },
+      "expands": [
+        "publicProviders"
+      ],
+      "elements": [
+        {
+          "id": "D02.4.e1",
+          "kind": "control",
+          "name": "Per-provider public discovery switch",
+          "variants": [],
+          "coveredBy": [
+            "D02.4.c1",
+            "D02.4.c2"
+          ]
+        },
+        {
+          "id": "D02.4.e2",
+          "kind": "state",
+          "name": "Delayed lookup during toggle",
+          "variants": [],
+          "coveredBy": [
+            "D02.4.c1",
+            "D02.4.c3"
+          ]
+        },
+        {
+          "id": "D02.4.e3",
+          "kind": "state",
+          "name": "Cached evidence and derived scores after toggle",
+          "variants": [],
+          "coveredBy": [
+            "D02.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.4.c1",
+          "title": "Toggle each provider during a delayed lookup and after caching; requests stop, evidence and scores drop, personal data survives",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.4.e1",
+            "D02.4.e2",
+            "D02.4.e3"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "zero requests from disabled provider",
+            "aggregates recomputed"
+          ],
+          "forbidden": [
+            "cached evidence from disabled provider"
+          ],
+          "parameters": [
+            {
+              "id": "Audible",
+              "result": "open"
+            },
+            {
+              "id": "Apple Books",
+              "result": "open"
+            },
+            {
+              "id": "Litres",
+              "result": "open"
+            },
+            {
+              "id": "Yandex Books",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.4.c2",
+          "title": "Re-enable grants no playback adapter or private consent",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.4.e1"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "discovery-only re-enable"
+          ],
+          "forbidden": [
+            "new opt-in"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.4.c3",
+          "title": "Toggle each provider during a delayed in-flight lookup; late results from the disabled source are discarded",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.4.e2"
+          ],
+          "firstRunnable": "D03",
+          "parameters": [
+            {
+              "id": "Audible",
+              "result": "open"
+            },
+            {
+              "id": "Apple Books",
+              "result": "open"
+            },
+            {
+              "id": "Litres",
+              "result": "open"
+            },
+            {
+              "id": "Yandex Books",
+              "result": "open"
+            }
+          ],
+          "expected": [
+            "in-flight generation check drops disabled-source results"
+          ],
+          "forbidden": [
+            "late results rendered"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.KnigavuheDiscoveryE2ETest",
+          "method": "disablingExcludesNewResults",
+          "covers": "adjacent today: a disabled source stops feeding new results"
+        },
+        {
+          "class": "org.readaloud.app.ui.KnigavuheDiscoveryE2ETest",
+          "method": "enabledSourceFeedsDiscover",
+          "covers": "adjacent today: enabled source feeds Discover"
+        },
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "zeroSourcesShowsManageSourcesNotice",
+          "covers": "adjacent today: zero-source state names Manage sources"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.5",
+      "surface": "Sources",
+      "outcome": "Audiobookshelf Manage, Libro.fm Connect and Disconnect, existing account controls, Source priority, Discovery data and Backup and sync navigate correctly through real account state transitions including failed/cancelled connection, library change and stale access invalidation; no new opt-in on migration.",
+      "anchors": [
+        "design.screens.settings",
+        "register.D02.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sources",
+        "renderers": [
+          "renderBody:Sources"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.5.e1",
+          "kind": "control",
+          "name": "Audiobookshelf Manage",
+          "variants": [],
+          "coveredBy": [
+            "D02.5.c1"
+          ]
+        },
+        {
+          "id": "D02.5.e2",
+          "kind": "control",
+          "name": "Libro.fm Connect and Disconnect",
+          "variants": [],
+          "coveredBy": [
+            "D02.5.c1"
+          ]
+        },
+        {
+          "id": "D02.5.e3",
+          "kind": "control",
+          "name": "Source priority / Discovery data / Backup and sync links",
+          "variants": [],
+          "coveredBy": [
+            "D02.5.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.5.c1",
+          "title": "Real account state transitions: failed, cancelled, library change, stale access",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.5.e1",
+            "D02.5.e2"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "state reflected immediately",
+            "stale access invalidated"
+          ],
+          "forbidden": [
+            "new opt-in on migration"
+          ],
+          "parameters": [
+            {
+              "id": "failed-connection",
+              "result": "open"
+            },
+            {
+              "id": "cancelled-connection",
+              "result": "open"
+            },
+            {
+              "id": "library-change",
+              "result": "open"
+            },
+            {
+              "id": "stale-access",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.5.c2",
+          "title": "Account screen links land on their exact destinations and return",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.5.e3"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "exact destinations"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+          "method": "unconfiguredSectionRendersConnectControls",
+          "covers": "adjacent today: connect controls for unconfigured server"
+        },
+        {
+          "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+          "method": "badCredentialsSurfaceOnStatus",
+          "covers": "adjacent today: failed connection surfaces on status"
+        },
+        {
+          "class": "org.readaloud.app.ui.LibraryAbsE2ETest",
+          "method": "cancelOfAnUploadSentJobKeepsTheMarkerRow",
+          "covers": "adjacent today: cancelled account work keeps marker state"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:abs-manage",
+          "resolution": "Audiobookshelf Manage opens the real account management destination.",
+          "caseId": "D02.5.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D02.6",
+      "surface": "Privacy",
+      "outcome": "Every private route (imported title, personal library, inferred series gap, saved search, retry, background job, tab change, restart, offline library) reaches only local and configured personal checks with zero public title, cover, analytics or enrichment requests before consent — even with empty scope or an identical public title; no private fields in logs.",
+      "anchors": [
+        "design.review.1",
+        "plan.policy",
+        "register.D02.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discover",
+        "renderers": [
+          "discover"
+        ]
+      },
+      "expands": [
+        "privacyRoutes"
+      ],
+      "elements": [
+        {
+          "id": "D02.6.e1",
+          "kind": "state",
+          "name": "Private origin scoping across all routes",
+          "variants": [],
+          "coveredBy": [
+            "D02.6.c1"
+          ]
+        },
+        {
+          "id": "D02.6.e2",
+          "kind": "design-rule",
+          "name": "Empty authorised scope short-circuits before unrestricted openWith or repository fan-out",
+          "variants": [],
+          "coveredBy": [
+            "D02.6.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.6.c1",
+          "title": "Zero public requests on every private route before consent (positive+negative controls per route)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.6.e1"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "request ledger empty of public traffic per route"
+          ],
+          "forbidden": [
+            "public title/cover/analytics/enrichment requests",
+            "private fields in logs"
+          ],
+          "parameters": [
+            {
+              "id": "imported-title:csv",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "per-adapter activation: the csv adapter's first imported work"
+            },
+            {
+              "id": "imported-title:json",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "per-adapter activation: the json adapter's first imported work"
+            },
+            {
+              "id": "imported-title:goodreads",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "per-adapter activation: the goodreads adapter's first imported work"
+            },
+            {
+              "id": "imported-title:kindle",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "per-adapter activation: the kindle adapter's first imported work"
+            },
+            {
+              "id": "imported-title:audible",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "per-adapter activation: the audible adapter's first imported work"
+            },
+            {
+              "id": "personal-library",
+              "result": "open",
+              "firstRunnable": "D02"
+            },
+            {
+              "id": "inferred-series-gap",
+              "result": "open",
+              "firstRunnable": "D07"
+            },
+            {
+              "id": "saved-search",
+              "result": "open",
+              "firstRunnable": "D03"
+            },
+            {
+              "id": "retry",
+              "result": "open",
+              "firstRunnable": "D03"
+            },
+            {
+              "id": "background-job",
+              "result": "open",
+              "firstRunnable": "D06"
+            },
+            {
+              "id": "tab-change",
+              "result": "open",
+              "firstRunnable": "D02"
+            },
+            {
+              "id": "restart",
+              "result": "open",
+              "firstRunnable": "D06"
+            },
+            {
+              "id": "offline-library",
+              "result": "open",
+              "firstRunnable": "D02"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.6.c2",
+          "title": "Empty authorised set short-circuits before openWith and fan-out",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.6.e2"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "short-circuit before any repository call"
+          ],
+          "forbidden": [
+            "scope escalation via tabs or saved state"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "personalScopeRequiresExplicitConfirmation",
+          "covers": "adjacent today: personal scope needs explicit confirmation"
+        },
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "workPageCarriesNoPlaybackAffordances",
+          "covers": "adjacent today: scoped page carries no playback affordances"
+        },
+        {
+          "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+          "method": "disabledByDefaultMakesNoRequest",
+          "covers": "adjacent today: opt-in gate blocks requests by default"
+        },
+        {
+          "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+          "method": "queryCarriesOnlyBibliographicData",
+          "covers": "adjacent today: outbound fields limited to bibliographic data"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.7",
+      "surface": "Privacy",
+      "outcome": "Find audio, Find missing book, Manage sources, named recipients, Search these providers, Cancel and Back show exact fields and purpose; approve once and inspect actual destinations and payload; repeat with none enabled, revoke mid-flight and expand the set; never reuse approval for retry, saved query or scan.",
+      "anchors": [
+        "design.review.1",
+        "register.D02.7"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "scanPrompt",
+          "renderBody:My books"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.7.e1",
+          "kind": "state",
+          "name": "Approval prompt lists recipients, fields and purpose",
+          "variants": [],
+          "coveredBy": [
+            "D02.7.c1"
+          ]
+        },
+        {
+          "id": "D02.7.e2",
+          "kind": "control",
+          "name": "Search these providers (one approved lookup)",
+          "variants": [],
+          "coveredBy": [
+            "D02.7.c1"
+          ]
+        },
+        {
+          "id": "D02.7.e3",
+          "kind": "control",
+          "name": "Cancel and Back preserve state",
+          "variants": [],
+          "coveredBy": [
+            "D02.7.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.7.c1",
+          "title": "Approve once; inspect exact destinations and payload; none-enabled and revoke-mid-flight variants; expansion needs fresh consent",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.7.e1",
+            "D02.7.e2"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "payload matches recipient set exactly"
+          ],
+          "forbidden": [
+            "approval reuse for retry/saved query/scan"
+          ],
+          "parameters": [
+            {
+              "id": "fields-and-purpose-shown",
+              "result": "open"
+            },
+            {
+              "id": "approve-once-payload-inspected",
+              "result": "open"
+            },
+            {
+              "id": "none-enabled",
+              "result": "open"
+            },
+            {
+              "id": "revoke-mid-flight",
+              "result": "open"
+            },
+            {
+              "id": "expand-set-fresh-consent",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.7.c2",
+          "title": "Cancel and Back keep the book and search context",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D02.7.e3"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "book retained"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+          "method": "firstSubmissionShowsTheDisclosureAndHoldsTheExternalQuery",
+          "covers": "adjacent today: disclosure shows before the external query is held/sent"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+          "method": "connectedOnlyChoiceTurnsTheGlobalSwitchOffAndSendsNothing",
+          "covers": "adjacent today: connected-only sends nothing"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+          "method": "scopeChipCancelsAndRestoresTheExternalColumn",
+          "covers": "adjacent today: cancel restores prior scope"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "oneLookup",
+          "resolution": "Perform the single approved lookup with recorded payload and recipients; walkthrough clears the simulated state.",
+          "caseId": "D02.7.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D02.8",
+      "surface": "Privacy",
+      "outcome": "Provider scope migration and the final toggle run every policy row: documented defaults on fresh install, legacy empty and absent keys, nonempty legacy allowlists preserved, explicit-none persisted across restart, crossed gates, Open Library permission and opt-in boundaries; effective scope asserted at transport and presentation.",
+      "anchors": [
+        "design.review.2",
+        "plan.policy",
+        "register.D02.8"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sources",
+        "renderers": [
+          "renderBody:Sources"
+        ]
+      },
+      "expands": [
+        "policyRows"
+      ],
+      "elements": [
+        {
+          "id": "D02.8.e1",
+          "kind": "state",
+          "name": "Versioned per-scope policy mode (DEFAULT/EXPLICIT incl. EXPLICIT zero members)",
+          "variants": [],
+          "coveredBy": [
+            "D02.8.c1"
+          ]
+        },
+        {
+          "id": "D02.8.e2",
+          "kind": "design-rule",
+          "name": "Same effective policy for rendering, cache, scheduling, retries and transport",
+          "variants": [],
+          "coveredBy": [
+            "D02.8.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.8.c1",
+          "title": "Run every policy row and assert effective scope at transport and presentation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.8.e1",
+            "D02.8.e2"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "each row's required behavior"
+          ],
+          "forbidden": [
+            "implicit scope escalation"
+          ],
+          "parameters": [
+            {
+              "id": "fresh-install",
+              "result": "open"
+            },
+            {
+              "id": "legacy-empty",
+              "result": "open"
+            },
+            {
+              "id": "legacy-nonempty",
+              "result": "open"
+            },
+            {
+              "id": "provider-off",
+              "result": "open"
+            },
+            {
+              "id": "gate-cross",
+              "result": "open"
+            },
+            {
+              "id": "private-no-approval",
+              "result": "open"
+            },
+            {
+              "id": "pending-approved-scan",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsE2ETest",
+          "method": "sourceTogglePersists",
+          "covers": "adjacent today: explicit source disable persists"
+        },
+        {
+          "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+          "method": "noClientCarriesAbsAuthExceptAbs",
+          "covers": "adjacent today: session credentials scoped to their host family"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D02.9",
+      "surface": "Privacy",
+      "outcome": "Legacy federation positive and negative controls for Series → Find Book and Work → Find audiobook: public-origin action proves the federated adapter receives the expected query; identical action from private origin with empty approval produces zero public requests and zero public cache contributions (including images and enrichment); repeat across saved, restored, retried, background and tab routes; approved recipient payload verified once.",
+      "anchors": [
+        "design.review.1",
+        "plan.policy",
+        "register.D02.9"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Series",
+        "renderers": [
+          "seriesPage",
+          "volumePage"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D02.9.e1",
+          "kind": "control",
+          "name": "Series → Find Book route",
+          "variants": [
+            "cold public origin",
+            "private empty approval"
+          ],
+          "coveredBy": [
+            "D02.9.c1"
+          ]
+        },
+        {
+          "id": "D02.9.e2",
+          "kind": "control",
+          "name": "Work → Find audiobook route",
+          "variants": [
+            "cold public origin",
+            "private empty approval"
+          ],
+          "coveredBy": [
+            "D02.9.c1"
+          ]
+        },
+        {
+          "id": "D02.9.e3",
+          "kind": "state",
+          "name": "Route variants across saved, restored, retried, background and tab entries",
+          "variants": [],
+          "coveredBy": [
+            "D02.9.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D02.9.c1",
+          "title": "Paired positive/negative federation controls on both routes with warm public cache, disconnected personal library and reset ledger",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.9.e1",
+            "D02.9.e2"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "public origin delivers expected query",
+            "private origin sends nothing"
+          ],
+          "forbidden": [
+            "public cache contributions from private origin",
+            "form submission standing in for either route"
+          ],
+          "parameters": [
+            {
+              "id": "series-hit-cold",
+              "result": "open"
+            },
+            {
+              "id": "series-private-empty",
+              "result": "open"
+            },
+            {
+              "id": "work-hit-cold",
+              "result": "open"
+            },
+            {
+              "id": "work-private-empty",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D02.9.c2",
+          "title": "Repeat the pair across saved, restored, retried, background and tab routes",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D02.9.e3"
+          ],
+          "firstRunnable": "D02",
+          "expected": [
+            "identical behavior on every route"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "saved",
+              "result": "open",
+              "firstRunnable": "D03"
+            },
+            {
+              "id": "restored",
+              "result": "open",
+              "firstRunnable": "D14"
+            },
+            {
+              "id": "retried",
+              "result": "open",
+              "firstRunnable": "D03"
+            },
+            {
+              "id": "background",
+              "result": "open",
+              "firstRunnable": "D06"
+            },
+            {
+              "id": "tab",
+              "result": "open",
+              "firstRunnable": "D02"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "noMatchOffersTheExpandAction",
+          "covers": "adjacent today: no-match offers the expand action"
+        },
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "metadataFailureRetainsRecordingResults",
+          "covers": "adjacent today: metadata failure keeps recording results"
+        },
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "firstExpandedUseShowsDisclosureOnce",
+          "covers": "adjacent today: disclosure once"
+        }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

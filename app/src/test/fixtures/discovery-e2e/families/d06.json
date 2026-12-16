@@ -1,0 +1,846 @@
+{
+  "package": "D06",
+  "families": [
+    {
+      "id": "D06.1",
+      "surface": "Import",
+      "outcome": "Preview counts, sample rows, mapping disclosure, editable columns, ignored fields, rating scale, conflicts and Import N records: per adapter verify title, author, ID, format, language, series, edition, status, dates and ratings; title plus author or ID required for generic data; counts recalculated after edits; all five count categories and rejected reasons; only accepted rows persist.",
+      "anchors": [
+        "design.import.guided",
+        "register.D06.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "expands": [
+        "importCountCategories",
+        "importFormats"
+      ],
+      "elements": [
+        {
+          "id": "D06.1.e1",
+          "kind": "state",
+          "name": "Preview counts and mapping disclosure",
+          "variants": [],
+          "coveredBy": [
+            "D06.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.1.c1",
+          "title": "Per-adapter preview: counts recalculated after edits; accepted rows only on confirm",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.1.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "preview equals committed counts"
+          ],
+          "forbidden": [
+            "writes before confirmation"
+          ],
+          "parameters": [
+            {
+              "id": "new",
+              "result": "open"
+            },
+            {
+              "id": "updated",
+              "result": "open"
+            },
+            {
+              "id": "duplicates",
+              "result": "open"
+            },
+            {
+              "id": "possible-matches",
+              "result": "open"
+            },
+            {
+              "id": "unreadable",
+              "result": "open"
+            },
+            {
+              "id": "Kindle",
+              "result": "open"
+            },
+            {
+              "id": "Audible",
+              "result": "open"
+            },
+            {
+              "id": "Goodreads",
+              "result": "open"
+            },
+            {
+              "id": "CSV",
+              "result": "open"
+            },
+            {
+              "id": "JSON",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D06.2",
+      "surface": "Import",
+      "outcome": "Confirm, interrupted commit, duplicate import, older snapshot, ambiguous match review and undo import: atomic persistence, stable library/source row keys, provenance and competing evidence; rollback preserves local overrides and other collections; no missing-row deletion or duplicate work.",
+      "anchors": [
+        "design.import.guided",
+        "design.availability.identity",
+        "register.D06.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Import",
+        "renderers": [
+          "importView"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D06.2.e1",
+          "kind": "state",
+          "name": "Transactional commit, rollback and undo",
+          "variants": [
+            "confirm",
+            "interrupted",
+            "duplicate",
+            "older-snapshot",
+            "ambiguous",
+            "undo"
+          ],
+          "coveredBy": [
+            "D06.2.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.2.c1",
+          "title": "Atomic commit with idempotent re-import, older-snapshot protection and undo",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.2.e1"
+          ],
+          "firstRunnable": "D05",
+          "expected": [
+            "no duplicates on re-import",
+            "rollback preserves local overrides"
+          ],
+          "forbidden": [
+            "missing-row deletion",
+            "silent overwrite of explicit edits"
+          ],
+          "parameters": [
+            {
+              "id": "confirm",
+              "result": "open"
+            },
+            {
+              "id": "interrupted",
+              "result": "open"
+            },
+            {
+              "id": "duplicate",
+              "result": "open"
+            },
+            {
+              "id": "older-snapshot",
+              "result": "open"
+            },
+            {
+              "id": "ambiguous",
+              "result": "open"
+            },
+            {
+              "id": "undo",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D06.3",
+      "surface": "My books",
+      "outcome": "Search field, Source, Format, Status, Stars and Audio filters with clear and combined use over local holdings including ebook-only works; unknown, unchecked, no match, failure and verified audio distinguished; return from detail intact.",
+      "anchors": [
+        "design.screens.library",
+        "register.D06.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "renderBody:My books"
+        ]
+      },
+      "expands": [
+        "myBooksFilters"
+      ],
+      "elements": [
+        {
+          "id": "D06.3.e1",
+          "kind": "control",
+          "name": "Search field",
+          "variants": [],
+          "coveredBy": [
+            "D06.3.c1"
+          ]
+        },
+        {
+          "id": "D06.3.e2",
+          "kind": "control",
+          "name": "Filter chips",
+          "variants": [],
+          "coveredBy": [
+            "D06.3.c1"
+          ]
+        },
+        {
+          "id": "D06.3.e3",
+          "kind": "state",
+          "name": "Availability distinction (unknown/unchecked/no-match/failure/verified)",
+          "variants": [],
+          "coveredBy": [
+            "D06.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.3.c1",
+          "title": "Each filter individually and combined, clear, empty results, return from detail",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.3.e1",
+            "D06.3.e2"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "ebook-only works searchable"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "Source",
+              "result": "open"
+            },
+            {
+              "id": "Format",
+              "result": "open"
+            },
+            {
+              "id": "Status",
+              "result": "open"
+            },
+            {
+              "id": "Stars",
+              "result": "open"
+            },
+            {
+              "id": "Audio",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D06.3.c2",
+          "title": "Unknown vs unchecked vs no match vs failure vs verified audio states distinct",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.3.e3"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "each state named"
+          ],
+          "forbidden": [
+            "failed check shown as no results"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.LibraryE2ETest",
+          "method": "emptyStateWithoutBooks",
+          "covers": "adjacent today: empty library state"
+        },
+        {
+          "class": "org.readaloud.app.data.local.db.BookDaoTest",
+          "method": "cacheMetadataInsertsAndGetById",
+          "covers": "adjacent today: metadata-only rows readable (ebook-only precedent)"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:mybooks-filter-source",
+          "resolution": "Source filter applies to My books results.",
+          "caseId": "D06.3.c1",
+          "status": "open",
+          "parameter": "Source"
+        },
+        {
+          "mock": "demo:mybooks-filter-format",
+          "resolution": "Format filter applies to My books results.",
+          "caseId": "D06.3.c1",
+          "status": "open",
+          "parameter": "Format"
+        },
+        {
+          "mock": "demo:mybooks-filter-status",
+          "resolution": "Status filter applies to My books results.",
+          "caseId": "D06.3.c1",
+          "status": "open",
+          "parameter": "Status"
+        },
+        {
+          "mock": "demo:mybooks-filter-stars",
+          "resolution": "Stars filter applies to My books results.",
+          "caseId": "D06.3.c1",
+          "status": "open",
+          "parameter": "Stars"
+        },
+        {
+          "mock": "demo:mybooks-filter-audio",
+          "resolution": "Audio filter applies to My books results.",
+          "caseId": "D06.3.c1",
+          "status": "open",
+          "parameter": "Audio"
+        }
+      ]
+    },
+    {
+      "id": "D06.4",
+      "surface": "My books",
+      "outcome": "Listen, Compare, Listen again, alternate narration, mark read/unread, series link and Backup and sync: completion and undo from each screen; verified finished works with audio move into and out of Listen again; chart and exact search stay complete; ebook position never transfers to audio.",
+      "anchors": [
+        "design.screens.library",
+        "design.import.taste.ratings",
+        "register.D06.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "renderBody:My books"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D06.4.e1",
+          "kind": "control",
+          "name": "Listen / Compare / Listen again actions",
+          "variants": [],
+          "coveredBy": [
+            "D06.4.c1"
+          ]
+        },
+        {
+          "id": "D06.4.e2",
+          "kind": "control",
+          "name": "Mark read/unread and series link",
+          "variants": [],
+          "coveredBy": [
+            "D06.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.4.c1",
+          "title": "Completion and undo from each screen; Listen again membership follows verified audio; alternate narration selectable",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.4.e1",
+            "D06.4.e2"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "chart and exact search remain complete"
+          ],
+          "forbidden": [
+            "ebook position transferred to audio"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+          "method": "removedFinishedBookStaysFinishedForSuppression",
+          "covers": "adjacent today: finished state survives removal"
+        },
+        {
+          "class": "org.readaloud.app.data.repository.SeriesRepositoryTest",
+          "method": "workStateIsReversibleWithoutProgress",
+          "covers": "adjacent today: work state reversible independently of progress"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:listen-again-compare",
+          "resolution": "Listen again 'Compare' opens the real alternate-narration comparison.",
+          "caseId": "D06.4.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D06.5",
+      "surface": "My books",
+      "outcome": "Check public catalogues, recipient selection, Manage sources, Wi-Fi only and Allow scan: fields and purpose shown; empty and changed recipient sets handled; pending is visibly off with no scheduled jobs or requests; Cancel/Back/process death discard the draft; empty selection prevents approval; Allow activates only selected recipients and persists only that scope; local and personal checks remain available after refusal.",
+      "anchors": [
+        "design.import.taste.compare",
+        "design.review.1",
+        "register.D06.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "scanPrompt"
+        ]
+      },
+      "expands": [
+        "publicProviders"
+      ],
+      "elements": [
+        {
+          "id": "D06.5.e1",
+          "kind": "control",
+          "name": "Check public catalogues switch",
+          "variants": [],
+          "coveredBy": [
+            "D06.5.c1"
+          ]
+        },
+        {
+          "id": "D06.5.e2",
+          "kind": "control",
+          "name": "Recipient checkboxes + Wi-Fi only + Allow scan",
+          "variants": [],
+          "coveredBy": [
+            "D06.5.c1",
+            "D06.5.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.5.c1",
+          "title": "Pending state: no jobs or requests before confirmation; empty selection blocks approval; draft discarded on cancel/back/process death",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.5.e1",
+            "D06.5.e2"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "queue empty while pending"
+          ],
+          "forbidden": [
+            "jobs or requests before approval"
+          ],
+          "parameters": [
+            {
+              "id": "Audible",
+              "result": "open"
+            },
+            {
+              "id": "Apple Books",
+              "result": "open"
+            },
+            {
+              "id": "Litres",
+              "result": "open"
+            },
+            {
+              "id": "Yandex Books",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D06.5.c2",
+          "title": "Allow activates only the selected recipient scope and persists exactly that scope; refusal keeps local+personal checks",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D06.5.e2"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "persisted scope equals approved subset"
+          ],
+          "forbidden": [
+            "scope widening"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ExpandedDiscoveryE2ETest",
+          "method": "personalScopeRequiresExplicitConfirmation",
+          "covers": "adjacent today: explicit confirmation precedent for private scope"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "started",
+          "resolution": "Allow scan activates only the approved recipients and persists that scope.",
+          "caseId": "D06.5.c2",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D06.6",
+      "surface": "My books",
+      "outcome": "Scan progress, last scan, Pause, Resume, Stop and revoke permission, Retry: favourites and unread prioritised; network change, process death, queued jobs and delayed replies exercised; outstanding work cancelled and late results discarded; new recipients require approval.",
+      "anchors": [
+        "design.import.taste.compare",
+        "design.review.1",
+        "register.D06.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "renderBody:My books",
+          "scanPrompt"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D06.6.e1",
+          "kind": "state",
+          "name": "Active scan progress controls",
+          "variants": [
+            "progress",
+            "last-scan",
+            "pause",
+            "resume",
+            "stop-revoke",
+            "retry"
+          ],
+          "coveredBy": [
+            "D06.6.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.6.c1",
+          "title": "Active scan under network change, process death, queued jobs and late replies",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.6.e1"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "revocation cancels queued and in-flight work",
+            "late results discarded"
+          ],
+          "forbidden": [
+            "new recipients scanned without approval"
+          ],
+          "parameters": [
+            {
+              "id": "progress",
+              "result": "open"
+            },
+            {
+              "id": "last-scan",
+              "result": "open"
+            },
+            {
+              "id": "pause",
+              "result": "open"
+            },
+            {
+              "id": "resume",
+              "result": "open"
+            },
+            {
+              "id": "stop-revoke",
+              "result": "open"
+            },
+            {
+              "id": "retry",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.updates.UpdateScannerTest",
+          "method": "disabledSourceIsNeverScanned",
+          "covers": "adjacent today: disabled sources never scanned (worker precedent)"
+        },
+        {
+          "class": "org.readaloud.app.data.updates.UpdatesScanWorkerTest",
+          "method": "theMasterSwitchOffMeansSilence",
+          "covers": "adjacent today: master switch silences scans"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D06.7",
+      "surface": "Interests",
+      "outcome": "Mystery, Science fiction, Classics, Fantasy, History and Memoir chips, favourite field, Choose from My books, Save interests and Skip: each chip toggles, outside title and library favourite added, removed and deduplicated; save affects ranking after restart; skip leaves prior data intact; no automatic public query.",
+      "anchors": [
+        "design.import.taste.setup",
+        "register.D06.7"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Interests",
+        "renderers": [
+          "renderBody:Interests"
+        ]
+      },
+      "expands": [
+        "genres"
+      ],
+      "elements": [
+        {
+          "id": "D06.7.e1",
+          "kind": "control",
+          "name": "Genre chips",
+          "variants": [],
+          "coveredBy": [
+            "D06.7.c1"
+          ]
+        },
+        {
+          "id": "D06.7.e2",
+          "kind": "control",
+          "name": "Favourite field + Choose from My books",
+          "variants": [],
+          "coveredBy": [
+            "D06.7.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.7.c1",
+          "title": "Toggle each chip; add/remove/dedupe favourites; save affects ranking after restart; skip preserves",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.7.e1",
+            "D06.7.e2"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "ranking effect measurable after restart"
+          ],
+          "forbidden": [
+            "automatic public query"
+          ],
+          "parameters": [
+            {
+              "id": "Mystery",
+              "result": "open"
+            },
+            {
+              "id": "Science fiction",
+              "result": "open"
+            },
+            {
+              "id": "Classics",
+              "result": "open"
+            },
+            {
+              "id": "Fantasy",
+              "result": "open"
+            },
+            {
+              "id": "History",
+              "result": "open"
+            },
+            {
+              "id": "Memoir",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+          "method": "savePersistsGenresAndCompletesSetup",
+          "covers": "adjacent today: genre save persists canonical IDs"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+          "method": "skipCompletesSetupWithoutRecordingSelections",
+          "covers": "adjacent today: skip preserves prior data"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+          "method": "editInterestsSavesCanonicalIdsFromSettings",
+          "covers": "adjacent today: interests editable from Settings"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D06.8",
+      "surface": "My books",
+      "outcome": "Consent status transitions off, pending, active, paused and revoked asserted independently via visual, accessibility, worker and request evidence; deselect one provider, approve another, change settings while pending and active; stale approvals and delayed results rejected.",
+      "anchors": [
+        "design.import.taste.compare",
+        "design.review.1",
+        "register.D06.8"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "My books",
+        "renderers": [
+          "scanPrompt",
+          "renderBody:My books"
+        ]
+      },
+      "expands": [
+        "consentStates"
+      ],
+      "elements": [
+        {
+          "id": "D06.8.e1",
+          "kind": "state",
+          "name": "Consent state machine",
+          "variants": [],
+          "coveredBy": [
+            "D06.8.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D06.8.c1",
+          "title": "Each transition asserted via visual, a11y, worker and request evidence; stale approvals rejected",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D06.8.e1"
+          ],
+          "firstRunnable": "D06",
+          "expected": [
+            "request ledger matches state at every step"
+          ],
+          "forbidden": [
+            "stale approval honored",
+            "delayed result applied"
+          ],
+          "parameters": [
+            {
+              "id": "off",
+              "result": "open"
+            },
+            {
+              "id": "pending",
+              "result": "open"
+            },
+            {
+              "id": "active",
+              "result": "open"
+            },
+            {
+              "id": "paused",
+              "result": "open"
+            },
+            {
+              "id": "revoked",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.updates.UpdatesScanWorkerTest",
+          "method": "theMasterSwitchOffMeansSilence",
+          "covers": "adjacent today: switch-off silences scan notifications (state-machine precedent)"
+        }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

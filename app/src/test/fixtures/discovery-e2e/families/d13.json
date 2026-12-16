@@ -1,0 +1,41 @@
+{
+  "package": "D13",
+  "families": [
+    {
+      "id": "D13.1",
+      "surface": "Discover",
+      "outcome": "Natural-language field with interpreted, editable language, duration, availability, date and rating chips in EN/RU: edit/remove, uncertainty surfaced, unsupported nuance kept soft, confirmed filters enforced after rerank; no public traffic until a separate explicit catalogue submission.",
+      "anchors": ["design.screens.discover", "register.D13.1"],
+      "walkthrough": { "applies": true, "screen": "Discover", "renderers": ["discover"], "note": "The walkthrough shows the plain search field; NL interpretation chips are design requirements without a walkthrough counterpart." },
+      "expands": ["languages"],
+      "elements": [
+        { "id": "D13.1.e1", "kind": "control", "name": "Natural-language field + interpreted chips", "variants": ["language", "duration", "availability", "date", "rating"], "coveredBy": ["D13.1.c1"] }
+      ],
+      "cases": [
+        { "id": "D13.1.c1", "title": "Each constraint type and combination in EN/RU; enforcement after rerank; uncertainty surfaced", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D13.1.e1"], "firstRunnable": "D13", "expected": ["confirmed constraints enforced post-rerank"], "forbidden": ["public traffic before explicit submission"], "parameters": [ { "id": "EN", "result": "open" }, { "id": "RU", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.SearchE2ETest", "method": "filterSheetAppliesFacetsAndClears", "covers": "adjacent today: explicit facets apply and clear (chip precedent)" }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D13.2",
+      "surface": "Discover",
+      "outcome": "Semantic theme, similar books, cross-language search and model absent/mismatched/interrupted/removed states: production tokenizer and vectors offline, judged results and exact-title precedence with and without the model, no stale index, standard search still working.",
+      "anchors": ["design.screens.discover", "register.D13.2"],
+      "walkthrough": { "applies": false, "reason": "Semantic search is a design requirement without a walkthrough counterpart." },
+      "expands": ["modelStates"],
+      "elements": [
+        { "id": "D13.2.e1", "kind": "state", "name": "Model lifecycle states", "variants": ["absent", "mismatched", "interrupted", "removed"], "coveredBy": ["D13.2.c1"] }
+      ],
+      "cases": [
+        { "id": "D13.2.c1", "title": "Offline semantic queries vs standard search; exact-title precedence; lifecycle fallbacks", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D13.2.e1"], "firstRunnable": "D13", "expected": ["tokenizer parity pipeline↔app"], "forbidden": ["stale index results"], "parameters": [ { "id": "absent", "result": "open" }, { "id": "mismatched", "result": "open" }, { "id": "interrupted", "result": "open" }, { "id": "removed", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [
+        { "class": "org.readaloud.app.ui.SearchE2ETest", "method": "typingFiltersResults", "covers": "adjacent today: standard search must keep working without the model" }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

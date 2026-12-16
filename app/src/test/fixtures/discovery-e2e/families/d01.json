@@ -1,0 +1,3443 @@
+{
+  "package": "D01",
+  "families": [
+    {
+      "id": "D01.1",
+      "surface": "Baseline",
+      "outcome": "Upgrade 0.8.3 and current build plus fresh install preserve shelf order, follows, progress, saved searches, credentials scope, exclusions, the mixed setting and old book/work links. D01 keeps existing shelf behavior; Recommended→Balanced migrates at D11 and Popular opens Charts at D12. Repeat and interrupt migration without loss.",
+      "anchors": [
+        "design.acceptance.android",
+        "design.checkpoints.a",
+        "plan.production-target",
+        "register.D01.1"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Harness/baseline family: the walkthrough is a design artifact, not the system under test."
+      },
+      "elements": [
+        {
+          "id": "D01.1.e1",
+          "kind": "screen",
+          "name": "Fresh-install first run",
+          "variants": [
+            "invitation offered cold"
+          ],
+          "coveredBy": [
+            "D01.1.c11"
+          ]
+        },
+        {
+          "id": "D01.1.e2",
+          "kind": "entry-path",
+          "name": "Upgrade in place from 0.8.3 (signed predecessor)",
+          "variants": [],
+          "coveredBy": [
+            "D01.1.c10"
+          ]
+        },
+        {
+          "id": "D01.1.e3",
+          "kind": "state",
+          "name": "Shelf order preserved",
+          "variants": [
+            "hidden/restored",
+            "reordered"
+          ],
+          "coveredBy": [
+            "D01.1.c1",
+            "D01.1.c2"
+          ]
+        },
+        {
+          "id": "D01.1.e4",
+          "kind": "state",
+          "name": "Follows preserved",
+          "variants": [
+            "source-scoped",
+            "type-scoped",
+            "unfollow"
+          ],
+          "coveredBy": [
+            "D01.1.c4"
+          ]
+        },
+        {
+          "id": "D01.1.e5",
+          "kind": "state",
+          "name": "Progress preserved",
+          "variants": [
+            "saved position",
+            "source-scoped position",
+            "finished rule",
+            "suppression"
+          ],
+          "coveredBy": [
+            "D01.1.c5",
+            "D01.1.c3"
+          ]
+        },
+        {
+          "id": "D01.1.e6",
+          "kind": "state",
+          "name": "Saved searches preserved",
+          "variants": [
+            "query round trip",
+            "discovery facets",
+            "run from Library"
+          ],
+          "coveredBy": [
+            "D01.1.c6"
+          ]
+        },
+        {
+          "id": "D01.1.e7",
+          "kind": "state",
+          "name": "Credentials scope preserved",
+          "variants": [
+            "auth isolated to its client",
+            "download client carries only the user agent"
+          ],
+          "coveredBy": [
+            "D01.1.c7"
+          ]
+        },
+        {
+          "id": "D01.1.e8",
+          "kind": "state",
+          "name": "Exclusions and mixed setting preserved",
+          "variants": [
+            "source toggles",
+            "provider opt-ins",
+            "external search switch",
+            "narration preference"
+          ],
+          "coveredBy": [
+            "D01.1.c8"
+          ]
+        },
+        {
+          "id": "D01.1.e9",
+          "kind": "state",
+          "name": "Old book/work links preserved",
+          "variants": [
+            "external listing route",
+            "user-owned fields survive re-cache",
+            "source-scoped identity"
+          ],
+          "coveredBy": [
+            "D01.1.c9"
+          ]
+        },
+        {
+          "id": "D01.1.e10",
+          "kind": "design-rule",
+          "name": "D01 keeps existing shelf behavior; no Recommended→Balanced or Popular→Charts migration belongs to D01",
+          "variants": [],
+          "coveredBy": [
+            "D01.1.c12"
+          ]
+        },
+        {
+          "id": "D01.1.e11",
+          "kind": "state",
+          "name": "Migration repeat and interruption without loss",
+          "variants": [],
+          "coveredBy": [
+            "D01.1.c10",
+            "D01.1.c13",
+            "D01.1.c3"
+          ]
+        },
+        {
+          "id": "D01.1.e12",
+          "kind": "outcome",
+          "name": "Bilingual judged queries frozen as checkpoint-A fixtures",
+          "variants": [],
+          "coveredBy": [
+            "D01.1.c14"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D01.1.c1",
+          "title": "Hidden home lane stays hidden and restore brings it back (order preserved)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+            "method": "hideRemovesTheLaneAndRestoreBringsItBack"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c1.a1",
+              "expectedOutcome": "hidden lane leaves Home"
+            },
+            {
+              "id": "D01.1.c1.a2",
+              "expectedOutcome": "restore returns the lane"
+            }
+          ],
+          "expected": [
+            "hidden lane leaves Home",
+            "restore returns the lane"
+          ],
+          "forbidden": [
+            "other lanes reordered as a side effect"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c2",
+          "title": "Reordering lanes changes and persists the sequence",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+            "method": "reorderChangesTheLaneSequence"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c2.a1",
+              "expectedOutcome": "sequence reflects the reorder"
+            }
+          ],
+          "expected": [
+            "sequence reflects the reorder"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c3",
+          "title": "Room migration chain preserves core user data across every schema version",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e5",
+            "D01.1.e11"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion1"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c3.a1",
+              "expectedOutcome": "core rows survive each migration step"
+            }
+          ],
+          "expected": [
+            "core rows survive each migration step"
+          ],
+          "forbidden": [
+            "data reset"
+          ],
+          "parameters": [
+            {
+              "id": "fromVersion1",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion1"
+              }
+            },
+            {
+              "id": "fromVersion2",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion2"
+              }
+            },
+            {
+              "id": "fromVersion3",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion3"
+              }
+            },
+            {
+              "id": "fromVersion8",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion8"
+              }
+            },
+            {
+              "id": "fromVersion9",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion9"
+              }
+            },
+            {
+              "id": "fromVersion10",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion10"
+              }
+            },
+            {
+              "id": "fromVersion11",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion11"
+              }
+            },
+            {
+              "id": "fromVersion11GainsTheStaleMarker",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion11GainsTheStaleMarker"
+              }
+            },
+            {
+              "id": "fromVersion12",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion12"
+              }
+            },
+            {
+              "id": "fromVersion13GainsTheDiscoveryTables",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "fromVersion13GainsTheDiscoveryTables"
+              }
+            },
+            {
+              "id": "migratedSchemaServesThePreservationSave",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+                "method": "migratedSchemaServesThePreservationSave"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c4",
+          "title": "Follow identity persists with source- and type-scoped external IDs",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e4"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "sameExternalIdDifferentSourceIsADifferentFollow"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c4.a1",
+              "expectedOutcome": "same external ID on another source or type stays a distinct follow"
+            }
+          ],
+          "expected": [
+            "same external ID on another source or type stays a distinct follow"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "sameExternalIdDifferentSourceIsADifferentFollow",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+                "method": "sameExternalIdDifferentSourceIsADifferentFollow"
+              }
+            },
+            {
+              "id": "sameExternalIdDifferentTypeIsADifferentFollow",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+                "method": "sameExternalIdDifferentTypeIsADifferentFollow"
+              }
+            },
+            {
+              "id": "followThenObserve",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+                "method": "followThenObserve"
+              }
+            },
+            {
+              "id": "unfollowDeletesOnlyTheMatchingIdentity",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+                "method": "unfollowDeletesOnlyTheMatchingIdentity"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c5",
+          "title": "Playback progress persists scoped per source and drives the finished rule",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e5"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+            "method": "saveAndGet"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c5.a1",
+              "expectedOutcome": "positions round trip per source"
+            }
+          ],
+          "expected": [
+            "positions round trip per source"
+          ],
+          "forbidden": [
+            "cross-source position bleed"
+          ],
+          "parameters": [
+            {
+              "id": "saveAndGet",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+                "method": "saveAndGet"
+              }
+            },
+            {
+              "id": "positionsAreScopedPerSource",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+                "method": "positionsAreScopedPerSource"
+              }
+            },
+            {
+              "id": "positionWithinThirtySecondsOfLastChapterEndIsFinished",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+                "method": "positionWithinThirtySecondsOfLastChapterEndIsFinished"
+              }
+            },
+            {
+              "id": "removedFinishedBookStaysFinishedForSuppression",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+                "method": "removedFinishedBookStaysFinishedForSuppression"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c6",
+          "title": "Saved searches round trip with discovery facets and rerun from Library",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e6"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+            "method": "saveThenObserveRoundTripsTheQuery"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c6.a1",
+              "expectedOutcome": "saved query round trips"
+            }
+          ],
+          "expected": [
+            "saved query round trips"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "saveThenObserveRoundTripsTheQuery",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+                "method": "saveThenObserveRoundTripsTheQuery"
+              }
+            },
+            {
+              "id": "discoveryFacetsSurviveTheRoundTrip",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+                "method": "discoveryFacetsSurviveTheRoundTrip"
+              }
+            },
+            {
+              "id": "saveQueryFromSearchThenRunItFromLibrary",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SavedSearchesE2ETest",
+                "method": "saveQueryFromSearchThenRunItFromLibrary"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c7",
+          "title": "Credential scope stays isolated to its own client (connection-settings persistence is adjacent coverage under D02.5)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e7"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+            "method": "noClientCarriesAbsAuthExceptAbs"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c7.a1",
+              "parameter": "noClientCarriesAbsAuthExceptAbs",
+              "expectedOutcome": "session credentials never attach to another host's client"
+            },
+            {
+              "id": "D01.1.c7.a2",
+              "parameter": "downloadClientCarriesOnlyTheUserAgent",
+              "expectedOutcome": "download client carries only the user agent"
+            }
+          ],
+          "expected": [
+            "session credentials never attach to another host's client",
+            "download client carries only the user agent"
+          ],
+          "forbidden": [
+            "credentials leaking to other hosts"
+          ],
+          "parameters": [
+            {
+              "id": "noClientCarriesAbsAuthExceptAbs",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+                "method": "noClientCarriesAbsAuthExceptAbs"
+              }
+            },
+            {
+              "id": "downloadClientCarriesOnlyTheUserAgent",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+                "method": "downloadClientCarriesOnlyTheUserAgent"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c8",
+          "title": "Exclusions, provider opt-ins, external search switch and narration preference persist",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e8"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "sourceTogglePersists"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c8.a1",
+              "expectedOutcome": "each switch round trips through restart-equivalent persistence"
+            }
+          ],
+          "expected": [
+            "each switch round trips through restart-equivalent persistence"
+          ],
+          "forbidden": [
+            "opt-in implied by migration"
+          ],
+          "parameters": [
+            {
+              "id": "sourceTogglePersists",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SettingsE2ETest",
+                "method": "sourceTogglePersists"
+              }
+            },
+            {
+              "id": "knigavuheOptInRoundTrip",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SettingsE2ETest",
+                "method": "knigavuheOptInRoundTrip"
+              }
+            },
+            {
+              "id": "libroFmOptInRoundTrip",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SettingsE2ETest",
+                "method": "libroFmOptInRoundTrip"
+              }
+            },
+            {
+              "id": "yandexBooksOptInRoundTrip",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SettingsE2ETest",
+                "method": "yandexBooksOptInRoundTrip"
+              }
+            },
+            {
+              "id": "searchExternalSwitchPersistsTheChoice",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+                "method": "searchExternalSwitchPersistsTheChoice"
+              }
+            },
+            {
+              "id": "narrationPreferencePersists",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.SettingsE2ETest",
+                "method": "narrationPreferencePersists"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c9",
+          "title": "Legacy book/work links keep working across detail and re-cache",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e9"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+            "method": "externalListingRouteRestoresLocallyWithoutRequests"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c9.a1",
+              "expectedOutcome": "legacy detail route restores locally"
+            }
+          ],
+          "expected": [
+            "legacy detail route restores locally"
+          ],
+          "forbidden": [
+            "unexpected requests"
+          ],
+          "parameters": [
+            {
+              "id": "externalListingRouteRestoresLocallyWithoutRequests",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+                "method": "externalListingRouteRestoresLocallyWithoutRequests"
+              }
+            },
+            {
+              "id": "reCacheKeepsUserOwnedFields",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.BookDaoTest",
+                "method": "reCacheKeepsUserOwnedFields"
+              }
+            },
+            {
+              "id": "sameIdDifferentSourcesDoNotCollide",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.data.local.db.BookDaoTest",
+                "method": "sameIdDifferentSourcesDoNotCollide"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c10",
+          "title": "Signed 0.8.3 → candidate upgrade in place preserves every preserved state (external runner, real predecessor bytes)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.1.e2",
+            "D01.1.e11"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External runner plus pinned predecessor APK digest and signing certificate (see inventory.meta.predecessors). Device work belongs to the coordinator.",
+          "expected": [
+            "no data reset",
+            "all e3–e9 states survive the in-place update"
+          ],
+          "forbidden": [
+            "install clearing storage"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c11",
+          "title": "Cold-start first run: invitation, skip and save baselines",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+            "method": "invitationIsOfferedOnAColdStart"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.1.c11.a1",
+              "expectedOutcome": "cold start offers the interest invitation"
+            }
+          ],
+          "expected": [
+            "cold start offers the interest invitation"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "invitationIsOfferedOnAColdStart",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+                "method": "invitationIsOfferedOnAColdStart"
+              }
+            },
+            {
+              "id": "skipCompletesSetupWithoutRecordingSelections",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+                "method": "skipCompletesSetupWithoutRecordingSelections"
+              }
+            },
+            {
+              "id": "savePersistsGenresAndCompletesSetup",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+                "method": "savePersistsGenresAndCompletesSetup"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c12",
+          "title": "D01 scope guard: current-build fresh walk shows no Recommended→Balanced or Popular→Charts migration yet",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.1.e10"
+          ],
+          "firstRunnable": "D01",
+          "expected": [
+            "Recommended keeps its current lane",
+            "Popular keeps its current behavior"
+          ],
+          "forbidden": [
+            "premature migration in D01"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c13",
+          "title": "Interrupted migration repeats without loss (process death mid-migration)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.1.e11"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External driver process-death support (D01.3 production target).",
+          "expected": [
+            "second migration completes",
+            "core data intact"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c14",
+          "title": "Freeze bilingual judged queries and fixtures against 0.8.3 (checkpoint A evidence ledger)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.1.e12"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Coordinator-owned external evidence (fixture corpus, distribution rights).",
+          "expected": [
+            "frozen input hashes recorded"
+          ],
+          "forbidden": [
+            "claiming fixture-based gates as live proof"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+          "method": "wifiAndDestinationPersistToSettings",
+          "source": "androidTest",
+          "covers": "adjacent (D02.5): connection settings persist; this test does NOT assert credential scope, so it is no longer a grounded parameter of D01.1.c7"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D01.2",
+      "surface": "Harness",
+      "outcome": "Launch through the launcher, cold restart, rotate and process recreation; verify persisted and ephemeral state against each destination contract; capture request ledger, navigation, Room changes and playback ID; the harness must detect a wrong recording and an unexpected request.",
+      "anchors": [
+        "design.acceptance.android",
+        "plan.production-target",
+        "register.D01.2"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Harness family: exercises real destinations, not the prototype."
+      },
+      "elements": [
+        {
+          "id": "D01.2.e1",
+          "kind": "entry-path",
+          "name": "Launch through launcher",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c1"
+          ]
+        },
+        {
+          "id": "D01.2.e2",
+          "kind": "control",
+          "name": "Bottom navigation tabs",
+          "variants": [
+            "Home",
+            "Search",
+            "Library"
+          ],
+          "coveredBy": [
+            "D01.2.c1"
+          ]
+        },
+        {
+          "id": "D01.2.e3",
+          "kind": "control",
+          "name": "Toolbar Settings open and back",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c2"
+          ]
+        },
+        {
+          "id": "D01.2.e4",
+          "kind": "state",
+          "name": "Ephemeral query vs persisted state across tab switch",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c3"
+          ]
+        },
+        {
+          "id": "D01.2.e5",
+          "kind": "state",
+          "name": "Nested detail tab regressions",
+          "variants": [
+            "from book detail",
+            "from settings after detail"
+          ],
+          "coveredBy": [
+            "D01.2.c4"
+          ]
+        },
+        {
+          "id": "D01.2.e6",
+          "kind": "outcome",
+          "name": "Scripted external catalogue records no request while typing (adapter-boundary baseline)",
+          "variants": [
+            "scripted catalogue quiet while typing",
+            "transport-level ledger (open below)"
+          ],
+          "coveredBy": [
+            "D01.2.c5"
+          ]
+        },
+        {
+          "id": "D01.2.e7",
+          "kind": "outcome",
+          "name": "Session-scoped resume identity at the repository and mini-player layer (baseline)",
+          "variants": [
+            "mini player resumes the session's book",
+            "rebuild cannot override a user request"
+          ],
+          "coveredBy": [
+            "D01.2.c6"
+          ]
+        },
+        {
+          "id": "D01.2.e8",
+          "kind": "outcome",
+          "name": "Test graph observability of Room, DataStore and WorkManager",
+          "variants": [
+            "in-memory database pinned",
+            "empty queue start",
+            "no WorkManager without rule"
+          ],
+          "coveredBy": [
+            "D01.2.c7"
+          ]
+        },
+        {
+          "id": "D01.2.e9",
+          "kind": "entry-path",
+          "name": "Cold restart, rotation and process recreation via external driver",
+          "variants": [
+            "rotation",
+            "process recreation"
+          ],
+          "coveredBy": [
+            "D01.2.c8"
+          ]
+        },
+        {
+          "id": "D01.2.e14",
+          "kind": "outcome",
+          "name": "Harness proves wrong-recording detection: exact Media3 media ID asserted and an injected wrong recording fails the run",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c9"
+          ]
+        },
+        {
+          "id": "D01.2.e15",
+          "kind": "outcome",
+          "name": "Transport-level request ledger flags any unexpected outbound destination",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c10"
+          ]
+        },
+        {
+          "id": "D01.2.e16",
+          "kind": "outcome",
+          "name": "Enrichment lookup request content limited to bibliographic fields",
+          "variants": [],
+          "coveredBy": [
+            "D01.2.c11"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D01.2.c1",
+          "title": "Launcher launch lands on Home and bottom tabs reach their destinations",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e1",
+            "D01.2.e2"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "startsOnHomeScreen"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c1.a1",
+              "expectedOutcome": "Home is the start destination"
+            }
+          ],
+          "expected": [
+            "Home is the start destination"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "startsOnHomeScreen",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "startsOnHomeScreen"
+              }
+            },
+            {
+              "id": "bottomNavSwitchesToSearchAndLibrary",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "bottomNavSwitchesToSearchAndLibrary"
+              }
+            },
+            {
+              "id": "downloadsManagementLivesInLibraryTab",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "downloadsManagementLivesInLibraryTab"
+              }
+            },
+            {
+              "id": "pushedFlowSwitchTabBackReturnsToLastTab",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "pushedFlowSwitchTabBackReturnsToLastTab"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c2",
+          "title": "Settings opens from the toolbar and Back returns",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "settingsOpensAndBackReturns"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c2.a1",
+              "expectedOutcome": "originating route restored"
+            }
+          ],
+          "expected": [
+            "originating route restored"
+          ],
+          "forbidden": [
+            "duplicate navigation"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c3",
+          "title": "Search query survives a tab switch while transient state does not leak",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e4"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "searchQuerySurvivesTabSwitch"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c3.a1",
+              "expectedOutcome": "query preserved across tab switch"
+            }
+          ],
+          "expected": [
+            "query preserved across tab switch"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c4",
+          "title": "Tab selection from nested detail keeps its regressions green",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e5"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "regressionSearchTabFromBookDetailLandsOnSearch"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c4.a1",
+              "expectedOutcome": "Search tab lands on Search from detail and Settings contexts"
+            }
+          ],
+          "expected": [
+            "Search tab lands on Search from detail and Settings contexts"
+          ],
+          "forbidden": [
+            "stale screen"
+          ],
+          "parameters": [
+            {
+              "id": "regressionSearchTabFromBookDetailLandsOnSearch",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "regressionSearchTabFromBookDetailLandsOnSearch"
+              }
+            },
+            {
+              "id": "regressionSearchTabFromSettingsAfterDetailLandsOnSearch",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.NavigationE2ETest",
+                "method": "regressionSearchTabFromSettingsAfterDetailLandsOnSearch"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c5",
+          "title": "Baseline: the scripted external catalogue adapter records no request while the user types (adapter boundary; transport-level ledger stays open below)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e6"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+            "method": "typingNeverQueriesExternalProviders"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c5.a1",
+              "expectedOutcome": "typing alone sends no external query"
+            }
+          ],
+          "expected": [
+            "typing alone sends no external query"
+          ],
+          "forbidden": [
+            "external call on mere typing"
+          ],
+          "parameters": [
+            {
+              "id": "typingNeverQueriesExternalProviders",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+                "method": "typingNeverQueriesExternalProviders"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c6",
+          "title": "Baseline regression: the play-start restore targets the session's book, not the most-recent row (asserted on fake playback repository restore calls and mini-player title, not on Media3 identity)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e7"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+            "method": "playPauseResumesTheSessionsBookNotTheMostRecent"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c6.a1",
+              "expectedOutcome": "resume targets the session's exact book"
+            }
+          ],
+          "expected": [
+            "resume targets the session's exact book"
+          ],
+          "forbidden": [
+            "resuming the most recent book instead"
+          ],
+          "parameters": [
+            {
+              "id": "playPauseResumesTheSessionsBookNotTheMostRecent",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+                "method": "playPauseResumesTheSessionsBookNotTheMostRecent"
+              }
+            },
+            {
+              "id": "rebuildCannotOverrideANewUserRequest",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+                "method": "rebuildCannotOverrideANewUserRequest"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c7",
+          "title": "Harness self-tests: test graph observability of Room, DataStore, WorkManager",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e8"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "workManagerIsInitializedForTheTestProcess"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c7.a1",
+              "expectedOutcome": "rule-initialized WorkManager with empty queue per test"
+            }
+          ],
+          "expected": [
+            "rule-initialized WorkManager with empty queue per test"
+          ],
+          "forbidden": [
+            "WorkManager leaking between tests"
+          ],
+          "parameters": [
+            {
+              "id": "workManagerIsInitializedForTheTestProcess",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+                "method": "workManagerIsInitializedForTheTestProcess"
+              }
+            },
+            {
+              "id": "theQueueIsEmptyWhenTheTestStarts",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+                "method": "theQueueIsEmptyWhenTheTestStarts"
+              }
+            },
+            {
+              "id": "withoutTheRuleWorkManagerIsNotInitialized",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.testing.WorkManagerTestRuleIsolationTest",
+                "method": "withoutTheRuleWorkManagerIsNotInitialized"
+              }
+            },
+            {
+              "id": "theDatabaseIsInMemory",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.testing.FakePersistenceModuleTest",
+                "method": "theDatabaseIsInMemory"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c8",
+          "title": "Launcher cold restart, rotation and real process recreation with state contracts (external driver)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.2.e9"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External driver (actual process death and relaunch); activity recreation alone cannot close these tests. Coordinator owns device work.",
+          "expected": [
+            "persisted state survives",
+            "ephemeral state resets per contract"
+          ],
+          "forbidden": [
+            "activity recreation standing in for process death"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c9",
+          "title": "Harness wrong-recording detection: exact recording and position asserted through Media3; an injected wrong recording fails the run",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e14"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Production-wired playback harness with Media3 identity capture (D01.3 production target).",
+          "expected": [
+            "exact media ID asserted",
+            "injected wrong recording fails the gate"
+          ],
+          "forbidden": [
+            "fake repository calls standing in for Media3 identity"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c10",
+          "title": "Transport-level request ledger flags an unexpected outbound destination (full ledger, beyond the scripted adapter boundary)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e15"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "every unexpected destination fails the gate"
+          ],
+          "forbidden": [
+            "adapter-level check standing in for the transport ledger"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.2.c11",
+          "title": "Baseline: an enrichment lookup request carries only bibliographic data (title/author; no private fields)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.2.e16"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+            "method": "queryCarriesOnlyBibliographicData"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.2.c11.a1",
+              "expectedOutcome": "outbound enrichment payload contains only bibliographic fields"
+            }
+          ],
+          "expected": [
+            "outbound enrichment payload contains only bibliographic fields"
+          ],
+          "forbidden": [
+            "private fields in the request"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D01.3",
+      "surface": "Harness",
+      "outcome": "Run a production-wired graph (file-backed Room and DataStore, real WorkManager, actual provider repositories) with outbound observation at transport and server boundaries; reconcile with device-level observation; prove in-flight checkpoints, PID exit and changed PID; separate ordinary worker recovery from force-stop plus relaunch.",
+      "anchors": [
+        "plan.production-target",
+        "design.checkpoints.a",
+        "register.D01.3"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Harness family: no walkthrough surface."
+      },
+      "elements": [
+        {
+          "id": "D01.3.e1",
+          "kind": "state",
+          "name": "Release-equivalent adapters behind a controlled server",
+          "variants": [
+            "series planner stack",
+            "ABS stack",
+            "Knigavuhe stack"
+          ],
+          "coveredBy": [
+            "D01.3.c1",
+            "D01.3.c2",
+            "D01.3.c3"
+          ]
+        },
+        {
+          "id": "D01.3.e2",
+          "kind": "outcome",
+          "name": "Baseline: repository-injected failing source is named while others survive (not a controlled-server failure)",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c4"
+          ]
+        },
+        {
+          "id": "D01.3.e3",
+          "kind": "outcome",
+          "name": "WorkManager test rule completes a Hilt worker and exposes queue state within one test instance (baseline)",
+          "variants": [
+            "hilt worker built by test graph",
+            "thrown scan retries without posting"
+          ],
+          "coveredBy": [
+            "D01.3.c5",
+            "D01.3.c17"
+          ]
+        },
+        {
+          "id": "D01.3.e4",
+          "kind": "state",
+          "name": "File-backed Room and DataStore production target",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c6"
+          ]
+        },
+        {
+          "id": "D01.3.e5",
+          "kind": "outcome",
+          "name": "Device-level outbound reconciliation fails on unaccounted traffic",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c7"
+          ]
+        },
+        {
+          "id": "D01.3.e6",
+          "kind": "entry-path",
+          "name": "PID capture with in-flight checkpoint and changed PID",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c8"
+          ]
+        },
+        {
+          "id": "D01.3.e7",
+          "kind": "entry-path",
+          "name": "Force-stop vs ordinary death recovery",
+          "variants": [
+            "ordinary recovery",
+            "force-stop until explicit relaunch"
+          ],
+          "coveredBy": [
+            "D01.3.c9"
+          ]
+        },
+        {
+          "id": "D01.3.e9",
+          "kind": "state",
+          "name": "Controlled-server failure propagated through the observed path",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c15"
+          ]
+        },
+        {
+          "id": "D01.3.e10",
+          "kind": "outcome",
+          "name": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "variants": [
+            "catalogue",
+            "enrichment",
+            "image",
+            "redirect",
+            "background"
+          ],
+          "coveredBy": [
+            "D01.3.c10",
+            "D01.3.c11",
+            "D01.3.c12",
+            "D01.3.c13",
+            "D01.3.c14"
+          ]
+        },
+        {
+          "id": "D01.3.e16",
+          "kind": "outcome",
+          "name": "Persistent WorkManager scheduling observed across test instances and process restarts",
+          "variants": [],
+          "coveredBy": [
+            "D01.3.c16"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D01.3.c1",
+          "title": "Series planner runs production repositories against a controlled ABS/provider boundary with request capture",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+            "method": "followedSeriesShowsNextUnfinishedInstalment"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c1.a1",
+              "expectedOutcome": "next unfinished instalment from merged sources"
+            }
+          ],
+          "expected": [
+            "next unfinished instalment from merged sources"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c2",
+          "title": "ABS series page through the production client and a controlled server",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+            "method": "seriesPageShowsOrderAndEvidencedGap"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c2.a1",
+              "expectedOutcome": "order and evidenced gap from the wired stack"
+            }
+          ],
+          "expected": [
+            "order and evidenced gap from the wired stack"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c3",
+          "title": "Knigavuhe merged series page through the production client and a controlled server",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "RU",
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+            "method": "mergedSeriesPageLabelsEveryRow"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c3.a1",
+              "expectedOutcome": "every row carries its provider label"
+            }
+          ],
+          "expected": [
+            "every row carries its provider label"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c4",
+          "title": "Baseline regression: a fake-repository (throwOnSources) failing source is named in the partial-failure banner while other sources survive; the controlled-server variant stays open below",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e2"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+            "method": "failingSourceIsReportedAndOthersSurvive"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c4.a1",
+              "expectedOutcome": "partial failure named per source"
+            }
+          ],
+          "expected": [
+            "partial failure named per source"
+          ],
+          "forbidden": [
+            "silent zero results"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c5",
+          "title": "Baseline: a Hilt worker is built by the test graph, runs to completion and its queue state is queryable within the single test WorkManager instance (persistent scheduling across instances stays open below)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c5.a1",
+              "expectedOutcome": "worker built by the injected factory runs to completion"
+            }
+          ],
+          "expected": [
+            "worker built by the injected factory runs to completion"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion",
+              "result": "grounded",
+              "grounding": {
+                "source": "androidTest",
+                "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+                "method": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c6",
+          "title": "File-backed Room + DataStore production target replaces only endpoint boundaries",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e4"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Production-wired Android target build (plan D01 production test target).",
+          "expected": [
+            "real persistence under test"
+          ],
+          "forbidden": [
+            "in-memory fakes standing in for the production target"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c7",
+          "title": "Device-level outbound observation reconciles with captured requests and fails on unaccounted traffic",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e5"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Device investigation owned by the coordinator; no emulator work in this slice.",
+          "expected": [
+            "every observed destination accounted for"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c8",
+          "title": "Kill test: PID captured, in-flight checkpoint recorded, process exits, new PID recovers the checkpoint",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e6"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External runner with PID capture.",
+          "expected": [
+            "different PID after restart",
+            "checkpoint recovered",
+            "exact-once effects"
+          ],
+          "forbidden": [
+            "missed checkpoint"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c9",
+          "title": "Ordinary worker recovery observed without manual launch; force-stop does no work until explicit relaunch",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e7"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External runner force-stop support.",
+          "expected": [
+            "scheduled work recovers on its own",
+            "no work after force-stop before relaunch"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c10",
+          "title": "Outbound observation: catalogue request captured separately; bypass fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e10"
+          ],
+          "firstRunnable": "D01",
+          "parameters": [
+            {
+              "id": "catalogue",
+              "result": "open"
+            }
+          ],
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "catalogue request observed at the ledger and server boundary"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c11",
+          "title": "Outbound observation: enrichment request captured separately; bypass fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e10"
+          ],
+          "firstRunnable": "D01",
+          "parameters": [
+            {
+              "id": "enrichment",
+              "result": "open"
+            }
+          ],
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "enrichment request observed incl. opt-in gate"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c12",
+          "title": "Outbound observation: image request captured separately; bypass fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e10"
+          ],
+          "firstRunnable": "D01",
+          "parameters": [
+            {
+              "id": "image",
+              "result": "open"
+            }
+          ],
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "Coil image request observed"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c13",
+          "title": "Outbound observation: redirect request captured separately; bypass fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e10"
+          ],
+          "firstRunnable": "D01",
+          "parameters": [
+            {
+              "id": "redirect",
+              "result": "open"
+            }
+          ],
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "cross-authority redirect observed and scoped"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c14",
+          "title": "Outbound observation: background request captured separately; bypass fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e10"
+          ],
+          "firstRunnable": "D01",
+          "parameters": [
+            {
+              "id": "background",
+              "result": "open"
+            }
+          ],
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "background worker request observed"
+          ],
+          "forbidden": [
+            "unaccounted traffic"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c15",
+          "title": "Controlled-server failure injected at the HTTP boundary propagates through the observed path",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e9"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Production-wired observation target (D01.3).",
+          "expected": [
+            "controlled 500/timeout surfaces as named partial failure"
+          ],
+          "forbidden": [
+            "fake-repository injection standing in for server failure"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c16",
+          "title": "Persistent WorkManager scheduling observed across test instances and process restarts",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e16"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Production-wired target and external driver (D01.3).",
+          "expected": [
+            "scheduled work survives instance and process boundaries"
+          ],
+          "forbidden": [
+            "single-instance queryability standing in for persistence"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.3.c17",
+          "title": "Baseline: a thrown scan retries and posts nothing (failure-path worker contract in the test WorkManager instance)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.3.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.updates.UpdatesScanWorkerTest",
+            "method": "aThrownScanRetriesAndPostsNothing"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.3.c17.a1",
+              "expectedOutcome": "a thrown scan retries without posting notifications"
+            }
+          ],
+          "expected": [
+            "a thrown scan retries without posting notifications"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D01.4",
+      "surface": "Baseline",
+      "outcome": "An external runner installs each distinct pinned signed predecessor, seeds state through the UI, then installs the exact candidate in place: matching package, signing lineage, version, no data reset and active D01.1 outcomes. Repeated at D15 with the final APK.",
+      "anchors": [
+        "plan.production-target",
+        "design.checkpoints.f",
+        "register.D01.4"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Signed-upgrade mechanics; no walkthrough surface."
+      },
+      "elements": [
+        {
+          "id": "D01.4.e1",
+          "kind": "outcome",
+          "name": "In-app migration correctness across the Room chain",
+          "variants": [],
+          "coveredBy": [
+            "D01.4.c1"
+          ]
+        },
+        {
+          "id": "D01.4.e2",
+          "kind": "entry-path",
+          "name": "External runner installs the pinned shared predecessor artifact and updates in place (both labels bind to one execution)",
+          "variants": [
+            "0.8.3",
+            "current build"
+          ],
+          "coveredBy": [
+            "D01.4.c2"
+          ]
+        },
+        {
+          "id": "D01.4.e3",
+          "kind": "state",
+          "name": "Package, signing lineage, version and no-reset verification",
+          "variants": [],
+          "coveredBy": [
+            "D01.4.c2"
+          ]
+        },
+        {
+          "id": "D01.4.e4",
+          "kind": "design-rule",
+          "name": "Pin SHA-256, version code, application ID and signing certificate of both predecessor labels",
+          "variants": [],
+          "coveredBy": [
+            "D01.4.c3"
+          ]
+        },
+        {
+          "id": "D01.4.e5",
+          "kind": "entry-path",
+          "name": "Repeat with exact final release bytes at D15",
+          "variants": [],
+          "coveredBy": [
+            "D01.4.c4"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D01.4.c1",
+          "title": "Migrated schema serves the preservation save path (in-app half of the upgrade)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.4.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "androidTest",
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "migratedSchemaServesThePreservationSave"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.4.c1.a1",
+              "expectedOutcome": "preservation save works on the migrated schema"
+            }
+          ],
+          "expected": [
+            "preservation save works on the migrated schema"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.4.c2",
+          "title": "Signed upgrade: install each pinned predecessor, seed via UI, update in place, verify lineage and outcomes",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.4.e2",
+            "D01.4.e3"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "External runner plus predecessor byte capture (inventory.meta.predecessors); device work is coordinator-owned.",
+          "parameters": [
+            {
+              "id": "shared-artifact",
+              "result": "open",
+              "note": "ONE executed in-place update run; both register labels bind their evidence to this shared execution"
+            },
+            {
+              "id": "label:0.8.3",
+              "result": "open",
+              "note": "register label 1: 0.8.3 (versionCode 31; SHA-256 6931e911…)"
+            },
+            {
+              "id": "label:current-build",
+              "result": "open",
+              "note": "register label 2: current build; binds to the SAME execution when the pinned bytes match"
+            }
+          ],
+          "expected": [
+            "matching package and signing lineage",
+            "no data reset",
+            "D01.1 outcomes active after the in-place update",
+            "both predecessor labels recorded against the shared artifact execution when the pinned bytes match"
+          ],
+          "forbidden": [
+            "debug-signed stand-in",
+            "two separate executions for identical bytes"
+          ],
+          "evidence": [],
+          "requiredAssertions": [
+            {
+              "id": "D01.4.c2.a1",
+              "expectedOutcome": "matching package and signing lineage"
+            },
+            {
+              "id": "D01.4.c2.a2",
+              "expectedOutcome": "no data reset"
+            },
+            {
+              "id": "D01.4.c2.a3",
+              "expectedOutcome": "D01.1 outcomes active after the in-place update"
+            },
+            {
+              "id": "D01.4.c2.a4",
+              "expectedOutcome": "both predecessor labels recorded against the shared artifact execution when the pinned bytes match"
+            }
+          ],
+          "note": "Stays OPEN until the external driver records the production signed in-place run; the case may only turn green when the caller supplies the independently approved predecessor artifact and the FULL pinned oracle (all four assertions, both locales, all three slots, one run+device execution)."
+        },
+        {
+          "id": "D01.4.c3",
+          "title": "Record predecessor pin data: APK SHA-256, version code, application ID, signing certificate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.4.e4"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Requires the predecessor APK bytes.",
+          "expected": [
+            "both predecessor labels pinned",
+            "when the bytes are identical, both labels recorded on ONE executed case"
+          ],
+          "forbidden": [
+            "recording identical bytes as two separate executed cases",
+            "debug-signed stand-in"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.4.c4",
+          "title": "D15 repeats the signed upgrade with the exact final release bytes",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.4.e5"
+          ],
+          "firstRunnable": "D15",
+          "expected": [
+            "final bytes verified against the ledger"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D01.5",
+      "surface": "Harness",
+      "outcome": "Inventory and assertion mutation controls: removing a mapping, one parameter result or one required assertion must fail the checker even with green JUnit; hiding artwork, progress or a handle while retaining semantics must fail; lazy rows traversed on both axes. This slice grounds the JVM half; the on-device halves stay open.",
+      "anchors": [
+        "plan.coverage",
+        "register.D01.5"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Checker and instrumentation harness family."
+      },
+      "elements": [
+        {
+          "id": "D01.5.e1",
+          "kind": "outcome",
+          "name": "Checker fails on a missing mapping",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c1"
+          ]
+        },
+        {
+          "id": "D01.5.e2",
+          "kind": "outcome",
+          "name": "Checker fails on a missing parameter result",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c2"
+          ]
+        },
+        {
+          "id": "D01.5.e3",
+          "kind": "outcome",
+          "name": "Checker fails on a green result lacking required assertion evidence",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c3"
+          ]
+        },
+        {
+          "id": "D01.5.e4",
+          "kind": "outcome",
+          "name": "Clean inventory passes with all 78 families present",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c4"
+          ]
+        },
+        {
+          "id": "D01.5.e5",
+          "kind": "outcome",
+          "name": "Grounded entry points resolve against the live Android test tree",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c5"
+          ]
+        },
+        {
+          "id": "D01.5.e6",
+          "kind": "outcome",
+          "name": "Structural negative controls fail the gate",
+          "variants": [
+            "duplicate-id",
+            "missing-variant",
+            "ignored-only-result",
+            "unresolved-grounding",
+            "stale-evidence",
+            "unresolved-mock",
+            "orphan-case",
+            "missing-single-evidence-record",
+            "failed-evidence-record",
+            "wrong-variant-evidence",
+            "missing-locale-evidence",
+            "open-parameter-green",
+            "delete-complete-mapping",
+            "delete-required-parameter",
+            "reciprocal-mapping-break",
+            "walkthrough-obligation",
+            "ignored-annotation",
+            "activation-mismatch",
+            "delete-element-and-sole-case",
+            "ignore-above-trivia",
+            "green-without-assertions",
+            "unsupported-comparison",
+            "blank-observation",
+            "unbound-oracle",
+            "swap-mappings-preserve-ids",
+            "qualified-and-multiline-ignore",
+            "null-observation",
+            "missing-tree",
+            "fragment-outcome",
+            "test-reference-swap",
+            "shared-artifact-run-mismatch",
+            "commented-and-alias-ignore",
+            "wrong-assertion-outcome",
+            "frozen-context-swap",
+            "mapping-outcome-drift",
+            "mock-remap",
+            "shared-execution-device-mismatch",
+            "same-line-and-foreign-class-ignore",
+            "assertion-deletion",
+            "parameter-grounding-swap",
+            "parameter-outcome-reuse",
+            "mock-occurrence-deletion",
+            "shared-execution-tuple-collision",
+            "shared-artifact-substitute",
+            "top-level-and-testonly",
+            "parameter-oracle-override",
+            "lineage-only-upgrade",
+            "fake-test-annotation",
+            "nonzero-arg-test",
+            "signed-upgrade-grounding",
+            "required-locale-deletion",
+            "locked-open-failed-record",
+            "nested-comment-public-shadow",
+            "locked-open-parameter-record",
+            "hidden-import-nested-comments",
+            "public-shadowed-test",
+            "inline-shadowed-test",
+            "multiline-ignore-annotation",
+            "backticked-ignore"
+          ],
+          "coveredBy": [
+            "D01.5.c6"
+          ]
+        },
+        {
+          "id": "D01.5.e7",
+          "kind": "outcome",
+          "name": "Shipped inventory claims no execution",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c7"
+          ]
+        },
+        {
+          "id": "D01.5.e8",
+          "kind": "outcome",
+          "name": "Walkthrough manifest carries the mandatory variant dimensions",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c8"
+          ]
+        },
+        {
+          "id": "D01.5.e9",
+          "kind": "outcome",
+          "name": "The ten register-named reusable E2E classes exist",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c9"
+          ]
+        },
+        {
+          "id": "D01.5.e10",
+          "kind": "non-text",
+          "name": "Artwork, progress or drag handle hidden while semantics retained fails the visual gate",
+          "variants": [
+            "artwork",
+            "progress",
+            "handle"
+          ],
+          "coveredBy": [
+            "D01.5.c10"
+          ]
+        },
+        {
+          "id": "D01.5.e11",
+          "kind": "control",
+          "name": "Lazy row traversal on both axes with stable IDs and viewport capture",
+          "variants": [
+            "horizontal",
+            "vertical"
+          ],
+          "coveredBy": [
+            "D01.5.c11"
+          ]
+        },
+        {
+          "id": "D01.5.e12",
+          "kind": "entry-path",
+          "name": "Walkthrough harness test maps route bar, sample picker, scenario selector and mock actions to real destinations",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c12"
+          ]
+        },
+        {
+          "id": "D01.5.e13",
+          "kind": "design-rule",
+          "name": "Build check compares design/walkthrough inventory, Compose semantics across states, test discovery and executed parameter-level results",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c13"
+          ]
+        },
+        {
+          "id": "D01.5.e14",
+          "kind": "outcome",
+          "name": "Instrumented test discovery reflects annotation removal and @Ignore (negative control on the device-side discovery)",
+          "variants": [],
+          "coveredBy": [
+            "D01.5.c14"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D01.5.c1",
+          "title": "Mutation: removing an element→case mapping fails the checker (UNMAPPED_ELEMENT)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e1"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingMappingFailsTheChecker"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c1.a1",
+              "expectedOutcome": "finding code UNMAPPED_ELEMENT on the mutated tree"
+            }
+          ],
+          "expected": [
+            "finding code UNMAPPED_ELEMENT on the mutated tree"
+          ],
+          "forbidden": [
+            "mutation passing silently"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c2",
+          "title": "Mutation: removing one parameter result fails the checker (MISSING_PARAMETER_RESULT)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e2"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingParameterResultFailsTheChecker"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c2.a1",
+              "expectedOutcome": "finding code MISSING_PARAMETER_RESULT"
+            }
+          ],
+          "expected": [
+            "finding code MISSING_PARAMETER_RESULT"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c3",
+          "title": "Mutation: a green (pass) result without required assertion evidence fails the checker (UNEVIDENCED_GREEN)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e3"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationGreenWithoutEvidenceFailsTheChecker"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c3.a1",
+              "expectedOutcome": "finding code UNEVIDENCED_GREEN despite otherwise green JUnit"
+            }
+          ],
+          "expected": [
+            "finding code UNEVIDENCED_GREEN despite otherwise green JUnit"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c4",
+          "title": "Clean inventory loads and passes with all 78 families",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e4"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "inventoryLoadsAndPassesAllChecks"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c4.a1",
+              "expectedOutcome": "zero findings"
+            }
+          ],
+          "expected": [
+            "zero findings"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "inventoryLoadsAndPassesAllChecks",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "inventoryLoadsAndPassesAllChecks"
+              }
+            },
+            {
+              "id": "registerCoversAllSeventyEightFamilies",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "registerCoversAllSeventyEightFamilies"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c5",
+          "title": "Every grounded case resolves against the live Android test tree",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e5"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "groundedEntryPointsResolveAgainstTheAndroidTestTree"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c5.a1",
+              "expectedOutcome": "no stale or unresolved grounding"
+            }
+          ],
+          "expected": [
+            "no stale or unresolved grounding"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c6",
+          "title": "Structural negative controls each fail with their finding code",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e6"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDuplicateIdFailsTheChecker"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c6.a1",
+              "expectedOutcome": "each mutated tree yields its specific finding code"
+            }
+          ],
+          "expected": [
+            "each mutated tree yields its specific finding code"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "duplicate-id",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationDuplicateIdFailsTheChecker"
+              }
+            },
+            {
+              "id": "missing-variant",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMissingVariantFailsTheChecker"
+              }
+            },
+            {
+              "id": "ignored-only-result",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationIgnoredOnlyResultFailsTheChecker"
+              }
+            },
+            {
+              "id": "unresolved-grounding",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationUnresolvedGroundingFailsTheChecker"
+              }
+            },
+            {
+              "id": "stale-evidence",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationStaleEvidenceFailsTheChecker"
+              }
+            },
+            {
+              "id": "unresolved-mock",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationUnresolvedMockFailsTheChecker"
+              }
+            },
+            {
+              "id": "orphan-case",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationOrphanCaseFailsTheChecker"
+              }
+            },
+            {
+              "id": "missing-single-evidence-record",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMissingSingleEvidenceRecordFailsTheChecker"
+              }
+            },
+            {
+              "id": "failed-evidence-record",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationFailedEvidenceRecordFailsTheChecker"
+              }
+            },
+            {
+              "id": "wrong-variant-evidence",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationWrongVariantEvidenceFailsTheChecker"
+              }
+            },
+            {
+              "id": "missing-locale-evidence",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMissingLocaleEvidenceFailsTheChecker"
+              }
+            },
+            {
+              "id": "open-parameter-green",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationOpenParameterBlocksGreenCase"
+              }
+            },
+            {
+              "id": "delete-complete-mapping",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationDeleteCompleteMappingFailsTheChecker"
+              }
+            },
+            {
+              "id": "delete-required-parameter",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationDeleteRequiredParameterFailsTheChecker"
+              }
+            },
+            {
+              "id": "reciprocal-mapping-break",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationReciprocalMappingFailsTheChecker"
+              }
+            },
+            {
+              "id": "walkthrough-obligation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationWalkthroughObligationFailsTheChecker"
+              }
+            },
+            {
+              "id": "ignored-annotation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationIgnoredAnnotationFailsGrounding"
+              }
+            },
+            {
+              "id": "activation-mismatch",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationActivationMismatchFailsTheChecker"
+              }
+            },
+            {
+              "id": "delete-element-and-sole-case",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationDeleteElementAndSoleCaseFailsTheChecker"
+              }
+            },
+            {
+              "id": "ignore-above-trivia",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationIgnoreAboveTriviaFailsGrounding"
+              }
+            },
+            {
+              "id": "green-without-assertions",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationGreenWithoutAssertionsFailsTheChecker"
+              }
+            },
+            {
+              "id": "unsupported-comparison",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationUnsupportedComparisonFailsTheChecker"
+              }
+            },
+            {
+              "id": "blank-observation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationBlankObservationFailsTheChecker"
+              }
+            },
+            {
+              "id": "unbound-oracle",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationUnboundOracleExpectedFailsTheChecker"
+              }
+            },
+            {
+              "id": "swap-mappings-preserve-ids",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSwapMappingsPreservingIdsFailsTheChecker"
+              }
+            },
+            {
+              "id": "qualified-and-multiline-ignore",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationQualifiedAndMultilineIgnoreFailsGrounding"
+              }
+            },
+            {
+              "id": "null-observation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationNullObservationFailsTheChecker"
+              }
+            },
+            {
+              "id": "missing-tree",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMissingTreeFailsTheChecker"
+              }
+            },
+            {
+              "id": "fragment-outcome",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationFragmentOutcomeFailsTheChecker"
+              }
+            },
+            {
+              "id": "test-reference-swap",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationTestReferenceSwapFailsTheChecker"
+              }
+            },
+            {
+              "id": "shared-artifact-run-mismatch",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSharedArtifactRunMismatchFailsTheChecker"
+              }
+            },
+            {
+              "id": "commented-and-alias-ignore",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationCommentedAndAliasIgnoreFailsGrounding"
+              }
+            },
+            {
+              "id": "wrong-assertion-outcome",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationWrongAssertionOutcomeFailsTheChecker"
+              }
+            },
+            {
+              "id": "frozen-context-swap",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationFrozenContextSwapFailsTheChecker"
+              }
+            },
+            {
+              "id": "mapping-outcome-drift",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMappingOutcomeDriftFailsTheChecker"
+              }
+            },
+            {
+              "id": "mock-remap",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMockRemapFailsTheChecker"
+              }
+            },
+            {
+              "id": "shared-execution-device-mismatch",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSharedExecutionDeviceMismatchFailsTheChecker"
+              }
+            },
+            {
+              "id": "same-line-and-foreign-class-ignore",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSameLineAndForeignClassIgnoreFailsGrounding"
+              }
+            },
+            {
+              "id": "assertion-deletion",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationAssertionDeletionFailsTheChecker"
+              }
+            },
+            {
+              "id": "parameter-grounding-swap",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationParameterGroundingSwapFailsTheChecker"
+              }
+            },
+            {
+              "id": "parameter-outcome-reuse",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationParameterOutcomeReuseFailsTheChecker"
+              }
+            },
+            {
+              "id": "mock-occurrence-deletion",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMockOccurrenceDeletionFailsTheChecker"
+              }
+            },
+            {
+              "id": "shared-execution-tuple-collision",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSharedExecutionTupleCollisionFailsTheChecker"
+              }
+            },
+            {
+              "id": "shared-artifact-substitute",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSharedArtifactSubstituteFailsTheChecker"
+              }
+            },
+            {
+              "id": "top-level-and-testonly",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationTopLevelAndTestOnlyFailsGrounding"
+              }
+            },
+            {
+              "id": "parameter-oracle-override",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationParameterOracleOverrideFailsTheChecker"
+              }
+            },
+            {
+              "id": "lineage-only-upgrade",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationLineageOnlyUpgradeFailsTheChecker"
+              }
+            },
+            {
+              "id": "fake-test-annotation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationFakeTestAnnotationFailsGrounding"
+              }
+            },
+            {
+              "id": "nonzero-arg-test",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationNonZeroArgTestFailsGrounding"
+              }
+            },
+            {
+              "id": "signed-upgrade-grounding",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationSignedUpgradeGroundingFailsTheChecker"
+              }
+            },
+            {
+              "id": "required-locale-deletion",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationRequiredLocaleDeletionFailsTheChecker"
+              }
+            },
+            {
+              "id": "locked-open-failed-record",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationLockedOpenFailedRecordFailsTheChecker"
+              }
+            },
+            {
+              "id": "nested-comment-public-shadow",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationNestedCommentAndPublicShadowedTestFailsGrounding"
+              }
+            },
+            {
+              "id": "locked-open-parameter-record",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationLockedOpenParameterRecordFailsTheChecker"
+              }
+            },
+            {
+              "id": "hidden-import-nested-comments",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationHiddenImportViaNestedCommentsFailsGrounding"
+              }
+            },
+            {
+              "id": "public-shadowed-test",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationPublicShadowedTestFailsGrounding"
+              }
+            },
+            {
+              "id": "inline-shadowed-test",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationInlineShadowedTestFailsGrounding"
+              }
+            },
+            {
+              "id": "multiline-ignore-annotation",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationMultiLineIgnoreAnnotationFailsGrounding"
+              }
+            },
+            {
+              "id": "backticked-ignore",
+              "result": "grounded",
+              "grounding": {
+                "source": "jvm",
+                "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+                "method": "mutationBacktickedIgnoreFailsGrounding"
+              }
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c7",
+          "title": "Shipped inventory contains no pass/fail results and no evidence (no false execution claims)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e7"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "shippedInventoryClaimsNoExecution"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c7.a1",
+              "expectedOutcome": "zero executed results in shipped data"
+            }
+          ],
+          "expected": [
+            "zero executed results in shipped data"
+          ],
+          "forbidden": [
+            "claiming real execution"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c8",
+          "title": "Walkthrough manifest carries the mandatory variant dimensions",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e8"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "walkthroughManifestCarriesMandatoryVariantDimensions"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c8.a1",
+              "expectedOutcome": "8 templates, 5 formats, 10 regions, 4 providers, 8 weights, 9 scenarios, 2 languages, 3 score states"
+            }
+          ],
+          "expected": [
+            "8 templates, 5 formats, 10 regions, 4 providers, 8 weights, 9 scenarios, 2 languages, 3 score states"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c9",
+          "title": "The ten register-named reusable E2E classes exist in androidTest",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e9"
+          ],
+          "firstRunnable": "D01",
+          "grounding": {
+            "source": "jvm",
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "namedRegisterTestClassesExist"
+          },
+          "requiredAssertions": [
+            {
+              "id": "D01.5.c9.a1",
+              "expectedOutcome": "DiscoveryHomeE2ETest, HomeShelvesE2ETest, DiscoverySearchE2ETest, UnifiedSearchE2ETest, DiscoveryBookE2ETest, DiscoverySettingsE2ETest, ExpandedDiscoveryE2ETest, ContinueSeriesE2ETest, SeriesAbsE2ETest, KnigavuheSeriesE2ETest all present"
+            }
+          ],
+          "expected": [
+            "DiscoveryHomeE2ETest, HomeShelvesE2ETest, DiscoverySearchE2ETest, UnifiedSearchE2ETest, DiscoveryBookE2ETest, DiscoverySettingsE2ETest, ExpandedDiscoveryE2ETest, ContinueSeriesE2ETest, SeriesAbsE2ETest, KnigavuheSeriesE2ETest all present"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c10",
+          "title": "On-device visual mutations: hide artwork, progress or handle while retaining semantics — gate must fail",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.5.e10"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Instrumented build-check target (Compose semantics + capture diffing); device work is coordinator-owned.",
+          "parameters": [
+            {
+              "id": "artwork",
+              "result": "open"
+            },
+            {
+              "id": "progress",
+              "result": "open"
+            },
+            {
+              "id": "handle",
+              "result": "open"
+            }
+          ],
+          "expected": [
+            "mutation detected independently of semantics"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c11",
+          "title": "Lazy row traversal both axes with stable IDs, recording each viewport before disposal",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D01.5.e11"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Instrumented traversal harness.",
+          "parameters": [
+            {
+              "id": "horizontal",
+              "result": "open"
+            },
+            {
+              "id": "vertical",
+              "result": "open"
+            }
+          ],
+          "expected": [
+            "every shelf/card reachable by stable ID"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c12",
+          "title": "Walkthrough harness test: route bar, sample picker, scenario selector and mock actions map to real destinations or induced production conditions",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e12"
+          ],
+          "firstRunnable": "D01",
+          "expected": [
+            "each walkthrough affordance resolved; no prototype-only shortcuts in production"
+          ],
+          "forbidden": [
+            "prototype shortcuts in production"
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c13",
+          "title": "Build check: unmapped requirement, unclassified node, unresolved mock, absent/duplicate ID, missing assertion/variant, skipped-only result, stale evidence fail the build",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e13"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Gradle wiring of the checker into a build-failing task (this slice ships the checker and JVM tests; the build gate is wired when the first instrumented inventory consumers land).",
+          "expected": [
+            "checker failures fail the build"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.5.c14",
+          "title": "Instrumented test discovery negative control: removing @Test or adding @Ignore changes executed discovery and fails the gate",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D01.5.e14"
+          ],
+          "firstRunnable": "D01",
+          "blockedOn": "Instrumented discovery harness; the offline sandbox control (D01.5.c6/ignored-annotation) is grounded.",
+          "expected": [
+            "discovery count drops for unannotated/ignored methods"
+          ],
+          "forbidden": [
+            "grounding surviving annotation removal on device"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    }
+  ]
+}

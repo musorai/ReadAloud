@@ -1,0 +1,83 @@
+{
+  "inventoryId": "discovery-single-release-e2e-inventory",
+  "version": 1,
+  "meta": {
+    "baseline": {
+      "revision": "b0c98da",
+      "subject": "Release 0.8.3 (versionCode 31)",
+      "versionCode": 31,
+      "versionName": "0.8.3",
+      "roomVersion": 14,
+      "cleanWorktree": true
+    },
+    "candidateTree": {
+      "digest": null,
+      "note": "Set by the coordinator when a candidate tree is frozen (plan step 2). Evidence records must carry this digest; evidence whose digest differs from the frozen one is stale."
+    },
+    "predecessors": [
+      {
+        "artifact": "0.8.3 release APK (shared execution)",
+        "versionCode": 31,
+        "applicationIdRelease": "org.readaloud.app",
+        "applicationIdDebug": "org.readaloud.app.debug",
+        "apkSha256": "6931e911a547a5433a33f0f737f833a34b3b3396b25cb8f763d8cf6d137e1dfb",
+        "signingCertSha256Prefix": "20f75ba9",
+        "labels": [
+          "0.8.3",
+          "current build"
+        ],
+        "note": "The register's two labels. Local and current-build bytes match the published v0.8.3 artifact per the execution ledger, so both labels are recorded against this ONE shared artifact and its ONE executed in-place upgrade (D01.4.c2)."
+      }
+    ],
+    "docs": {
+      "designSha256": "86c80854faeda78e19638560427daa62ae47280419d531c0773fbed6e693b873",
+      "walkthroughSha256": "1f478a67ae5c62d413813893fdedd70c26cb7b3209a4ba643fb12e972a9e9dad"
+    },
+    "caseIdPolicy": "Case IDs are <familyId>.c<n> and assertion IDs are <caseId>.a<n>; element IDs are <familyId>.e<n>. Numbers are assigned in registration order and are never reused or renumbered; new cases append. A renamed or removed case invalidates its evidence.",
+    "statusVocabulary": {
+      "caseStatus": [
+        "open",
+        "grounded"
+      ],
+      "results": [
+        "open",
+        "grounded",
+        "pass",
+        "fail",
+        "skipped",
+        "ignored",
+        "flaky"
+      ],
+      "rules": [
+        "status=open requires result=open until the owning slice grounds it.",
+        "status=grounded requires a grounding {source, class, method} that resolves in the live test tree and the entry-point snapshot.",
+        "result=pass requires evidence records covering every requiredAssertions entry of the case (and of the parameter instance).",
+        "result=fail requires a defect reference.",
+        "result=skipped|ignored|flaky is never acceptable closure (no ignored tests).",
+        "The shipped inventory claims no execution: no pass/fail results and no evidence records exist yet."
+      ]
+    },
+    "checker": {
+      "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryChecker",
+      "tests": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest"
+    },
+    "sliceNote": "D01 slice 1: machine-readable inventory + offline checker + targeted JVM tests. Future cases are recorded as open; no real execution is claimed. The coordinator owns device investigation; no emulator work belongs to this slice."
+  },
+  "families": [
+    "families/d01.json",
+    "families/d02.json",
+    "families/d03.json",
+    "families/d04.json",
+    "families/d05.json",
+    "families/d06.json",
+    "families/d07.json",
+    "families/d08.json",
+    "families/d09.json",
+    "families/d10.json",
+    "families/d11.json",
+    "families/d12.json",
+    "families/d13.json",
+    "families/d14.json",
+    "families/d15.json"
+  ]
+}

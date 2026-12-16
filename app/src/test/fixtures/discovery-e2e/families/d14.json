@@ -1,0 +1,300 @@
+{
+  "package": "D14",
+  "families": [
+    {
+      "id": "D14.1",
+      "surface": "Sync",
+      "outcome": "Encrypted backup Export, destination picker, cancellation, Restore from backup and a recoverable secret: restore on a second device covers collection, ratings, history, profiles, pins, dismissals, corrections and hidden series; wrong secret, damage or interruption leave existing state intact; exclusions inspected.",
+      "anchors": [
+        "design.checkpoints.f",
+        "register.D14.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sync",
+        "renderers": [
+          "renderBody:Sync"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D14.1.e1",
+          "kind": "control",
+          "name": "Export / Restore from backup",
+          "variants": [
+            "wrong-secret",
+            "damaged",
+            "interrupted"
+          ],
+          "coveredBy": [
+            "D14.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D14.1.c1",
+          "title": "Second-device restore with full payload; failure modes leave state intact; exclusions verified",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D14.1.e1"
+          ],
+          "firstRunnable": "D14",
+          "expected": [
+            "transactional restore",
+            "recoverable user secret"
+          ],
+          "forbidden": [
+            "raw archives, cached audio, credentials or device permissions in backups"
+          ],
+          "parameters": [
+            {
+              "id": "wrong-secret",
+              "result": "open"
+            },
+            {
+              "id": "damaged",
+              "result": "open"
+            },
+            {
+              "id": "interrupted",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.BackupRulesTest",
+          "method": "dataExtractionRulesExcludeSecretsAndDownloadsInBothSections",
+          "source": "jvm",
+          "covers": "adjacent today: backup exclusion rules keep secrets and downloads out of device transfers"
+        },
+        {
+          "class": "org.readaloud.app.BackupRulesTest",
+          "method": "fullBackupContentExcludesSecretsAndDownloads",
+          "source": "jvm",
+          "covers": "adjacent today: full-backup exclusions"
+        },
+        {
+          "class": "org.readaloud.app.BackupRulesTest",
+          "method": "manifestWiresBothRuleResourcesAndKeepsBackupEnabled",
+          "source": "jvm",
+          "covers": "adjacent today: backup rules wired and backup enabled"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:sync-export",
+          "resolution": "Export opens the real encrypted backup flow with destination picker.",
+          "caseId": "D14.1.c1",
+          "status": "open",
+          "parameter": null
+        },
+        {
+          "mock": "demo:sync-restore",
+          "resolution": "Restore from backup opens the real transactional restore flow.",
+          "caseId": "D14.1.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D14.2",
+      "surface": "Sync",
+      "outcome": "WebDAV or Nextcloud address, credentials, Test connection, enable, sync, disconnect and retry: both servers with conditional writes, unsupported server, rejected access, network loss, offline edits and restart; no upload before selection; no raw archives, cached audio, credentials or device permissions synced.",
+      "anchors": [
+        "design.checkpoints.f",
+        "register.D14.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sync",
+        "renderers": [
+          "renderBody:Sync"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D14.2.e1",
+          "kind": "control",
+          "name": "Server address + Test connection",
+          "variants": [
+            "webdav",
+            "nextcloud",
+            "unsupported-server",
+            "rejected-access"
+          ],
+          "coveredBy": [
+            "D14.2.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D14.2.c1",
+          "title": "Conditional writes and failure handling on both server types; exclusions hold",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D14.2.e1"
+          ],
+          "firstRunnable": "D14",
+          "expected": [
+            "no upload before selection"
+          ],
+          "forbidden": [
+            "credentials or device permissions synced"
+          ],
+          "parameters": [
+            {
+              "id": "webdav",
+              "result": "open"
+            },
+            {
+              "id": "nextcloud",
+              "result": "open"
+            },
+            {
+              "id": "unsupported-server",
+              "result": "open"
+            },
+            {
+              "id": "rejected-access",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+          "method": "wifiAndDestinationPersistToSettings",
+          "covers": "adjacent today: server destination settings persist (connection precedent)"
+        },
+        {
+          "class": "org.readaloud.app.ui.SearchAbsE2ETest",
+          "method": "deadServerSurfacesErrorState",
+          "covers": "adjacent today: unreachable server surfaces an error state"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:sync-test-connection",
+          "resolution": "Test connection performs the real WebDAV/Nextcloud probe.",
+          "caseId": "D14.2.c1",
+          "status": "open",
+          "parameter": null
+        }
+      ]
+    },
+    {
+      "id": "D14.3",
+      "surface": "Sync",
+      "outcome": "Keep local rating, use remote rating, independent edits, concurrent scalar conflict and delete vs update: both choices converge on both devices; revisions and tombstones prevent resurrection; recording-specific progress preserved; device-local scan permissions stay local.",
+      "anchors": [
+        "design.checkpoints.f",
+        "register.D14.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Sync",
+        "renderers": [
+          "renderBody:Sync"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D14.3.e1",
+          "kind": "state",
+          "name": "Conflict resolution example",
+          "variants": [
+            "keep-local",
+            "use-remote",
+            "concurrent-scalar",
+            "delete-vs-update"
+          ],
+          "coveredBy": [
+            "D14.3.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D14.3.c1",
+          "title": "Both choices converge on both devices; tombstones hold; progress scoped per recording",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D14.3.e1"
+          ],
+          "firstRunnable": "D14",
+          "expected": [
+            "convergence on both devices"
+          ],
+          "forbidden": [
+            "silent deletion resurrection",
+            "scan permissions leaving the device"
+          ],
+          "parameters": [
+            {
+              "id": "keep-local",
+              "result": "open"
+            },
+            {
+              "id": "use-remote",
+              "result": "open"
+            },
+            {
+              "id": "concurrent-scalar",
+              "result": "open"
+            },
+            {
+              "id": "delete-vs-update",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+          "method": "positionsAreScopedPerSource",
+          "covers": "adjacent today: recording-scoped progress (merge input contract)"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:sync-conflict-keep",
+          "resolution": "'Keep 5 stars' resolves to the real keep-local conflict choice.",
+          "caseId": "D14.3.c1",
+          "status": "open",
+          "parameter": "keep-local"
+        },
+        {
+          "mock": "demo:sync-conflict-use",
+          "resolution": "'Use 4 stars' resolves to the real use-remote conflict choice.",
+          "caseId": "D14.3.c1",
+          "status": "open",
+          "parameter": "use-remote"
+        }
+      ]
+    }
+  ]
+}

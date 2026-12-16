@@ -1,0 +1,598 @@
+{
+  "anchorNamespace": {
+    "design.*": "Paragraph or bullet of DISCOVERY_SINGLE_RELEASE.md (design).",
+    "review.*": "Numbered items of the design's 'Second independent review · implementation requirements'.",
+    "series.table.*": "Rows of the design's reading-evidence decision table.",
+    "plan.*": "Obligations from DISCOVERY_SINGLE_RELEASE_PLAN.md.",
+    "checkpoints.*": "Internal release checkpoints A-F in the design.",
+    "register.*": "The 78-family table in DISCOVERY_SINGLE_RELEASE_E2E.md; each family cites its own row."
+  },
+  "sources": {
+    "design": {
+      "path": "readaloud-internal-docs/DISCOVERY_SINGLE_RELEASE.md",
+      "sha256": "86c80854faeda78e19638560427daa62ae47280419d531c0773fbed6e693b873",
+      "pinnedByPlan": true
+    },
+    "walkthrough": {
+      "path": "readaloud-internal-docs/wireframes/discovery-single-release.html",
+      "sha256": "1f478a67ae5c62d413813893fdedd70c26cb7b3209a4ba643fb12e972a9e9dad",
+      "pinnedByPlan": true
+    },
+    "plan": {
+      "path": "readaloud-internal-docs/DISCOVERY_SINGLE_RELEASE_PLAN.md",
+      "sha256": "fd6a5364ec62d96b2d26d478ebf0c3d02ba2dc425c4b94f068094ee62627ccc4",
+      "pinnedByPlan": false
+    },
+    "register": {
+      "path": "readaloud-internal-docs/DISCOVERY_SINGLE_RELEASE_E2E.md",
+      "sha256": "6b48fac9f66e753a9eb969d111bf6a2afadf40ee7c422bb084c40fdecf92b450",
+      "pinnedByPlan": false
+    }
+  },
+  "anchors": [
+    {
+      "id": "design.journey",
+      "section": "The acceptance journey"
+    },
+    {
+      "id": "design.screens.home",
+      "section": "Screens and behavior · Home"
+    },
+    {
+      "id": "design.screens.discover",
+      "section": "Screens and behavior · Discover"
+    },
+    {
+      "id": "design.screens.profiles",
+      "section": "Screens and behavior · Profiles"
+    },
+    {
+      "id": "design.screens.book",
+      "section": "Screens and behavior · Book"
+    },
+    {
+      "id": "design.screens.library",
+      "section": "Screens and behavior · Library → My books"
+    },
+    {
+      "id": "design.screens.settings",
+      "section": "Screens and behavior · Settings"
+    },
+    {
+      "id": "design.contract.manage",
+      "section": "Navigation and interaction contract · Manage profiles entry points"
+    },
+    {
+      "id": "design.contract.profiles",
+      "section": "Navigation and interaction contract · Profiles manager rules"
+    },
+    {
+      "id": "design.contract.discover",
+      "section": "Navigation and interaction contract · Discover tabs and filters"
+    },
+    {
+      "id": "design.contract.priority",
+      "section": "Navigation and interaction contract · Source priority"
+    },
+    {
+      "id": "design.contract.ratings",
+      "section": "Navigation and interaction contract · Ratings"
+    },
+    {
+      "id": "design.contract.series",
+      "section": "Navigation and interaction contract · Series"
+    },
+    {
+      "id": "design.acceptance.android",
+      "section": "Additional Android acceptance cases"
+    },
+    {
+      "id": "design.review.1",
+      "section": "Second independent review · 1 Carry search origin end to end"
+    },
+    {
+      "id": "design.review.2",
+      "section": "Second independent review · 2 Resolve provider participation before retrieval"
+    },
+    {
+      "id": "design.review.3",
+      "section": "Second independent review · 3 Keep the originating query with the detail"
+    },
+    {
+      "id": "design.review.4",
+      "section": "Second independent review · 4 Correct completion identity"
+    },
+    {
+      "id": "design.review.5",
+      "section": "Second independent review · 5 Keep existing Library destinations"
+    },
+    {
+      "id": "design.review.6",
+      "section": "Second independent review · 6 Acceptance tests before release"
+    },
+    {
+      "id": "design.series.recommendation",
+      "section": "Series discovery and continuation · From a recommendation to the whole series"
+    },
+    {
+      "id": "design.series.page",
+      "section": "Series discovery and continuation · Series page"
+    },
+    {
+      "id": "design.series.when",
+      "section": "Series discovery and continuation · When to recommend the next book"
+    },
+    {
+      "id": "design.series.identity",
+      "section": "Series discovery and continuation · Identity and order"
+    },
+    {
+      "id": "design.series.table.no-history",
+      "section": "Decision table · No history, later volume recommended"
+    },
+    {
+      "id": "design.series.table.one-two-finished",
+      "section": "Decision table · Books 1 and 2 finished across formats"
+    },
+    {
+      "id": "design.series.table.in-progress",
+      "section": "Decision table · Book 3 in progress"
+    },
+    {
+      "id": "design.series.table.gap",
+      "section": "Decision table · Books 1 and 3 finished"
+    },
+    {
+      "id": "design.series.table.missing",
+      "section": "Decision table · Book 2 missing or unavailable"
+    },
+    {
+      "id": "design.series.table.uncertain",
+      "section": "Decision table · Uncertain order or partial evidence"
+    },
+    {
+      "id": "design.series.table.caught-up",
+      "section": "Decision table · All confirmed main volumes complete"
+    },
+    {
+      "id": "design.series.acceptance",
+      "section": "Series acceptance cases across checkpoints B-F"
+    },
+    {
+      "id": "design.availability.identity",
+      "section": "Availability and identity · Work grouping and keys"
+    },
+    {
+      "id": "design.availability.budget",
+      "section": "Availability and identity · Home proactive budget and cache"
+    },
+    {
+      "id": "design.import.guided",
+      "section": "Import and taste · Guided import and automated handoff"
+    },
+    {
+      "id": "design.import.automatic",
+      "section": "Import and taste · Automatic steps (Open Document, share, detection)"
+    },
+    {
+      "id": "design.import.e2e",
+      "section": "Import and taste · End-to-end acceptance"
+    },
+    {
+      "id": "design.import.taste.setup",
+      "section": "Import and taste · Skippable genre and favourite-book picker"
+    },
+    {
+      "id": "design.import.taste.compare",
+      "section": "Import and taste · Compare imports with device and personal library; scan consent"
+    },
+    {
+      "id": "design.import.taste.ratings",
+      "section": "Import and taste · Personal ratings semantics"
+    },
+    {
+      "id": "design.pipeline.1",
+      "section": "Recommendation and evidence pipeline · 1 Candidate pools"
+    },
+    {
+      "id": "design.pipeline.2",
+      "section": "Recommendation and evidence pipeline · 2 Hard constraints"
+    },
+    {
+      "id": "design.pipeline.3",
+      "section": "Recommendation and evidence pipeline · 3 Ranking and diversification"
+    },
+    {
+      "id": "design.pipeline.4",
+      "section": "Recommendation and evidence pipeline · 4 Aggregate display rules"
+    },
+    {
+      "id": "design.pipeline.5",
+      "section": "Recommendation and evidence pipeline · 5 Native chart order"
+    },
+    {
+      "id": "design.data.service",
+      "section": "Discovery data · Proposed service and connection"
+    },
+    {
+      "id": "design.data.firstrun.1",
+      "section": "Discovery data · First run and ongoing management 1 (pack offer)"
+    },
+    {
+      "id": "design.data.firstrun.2",
+      "section": "Discovery data · First run and ongoing management 2 (management screen)"
+    },
+    {
+      "id": "design.data.firstrun.3",
+      "section": "Discovery data · First run and ongoing management 3 (updates and failure states)"
+    },
+    {
+      "id": "design.data.firstrun.4",
+      "section": "Discovery data · First run and ongoing management 4 (acceptance)"
+    },
+    {
+      "id": "design.checkpoints.a",
+      "section": "One release · Checkpoint A Evidence and baseline"
+    },
+    {
+      "id": "design.checkpoints.b",
+      "section": "One release · Checkpoint B Title to playback"
+    },
+    {
+      "id": "design.checkpoints.c",
+      "section": "One release · Checkpoint C Personal collection"
+    },
+    {
+      "id": "design.checkpoints.d",
+      "section": "One release · Checkpoint D Catalogue and ranking"
+    },
+    {
+      "id": "design.checkpoints.e",
+      "section": "One release · Checkpoint E Profiles and semantic discovery"
+    },
+    {
+      "id": "design.checkpoints.f",
+      "section": "One release · Checkpoint F Portability and integration"
+    },
+    {
+      "id": "plan.packages",
+      "section": "Plan · Work breakdown and dependencies table"
+    },
+    {
+      "id": "plan.activation",
+      "section": "Register · Activation schedule for cross-package cases"
+    },
+    {
+      "id": "plan.coverage",
+      "section": "Plan · Coverage enforcement 1-6"
+    },
+    {
+      "id": "plan.evidence",
+      "section": "Plan · Evidence and external work that must start in D01"
+    },
+    {
+      "id": "plan.policy",
+      "section": "Plan · Mandatory policy and market evidence table"
+    },
+    {
+      "id": "plan.production-target",
+      "section": "Plan · D01 production test target and devices"
+    },
+    {
+      "id": "plan.verification",
+      "section": "Plan · Verification per candidate and final release"
+    },
+    {
+      "id": "register.D01.1",
+      "section": "E2E register row D01.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D01.2",
+      "section": "E2E register row D01.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D01.3",
+      "section": "E2E register row D01.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D01.4",
+      "section": "E2E register row D01.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D01.5",
+      "section": "E2E register row D01.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.1",
+      "section": "E2E register row D02.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.2",
+      "section": "E2E register row D02.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.3",
+      "section": "E2E register row D02.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.4",
+      "section": "E2E register row D02.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.5",
+      "section": "E2E register row D02.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.6",
+      "section": "E2E register row D02.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.7",
+      "section": "E2E register row D02.7 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.8",
+      "section": "E2E register row D02.8 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D02.9",
+      "section": "E2E register row D02.9 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D03.1",
+      "section": "E2E register row D03.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D03.2",
+      "section": "E2E register row D03.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D03.3",
+      "section": "E2E register row D03.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D03.4",
+      "section": "E2E register row D03.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.1",
+      "section": "E2E register row D04.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.2",
+      "section": "E2E register row D04.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.3",
+      "section": "E2E register row D04.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.4",
+      "section": "E2E register row D04.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.5",
+      "section": "E2E register row D04.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D04.6",
+      "section": "E2E register row D04.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.1",
+      "section": "E2E register row D05.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.2",
+      "section": "E2E register row D05.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.3",
+      "section": "E2E register row D05.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.4",
+      "section": "E2E register row D05.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.5",
+      "section": "E2E register row D05.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.6",
+      "section": "E2E register row D05.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D05.7",
+      "section": "E2E register row D05.7 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.1",
+      "section": "E2E register row D06.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.2",
+      "section": "E2E register row D06.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.3",
+      "section": "E2E register row D06.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.4",
+      "section": "E2E register row D06.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.5",
+      "section": "E2E register row D06.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.6",
+      "section": "E2E register row D06.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.7",
+      "section": "E2E register row D06.7 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D06.8",
+      "section": "E2E register row D06.8 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.1",
+      "section": "E2E register row D07.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.2",
+      "section": "E2E register row D07.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.3",
+      "section": "E2E register row D07.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.4",
+      "section": "E2E register row D07.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.5",
+      "section": "E2E register row D07.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D07.6",
+      "section": "E2E register row D07.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D08.1",
+      "section": "E2E register row D08.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D08.2",
+      "section": "E2E register row D08.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D09.1",
+      "section": "E2E register row D09.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D09.2",
+      "section": "E2E register row D09.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D09.3",
+      "section": "E2E register row D09.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D09.4",
+      "section": "E2E register row D09.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.1",
+      "section": "E2E register row D10.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.2",
+      "section": "E2E register row D10.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.3",
+      "section": "E2E register row D10.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.4",
+      "section": "E2E register row D10.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.5",
+      "section": "E2E register row D10.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D10.6",
+      "section": "E2E register row D10.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.1",
+      "section": "E2E register row D11.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.2",
+      "section": "E2E register row D11.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.3",
+      "section": "E2E register row D11.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.4",
+      "section": "E2E register row D11.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.5",
+      "section": "E2E register row D11.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.6",
+      "section": "E2E register row D11.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D11.7",
+      "section": "E2E register row D11.7 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.1",
+      "section": "E2E register row D12.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.2",
+      "section": "E2E register row D12.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.3",
+      "section": "E2E register row D12.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.4",
+      "section": "E2E register row D12.4 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.5",
+      "section": "E2E register row D12.5 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D12.6",
+      "section": "E2E register row D12.6 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D13.1",
+      "section": "E2E register row D13.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D13.2",
+      "section": "E2E register row D13.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D14.1",
+      "section": "E2E register row D14.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D14.2",
+      "section": "E2E register row D14.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D14.3",
+      "section": "E2E register row D14.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D15.1",
+      "section": "E2E register row D15.1 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D15.2",
+      "section": "E2E register row D15.2 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    },
+    {
+      "id": "register.D15.3",
+      "section": "E2E register row D15.3 (DISCOVERY_SINGLE_RELEASE_E2E.md)"
+    }
+  ]
+}

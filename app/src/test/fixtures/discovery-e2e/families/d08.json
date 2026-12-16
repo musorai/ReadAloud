@@ -1,0 +1,38 @@
+{
+  "package": "D08",
+  "families": [
+    {
+      "id": "D08.1",
+      "surface": "Publisher",
+      "outcome": "Scheduled build with historical retention publishes EN and RU assets with aliases, work and series keys, dated memberships and reserved vector metadata as immutable releases; two revisions staged and installed on clean Android; every field traced to approved source; artefacts and requests inspected for personal data; disallowed inputs, malformed metadata and incompatible models rejected; rollback and recovery proven.",
+      "anchors": ["design.data.service", "design.checkpoints.d", "plan.evidence", "register.D08.1"],
+      "walkthrough": { "applies": true, "screen": "Discovery data", "renderers": ["dataPage"], "note": "The walkthrough only simulates delivery; publisher-side evidence is external." },
+      "elements": [
+        { "id": "D08.1.e1", "kind": "outcome", "name": "Two real immutable signed revisions staged for the catalogue pair", "variants": ["EN", "RU"], "coveredBy": ["D08.1.c1"] },
+        { "id": "D08.1.e2", "kind": "design-rule", "name": "No personal imports, queries, history or credentials in public assets", "variants": [], "coveredBy": ["D08.1.c2"] }
+      ],
+      "cases": [
+        { "id": "D08.1.c1", "title": "Publish two revisions through staging; trace fields to approved sources; install on clean Android", "status": "open", "result": "open", "locales": ["EN", "RU"], "elementIds": ["D08.1.e1"], "firstRunnable": "D08", "expected": ["manifest schema, revision, base, language, model revision, min app, provenance, size, digest, signature present"], "forbidden": ["mutable release assets"], "parameters": [ { "id": "EN", "result": "open" }, { "id": "RU", "result": "open" } ], "evidence": [] },
+        { "id": "D08.1.c2", "title": "Asset and request privacy inspection: no personal data leaves or enters", "status": "open", "result": "open", "locales": ["EN"], "elementIds": ["D08.1.e2"], "firstRunnable": "D08", "expected": ["clean request ledger"], "forbidden": ["personal metadata in requests or assets"], "evidence": [] }
+      ],
+      "baseline": [],
+      "baselineNote": "No publisher exists at baseline; the musorai/readaloud-catalogue location, rights and cost validation are coordinator-owned external work started in D01.",
+      "mockResolutions": []
+    },
+    {
+      "id": "D08.2",
+      "surface": "Publisher",
+      "outcome": "No-configuration bootstrap against the real hosted release plus controlled failure responses: redirect, stale/latest manifest, wrong language, invalid signature/hash, incorrect base, missing delta and incompatible app each reject before activation, with full verified fallback or the previous working revision kept and audio still playable.",
+      "anchors": ["design.data.service", "design.data.firstrun.3", "register.D08.2"],
+      "walkthrough": { "applies": true, "screen": "Discovery data", "renderers": ["recovery", "dataPage"] },
+      "elements": [
+        { "id": "D08.2.e1", "kind": "state", "name": "Bootstrap failure modes", "variants": ["redirect", "stale-manifest", "wrong-language", "invalid-signature", "invalid-hash", "incorrect-base", "missing-delta", "incompatible-app"], "coveredBy": ["D08.2.c1"] }
+      ],
+      "cases": [
+        { "id": "D08.2.c1", "title": "Each invalid asset rejected before activation; recovery keeps audio playable", "status": "open", "result": "open", "locales": ["EN"], "elementIds": ["D08.2.e1"], "firstRunnable": "D08", "expected": ["previous working revision retained"], "forbidden": ["package update required to play"], "parameters": [ { "id": "redirect", "result": "open" }, { "id": "stale-manifest", "result": "open" }, { "id": "wrong-language", "result": "open" }, { "id": "invalid-signature", "result": "open" }, { "id": "invalid-hash", "result": "open" }, { "id": "incorrect-base", "result": "open" }, { "id": "missing-delta", "result": "open" }, { "id": "incompatible-app", "result": "open" } ], "evidence": [] }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    }
+  ]
+}

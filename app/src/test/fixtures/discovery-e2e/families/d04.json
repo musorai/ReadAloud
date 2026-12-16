@@ -1,0 +1,921 @@
+{
+  "package": "D04",
+  "families": [
+    {
+      "id": "D04.1",
+      "surface": "Book",
+      "outcome": "From chart, search, Home, My books, series, old deep link, connected and external details the book view keeps cover/fallback, synopsis, author, retained chart evidence, score and edition IDs while offers arrive; the primary action stays stable under the pointer; missing provider data leaves known facts intact.",
+      "anchors": [
+        "design.screens.book",
+        "design.review.3",
+        "register.D04.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Book",
+        "renderers": [
+          "renderBody:Book",
+          "volumePage",
+          "feature"
+        ]
+      },
+      "expands": [
+        "bookEntryPaths"
+      ],
+      "elements": [
+        {
+          "id": "D04.1.e1",
+          "kind": "screen",
+          "name": "Book detail variants",
+          "variants": [
+            "listening-detail",
+            "sample-detail",
+            "volume-detail",
+            "glass-city-constrained"
+          ],
+          "coveredBy": [
+            "D04.1.c1",
+            "D04.1.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.1.c1",
+          "title": "Open the same book from every entry path; known facts intact while offers load",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.1.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "retained chart evidence and IDs"
+          ],
+          "forbidden": [
+            "button moving under the finger"
+          ],
+          "parameters": [
+            {
+              "id": "chart",
+              "result": "open"
+            },
+            {
+              "id": "search",
+              "result": "open"
+            },
+            {
+              "id": "home",
+              "result": "open"
+            },
+            {
+              "id": "my-books",
+              "result": "open"
+            },
+            {
+              "id": "series",
+              "result": "open"
+            },
+            {
+              "id": "old-deep-link",
+              "result": "open"
+            },
+            {
+              "id": "connected-external",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D04.1.c2",
+          "title": "All four detail variants render their contract (listening, sample, volume, constrained)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.1.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "variant-specific actions and labels"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "listening-detail",
+              "result": "open"
+            },
+            {
+              "id": "sample-detail",
+              "result": "open"
+            },
+            {
+              "id": "volume-detail",
+              "result": "open"
+            },
+            {
+              "id": "glass-city-constrained",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.BookDetailE2ETest",
+          "method": "tappingResultOpensDetail",
+          "covers": "adjacent today: result opens detail"
+        },
+        {
+          "class": "org.readaloud.app.ui.BookDetailE2ETest",
+          "method": "enrichmentLineFollowsTheOptInGate",
+          "covers": "adjacent today: enrichment gated"
+        },
+        {
+          "class": "org.readaloud.app.ui.BookDetailE2ETest",
+          "method": "resumeReflectsTheLatestPositionAfterReturningFromThePlayer",
+          "covers": "adjacent today: latest position after player return"
+        },
+        {
+          "class": "org.readaloud.app.ui.PopularE2ETest",
+          "method": "chartCardOpensTheSharedBookView",
+          "covers": "adjacent today: chart card opens the shared book view"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+          "method": "externalListingRouteRestoresLocallyWithoutRequests",
+          "covers": "adjacent today: external listing route restores locally"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D04.2",
+      "surface": "Book",
+      "outcome": "Where to listen, Compare listening options, Find a copy, Other sources to check, Retry failed sources, Edit search and Discovery sources compare full, preview, paid, unknown and absent access with narrator, language, runtime, price, currency and checked date when known; retry, prefilled edit and source enable restore the same book.",
+      "anchors": [
+        "design.screens.book",
+        "design.review.3",
+        "register.D04.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Book",
+        "renderers": [
+          "renderBody:Book"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D04.2.e1",
+          "kind": "control",
+          "name": "Where to listen / Compare options",
+          "variants": [
+            "full",
+            "preview",
+            "paid",
+            "unknown",
+            "absent"
+          ],
+          "coveredBy": [
+            "D04.2.c1"
+          ]
+        },
+        {
+          "id": "D04.2.e2",
+          "kind": "control",
+          "name": "Retry failed sources / Edit search / Discovery sources",
+          "variants": [],
+          "coveredBy": [
+            "D04.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.2.c1",
+          "title": "Access states compared with full metadata; out-of-filter alternatives marked and never default",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.2.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "distinct full/preview/paid/unknown",
+            "checked date when known"
+          ],
+          "forbidden": [
+            "unknown access presented as full"
+          ],
+          "parameters": [
+            {
+              "id": "full",
+              "result": "open"
+            },
+            {
+              "id": "preview",
+              "result": "open"
+            },
+            {
+              "id": "paid",
+              "result": "open"
+            },
+            {
+              "id": "unknown",
+              "result": "open"
+            },
+            {
+              "id": "absent",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D04.2.c2",
+          "title": "Retry, prefilled edit search and enable-source restore the same book, query, volume and scroll",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D04.2.e2"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "same book and query restored"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.AvailableRecordingsE2ETest",
+          "method": "verifiedSameWorkRecordingsListAsAvailabilityOptions",
+          "covers": "adjacent today: recordings listed as availability options"
+        },
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "sourceFacetDialogTogglesAndResets",
+          "covers": "adjacent today: source scope dialog behavior"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D04.3",
+      "surface": "Book",
+      "outcome": "Play, Listen, sample, download, copy, resume, View listing and Open listing use two narrations on one provider and a second provider; exact audio, position, download contents, copy destination and listing URI verified; expired access, stale path and preview never yield full playback; copy retry ordering respected.",
+      "anchors": [
+        "design.screens.book",
+        "design.checkpoints.b",
+        "register.D04.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Book",
+        "renderers": [
+          "renderBody:Book",
+          "volumePage"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D04.3.e1",
+          "kind": "control",
+          "name": "Leading action per recording",
+          "variants": [
+            "play",
+            "listen",
+            "sample",
+            "download",
+            "copy",
+            "resume"
+          ],
+          "coveredBy": [
+            "D04.3.c1"
+          ]
+        },
+        {
+          "id": "D04.3.e2",
+          "kind": "control",
+          "name": "Listing actions",
+          "variants": [
+            "view-listing",
+            "open-listing"
+          ],
+          "coveredBy": [
+            "D04.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.3.c1",
+          "title": "Independent play/listen slots: two offer plays, the generated volume Listen, the sample-book play, samples, download, copy and resume",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.3.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "exact media ID verified through Media3"
+          ],
+          "forbidden": [
+            "expired access or preview yielding full playback"
+          ],
+          "parameters": [
+            {
+              "id": "play:library",
+              "result": "open",
+              "note": "Play on the 9h24 library offer row"
+            },
+            {
+              "id": "play:free",
+              "result": "open",
+              "note": "Play on the 10h12 free offer row"
+            },
+            {
+              "id": "play:sample",
+              "result": "open",
+              "note": "Play on the generated sample-book branch"
+            },
+            {
+              "id": "listen:volume",
+              "result": "open",
+              "note": "generated Listen control in volumePage"
+            },
+            {
+              "id": "sample",
+              "result": "open",
+              "note": "samples offered only on supported recordings"
+            },
+            {
+              "id": "download",
+              "result": "open"
+            },
+            {
+              "id": "copy",
+              "result": "open"
+            },
+            {
+              "id": "resume",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D04.3.c2",
+          "title": "Independent listing slots: Audible, Libro.fm and the sample-book external listing open their exact URIs",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D04.3.e2"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "exact listing URI"
+          ],
+          "forbidden": [],
+          "evidence": [],
+          "parameters": [
+            {
+              "id": "listing:audible",
+              "result": "open",
+              "note": "Audible narration row View listing"
+            },
+            {
+              "id": "listing:librofm",
+              "result": "open",
+              "note": "Libro.fm row Open listing"
+            },
+            {
+              "id": "listing:sample",
+              "result": "open",
+              "note": "sample-book branch View listing (external listing)"
+            }
+          ]
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+          "method": "queueLoadedFromRepository",
+          "covers": "adjacent today: real Media3 queue from repository"
+        },
+        {
+          "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+          "method": "downloadedBookPlaysFromFileWithServerOffline",
+          "covers": "adjacent today: downloaded file playback offline"
+        },
+        {
+          "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+          "method": "removedBookThatHits403StaysRemoved",
+          "covers": "adjacent today: stale access cannot resurrect playback"
+        },
+        {
+          "class": "org.readaloud.app.ui.DestinationSheetE2ETest",
+          "method": "pickingServerEnqueuesCopy",
+          "covers": "adjacent today: copy destination picking"
+        },
+        {
+          "class": "org.readaloud.app.ui.LibraryAbsE2ETest",
+          "method": "copyQueueNamesTheFailureReason",
+          "covers": "adjacent today: copy failure reasons named"
+        },
+        {
+          "class": "org.readaloud.app.ui.LibroFmDownloadE2ETest",
+          "method": "downloadCommitsRowsAndLocalFiles",
+          "covers": "adjacent today: entitled download commits rows and files"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:book-play-library",
+          "resolution": "Library-offer Play resolves to entitlement-reverified playback of the library narration.",
+          "caseId": "D04.3.c1",
+          "parameter": "play:library",
+          "status": "open"
+        },
+        {
+          "mock": "demo:book-play-free",
+          "resolution": "Free-offer Play resolves to entitlement-reverified playback of the free narration.",
+          "caseId": "D04.3.c1",
+          "parameter": "play:free",
+          "status": "open"
+        },
+        {
+          "mock": "demo:sample-play",
+          "resolution": "Sample-book Play resolves to exact-recording playback for the sample book.",
+          "caseId": "D04.3.c1",
+          "parameter": "play:sample",
+          "status": "open"
+        },
+        {
+          "mock": "demo:volume-listen",
+          "resolution": "Generated Listen resolves to exact-recording playback for that volume.",
+          "caseId": "D04.3.c1",
+          "parameter": "listen:volume",
+          "status": "open"
+        },
+        {
+          "mock": "demo:book-listing-audible",
+          "resolution": "Audible View listing resolves to the Audible listing URI verification.",
+          "caseId": "D04.3.c2",
+          "parameter": "listing:audible",
+          "status": "open"
+        },
+        {
+          "mock": "demo:book-listing-librofm",
+          "resolution": "Libro.fm Open listing resolves to the Libro.fm listing URI verification.",
+          "caseId": "D04.3.c2",
+          "parameter": "listing:librofm",
+          "status": "open"
+        },
+        {
+          "mock": "demo:sample-view-listing",
+          "resolution": "Sample-book View listing resolves to the external listing URI.",
+          "caseId": "D04.3.c2",
+          "parameter": "listing:sample",
+          "status": "open"
+        },
+        {
+          "mock": "resumeBook",
+          "resolution": "Resume the exact recording and position through Media3 (PlaybackServiceIntegrationTest contracts).",
+          "caseId": "D04.3.c1",
+          "parameter": "resume",
+          "status": "open"
+        }
+      ]
+    },
+    {
+      "id": "D04.4",
+      "surface": "Book",
+      "outcome": "Connect and check, Continue, Cancel, sign-in failure, successful return and disconnect make no account request before Continue; Cancel retains the book; success checks only the intended source and restores selection; disconnect invalidates access immediately.",
+      "anchors": [
+        "design.screens.book",
+        "register.D04.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Book",
+        "renderers": [
+          "renderBody:Book"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D04.4.e1",
+          "kind": "control",
+          "name": "Connect and check prompt",
+          "variants": [
+            "awaiting-connect",
+            "connected"
+          ],
+          "coveredBy": [
+            "D04.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.4.c1",
+          "title": "Connection flow: no request before Continue, cancel retains book, success scoped, disconnect invalidates",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.4.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "only intended source checked"
+          ],
+          "forbidden": [
+            "account request before Continue"
+          ],
+          "parameters": [
+            {
+              "id": "no-request-before-continue",
+              "result": "open"
+            },
+            {
+              "id": "cancel-retains-book",
+              "result": "open"
+            },
+            {
+              "id": "sign-in-failure",
+              "result": "open"
+            },
+            {
+              "id": "successful-return",
+              "result": "open"
+            },
+            {
+              "id": "disconnect-invalidates",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SearchAbsE2ETest",
+          "method": "configuredSourceBrowsesServerAndHidesChips",
+          "covers": "adjacent today: configured connection enables browsing"
+        },
+        {
+          "class": "org.readaloud.app.ui.SettingsAbsE2ETest",
+          "method": "badCredentialsSurfaceOnStatus",
+          "covers": "adjacent today: sign-in failure surfaces on status"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D04.5",
+      "surface": "Priority",
+      "outcome": "Priority from detail and Settings over Categories selector with My downloads, My library, Free recordings, Subscriptions and Purchases, plus Compare options: each category as first, persist and reopen, library/free defaults, explicit choice and progress. Free recordings above library under a 10-hour filter keep the 9h24 library offer primary and label the 10h12 free edition outside the filter after Back twice.",
+      "anchors": [
+        "design.screens.book",
+        "design.contract.priority",
+        "design.review.3",
+        "register.D04.5"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Priority",
+        "renderers": [
+          "renderBody:Priority",
+          "sorter"
+        ]
+      },
+      "expands": [
+        "priorityGroups",
+        "priorityCategories"
+      ],
+      "elements": [
+        {
+          "id": "D04.5.e1",
+          "kind": "control",
+          "name": "Categories selector and category rows",
+          "variants": [],
+          "coveredBy": [
+            "D04.5.c1"
+          ]
+        },
+        {
+          "id": "D04.5.e2",
+          "kind": "control",
+          "name": "Compare options round trip",
+          "variants": [],
+          "coveredBy": [
+            "D04.5.c2"
+          ]
+        },
+        {
+          "id": "D04.5.e3",
+          "kind": "state",
+          "name": "Constrained fixture: 9h24 library vs 10h12 free under Under-10-hours",
+          "variants": [],
+          "coveredBy": [
+            "D04.5.c3"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.5.c1",
+          "title": "Each category first: persist, reopen, defaults and explicit choice",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.5.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "ordering persists and reopens"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "Categories",
+              "result": "open"
+            },
+            {
+              "id": "Free recordings",
+              "result": "open"
+            },
+            {
+              "id": "Purchases",
+              "result": "open"
+            },
+            {
+              "id": "My downloads",
+              "result": "open"
+            },
+            {
+              "id": "My library",
+              "result": "open"
+            },
+            {
+              "id": "Subscriptions",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D04.5.c2",
+          "title": "Compare options returns to the existing detail preserving query, volume and scroll",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D04.5.e2"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "existing detail updated, not recreated"
+          ],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D04.5.c3",
+          "title": "Constrained fixture per reorder variant: 9h24 stays primary, 10h12 labelled outside filter, play asserts the library media ID, Back restores the constrained result",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.5.e3"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "9h24 primary with exclusion badge",
+            "actual library media ID played"
+          ],
+          "forbidden": [
+            "10h12 winning silently"
+          ],
+          "evidence": [],
+          "parameters": [
+            {
+              "id": "touch-drag",
+              "result": "open",
+              "note": "Drag the Free recordings handle above My library under the 10-hour filter",
+              "expected": [
+                "9h24 library offer stays primary",
+                "10h12 labelled outside filter",
+                "library media ID asserted via Media3",
+                "Back restores the constrained result"
+              ],
+              "forbidden": [
+                "10h12 winning silently"
+              ]
+            },
+            {
+              "id": "accessible-reorder",
+              "result": "open",
+              "note": "Same reorder via move up/down with TalkBack announcement",
+              "expected": [
+                "TalkBack move announcement",
+                "9h24 library offer stays primary",
+                "10h12 labelled outside filter",
+                "library media ID asserted via Media3"
+              ],
+              "forbidden": [
+                "reorder without announcement",
+                "10h12 winning silently"
+              ]
+            },
+            {
+              "id": "unfiltered-run",
+              "result": "open",
+              "note": "Repeat without the duration limit to prove preference ordering",
+              "expected": [
+                "removing the limit makes the 10h12 free recording primary under Free-first",
+                "no exclusion badge on the free offer",
+                "first offer differs from the constrained run"
+              ],
+              "forbidden": [
+                "9h24 still primary under Free-first without the limit",
+                "no observable preference-order change"
+              ]
+            }
+          ]
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SettingsE2ETest",
+          "method": "narrationPreferencePersists",
+          "covers": "adjacent today: recording preference persists"
+        },
+        {
+          "class": "org.readaloud.app.ui.DestinationSheetE2ETest",
+          "method": "rememberedDestinationSkipsSheet",
+          "covers": "adjacent today: remembered copy destination precedence"
+        }
+      ],
+      "mockResolutions": [
+        {
+          "mock": "demo:book-play-library",
+          "resolution": "Compare options play asserts the LIBRARY media ID (9h24 stays primary).",
+          "caseId": "D04.3.c1",
+          "status": "open",
+          "parameter": "play:library"
+        }
+      ]
+    },
+    {
+      "id": "D04.6",
+      "surface": "Priority",
+      "outcome": "Free recordings and Purchases provider selectors (LibriVox, Internet Archive, Libro.fm, Litres and every other multi-provider group): drag handle, move up/down, edge disabled states, cancelled drag and accessible actions at both levels with announcements, persistence, preferred eligible provider and no mutation of other groups.",
+      "anchors": [
+        "design.contract.priority",
+        "design.acceptance.android",
+        "register.D04.6"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Priority",
+        "renderers": [
+          "sorter",
+          "moveItem"
+        ]
+      },
+      "expands": [
+        "freeRecordingProviders",
+        "purchaseProviders"
+      ],
+      "elements": [
+        {
+          "id": "D04.6.e1",
+          "kind": "control",
+          "name": "Drag handle and move up/down with edge states",
+          "variants": [
+            "touch",
+            "accessible"
+          ],
+          "coveredBy": [
+            "D04.6.c1"
+          ]
+        },
+        {
+          "id": "D04.6.e2",
+          "kind": "state",
+          "name": "Cancelled drag leaves last committed order",
+          "variants": [],
+          "coveredBy": [
+            "D04.6.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D04.6.c1",
+          "title": "Reorder at both levels: announcement, persistence, preferred eligible provider, group isolation",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D04.6.e1"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "TalkBack announcement per move",
+            "other groups untouched"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "LibriVox",
+              "result": "open"
+            },
+            {
+              "id": "Internet Archive",
+              "result": "open"
+            },
+            {
+              "id": "Libro.fm",
+              "result": "open"
+            },
+            {
+              "id": "Litres",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D04.6.c2",
+          "title": "Cancelled drag restores the last committed order",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D04.6.e2"
+          ],
+          "firstRunnable": "D04",
+          "expected": [
+            "committed order unchanged"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+          "method": "reorderChangesTheLaneSequence",
+          "covers": "adjacent today: reorder persists (Home level precedent)"
+        }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

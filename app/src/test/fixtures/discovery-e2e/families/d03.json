@@ -1,0 +1,463 @@
+{
+  "package": "D03",
+  "families": [
+    {
+      "id": "D03.1",
+      "surface": "Discover",
+      "outcome": "Catalogue query, keyboard submit, Search, clear, edit, disclosure, connected-only and provider scopes: exact title and author lead, EN/RU aliases, unsupported filters named, connected plus permitted external results appear progressively, query change cancels old work, no external call on mere typing.",
+      "anchors": [
+        "design.screens.discover",
+        "design.review.3",
+        "register.D03.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discover",
+        "renderers": [
+          "discover"
+        ]
+      },
+      "expands": [
+        "discoverTabs"
+      ],
+      "elements": [
+        {
+          "id": "D03.1.e1",
+          "kind": "control",
+          "name": "Search field with submit/Search/clear/edit",
+          "variants": [],
+          "coveredBy": [
+            "D03.1.c1"
+          ]
+        },
+        {
+          "id": "D03.1.e2",
+          "kind": "state",
+          "name": "Disclosure and connected-only provider scopes",
+          "variants": [],
+          "coveredBy": [
+            "D03.1.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D03.1.c1",
+          "title": "Exact title/author lead, EN/RU aliases, unsupported filter naming, cancellation on query change",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D03.1.e1"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "known-item searches lead",
+            "old work cancelled"
+          ],
+          "forbidden": [
+            "external call on typing"
+          ],
+          "parameters": [
+            {
+              "id": "Picks",
+              "result": "open"
+            },
+            {
+              "id": "Charts",
+              "result": "open"
+            },
+            {
+              "id": "Catalogue",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D03.1.c2",
+          "title": "Disclosure + connected-only scope behavior per query",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D03.1.e2"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "progressive connected+external results"
+          ],
+          "forbidden": [],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "recentQueriesRecordOnSubmitAndClear",
+          "covers": "adjacent today: submit/clear query recording"
+        },
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "typingFiltersResults",
+          "covers": "adjacent today: typing filters local results"
+        },
+        {
+          "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+          "method": "typingNeverQueriesExternalProviders",
+          "covers": "adjacent today: no external call on typing"
+        },
+        {
+          "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+          "method": "oneQueryMergesResultsFromTwoProviders",
+          "covers": "adjacent today: one query federates providers"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D03.2",
+      "surface": "Discover",
+      "outcome": "Result cover, card body, edition alternatives, possible matches, paging, retry, empty and partial states open the correct work or separate uncertain edition; raw page continuation per provider, text contamination handling, partial failure, dedup and stale suppression; retry touches only the failed source.",
+      "anchors": [
+        "design.screens.discover",
+        "design.availability.identity",
+        "register.D03.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discover",
+        "renderers": [
+          "discover",
+          "sampleCard"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D03.2.e1",
+          "kind": "control",
+          "name": "Result card affordances",
+          "variants": [
+            "cover",
+            "card body",
+            "alternatives",
+            "possible matches"
+          ],
+          "coveredBy": [
+            "D03.2.c1"
+          ]
+        },
+        {
+          "id": "D03.2.e2",
+          "kind": "state",
+          "name": "Paging, retry, empty, partial",
+          "variants": [],
+          "coveredBy": [
+            "D03.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D03.2.c1",
+          "title": "Correct work vs separate uncertain edition from every card affordance",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D03.2.e1"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "correct destination per affordance"
+          ],
+          "forbidden": [
+            "uncertain editions auto-merged"
+          ],
+          "parameters": [
+            {
+              "id": "cover",
+              "result": "open"
+            },
+            {
+              "id": "card body",
+              "result": "open"
+            },
+            {
+              "id": "alternatives",
+              "result": "open"
+            },
+            {
+              "id": "possible matches",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D03.2.c2",
+          "title": "Paging continuation, contamination guard, partial failure, dedup, stale suppression, per-source retry",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D03.2.e2"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "only failed source retried"
+          ],
+          "forbidden": [
+            "stale response rendered"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+          "method": "failingSourceIsReportedAndOthersSurvive",
+          "covers": "adjacent today: partial failure naming"
+        },
+        {
+          "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+          "method": "laterPageFailureNeverMarksASucceededSourceUnavailable",
+          "covers": "adjacent today: pagination failure isolation"
+        },
+        {
+          "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+          "method": "allSourcesFailedIsAnErrorNotZeroMatches",
+          "covers": "adjacent today: total failure is an error state"
+        },
+        {
+          "class": "org.readaloud.app.ui.SearchE2ETest",
+          "method": "loadMoreAppendsUnderADurationFacet",
+          "covers": "adjacent today: load more appends"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D03.3",
+      "surface": "Identity",
+      "outcome": "Same title different authors, translated title, subtitle, transliteration, reordered authors, changed volume, abridgement, adaptation, cast and conflicting IDs compare displayed group membership against the judged crosswalk; only verified compatible IDs merge; original title, language, provider offer and narration progress stay distinct.",
+      "anchors": [
+        "design.availability.identity",
+        "design.series.identity",
+        "register.D03.3"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Discover",
+        "renderers": [
+          "discover",
+          "feature"
+        ]
+      },
+      "expands": [
+        "identityConfusions"
+      ],
+      "elements": [
+        {
+          "id": "D03.3.e1",
+          "kind": "state",
+          "name": "Identity grouping under confusing inputs",
+          "variants": [],
+          "coveredBy": [
+            "D03.3.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D03.3.c1",
+          "title": "Only verified compatible IDs merge; every confusion stays distinct where required",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D03.3.e1"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "zero false verified merges on the curated corpus"
+          ],
+          "forbidden": [
+            "false merge",
+            "false full-access label"
+          ],
+          "parameters": [
+            {
+              "id": "same-title-different-authors",
+              "result": "open"
+            },
+            {
+              "id": "translated-title",
+              "result": "open"
+            },
+            {
+              "id": "subtitle",
+              "result": "open"
+            },
+            {
+              "id": "transliteration",
+              "result": "open"
+            },
+            {
+              "id": "reordered-authors",
+              "result": "open"
+            },
+            {
+              "id": "changed-volume",
+              "result": "open"
+            },
+            {
+              "id": "abridgement",
+              "result": "open"
+            },
+            {
+              "id": "adaptation",
+              "result": "open"
+            },
+            {
+              "id": "cast",
+              "result": "open"
+            },
+            {
+              "id": "conflicting-ids",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.AvailableRecordingsE2ETest",
+          "method": "unverifiedSameTitleNeverGroups",
+          "covers": "adjacent today: same-title recordings stay ungrouped without verification"
+        },
+        {
+          "class": "org.readaloud.app.ui.AvailableRecordingsE2ETest",
+          "method": "verifiedSameWorkRecordingsListAsAvailabilityOptions",
+          "covers": "adjacent today: verified same-work recordings list as options"
+        },
+        {
+          "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+          "method": "aTitleOnlyMatchStaysUnlinked",
+          "covers": "adjacent today: title-only match never links"
+        },
+        {
+          "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+          "method": "ambiguousMatchStaysUnlinkedAndIsCached",
+          "covers": "adjacent today: ambiguity preserved, not merged"
+        }
+      ],
+      "mockResolutions": []
+    },
+    {
+      "id": "D03.4",
+      "surface": "Availability",
+      "outcome": "Five unique public titles across visible shelves with duplicate shelves and a sixth title: request counts and maximum concurrency two, coalesced repeats, detail priority, source budgets, stale refresh cancellation, no rendering requests, cache expiry with market and match version, true miss vs timeout distinction.",
+      "anchors": [
+        "design.availability.budget",
+        "register.D03.4"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "shelf"
+        ]
+      },
+      "elements": [
+        {
+          "id": "D03.4.e1",
+          "kind": "state",
+          "name": "Proactive availability budget across visible shelves",
+          "variants": [],
+          "coveredBy": [
+            "D03.4.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D03.4.c1",
+          "title": "Budget, concurrency, coalescing, staleness and cache rules observed on the request ledger",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D03.4.e1"
+          ],
+          "firstRunnable": "D03",
+          "expected": [
+            "max concurrency 2",
+            "true miss vs timeout distinguished"
+          ],
+          "forbidden": [
+            "requests from card rendering"
+          ],
+          "parameters": [
+            {
+              "id": "five-unique-sixth",
+              "result": "open"
+            },
+            {
+              "id": "duplicate-shelves",
+              "result": "open"
+            },
+            {
+              "id": "detail-priority",
+              "result": "open"
+            },
+            {
+              "id": "stale-cancel",
+              "result": "open"
+            },
+            {
+              "id": "cache-expiry",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [
+        {
+          "class": "org.readaloud.app.ui.PopularE2ETest",
+          "method": "popularLaneOrdersByPublishedProof",
+          "covers": "adjacent today: published-proof ordering"
+        },
+        {
+          "class": "org.readaloud.app.ui.PopularE2ETest",
+          "method": "aChartOutageKeepsTheLocalPopularLane",
+          "covers": "adjacent today: outage keeps local lane"
+        },
+        {
+          "class": "org.readaloud.app.ui.HomeE2ETest",
+          "method": "recentlyAvailableFeedIsFederated",
+          "covers": "adjacent today: federated feed availability"
+        }
+      ],
+      "mockResolutions": []
+    }
+  ]
+}

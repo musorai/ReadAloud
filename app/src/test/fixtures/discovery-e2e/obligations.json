@@ -1,0 +1,4665 @@
+{
+  "note": "Source-derived coverage census, deliberately kept OUT of families/*.json. A family cannot erase its own coverage by editing 'expands' or deleting parameters: this file re-states, per register/design/test-tree source, the variant dimensions each family must expand, the required per-case parameter variants, Cartesian products (parameter ids named '<axis1>:<axis2>'), per-variant activation from the register's activation schedule, and the families that must carry a walkthrough mapping. The checker cross-checks family files against this census in both directions.",
+  "sources": {
+    "register": "readaloud-internal-docs/DISCOVERY_SINGLE_RELEASE_E2E.md (table rows + activation schedule)",
+    "walkthrough": "readaloud-internal-docs/wireframes/discovery-single-release.html",
+    "design": "readaloud-internal-docs/DISCOVERY_SINGLE_RELEASE.md",
+    "testTree": "app/src/androidTest at baseline b0c98da"
+  },
+  "walkthroughRequired": [
+    "D02.1",
+    "D02.2",
+    "D02.3",
+    "D02.4",
+    "D02.5",
+    "D02.6",
+    "D02.7",
+    "D02.8",
+    "D02.9",
+    "D03.1",
+    "D03.2",
+    "D03.3",
+    "D03.4",
+    "D04.1",
+    "D04.2",
+    "D04.3",
+    "D04.4",
+    "D04.5",
+    "D04.6",
+    "D05.1",
+    "D05.2",
+    "D05.3",
+    "D05.4",
+    "D05.5",
+    "D05.6",
+    "D05.7",
+    "D06.1",
+    "D06.2",
+    "D06.3",
+    "D06.4",
+    "D06.5",
+    "D06.6",
+    "D06.7",
+    "D06.8",
+    "D07.1",
+    "D07.2",
+    "D07.3",
+    "D07.4",
+    "D07.5",
+    "D07.6",
+    "D08.1",
+    "D08.2",
+    "D09.1",
+    "D09.2",
+    "D09.3",
+    "D09.4",
+    "D10.1",
+    "D10.2",
+    "D10.3",
+    "D10.4",
+    "D10.5",
+    "D11.1",
+    "D11.2",
+    "D11.3",
+    "D11.4",
+    "D11.5",
+    "D11.6",
+    "D11.7",
+    "D12.1",
+    "D12.2",
+    "D12.3",
+    "D12.5",
+    "D12.6",
+    "D13.1",
+    "D14.1",
+    "D14.2",
+    "D14.3",
+    "D15.1",
+    "D15.2"
+  ],
+  "walkthroughExempt": {
+    "D01.1": "Harness/baseline: the walkthrough is a design artifact, not the SUT.",
+    "D01.2": "Harness family.",
+    "D01.3": "Harness family.",
+    "D01.4": "Signed-upgrade mechanics.",
+    "D01.5": "Checker and instrumentation harness family.",
+    "D10.6": "Live provider qualification; no walkthrough counterpart.",
+    "D12.4": "Card overflow menu is design-only; anchored to the design Home paragraph.",
+    "D13.2": "Semantic search is design-only.",
+    "D15.3": "Release mechanics."
+  },
+  "families": {
+    "D01.1": {
+      "source": "MigrationChainTest methods at baseline b0c98da (androidTest tree)",
+      "requiredParameters": {
+        "D01.1.c3": [
+          "fromVersion1",
+          "fromVersion2",
+          "fromVersion3",
+          "fromVersion8",
+          "fromVersion9",
+          "fromVersion10",
+          "fromVersion11",
+          "fromVersion11GainsTheStaleMarker",
+          "fromVersion12",
+          "fromVersion13GainsTheDiscoveryTables",
+          "migratedSchemaServesThePreservationSave"
+        ]
+      },
+      "requiredElements": [
+        "D01.1.e1",
+        "D01.1.e2",
+        "D01.1.e3",
+        "D01.1.e4",
+        "D01.1.e5",
+        "D01.1.e6",
+        "D01.1.e7",
+        "D01.1.e8",
+        "D01.1.e9",
+        "D01.1.e10",
+        "D01.1.e11",
+        "D01.1.e12"
+      ],
+      "requiredCases": [
+        "D01.1.c1",
+        "D01.1.c2",
+        "D01.1.c3",
+        "D01.1.c4",
+        "D01.1.c5",
+        "D01.1.c6",
+        "D01.1.c7",
+        "D01.1.c8",
+        "D01.1.c9",
+        "D01.1.c10",
+        "D01.1.c11",
+        "D01.1.c12",
+        "D01.1.c13",
+        "D01.1.c14"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D01.1.e1",
+          "case": "D01.1.c11",
+          "source": "Fresh-install first run",
+          "outcome": "Cold-start first run: invitation, skip and save baselines",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+            "method": "invitationIsOfferedOnAColdStart"
+          }
+        },
+        {
+          "element": "D01.1.e2",
+          "case": "D01.1.c10",
+          "source": "Upgrade in place from 0.8.3 (signed predecessor)",
+          "outcome": "Signed 0.8.3 → candidate upgrade in place preserves every preserved state (external runner, real predecessor bytes)"
+        },
+        {
+          "element": "D01.1.e3",
+          "case": "D01.1.c1",
+          "source": "Shelf order preserved",
+          "outcome": "Hidden home lane stays hidden and restore brings it back (order preserved)",
+          "grounding": {
+            "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+            "method": "hideRemovesTheLaneAndRestoreBringsItBack"
+          }
+        },
+        {
+          "element": "D01.1.e3",
+          "case": "D01.1.c2",
+          "source": "Shelf order preserved",
+          "outcome": "Reordering lanes changes and persists the sequence",
+          "grounding": {
+            "class": "org.readaloud.app.ui.ShelfPrefsE2ETest",
+            "method": "reorderChangesTheLaneSequence"
+          }
+        },
+        {
+          "element": "D01.1.e4",
+          "case": "D01.1.c4",
+          "source": "Follows preserved",
+          "outcome": "Follow identity persists with source- and type-scoped external IDs",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "sameExternalIdDifferentSourceIsADifferentFollow"
+          }
+        },
+        {
+          "element": "D01.1.e5",
+          "case": "D01.1.c5",
+          "source": "Progress preserved",
+          "outcome": "Playback progress persists scoped per source and drives the finished rule",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+            "method": "saveAndGet"
+          }
+        },
+        {
+          "element": "D01.1.e5",
+          "case": "D01.1.c3",
+          "source": "Progress preserved",
+          "outcome": "Room migration chain preserves core user data across every schema version",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion1"
+          }
+        },
+        {
+          "element": "D01.1.e6",
+          "case": "D01.1.c6",
+          "source": "Saved searches preserved",
+          "outcome": "Saved searches round trip with discovery facets and rerun from Library",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+            "method": "saveThenObserveRoundTripsTheQuery"
+          }
+        },
+        {
+          "element": "D01.1.e7",
+          "case": "D01.1.c7",
+          "source": "Credentials scope preserved",
+          "outcome": "Credential scope stays isolated to its own client (connection-settings persistence is adjacent coverage under D02.5)",
+          "grounding": {
+            "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+            "method": "noClientCarriesAbsAuthExceptAbs"
+          }
+        },
+        {
+          "element": "D01.1.e8",
+          "case": "D01.1.c8",
+          "source": "Exclusions and mixed setting preserved",
+          "outcome": "Exclusions, provider opt-ins, external search switch and narration preference persist",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "sourceTogglePersists"
+          }
+        },
+        {
+          "element": "D01.1.e9",
+          "case": "D01.1.c9",
+          "source": "Old book/work links preserved",
+          "outcome": "Legacy book/work links keep working across detail and re-cache",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+            "method": "externalListingRouteRestoresLocallyWithoutRequests"
+          }
+        },
+        {
+          "element": "D01.1.e10",
+          "case": "D01.1.c12",
+          "source": "D01 keeps existing shelf behavior; no Recommended→Balanced or Popular→Charts migration belongs to D01",
+          "outcome": "D01 scope guard: current-build fresh walk shows no Recommended→Balanced or Popular→Charts migration yet"
+        },
+        {
+          "element": "D01.1.e11",
+          "case": "D01.1.c10",
+          "source": "Migration repeat and interruption without loss",
+          "outcome": "Signed 0.8.3 → candidate upgrade in place preserves every preserved state (external runner, real predecessor bytes)"
+        },
+        {
+          "element": "D01.1.e11",
+          "case": "D01.1.c13",
+          "source": "Migration repeat and interruption without loss",
+          "outcome": "Interrupted migration repeats without loss (process death mid-migration)"
+        },
+        {
+          "element": "D01.1.e11",
+          "case": "D01.1.c3",
+          "source": "Migration repeat and interruption without loss",
+          "outcome": "Room migration chain preserves core user data across every schema version",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion1"
+          }
+        },
+        {
+          "element": "D01.1.e12",
+          "case": "D01.1.c14",
+          "source": "Bilingual judged queries frozen as checkpoint-A fixtures",
+          "outcome": "Freeze bilingual judged queries and fixtures against 0.8.3 (checkpoint A evidence ledger)"
+        }
+      ],
+      "requiredAssertions": [
+        {
+          "case": "D01.1.c1",
+          "id": "D01.1.c1.a1",
+          "expectedOutcome": "hidden lane leaves Home"
+        },
+        {
+          "case": "D01.1.c1",
+          "id": "D01.1.c1.a2",
+          "expectedOutcome": "restore returns the lane"
+        },
+        {
+          "case": "D01.1.c2",
+          "id": "D01.1.c2.a1",
+          "expectedOutcome": "sequence reflects the reorder"
+        },
+        {
+          "case": "D01.1.c3",
+          "id": "D01.1.c3.a1",
+          "expectedOutcome": "core rows survive each migration step"
+        },
+        {
+          "case": "D01.1.c4",
+          "id": "D01.1.c4.a1",
+          "expectedOutcome": "same external ID on another source or type stays a distinct follow"
+        },
+        {
+          "case": "D01.1.c5",
+          "id": "D01.1.c5.a1",
+          "expectedOutcome": "positions round trip per source"
+        },
+        {
+          "case": "D01.1.c6",
+          "id": "D01.1.c6.a1",
+          "expectedOutcome": "saved query round trips"
+        },
+        {
+          "case": "D01.1.c7",
+          "id": "D01.1.c7.a1",
+          "expectedOutcome": "session credentials never attach to another host's client",
+          "parameter": "noClientCarriesAbsAuthExceptAbs"
+        },
+        {
+          "case": "D01.1.c7",
+          "id": "D01.1.c7.a2",
+          "expectedOutcome": "download client carries only the user agent",
+          "parameter": "downloadClientCarriesOnlyTheUserAgent"
+        },
+        {
+          "case": "D01.1.c8",
+          "id": "D01.1.c8.a1",
+          "expectedOutcome": "each switch round trips through restart-equivalent persistence"
+        },
+        {
+          "case": "D01.1.c9",
+          "id": "D01.1.c9.a1",
+          "expectedOutcome": "legacy detail route restores locally"
+        },
+        {
+          "case": "D01.1.c11",
+          "id": "D01.1.c11.a1",
+          "expectedOutcome": "cold start offers the interest invitation"
+        }
+      ],
+      "requiredParameterGroundings": [
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion1",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion1"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion2",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion2"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion3",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion3"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion8",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion8"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion9",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion9"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion10",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion10"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion11",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion11"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion11GainsTheStaleMarker",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion11GainsTheStaleMarker"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion12",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion12"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "fromVersion13GainsTheDiscoveryTables",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "fromVersion13GainsTheDiscoveryTables"
+          }
+        },
+        {
+          "case": "D01.1.c3",
+          "parameter": "migratedSchemaServesThePreservationSave",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "migratedSchemaServesThePreservationSave"
+          }
+        },
+        {
+          "case": "D01.1.c4",
+          "parameter": "sameExternalIdDifferentSourceIsADifferentFollow",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "sameExternalIdDifferentSourceIsADifferentFollow"
+          }
+        },
+        {
+          "case": "D01.1.c4",
+          "parameter": "sameExternalIdDifferentTypeIsADifferentFollow",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "sameExternalIdDifferentTypeIsADifferentFollow"
+          }
+        },
+        {
+          "case": "D01.1.c4",
+          "parameter": "followThenObserve",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "followThenObserve"
+          }
+        },
+        {
+          "case": "D01.1.c4",
+          "parameter": "unfollowDeletesOnlyTheMatchingIdentity",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.FollowRepositoryTest",
+            "method": "unfollowDeletesOnlyTheMatchingIdentity"
+          }
+        },
+        {
+          "case": "D01.1.c5",
+          "parameter": "saveAndGet",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+            "method": "saveAndGet"
+          }
+        },
+        {
+          "case": "D01.1.c5",
+          "parameter": "positionsAreScopedPerSource",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.PlaybackPositionDaoTest",
+            "method": "positionsAreScopedPerSource"
+          }
+        },
+        {
+          "case": "D01.1.c5",
+          "parameter": "positionWithinThirtySecondsOfLastChapterEndIsFinished",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+            "method": "positionWithinThirtySecondsOfLastChapterEndIsFinished"
+          }
+        },
+        {
+          "case": "D01.1.c5",
+          "parameter": "removedFinishedBookStaysFinishedForSuppression",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.RoomPlaybackRepositoryTest",
+            "method": "removedFinishedBookStaysFinishedForSuppression"
+          }
+        },
+        {
+          "case": "D01.1.c6",
+          "parameter": "saveThenObserveRoundTripsTheQuery",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+            "method": "saveThenObserveRoundTripsTheQuery"
+          }
+        },
+        {
+          "case": "D01.1.c6",
+          "parameter": "discoveryFacetsSurviveTheRoundTrip",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.SavedSearchRepositoryTest",
+            "method": "discoveryFacetsSurviveTheRoundTrip"
+          }
+        },
+        {
+          "case": "D01.1.c6",
+          "parameter": "saveQueryFromSearchThenRunItFromLibrary",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SavedSearchesE2ETest",
+            "method": "saveQueryFromSearchThenRunItFromLibrary"
+          }
+        },
+        {
+          "case": "D01.1.c7",
+          "parameter": "noClientCarriesAbsAuthExceptAbs",
+          "grounding": {
+            "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+            "method": "noClientCarriesAbsAuthExceptAbs"
+          }
+        },
+        {
+          "case": "D01.1.c7",
+          "parameter": "downloadClientCarriesOnlyTheUserAgent",
+          "grounding": {
+            "class": "org.readaloud.app.data.remote.abs.AbsModuleTest",
+            "method": "downloadClientCarriesOnlyTheUserAgent"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "sourceTogglePersists",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "sourceTogglePersists"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "knigavuheOptInRoundTrip",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "knigavuheOptInRoundTrip"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "libroFmOptInRoundTrip",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "libroFmOptInRoundTrip"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "yandexBooksOptInRoundTrip",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "yandexBooksOptInRoundTrip"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "searchExternalSwitchPersistsTheChoice",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoverySettingsE2ETest",
+            "method": "searchExternalSwitchPersistsTheChoice"
+          }
+        },
+        {
+          "case": "D01.1.c8",
+          "parameter": "narrationPreferencePersists",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SettingsE2ETest",
+            "method": "narrationPreferencePersists"
+          }
+        },
+        {
+          "case": "D01.1.c9",
+          "parameter": "externalListingRouteRestoresLocallyWithoutRequests",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryBookE2ETest",
+            "method": "externalListingRouteRestoresLocallyWithoutRequests"
+          }
+        },
+        {
+          "case": "D01.1.c9",
+          "parameter": "reCacheKeepsUserOwnedFields",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.BookDaoTest",
+            "method": "reCacheKeepsUserOwnedFields"
+          }
+        },
+        {
+          "case": "D01.1.c9",
+          "parameter": "sameIdDifferentSourcesDoNotCollide",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.BookDaoTest",
+            "method": "sameIdDifferentSourcesDoNotCollide"
+          }
+        },
+        {
+          "case": "D01.1.c11",
+          "parameter": "invitationIsOfferedOnAColdStart",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+            "method": "invitationIsOfferedOnAColdStart"
+          }
+        },
+        {
+          "case": "D01.1.c11",
+          "parameter": "skipCompletesSetupWithoutRecordingSelections",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+            "method": "skipCompletesSetupWithoutRecordingSelections"
+          }
+        },
+        {
+          "case": "D01.1.c11",
+          "parameter": "savePersistsGenresAndCompletesSetup",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoveryHomeE2ETest",
+            "method": "savePersistsGenresAndCompletesSetup"
+          }
+        }
+      ]
+    },
+    "D01.2": {
+      "requiredElements": [
+        "D01.2.e1",
+        "D01.2.e2",
+        "D01.2.e3",
+        "D01.2.e4",
+        "D01.2.e5",
+        "D01.2.e6",
+        "D01.2.e7",
+        "D01.2.e8",
+        "D01.2.e9",
+        "D01.2.e14",
+        "D01.2.e15",
+        "D01.2.e16"
+      ],
+      "requiredCases": [
+        "D01.2.c1",
+        "D01.2.c2",
+        "D01.2.c3",
+        "D01.2.c4",
+        "D01.2.c5",
+        "D01.2.c6",
+        "D01.2.c7",
+        "D01.2.c8",
+        "D01.2.c9",
+        "D01.2.c10",
+        "D01.2.c11"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D01.2.e1",
+          "case": "D01.2.c1",
+          "source": "Launch through launcher",
+          "outcome": "Launcher launch lands on Home and bottom tabs reach their destinations",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "startsOnHomeScreen"
+          }
+        },
+        {
+          "element": "D01.2.e2",
+          "case": "D01.2.c1",
+          "source": "Bottom navigation tabs",
+          "outcome": "Launcher launch lands on Home and bottom tabs reach their destinations",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "startsOnHomeScreen"
+          }
+        },
+        {
+          "element": "D01.2.e3",
+          "case": "D01.2.c2",
+          "source": "Toolbar Settings open and back",
+          "outcome": "Settings opens from the toolbar and Back returns",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "settingsOpensAndBackReturns"
+          }
+        },
+        {
+          "element": "D01.2.e4",
+          "case": "D01.2.c3",
+          "source": "Ephemeral query vs persisted state across tab switch",
+          "outcome": "Search query survives a tab switch while transient state does not leak",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "searchQuerySurvivesTabSwitch"
+          }
+        },
+        {
+          "element": "D01.2.e5",
+          "case": "D01.2.c4",
+          "source": "Nested detail tab regressions",
+          "outcome": "Tab selection from nested detail keeps its regressions green",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "regressionSearchTabFromBookDetailLandsOnSearch"
+          }
+        },
+        {
+          "element": "D01.2.e6",
+          "case": "D01.2.c5",
+          "source": "Scripted external catalogue records no request while typing (adapter-boundary baseline)",
+          "outcome": "Baseline: the scripted external catalogue adapter records no request while the user types (adapter boundary; transport-level ledger stays open below)",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+            "method": "typingNeverQueriesExternalProviders"
+          }
+        },
+        {
+          "element": "D01.2.e7",
+          "case": "D01.2.c6",
+          "source": "Session-scoped resume identity at the repository and mini-player layer (baseline)",
+          "outcome": "Baseline regression: the play-start restore targets the session's book, not the most-recent row (asserted on fake playback repository restore calls and mini-player title, not on Media3 identity)",
+          "grounding": {
+            "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+            "method": "playPauseResumesTheSessionsBookNotTheMostRecent"
+          }
+        },
+        {
+          "element": "D01.2.e8",
+          "case": "D01.2.c7",
+          "source": "Test graph observability of Room, DataStore and WorkManager",
+          "outcome": "Harness self-tests: test graph observability of Room, DataStore, WorkManager",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "workManagerIsInitializedForTheTestProcess"
+          }
+        },
+        {
+          "element": "D01.2.e9",
+          "case": "D01.2.c8",
+          "source": "Cold restart, rotation and process recreation via external driver",
+          "outcome": "Launcher cold restart, rotation and real process recreation with state contracts (external driver)"
+        },
+        {
+          "element": "D01.2.e14",
+          "case": "D01.2.c9",
+          "source": "Harness proves wrong-recording detection: exact Media3 media ID asserted and an injected wrong recording fails the run",
+          "outcome": "Harness wrong-recording detection: exact recording and position asserted through Media3; an injected wrong recording fails the run"
+        },
+        {
+          "element": "D01.2.e15",
+          "case": "D01.2.c10",
+          "source": "Transport-level request ledger flags any unexpected outbound destination",
+          "outcome": "Transport-level request ledger flags an unexpected outbound destination (full ledger, beyond the scripted adapter boundary)"
+        },
+        {
+          "element": "D01.2.e16",
+          "case": "D01.2.c11",
+          "source": "Enrichment lookup request content limited to bibliographic fields",
+          "outcome": "Baseline: an enrichment lookup request carries only bibliographic data (title/author; no private fields)",
+          "grounding": {
+            "class": "org.readaloud.app.data.repository.EnrichmentRepositoryTest",
+            "method": "queryCarriesOnlyBibliographicData"
+          }
+        }
+      ],
+      "requiredAssertions": [
+        {
+          "case": "D01.2.c1",
+          "id": "D01.2.c1.a1",
+          "expectedOutcome": "Home is the start destination"
+        },
+        {
+          "case": "D01.2.c2",
+          "id": "D01.2.c2.a1",
+          "expectedOutcome": "originating route restored"
+        },
+        {
+          "case": "D01.2.c3",
+          "id": "D01.2.c3.a1",
+          "expectedOutcome": "query preserved across tab switch"
+        },
+        {
+          "case": "D01.2.c4",
+          "id": "D01.2.c4.a1",
+          "expectedOutcome": "Search tab lands on Search from detail and Settings contexts"
+        },
+        {
+          "case": "D01.2.c5",
+          "id": "D01.2.c5.a1",
+          "expectedOutcome": "typing alone sends no external query"
+        },
+        {
+          "case": "D01.2.c6",
+          "id": "D01.2.c6.a1",
+          "expectedOutcome": "resume targets the session's exact book"
+        },
+        {
+          "case": "D01.2.c7",
+          "id": "D01.2.c7.a1",
+          "expectedOutcome": "rule-initialized WorkManager with empty queue per test"
+        },
+        {
+          "case": "D01.2.c11",
+          "id": "D01.2.c11.a1",
+          "expectedOutcome": "outbound enrichment payload contains only bibliographic fields"
+        }
+      ],
+      "requiredParameterGroundings": [
+        {
+          "case": "D01.2.c1",
+          "parameter": "startsOnHomeScreen",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "startsOnHomeScreen"
+          }
+        },
+        {
+          "case": "D01.2.c1",
+          "parameter": "bottomNavSwitchesToSearchAndLibrary",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "bottomNavSwitchesToSearchAndLibrary"
+          }
+        },
+        {
+          "case": "D01.2.c1",
+          "parameter": "downloadsManagementLivesInLibraryTab",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "downloadsManagementLivesInLibraryTab"
+          }
+        },
+        {
+          "case": "D01.2.c1",
+          "parameter": "pushedFlowSwitchTabBackReturnsToLastTab",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "pushedFlowSwitchTabBackReturnsToLastTab"
+          }
+        },
+        {
+          "case": "D01.2.c4",
+          "parameter": "regressionSearchTabFromBookDetailLandsOnSearch",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "regressionSearchTabFromBookDetailLandsOnSearch"
+          }
+        },
+        {
+          "case": "D01.2.c4",
+          "parameter": "regressionSearchTabFromSettingsAfterDetailLandsOnSearch",
+          "grounding": {
+            "class": "org.readaloud.app.ui.NavigationE2ETest",
+            "method": "regressionSearchTabFromSettingsAfterDetailLandsOnSearch"
+          }
+        },
+        {
+          "case": "D01.2.c5",
+          "parameter": "typingNeverQueriesExternalProviders",
+          "grounding": {
+            "class": "org.readaloud.app.ui.DiscoverySearchE2ETest",
+            "method": "typingNeverQueriesExternalProviders"
+          }
+        },
+        {
+          "case": "D01.2.c6",
+          "parameter": "playPauseResumesTheSessionsBookNotTheMostRecent",
+          "grounding": {
+            "class": "org.readaloud.app.ui.MiniPlayerE2ETest",
+            "method": "playPauseResumesTheSessionsBookNotTheMostRecent"
+          }
+        },
+        {
+          "case": "D01.2.c6",
+          "parameter": "rebuildCannotOverrideANewUserRequest",
+          "grounding": {
+            "class": "org.readaloud.app.service.PlaybackServiceIntegrationTest",
+            "method": "rebuildCannotOverrideANewUserRequest"
+          }
+        },
+        {
+          "case": "D01.2.c7",
+          "parameter": "workManagerIsInitializedForTheTestProcess",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "workManagerIsInitializedForTheTestProcess"
+          }
+        },
+        {
+          "case": "D01.2.c7",
+          "parameter": "theQueueIsEmptyWhenTheTestStarts",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "theQueueIsEmptyWhenTheTestStarts"
+          }
+        },
+        {
+          "case": "D01.2.c7",
+          "parameter": "withoutTheRuleWorkManagerIsNotInitialized",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleIsolationTest",
+            "method": "withoutTheRuleWorkManagerIsNotInitialized"
+          }
+        },
+        {
+          "case": "D01.2.c7",
+          "parameter": "theDatabaseIsInMemory",
+          "grounding": {
+            "class": "org.readaloud.app.testing.FakePersistenceModuleTest",
+            "method": "theDatabaseIsInMemory"
+          }
+        }
+      ]
+    },
+    "D01.3": {
+      "requiredElements": [
+        "D01.3.e1",
+        "D01.3.e2",
+        "D01.3.e3",
+        "D01.3.e4",
+        "D01.3.e5",
+        "D01.3.e6",
+        "D01.3.e7",
+        "D01.3.e9",
+        "D01.3.e10",
+        "D01.3.e16"
+      ],
+      "requiredCases": [
+        "D01.3.c1",
+        "D01.3.c2",
+        "D01.3.c3",
+        "D01.3.c4",
+        "D01.3.c5",
+        "D01.3.c6",
+        "D01.3.c7",
+        "D01.3.c8",
+        "D01.3.c9",
+        "D01.3.c10",
+        "D01.3.c11",
+        "D01.3.c12",
+        "D01.3.c13",
+        "D01.3.c14",
+        "D01.3.c15",
+        "D01.3.c16",
+        "D01.3.c17"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D01.3.e1",
+          "case": "D01.3.c1",
+          "source": "Release-equivalent adapters behind a controlled server",
+          "outcome": "Series planner runs production repositories against a controlled ABS/provider boundary with request capture",
+          "grounding": {
+            "class": "org.readaloud.app.ui.ContinueSeriesE2ETest",
+            "method": "followedSeriesShowsNextUnfinishedInstalment"
+          }
+        },
+        {
+          "element": "D01.3.e1",
+          "case": "D01.3.c2",
+          "source": "Release-equivalent adapters behind a controlled server",
+          "outcome": "ABS series page through the production client and a controlled server",
+          "grounding": {
+            "class": "org.readaloud.app.ui.SeriesAbsE2ETest",
+            "method": "seriesPageShowsOrderAndEvidencedGap"
+          }
+        },
+        {
+          "element": "D01.3.e1",
+          "case": "D01.3.c3",
+          "source": "Release-equivalent adapters behind a controlled server",
+          "outcome": "Knigavuhe merged series page through the production client and a controlled server",
+          "grounding": {
+            "class": "org.readaloud.app.ui.KnigavuheSeriesE2ETest",
+            "method": "mergedSeriesPageLabelsEveryRow"
+          }
+        },
+        {
+          "element": "D01.3.e2",
+          "case": "D01.3.c4",
+          "source": "Baseline: repository-injected failing source is named while others survive (not a controlled-server failure)",
+          "outcome": "Baseline regression: a fake-repository (throwOnSources) failing source is named in the partial-failure banner while other sources survive; the controlled-server variant stays open below",
+          "grounding": {
+            "class": "org.readaloud.app.ui.UnifiedSearchE2ETest",
+            "method": "failingSourceIsReportedAndOthersSurvive"
+          }
+        },
+        {
+          "element": "D01.3.e3",
+          "case": "D01.3.c5",
+          "source": "WorkManager test rule completes a Hilt worker and exposes queue state within one test instance (baseline)",
+          "outcome": "Baseline: a Hilt worker is built by the test graph, runs to completion and its queue state is queryable within the single test WorkManager instance (persistent scheduling across instances stays open below)",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion"
+          }
+        },
+        {
+          "element": "D01.3.e3",
+          "case": "D01.3.c17",
+          "source": "WorkManager test rule completes a Hilt worker and exposes queue state within one test instance (baseline)",
+          "outcome": "Baseline: a thrown scan retries and posts nothing (failure-path worker contract in the test WorkManager instance)",
+          "grounding": {
+            "class": "org.readaloud.app.data.updates.UpdatesScanWorkerTest",
+            "method": "aThrownScanRetriesAndPostsNothing"
+          }
+        },
+        {
+          "element": "D01.3.e4",
+          "case": "D01.3.c6",
+          "source": "File-backed Room and DataStore production target",
+          "outcome": "File-backed Room + DataStore production target replaces only endpoint boundaries"
+        },
+        {
+          "element": "D01.3.e5",
+          "case": "D01.3.c7",
+          "source": "Device-level outbound reconciliation fails on unaccounted traffic",
+          "outcome": "Device-level outbound observation reconciles with captured requests and fails on unaccounted traffic"
+        },
+        {
+          "element": "D01.3.e6",
+          "case": "D01.3.c8",
+          "source": "PID capture with in-flight checkpoint and changed PID",
+          "outcome": "Kill test: PID captured, in-flight checkpoint recorded, process exits, new PID recovers the checkpoint"
+        },
+        {
+          "element": "D01.3.e7",
+          "case": "D01.3.c9",
+          "source": "Force-stop vs ordinary death recovery",
+          "outcome": "Ordinary worker recovery observed without manual launch; force-stop does no work until explicit relaunch"
+        },
+        {
+          "element": "D01.3.e9",
+          "case": "D01.3.c15",
+          "source": "Controlled-server failure propagated through the observed path",
+          "outcome": "Controlled-server failure injected at the HTTP boundary propagates through the observed path"
+        },
+        {
+          "element": "D01.3.e10",
+          "case": "D01.3.c10",
+          "source": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "outcome": "Outbound observation: catalogue request captured separately; bypass fails the gate"
+        },
+        {
+          "element": "D01.3.e10",
+          "case": "D01.3.c11",
+          "source": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "outcome": "Outbound observation: enrichment request captured separately; bypass fails the gate"
+        },
+        {
+          "element": "D01.3.e10",
+          "case": "D01.3.c12",
+          "source": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "outcome": "Outbound observation: image request captured separately; bypass fails the gate"
+        },
+        {
+          "element": "D01.3.e10",
+          "case": "D01.3.c13",
+          "source": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "outcome": "Outbound observation: redirect request captured separately; bypass fails the gate"
+        },
+        {
+          "element": "D01.3.e10",
+          "case": "D01.3.c14",
+          "source": "Outbound observation ledger paths, each triggered separately and failing the gate on bypass",
+          "outcome": "Outbound observation: background request captured separately; bypass fails the gate"
+        },
+        {
+          "element": "D01.3.e16",
+          "case": "D01.3.c16",
+          "source": "Persistent WorkManager scheduling observed across test instances and process restarts",
+          "outcome": "Persistent WorkManager scheduling observed across test instances and process restarts"
+        }
+      ],
+      "requiredAssertions": [
+        {
+          "case": "D01.3.c1",
+          "id": "D01.3.c1.a1",
+          "expectedOutcome": "next unfinished instalment from merged sources"
+        },
+        {
+          "case": "D01.3.c2",
+          "id": "D01.3.c2.a1",
+          "expectedOutcome": "order and evidenced gap from the wired stack"
+        },
+        {
+          "case": "D01.3.c3",
+          "id": "D01.3.c3.a1",
+          "expectedOutcome": "every row carries its provider label"
+        },
+        {
+          "case": "D01.3.c4",
+          "id": "D01.3.c4.a1",
+          "expectedOutcome": "partial failure named per source"
+        },
+        {
+          "case": "D01.3.c5",
+          "id": "D01.3.c5.a1",
+          "expectedOutcome": "worker built by the injected factory runs to completion"
+        },
+        {
+          "case": "D01.3.c17",
+          "id": "D01.3.c17.a1",
+          "expectedOutcome": "a thrown scan retries without posting notifications"
+        }
+      ],
+      "requiredParameterGroundings": [
+        {
+          "case": "D01.3.c5",
+          "parameter": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion",
+          "grounding": {
+            "class": "org.readaloud.app.testing.WorkManagerTestRuleTest",
+            "method": "aHiltWorkerIsBuiltByTheTestGraphAndRunsToCompletion"
+          }
+        }
+      ]
+    },
+    "D01.4": {
+      "requiredElements": [
+        "D01.4.e1",
+        "D01.4.e2",
+        "D01.4.e3",
+        "D01.4.e4",
+        "D01.4.e5"
+      ],
+      "requiredCases": [
+        "D01.4.c1",
+        "D01.4.c2",
+        "D01.4.c3",
+        "D01.4.c4"
+      ],
+      "requiredParameters": {
+        "D01.4.c2": [
+          "shared-artifact",
+          "label:0.8.3",
+          "label:current-build"
+        ]
+      },
+      "sharedRun": {
+        "D01.4.c2": [
+          "shared-artifact",
+          "label:0.8.3",
+          "label:current-build"
+        ]
+      },
+      "requiredMappings": [
+        {
+          "element": "D01.4.e1",
+          "case": "D01.4.c1",
+          "source": "In-app migration correctness across the Room chain",
+          "outcome": "Migrated schema serves the preservation save path (in-app half of the upgrade)",
+          "grounding": {
+            "class": "org.readaloud.app.data.local.db.MigrationChainTest",
+            "method": "migratedSchemaServesThePreservationSave"
+          }
+        },
+        {
+          "element": "D01.4.e2",
+          "case": "D01.4.c2",
+          "source": "External runner installs the pinned shared predecessor artifact and updates in place (both labels bind to one execution)",
+          "outcome": "Signed upgrade: install each pinned predecessor, seed via UI, update in place, verify lineage and outcomes"
+        },
+        {
+          "element": "D01.4.e3",
+          "case": "D01.4.c2",
+          "source": "Package, signing lineage, version and no-reset verification",
+          "outcome": "Signed upgrade: install each pinned predecessor, seed via UI, update in place, verify lineage and outcomes"
+        },
+        {
+          "element": "D01.4.e4",
+          "case": "D01.4.c3",
+          "source": "Pin SHA-256, version code, application ID and signing certificate of both predecessor labels",
+          "outcome": "Record predecessor pin data: APK SHA-256, version code, application ID, signing certificate"
+        },
+        {
+          "element": "D01.4.e5",
+          "case": "D01.4.c4",
+          "source": "Repeat with exact final release bytes at D15",
+          "outcome": "D15 repeats the signed upgrade with the exact final release bytes"
+        }
+      ],
+      "requiredAssertions": [
+        {
+          "case": "D01.4.c1",
+          "id": "D01.4.c1.a1",
+          "expectedOutcome": "preservation save works on the migrated schema"
+        },
+        {
+          "case": "D01.4.c2",
+          "id": "D01.4.c2.a1",
+          "expectedOutcome": "matching package and signing lineage"
+        },
+        {
+          "case": "D01.4.c2",
+          "id": "D01.4.c2.a2",
+          "expectedOutcome": "no data reset"
+        },
+        {
+          "case": "D01.4.c2",
+          "id": "D01.4.c2.a3",
+          "expectedOutcome": "D01.1 outcomes active after the in-place update"
+        },
+        {
+          "case": "D01.4.c2",
+          "id": "D01.4.c2.a4",
+          "expectedOutcome": "both predecessor labels recorded against the shared artifact execution when the pinned bytes match"
+        }
+      ]
+    },
+    "D01.5": {
+      "requiredElements": [
+        "D01.5.e1",
+        "D01.5.e2",
+        "D01.5.e3",
+        "D01.5.e4",
+        "D01.5.e5",
+        "D01.5.e6",
+        "D01.5.e7",
+        "D01.5.e8",
+        "D01.5.e9",
+        "D01.5.e10",
+        "D01.5.e11",
+        "D01.5.e12",
+        "D01.5.e13",
+        "D01.5.e14"
+      ],
+      "requiredCases": [
+        "D01.5.c1",
+        "D01.5.c2",
+        "D01.5.c3",
+        "D01.5.c4",
+        "D01.5.c5",
+        "D01.5.c6",
+        "D01.5.c7",
+        "D01.5.c8",
+        "D01.5.c9",
+        "D01.5.c10",
+        "D01.5.c11",
+        "D01.5.c12",
+        "D01.5.c13",
+        "D01.5.c14"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D01.5.e1",
+          "case": "D01.5.c1",
+          "source": "Checker fails on a missing mapping",
+          "outcome": "Mutation: removing an element→case mapping fails the checker (UNMAPPED_ELEMENT)",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingMappingFailsTheChecker"
+          }
+        },
+        {
+          "element": "D01.5.e2",
+          "case": "D01.5.c2",
+          "source": "Checker fails on a missing parameter result",
+          "outcome": "Mutation: removing one parameter result fails the checker (MISSING_PARAMETER_RESULT)",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingParameterResultFailsTheChecker"
+          }
+        },
+        {
+          "element": "D01.5.e3",
+          "case": "D01.5.c3",
+          "source": "Checker fails on a green result lacking required assertion evidence",
+          "outcome": "Mutation: a green (pass) result without required assertion evidence fails the checker (UNEVIDENCED_GREEN)",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationGreenWithoutEvidenceFailsTheChecker"
+          }
+        },
+        {
+          "element": "D01.5.e4",
+          "case": "D01.5.c4",
+          "source": "Clean inventory passes with all 78 families present",
+          "outcome": "Clean inventory loads and passes with all 78 families",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "inventoryLoadsAndPassesAllChecks"
+          }
+        },
+        {
+          "element": "D01.5.e5",
+          "case": "D01.5.c5",
+          "source": "Grounded entry points resolve against the live Android test tree",
+          "outcome": "Every grounded case resolves against the live Android test tree",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "groundedEntryPointsResolveAgainstTheAndroidTestTree"
+          }
+        },
+        {
+          "element": "D01.5.e6",
+          "case": "D01.5.c6",
+          "source": "Structural negative controls fail the gate",
+          "outcome": "Structural negative controls each fail with their finding code",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDuplicateIdFailsTheChecker"
+          }
+        },
+        {
+          "element": "D01.5.e7",
+          "case": "D01.5.c7",
+          "source": "Shipped inventory claims no execution",
+          "outcome": "Shipped inventory contains no pass/fail results and no evidence (no false execution claims)",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "shippedInventoryClaimsNoExecution"
+          }
+        },
+        {
+          "element": "D01.5.e8",
+          "case": "D01.5.c8",
+          "source": "Walkthrough manifest carries the mandatory variant dimensions",
+          "outcome": "Walkthrough manifest carries the mandatory variant dimensions",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "walkthroughManifestCarriesMandatoryVariantDimensions"
+          }
+        },
+        {
+          "element": "D01.5.e9",
+          "case": "D01.5.c9",
+          "source": "The ten register-named reusable E2E classes exist",
+          "outcome": "The ten register-named reusable E2E classes exist in androidTest",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "namedRegisterTestClassesExist"
+          }
+        },
+        {
+          "element": "D01.5.e10",
+          "case": "D01.5.c10",
+          "source": "Artwork, progress or drag handle hidden while semantics retained fails the visual gate",
+          "outcome": "On-device visual mutations: hide artwork, progress or handle while retaining semantics — gate must fail"
+        },
+        {
+          "element": "D01.5.e11",
+          "case": "D01.5.c11",
+          "source": "Lazy row traversal on both axes with stable IDs and viewport capture",
+          "outcome": "Lazy row traversal both axes with stable IDs, recording each viewport before disposal"
+        },
+        {
+          "element": "D01.5.e12",
+          "case": "D01.5.c12",
+          "source": "Walkthrough harness test maps route bar, sample picker, scenario selector and mock actions to real destinations",
+          "outcome": "Walkthrough harness test: route bar, sample picker, scenario selector and mock actions map to real destinations or induced production conditions"
+        },
+        {
+          "element": "D01.5.e13",
+          "case": "D01.5.c13",
+          "source": "Build check compares design/walkthrough inventory, Compose semantics across states, test discovery and executed parameter-level results",
+          "outcome": "Build check: unmapped requirement, unclassified node, unresolved mock, absent/duplicate ID, missing assertion/variant, skipped-only result, stale evidence fail the build"
+        },
+        {
+          "element": "D01.5.e14",
+          "case": "D01.5.c14",
+          "source": "Instrumented test discovery reflects annotation removal and @Ignore (negative control on the device-side discovery)",
+          "outcome": "Instrumented test discovery negative control: removing @Test or adding @Ignore changes executed discovery and fails the gate"
+        }
+      ],
+      "requiredAssertions": [
+        {
+          "case": "D01.5.c1",
+          "id": "D01.5.c1.a1",
+          "expectedOutcome": "finding code UNMAPPED_ELEMENT on the mutated tree"
+        },
+        {
+          "case": "D01.5.c2",
+          "id": "D01.5.c2.a1",
+          "expectedOutcome": "finding code MISSING_PARAMETER_RESULT"
+        },
+        {
+          "case": "D01.5.c3",
+          "id": "D01.5.c3.a1",
+          "expectedOutcome": "finding code UNEVIDENCED_GREEN despite otherwise green JUnit"
+        },
+        {
+          "case": "D01.5.c4",
+          "id": "D01.5.c4.a1",
+          "expectedOutcome": "zero findings"
+        },
+        {
+          "case": "D01.5.c5",
+          "id": "D01.5.c5.a1",
+          "expectedOutcome": "no stale or unresolved grounding"
+        },
+        {
+          "case": "D01.5.c6",
+          "id": "D01.5.c6.a1",
+          "expectedOutcome": "each mutated tree yields its specific finding code"
+        },
+        {
+          "case": "D01.5.c7",
+          "id": "D01.5.c7.a1",
+          "expectedOutcome": "zero executed results in shipped data"
+        },
+        {
+          "case": "D01.5.c8",
+          "id": "D01.5.c8.a1",
+          "expectedOutcome": "8 templates, 5 formats, 10 regions, 4 providers, 8 weights, 9 scenarios, 2 languages, 3 score states"
+        },
+        {
+          "case": "D01.5.c9",
+          "id": "D01.5.c9.a1",
+          "expectedOutcome": "DiscoveryHomeE2ETest, HomeShelvesE2ETest, DiscoverySearchE2ETest, UnifiedSearchE2ETest, DiscoveryBookE2ETest, DiscoverySettingsE2ETest, ExpandedDiscoveryE2ETest, ContinueSeriesE2ETest, SeriesAbsE2ETest, KnigavuheSeriesE2ETest all present"
+        }
+      ],
+      "requiredParameterGroundings": [
+        {
+          "case": "D01.5.c4",
+          "parameter": "inventoryLoadsAndPassesAllChecks",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "inventoryLoadsAndPassesAllChecks"
+          }
+        },
+        {
+          "case": "D01.5.c4",
+          "parameter": "registerCoversAllSeventyEightFamilies",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "registerCoversAllSeventyEightFamilies"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "duplicate-id",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDuplicateIdFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "missing-variant",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingVariantFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "ignored-only-result",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationIgnoredOnlyResultFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "unresolved-grounding",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationUnresolvedGroundingFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "stale-evidence",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationStaleEvidenceFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "unresolved-mock",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationUnresolvedMockFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "orphan-case",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationOrphanCaseFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "missing-single-evidence-record",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingSingleEvidenceRecordFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "failed-evidence-record",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationFailedEvidenceRecordFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "wrong-variant-evidence",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationWrongVariantEvidenceFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "missing-locale-evidence",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingLocaleEvidenceFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "open-parameter-green",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationOpenParameterBlocksGreenCase"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "delete-complete-mapping",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDeleteCompleteMappingFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "delete-required-parameter",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDeleteRequiredParameterFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "reciprocal-mapping-break",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationReciprocalMappingFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "walkthrough-obligation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationWalkthroughObligationFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "ignored-annotation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationIgnoredAnnotationFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "activation-mismatch",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationActivationMismatchFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "delete-element-and-sole-case",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationDeleteElementAndSoleCaseFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "ignore-above-trivia",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationIgnoreAboveTriviaFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "green-without-assertions",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationGreenWithoutAssertionsFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "unsupported-comparison",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationUnsupportedComparisonFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "blank-observation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationBlankObservationFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "unbound-oracle",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationUnboundOracleExpectedFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "swap-mappings-preserve-ids",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSwapMappingsPreservingIdsFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "qualified-and-multiline-ignore",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationQualifiedAndMultilineIgnoreFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "null-observation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationNullObservationFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "missing-tree",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMissingTreeFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "fragment-outcome",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationFragmentOutcomeFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "test-reference-swap",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationTestReferenceSwapFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "shared-artifact-run-mismatch",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSharedArtifactRunMismatchFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "commented-and-alias-ignore",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationCommentedAndAliasIgnoreFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "wrong-assertion-outcome",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationWrongAssertionOutcomeFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "frozen-context-swap",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationFrozenContextSwapFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "mapping-outcome-drift",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMappingOutcomeDriftFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "mock-remap",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMockRemapFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "shared-execution-device-mismatch",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSharedExecutionDeviceMismatchFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "same-line-and-foreign-class-ignore",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSameLineAndForeignClassIgnoreFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "assertion-deletion",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationAssertionDeletionFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "parameter-grounding-swap",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationParameterGroundingSwapFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "parameter-outcome-reuse",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationParameterOutcomeReuseFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "mock-occurrence-deletion",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMockOccurrenceDeletionFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "shared-execution-tuple-collision",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSharedExecutionTupleCollisionFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "shared-artifact-substitute",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSharedArtifactSubstituteFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "top-level-and-testonly",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationTopLevelAndTestOnlyFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "parameter-oracle-override",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationParameterOracleOverrideFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "lineage-only-upgrade",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationLineageOnlyUpgradeFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "fake-test-annotation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationFakeTestAnnotationFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "nonzero-arg-test",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationNonZeroArgTestFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "signed-upgrade-grounding",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationSignedUpgradeGroundingFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "required-locale-deletion",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationRequiredLocaleDeletionFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "locked-open-failed-record",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationLockedOpenFailedRecordFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "nested-comment-public-shadow",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationNestedCommentAndPublicShadowedTestFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "locked-open-parameter-record",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationLockedOpenParameterRecordFailsTheChecker"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "hidden-import-nested-comments",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationHiddenImportViaNestedCommentsFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "public-shadowed-test",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationPublicShadowedTestFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "inline-shadowed-test",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationInlineShadowedTestFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "multiline-ignore-annotation",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationMultiLineIgnoreAnnotationFailsGrounding"
+          }
+        },
+        {
+          "case": "D01.5.c6",
+          "parameter": "backticked-ignore",
+          "grounding": {
+            "class": "org.readaloud.app.testing.discoverye2e.DiscoveryInventoryCheckerTest",
+            "method": "mutationBacktickedIgnoreFailsGrounding"
+          }
+        }
+      ]
+    },
+    "D02.1": {
+      "requiredElements": [
+        "D02.1.e1",
+        "D02.1.e2",
+        "D02.1.e3",
+        "D02.1.e4"
+      ],
+      "requiredCases": [
+        "D02.1.c1",
+        "D02.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.1.e1",
+          "case": "D02.1.c1",
+          "source": "Home toolbar Settings",
+          "outcome": "Reach every destination from Settings and tabs; restore origin, selection, offsets from nested detail and after recreation"
+        },
+        {
+          "element": "D02.1.e2",
+          "case": "D02.1.c1",
+          "source": "System Back and toolbar Back",
+          "outcome": "Reach every destination from Settings and tabs; restore origin, selection, offsets from nested detail and after recreation"
+        },
+        {
+          "element": "D02.1.e3",
+          "case": "D02.1.c1",
+          "source": "Bottom tabs",
+          "outcome": "Reach every destination from Settings and tabs; restore origin, selection, offsets from nested detail and after recreation"
+        },
+        {
+          "element": "D02.1.e4",
+          "case": "D02.1.c2",
+          "source": "No duplicate navigation; restore origin, selection and offsets after recreation",
+          "outcome": "No duplicate navigation across repeated entry and recreation"
+        }
+      ]
+    },
+    "D02.2": {
+      "requiredElements": [
+        "D02.2.e1",
+        "D02.2.e2",
+        "D02.2.e3",
+        "D02.2.e4",
+        "D02.2.e5",
+        "D02.2.e6"
+      ],
+      "requiredCases": [
+        "D02.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.2.e1",
+          "case": "D02.2.c1",
+          "source": "Recommendation profiles entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        },
+        {
+          "element": "D02.2.e2",
+          "case": "D02.2.c1",
+          "source": "Listening interests entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        },
+        {
+          "element": "D02.2.e3",
+          "case": "D02.2.c1",
+          "source": "Discovery sources entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        },
+        {
+          "element": "D02.2.e4",
+          "case": "D02.2.c1",
+          "source": "Source priority entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        },
+        {
+          "element": "D02.2.e5",
+          "case": "D02.2.c1",
+          "source": "Discovery data entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        },
+        {
+          "element": "D02.2.e6",
+          "case": "D02.2.c1",
+          "source": "Backup and sync entry",
+          "outcome": "Open each exact Settings destination and return to the same position; persisted changes survive restart"
+        }
+      ]
+    },
+    "D02.3": {
+      "source": "Activation schedule D02.1-5 row: rankings and charts variants land at D10",
+      "caseActivation": {
+        "D02.3.c2": "D10"
+      },
+      "requiredElements": [
+        "D02.3.e1",
+        "D02.3.e2",
+        "D02.3.e3",
+        "D02.3.e4"
+      ],
+      "requiredCases": [
+        "D02.3.c1",
+        "D02.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.3.e1",
+          "case": "D02.3.c1",
+          "source": "Include external titles in inherited profiles on/off",
+          "outcome": "Cross each gate independently with public participation; narrowest scope per operation"
+        },
+        {
+          "element": "D02.3.e2",
+          "case": "D02.3.c1",
+          "source": "External submitted search switch",
+          "outcome": "Cross each gate independently with public participation; narrowest scope per operation"
+        },
+        {
+          "element": "D02.3.e3",
+          "case": "D02.3.c1",
+          "source": "Connected-only choice",
+          "outcome": "Cross each gate independently with public participation; narrowest scope per operation"
+        },
+        {
+          "element": "D02.3.e4",
+          "case": "D02.3.c1",
+          "source": "Combination matrix with inherited and explicit gates",
+          "outcome": "Cross each gate independently with public participation; narrowest scope per operation"
+        },
+        {
+          "element": "D02.3.e4",
+          "case": "D02.3.c2",
+          "source": "Combination matrix with inherited and explicit gates",
+          "outcome": "Charts retain independent eligibility from profile gates"
+        }
+      ]
+    },
+    "D02.4": {
+      "source": "Register D02.4 (each provider individually) + activation (delayed lookup at D03)",
+      "requiredDimensions": [
+        "publicProviders"
+      ],
+      "requiredElements": [
+        "D02.4.e1",
+        "D02.4.e2",
+        "D02.4.e3"
+      ],
+      "requiredCases": [
+        "D02.4.c1",
+        "D02.4.c2",
+        "D02.4.c3"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.4.e1",
+          "case": "D02.4.c1",
+          "source": "Per-provider public discovery switch",
+          "outcome": "Toggle each provider during a delayed lookup and after caching; requests stop, evidence and scores drop, personal data survives"
+        },
+        {
+          "element": "D02.4.e1",
+          "case": "D02.4.c2",
+          "source": "Per-provider public discovery switch",
+          "outcome": "Re-enable grants no playback adapter or private consent"
+        },
+        {
+          "element": "D02.4.e2",
+          "case": "D02.4.c1",
+          "source": "Delayed lookup during toggle",
+          "outcome": "Toggle each provider during a delayed lookup and after caching; requests stop, evidence and scores drop, personal data survives"
+        },
+        {
+          "element": "D02.4.e2",
+          "case": "D02.4.c3",
+          "source": "Delayed lookup during toggle",
+          "outcome": "Toggle each provider during a delayed in-flight lookup; late results from the disabled source are discarded"
+        },
+        {
+          "element": "D02.4.e3",
+          "case": "D02.4.c1",
+          "source": "Cached evidence and derived scores after toggle",
+          "outcome": "Toggle each provider during a delayed lookup and after caching; requests stop, evidence and scores drop, personal data survives"
+        }
+      ]
+    },
+    "D02.5": {
+      "requiredElements": [
+        "D02.5.e1",
+        "D02.5.e2",
+        "D02.5.e3"
+      ],
+      "requiredCases": [
+        "D02.5.c1",
+        "D02.5.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.5.e1",
+          "case": "D02.5.c1",
+          "source": "Audiobookshelf Manage",
+          "outcome": "Real account state transitions: failed, cancelled, library change, stale access"
+        },
+        {
+          "element": "D02.5.e2",
+          "case": "D02.5.c1",
+          "source": "Libro.fm Connect and Disconnect",
+          "outcome": "Real account state transitions: failed, cancelled, library change, stale access"
+        },
+        {
+          "element": "D02.5.e3",
+          "case": "D02.5.c2",
+          "source": "Source priority / Discovery data / Backup and sync links",
+          "outcome": "Account screen links land on their exact destinations and return"
+        }
+      ]
+    },
+    "D02.6": {
+      "source": "Activation schedule D02.6-7/9 row: saved/retried search D03, imports D05 per adapter, series gaps D07, scan/restart D06, existing routes D02",
+      "requiredDimensions": [
+        "privacyRoutes"
+      ],
+      "activation": {
+        "D02.6.c1": {
+          "personal-library": "D02",
+          "inferred-series-gap": "D07",
+          "saved-search": "D03",
+          "retry": "D03",
+          "background-job": "D06",
+          "tab-change": "D02",
+          "restart": "D06",
+          "offline-library": "D02",
+          "imported-title:csv": "D05",
+          "imported-title:json": "D05",
+          "imported-title:goodreads": "D05",
+          "imported-title:kindle": "D05",
+          "imported-title:audible": "D05"
+        }
+      },
+      "requiredElements": [
+        "D02.6.e1",
+        "D02.6.e2"
+      ],
+      "requiredCases": [
+        "D02.6.c1",
+        "D02.6.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.6.e1",
+          "case": "D02.6.c1",
+          "source": "Private origin scoping across all routes",
+          "outcome": "Zero public requests on every private route before consent (positive+negative controls per route)"
+        },
+        {
+          "element": "D02.6.e2",
+          "case": "D02.6.c2",
+          "source": "Empty authorised scope short-circuits before unrestricted openWith or repository fan-out",
+          "outcome": "Empty authorised set short-circuits before openWith and fan-out"
+        }
+      ]
+    },
+    "D02.7": {
+      "requiredElements": [
+        "D02.7.e1",
+        "D02.7.e2",
+        "D02.7.e3"
+      ],
+      "requiredCases": [
+        "D02.7.c1",
+        "D02.7.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.7.e1",
+          "case": "D02.7.c1",
+          "source": "Approval prompt lists recipients, fields and purpose",
+          "outcome": "Approve once; inspect exact destinations and payload; none-enabled and revoke-mid-flight variants; expansion needs fresh consent"
+        },
+        {
+          "element": "D02.7.e2",
+          "case": "D02.7.c1",
+          "source": "Search these providers (one approved lookup)",
+          "outcome": "Approve once; inspect exact destinations and payload; none-enabled and revoke-mid-flight variants; expansion needs fresh consent"
+        },
+        {
+          "element": "D02.7.e3",
+          "case": "D02.7.c2",
+          "source": "Cancel and Back preserve state",
+          "outcome": "Cancel and Back keep the book and search context"
+        }
+      ]
+    },
+    "D02.8": {
+      "source": "Plan mandatory policy table rows",
+      "requiredDimensions": [
+        "policyRows"
+      ],
+      "requiredElements": [
+        "D02.8.e1",
+        "D02.8.e2"
+      ],
+      "requiredCases": [
+        "D02.8.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.8.e1",
+          "case": "D02.8.c1",
+          "source": "Versioned per-scope policy mode (DEFAULT/EXPLICIT incl. EXPLICIT zero members)",
+          "outcome": "Run every policy row and assert effective scope at transport and presentation"
+        },
+        {
+          "element": "D02.8.e2",
+          "case": "D02.8.c1",
+          "source": "Same effective policy for rendering, cache, scheduling, retries and transport",
+          "outcome": "Run every policy row and assert effective scope at transport and presentation"
+        }
+      ]
+    },
+    "D02.9": {
+      "source": "Activation schedule D02.6-7/9 row",
+      "activation": {
+        "D02.9.c2": {
+          "saved": "D03",
+          "restored": "D14",
+          "retried": "D03",
+          "background": "D06",
+          "tab": "D02"
+        }
+      },
+      "requiredElements": [
+        "D02.9.e1",
+        "D02.9.e2",
+        "D02.9.e3"
+      ],
+      "requiredCases": [
+        "D02.9.c1",
+        "D02.9.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D02.9.e1",
+          "case": "D02.9.c1",
+          "source": "Series → Find Book route",
+          "outcome": "Paired positive/negative federation controls on both routes with warm public cache, disconnected personal library and reset ledger"
+        },
+        {
+          "element": "D02.9.e2",
+          "case": "D02.9.c1",
+          "source": "Work → Find audiobook route",
+          "outcome": "Paired positive/negative federation controls on both routes with warm public cache, disconnected personal library and reset ledger"
+        },
+        {
+          "element": "D02.9.e3",
+          "case": "D02.9.c2",
+          "source": "Route variants across saved, restored, retried, background and tab entries",
+          "outcome": "Repeat the pair across saved, restored, retried, background and tab routes"
+        }
+      ]
+    },
+    "D03.1": {
+      "source": "Discover tabs",
+      "requiredDimensions": [
+        "discoverTabs"
+      ],
+      "requiredElements": [
+        "D03.1.e1",
+        "D03.1.e2"
+      ],
+      "requiredCases": [
+        "D03.1.c1",
+        "D03.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D03.1.e1",
+          "case": "D03.1.c1",
+          "source": "Search field with submit/Search/clear/edit",
+          "outcome": "Exact title/author lead, EN/RU aliases, unsupported filter naming, cancellation on query change"
+        },
+        {
+          "element": "D03.1.e2",
+          "case": "D03.1.c2",
+          "source": "Disclosure and connected-only provider scopes",
+          "outcome": "Disclosure + connected-only scope behavior per query"
+        }
+      ]
+    },
+    "D03.2": {
+      "requiredElements": [
+        "D03.2.e1",
+        "D03.2.e2"
+      ],
+      "requiredCases": [
+        "D03.2.c1",
+        "D03.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D03.2.e1",
+          "case": "D03.2.c1",
+          "source": "Result card affordances",
+          "outcome": "Correct work vs separate uncertain edition from every card affordance"
+        },
+        {
+          "element": "D03.2.e2",
+          "case": "D03.2.c2",
+          "source": "Paging, retry, empty, partial",
+          "outcome": "Paging continuation, contamination guard, partial failure, dedup, stale suppression, per-source retry"
+        }
+      ]
+    },
+    "D03.3": {
+      "source": "Register D03.3 confusion list",
+      "requiredDimensions": [
+        "identityConfusions"
+      ],
+      "requiredElements": [
+        "D03.3.e1"
+      ],
+      "requiredCases": [
+        "D03.3.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D03.3.e1",
+          "case": "D03.3.c1",
+          "source": "Identity grouping under confusing inputs",
+          "outcome": "Only verified compatible IDs merge; every confusion stays distinct where required"
+        }
+      ]
+    },
+    "D03.4": {
+      "requiredElements": [
+        "D03.4.e1"
+      ],
+      "requiredCases": [
+        "D03.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D03.4.e1",
+          "case": "D03.4.c1",
+          "source": "Proactive availability budget across visible shelves",
+          "outcome": "Budget, concurrency, coalescing, staleness and cache rules observed on the request ledger"
+        }
+      ]
+    },
+    "D04.1": {
+      "source": "Register D04.1 entry paths",
+      "requiredDimensions": [
+        "bookEntryPaths"
+      ],
+      "requiredElements": [
+        "D04.1.e1"
+      ],
+      "requiredCases": [
+        "D04.1.c1",
+        "D04.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.1.e1",
+          "case": "D04.1.c1",
+          "source": "Book detail variants",
+          "outcome": "Open the same book from every entry path; known facts intact while offers load"
+        },
+        {
+          "element": "D04.1.e1",
+          "case": "D04.1.c2",
+          "source": "Book detail variants",
+          "outcome": "All four detail variants render their contract (listening, sample, volume, constrained)"
+        }
+      ]
+    },
+    "D04.2": {
+      "requiredElements": [
+        "D04.2.e1",
+        "D04.2.e2"
+      ],
+      "requiredCases": [
+        "D04.2.c1",
+        "D04.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.2.e1",
+          "case": "D04.2.c1",
+          "source": "Where to listen / Compare options",
+          "outcome": "Access states compared with full metadata; out-of-filter alternatives marked and never default"
+        },
+        {
+          "element": "D04.2.e2",
+          "case": "D04.2.c2",
+          "source": "Retry failed sources / Edit search / Discovery sources",
+          "outcome": "Retry, prefilled edit search and enable-source restore the same book, query, volume and scroll"
+        }
+      ]
+    },
+    "D04.3": {
+      "requiredElements": [
+        "D04.3.e1",
+        "D04.3.e2"
+      ],
+      "requiredCases": [
+        "D04.3.c1",
+        "D04.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.3.e1",
+          "case": "D04.3.c1",
+          "source": "Leading action per recording",
+          "outcome": "Independent play/listen slots: two offer plays, the generated volume Listen, the sample-book play, samples, download, copy and resume"
+        },
+        {
+          "element": "D04.3.e2",
+          "case": "D04.3.c2",
+          "source": "Listing actions",
+          "outcome": "Independent listing slots: Audible, Libro.fm and the sample-book external listing open their exact URIs"
+        }
+      ],
+      "requiredParameters": {
+        "D04.3.c1": [
+          "play:library",
+          "play:free",
+          "play:sample",
+          "listen:volume",
+          "sample",
+          "download",
+          "copy",
+          "resume"
+        ],
+        "D04.3.c2": [
+          "listing:audible",
+          "listing:librofm",
+          "listing:sample"
+        ]
+      }
+    },
+    "D04.4": {
+      "requiredElements": [
+        "D04.4.e1"
+      ],
+      "requiredCases": [
+        "D04.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.4.e1",
+          "case": "D04.4.c1",
+          "source": "Connect and check prompt",
+          "outcome": "Connection flow: no request before Continue, cancel retains book, success scoped, disconnect invalidates"
+        }
+      ]
+    },
+    "D04.5": {
+      "source": "Register D04.5 (drag, accessible reorder, unfiltered run are separate variants) + plan coverage rule 1 example",
+      "requiredDimensions": [
+        "priorityGroups",
+        "priorityCategories"
+      ],
+      "requiredParameters": {
+        "D04.5.c3": [
+          "touch-drag",
+          "accessible-reorder",
+          "unfiltered-run"
+        ]
+      },
+      "requiredOracles": {
+        "D04.5.c3": [
+          "touch-drag",
+          "accessible-reorder",
+          "unfiltered-run"
+        ]
+      },
+      "requiredElements": [
+        "D04.5.e1",
+        "D04.5.e2",
+        "D04.5.e3"
+      ],
+      "requiredCases": [
+        "D04.5.c1",
+        "D04.5.c2",
+        "D04.5.c3"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.5.e1",
+          "case": "D04.5.c1",
+          "source": "Categories selector and category rows",
+          "outcome": "Each category first: persist, reopen, defaults and explicit choice"
+        },
+        {
+          "element": "D04.5.e2",
+          "case": "D04.5.c2",
+          "source": "Compare options round trip",
+          "outcome": "Compare options returns to the existing detail preserving query, volume and scroll"
+        },
+        {
+          "element": "D04.5.e3",
+          "case": "D04.5.c3",
+          "source": "Constrained fixture: 9h24 library vs 10h12 free under Under-10-hours",
+          "outcome": "Constrained fixture per reorder variant: 9h24 stays primary, 10h12 labelled outside filter, play asserts the library media ID, Back restores the constrained result"
+        }
+      ]
+    },
+    "D04.6": {
+      "source": "Register D04.6 provider selectors",
+      "requiredDimensions": [
+        "freeRecordingProviders",
+        "purchaseProviders"
+      ],
+      "requiredElements": [
+        "D04.6.e1",
+        "D04.6.e2"
+      ],
+      "requiredCases": [
+        "D04.6.c1",
+        "D04.6.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D04.6.e1",
+          "case": "D04.6.c1",
+          "source": "Drag handle and move up/down with edge states",
+          "outcome": "Reorder at both levels: announcement, persistence, preferred eligible provider, group isolation"
+        },
+        {
+          "element": "D04.6.e2",
+          "case": "D04.6.c2",
+          "source": "Cancelled drag leaves last committed order",
+          "outcome": "Cancelled drag restores the last committed order"
+        }
+      ]
+    },
+    "D05.1": {
+      "source": "Register D05.1 destinations",
+      "requiredDimensions": [
+        "libraryDestinations",
+        "libraryManage"
+      ],
+      "requiredElements": [
+        "D05.1.e1"
+      ],
+      "requiredCases": [
+        "D05.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.1.e1",
+          "case": "D05.1.c1",
+          "source": "Library destinations",
+          "outcome": "Open each destination from the bottom tab, exercise its management action, return; playback survives import"
+        }
+      ]
+    },
+    "D05.2": {
+      "source": "Walkthrough import step machine",
+      "requiredDimensions": [
+        "importSteps"
+      ],
+      "requiredElements": [
+        "D05.2.e1",
+        "D05.2.e2"
+      ],
+      "requiredCases": [
+        "D05.2.c1",
+        "D05.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.2.e1",
+          "case": "D05.2.c1",
+          "source": "Both Import books entries",
+          "outcome": "Same chooser and reminders from both paths; Back steps guides"
+        },
+        {
+          "element": "D05.2.e2",
+          "case": "D05.2.c2",
+          "source": "Choose an existing export / Import options",
+          "outcome": "Cancel from preview exits to origin and cleans staging; success opens My books once"
+        }
+      ]
+    },
+    "D05.3": {
+      "source": "Register D05.3: 'For each source x UK, US, ...' — the matrix is Kindle/Audible by region, twenty instances",
+      "requiredDimensions": [
+        "amazonGuides",
+        "amazonRegions"
+      ],
+      "cartesian": [
+        {
+          "caseId": "D05.3.c1",
+          "axes": [
+            "amazonGuides",
+            "amazonRegions"
+          ]
+        }
+      ],
+      "requiredElements": [
+        "D05.3.e1",
+        "D05.3.e2"
+      ],
+      "requiredCases": [
+        "D05.3.c1",
+        "D05.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.3.e1",
+          "case": "D05.3.c1",
+          "source": "Amazon account region selector",
+          "outcome": "Guide × region matrix (Kindle and Audible across ten account regions): browser target, independent storefront, help fallback, return path"
+        },
+        {
+          "element": "D05.3.e2",
+          "case": "D05.3.c1",
+          "source": "Request page link + help disclosure + I've requested / I have the ZIP",
+          "outcome": "Guide × region matrix (Kindle and Audible across ten account regions): browser target, independent storefront, help fallback, return path"
+        },
+        {
+          "element": "D05.3.e2",
+          "case": "D05.3.c2",
+          "source": "Request page link + help disclosure + I've requested / I have the ZIP",
+          "outcome": "Category and email steps verified with real accounts (manual, recorded proof)"
+        }
+      ]
+    },
+    "D05.4": {
+      "requiredElements": [
+        "D05.4.e1"
+      ],
+      "requiredCases": [
+        "D05.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.4.e1",
+          "case": "D05.4.c1",
+          "source": "Pending reminder lifecycle",
+          "outcome": "Both pending requests created; restart; resume from other entry; dismiss one; import other"
+        }
+      ]
+    },
+    "D05.5": {
+      "source": "Register D05.5 non-Amazon guides",
+      "requiredDimensions": [
+        "nonAmazonFormats"
+      ],
+      "requiredElements": [
+        "D05.5.e1",
+        "D05.5.e2"
+      ],
+      "requiredCases": [
+        "D05.5.c1",
+        "D05.5.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.5.e1",
+          "case": "D05.5.c1",
+          "source": "Goodreads guide links",
+          "outcome": "Goodreads export page, desktop fallback, browser return"
+        },
+        {
+          "element": "D05.5.e2",
+          "case": "D05.5.c2",
+          "source": "Downloadable templates",
+          "outcome": "Template round trip: save, edit, import; correct MIME, filename, example row, expected fields"
+        }
+      ]
+    },
+    "D05.6": {
+      "requiredElements": [
+        "D05.6.e1"
+      ],
+      "requiredCases": [
+        "D05.6.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.6.e1",
+          "case": "D05.6.c1",
+          "source": "System picker and share entry",
+          "outcome": "Real intent and content-provider acquisition incl. renamed detection, cancel returns, staging cleanup"
+        }
+      ]
+    },
+    "D05.7": {
+      "source": "Register D05.7 five formats",
+      "requiredDimensions": [
+        "importFormats"
+      ],
+      "requiredElements": [
+        "D05.7.e1"
+      ],
+      "requiredCases": [
+        "D05.7.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D05.7.e1",
+          "case": "D05.7.c1",
+          "source": "Unsupported, damaged, oversized and malformed inputs",
+          "outcome": "Per-format detection and error recovery with Choose another file and the appropriate guide"
+        }
+      ]
+    },
+    "D06.1": {
+      "source": "Register D06.1 five count categories, per adapter",
+      "requiredDimensions": [
+        "importCountCategories",
+        "importFormats"
+      ],
+      "requiredElements": [
+        "D06.1.e1"
+      ],
+      "requiredCases": [
+        "D06.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.1.e1",
+          "case": "D06.1.c1",
+          "source": "Preview counts and mapping disclosure",
+          "outcome": "Per-adapter preview: counts recalculated after edits; accepted rows only on confirm"
+        }
+      ]
+    },
+    "D06.2": {
+      "source": "Register D06.2 transaction variants",
+      "requiredParameters": {
+        "D06.2.c1": [
+          "confirm",
+          "interrupted",
+          "duplicate",
+          "older-snapshot",
+          "ambiguous",
+          "undo"
+        ]
+      },
+      "requiredElements": [
+        "D06.2.e1"
+      ],
+      "requiredCases": [
+        "D06.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.2.e1",
+          "case": "D06.2.c1",
+          "source": "Transactional commit, rollback and undo",
+          "outcome": "Atomic commit with idempotent re-import, older-snapshot protection and undo"
+        }
+      ]
+    },
+    "D06.3": {
+      "source": "Register D06.3 filter chips",
+      "requiredDimensions": [
+        "myBooksFilters"
+      ],
+      "requiredElements": [
+        "D06.3.e1",
+        "D06.3.e2",
+        "D06.3.e3"
+      ],
+      "requiredCases": [
+        "D06.3.c1",
+        "D06.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.3.e1",
+          "case": "D06.3.c1",
+          "source": "Search field",
+          "outcome": "Each filter individually and combined, clear, empty results, return from detail"
+        },
+        {
+          "element": "D06.3.e2",
+          "case": "D06.3.c1",
+          "source": "Filter chips",
+          "outcome": "Each filter individually and combined, clear, empty results, return from detail"
+        },
+        {
+          "element": "D06.3.e3",
+          "case": "D06.3.c2",
+          "source": "Availability distinction (unknown/unchecked/no-match/failure/verified)",
+          "outcome": "Unknown vs unchecked vs no match vs failure vs verified audio states distinct"
+        }
+      ]
+    },
+    "D06.4": {
+      "requiredElements": [
+        "D06.4.e1",
+        "D06.4.e2"
+      ],
+      "requiredCases": [
+        "D06.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.4.e1",
+          "case": "D06.4.c1",
+          "source": "Listen / Compare / Listen again actions",
+          "outcome": "Completion and undo from each screen; Listen again membership follows verified audio; alternate narration selectable"
+        },
+        {
+          "element": "D06.4.e2",
+          "case": "D06.4.c1",
+          "source": "Mark read/unread and series link",
+          "outcome": "Completion and undo from each screen; Listen again membership follows verified audio; alternate narration selectable"
+        }
+      ]
+    },
+    "D06.5": {
+      "source": "Register D06.5 recipient selection",
+      "requiredDimensions": [
+        "publicProviders"
+      ],
+      "requiredElements": [
+        "D06.5.e1",
+        "D06.5.e2"
+      ],
+      "requiredCases": [
+        "D06.5.c1",
+        "D06.5.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.5.e1",
+          "case": "D06.5.c1",
+          "source": "Check public catalogues switch",
+          "outcome": "Pending state: no jobs or requests before confirmation; empty selection blocks approval; draft discarded on cancel/back/process death"
+        },
+        {
+          "element": "D06.5.e2",
+          "case": "D06.5.c1",
+          "source": "Recipient checkboxes + Wi-Fi only + Allow scan",
+          "outcome": "Pending state: no jobs or requests before confirmation; empty selection blocks approval; draft discarded on cancel/back/process death"
+        },
+        {
+          "element": "D06.5.e2",
+          "case": "D06.5.c2",
+          "source": "Recipient checkboxes + Wi-Fi only + Allow scan",
+          "outcome": "Allow activates only the selected recipient scope and persists exactly that scope; refusal keeps local+personal checks"
+        }
+      ]
+    },
+    "D06.6": {
+      "source": "Register D06.6 scan controls",
+      "requiredParameters": {
+        "D06.6.c1": [
+          "progress",
+          "last-scan",
+          "pause",
+          "resume",
+          "stop-revoke",
+          "retry"
+        ]
+      },
+      "requiredElements": [
+        "D06.6.e1"
+      ],
+      "requiredCases": [
+        "D06.6.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.6.e1",
+          "case": "D06.6.c1",
+          "source": "Active scan progress controls",
+          "outcome": "Active scan under network change, process death, queued jobs and late replies"
+        }
+      ]
+    },
+    "D06.7": {
+      "source": "Register D06.7 chips",
+      "requiredDimensions": [
+        "genres"
+      ],
+      "requiredElements": [
+        "D06.7.e1",
+        "D06.7.e2"
+      ],
+      "requiredCases": [
+        "D06.7.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.7.e1",
+          "case": "D06.7.c1",
+          "source": "Genre chips",
+          "outcome": "Toggle each chip; add/remove/dedupe favourites; save affects ranking after restart; skip preserves"
+        },
+        {
+          "element": "D06.7.e2",
+          "case": "D06.7.c1",
+          "source": "Favourite field + Choose from My books",
+          "outcome": "Toggle each chip; add/remove/dedupe favourites; save affects ranking after restart; skip preserves"
+        }
+      ]
+    },
+    "D06.8": {
+      "source": "Register D06.8 consent states",
+      "requiredDimensions": [
+        "consentStates"
+      ],
+      "requiredElements": [
+        "D06.8.e1"
+      ],
+      "requiredCases": [
+        "D06.8.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D06.8.e1",
+          "case": "D06.8.c1",
+          "source": "Consent state machine",
+          "outcome": "Each transition asserted via visual, a11y, worker and request evidence; stale approvals rejected"
+        }
+      ]
+    },
+    "D07.1": {
+      "source": "Register D07.1 surfaces",
+      "requiredParameters": {
+        "D07.1.c1": [
+          "recommendation",
+          "chart",
+          "discover",
+          "my-books",
+          "detail",
+          "home"
+        ]
+      },
+      "requiredElements": [
+        "D07.1.e1"
+      ],
+      "requiredCases": [
+        "D07.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.1.e1",
+          "case": "D07.1.c1",
+          "source": "Series glyph and position label per surface",
+          "outcome": "Tap separates from body/score; origin highlighted; row and scroll restored; multiple memberships and Find series with match chooser"
+        }
+      ],
+      "activation": {
+        "D07.1.c1": {
+          "recommendation": "D07",
+          "chart": "D10",
+          "discover": "D07",
+          "my-books": "D07",
+          "detail": "D07",
+          "home": "D12"
+        }
+      }
+    },
+    "D07.2": {
+      "requiredElements": [
+        "D07.2.e1",
+        "D07.2.e2",
+        "D07.2.e3"
+      ],
+      "requiredCases": [
+        "D07.2.c1",
+        "D07.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.2.e1",
+          "case": "D07.2.c1",
+          "source": "Follow star with states",
+          "outcome": "Follow toggle independent of completion; accessible states; thumbnail fallback; reading order with fractional and alternate labels"
+        },
+        {
+          "element": "D07.2.e2",
+          "case": "D07.2.c1",
+          "source": "Thumbnail with title fallback",
+          "outcome": "Follow toggle independent of completion; accessible states; thumbnail fallback; reading order with fractional and alternate labels"
+        },
+        {
+          "element": "D07.2.e3",
+          "case": "D07.2.c2",
+          "source": "Completion count and totals",
+          "outcome": "Reliable totals vs 'N finished · M known' with partial-list notice"
+        }
+      ]
+    },
+    "D07.3": {
+      "requiredElements": [
+        "D07.3.e1",
+        "D07.3.e2"
+      ],
+      "requiredCases": [
+        "D07.3.c1",
+        "D07.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.3.e1",
+          "case": "D07.3.c1",
+          "source": "Load more / Retry",
+          "outcome": "Pagination merge across pack/provider/imports with outage and retry"
+        },
+        {
+          "element": "D07.3.e2",
+          "case": "D07.3.c2",
+          "source": "Find missing book / Find audio (scoped search)",
+          "outcome": "Scoped search from the series page restores the exact origin; empty personal library and public denial states"
+        }
+      ]
+    },
+    "D07.4": {
+      "requiredElements": [
+        "D07.4.e1",
+        "D07.4.e2"
+      ],
+      "requiredCases": [
+        "D07.4.c1",
+        "D07.4.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.4.e1",
+          "case": "D07.4.c1",
+          "source": "Mark as read / Mark unread per row",
+          "outcome": "Corrections override imported status without fabricating or deleting history; survive re-import, rollback, sync, new edition, language change"
+        },
+        {
+          "element": "D07.4.e2",
+          "case": "D07.4.c2",
+          "source": "Hide from Home / Restore on Home",
+          "outcome": "Hide/restore reversibly without changing follow or completion state"
+        }
+      ]
+    },
+    "D07.5": {
+      "source": "Design decision table rows",
+      "requiredDimensions": [
+        "seriesDecisionRows"
+      ],
+      "requiredElements": [
+        "D07.5.e1"
+      ],
+      "requiredCases": [
+        "D07.5.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.5.e1",
+          "case": "D07.5.c1",
+          "source": "Decision table suggested actions",
+          "outcome": "Every decision row produces its required action; edge structures never displace the main sequel"
+        }
+      ]
+    },
+    "D07.6": {
+      "requiredElements": [
+        "D07.6.e1"
+      ],
+      "requiredCases": [
+        "D07.6.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D07.6.e1",
+          "case": "D07.6.c1",
+          "source": "Continue-your-series candidate loader",
+          "outcome": "Cross-format completion drives one suggestion; reversal and manual marks respected; weak evidence never implies completion"
+        }
+      ]
+    },
+    "D08.1": {
+      "requiredElements": [
+        "D08.1.e1",
+        "D08.1.e2"
+      ],
+      "requiredCases": [
+        "D08.1.c1",
+        "D08.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D08.1.e1",
+          "case": "D08.1.c1",
+          "source": "Two real immutable signed revisions staged for the catalogue pair",
+          "outcome": "Publish two revisions through staging; trace fields to approved sources; install on clean Android"
+        },
+        {
+          "element": "D08.1.e2",
+          "case": "D08.1.c2",
+          "source": "No personal imports, queries, history or credentials in public assets",
+          "outcome": "Asset and request privacy inspection: no personal data leaves or enters"
+        }
+      ]
+    },
+    "D08.2": {
+      "source": "Register D08.2 failure modes",
+      "requiredParameters": {
+        "D08.2.c1": [
+          "redirect",
+          "stale-manifest",
+          "wrong-language",
+          "invalid-signature",
+          "invalid-hash",
+          "incorrect-base",
+          "missing-delta",
+          "incompatible-app"
+        ]
+      },
+      "requiredElements": [
+        "D08.2.e1"
+      ],
+      "requiredCases": [
+        "D08.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D08.2.e1",
+          "case": "D08.2.c1",
+          "source": "Bootstrap failure modes",
+          "outcome": "Each invalid asset rejected before activation; recovery keeps audio playable"
+        }
+      ]
+    },
+    "D09.1": {
+      "requiredElements": [
+        "D09.1.e1",
+        "D09.1.e2"
+      ],
+      "requiredCases": [
+        "D09.1.c1",
+        "D09.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D09.1.e1",
+          "case": "D09.1.c1",
+          "source": "First-use state",
+          "outcome": "Fresh start: skip downloads nothing; no-pack state keeps ordinary search and shelves working"
+        },
+        {
+          "element": "D09.1.e2",
+          "case": "D09.1.c2",
+          "source": "Check for updates + status line",
+          "outcome": "Check for updates displays actual version, origin and bytes without installing"
+        }
+      ]
+    },
+    "D09.2": {
+      "source": "Register D09.2 three files",
+      "requiredDimensions": [
+        "dataFiles"
+      ],
+      "requiredElements": [
+        "D09.2.e1"
+      ],
+      "requiredCases": [
+        "D09.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D09.2.e1",
+          "case": "D09.2.c1",
+          "source": "Per-file lifecycle controls",
+          "outcome": "Independent lifecycle for all three files with restart mid-transfer and derived-index removal"
+        }
+      ]
+    },
+    "D09.3": {
+      "requiredElements": [
+        "D09.3.e1",
+        "D09.3.e2"
+      ],
+      "requiredCases": [
+        "D09.3.c1",
+        "D09.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D09.3.e1",
+          "case": "D09.3.c1",
+          "source": "Auto-update and Wi-Fi-only toggles",
+          "outcome": "WorkManager observed across daily boundary and metered transition; only installed assets update"
+        },
+        {
+          "element": "D09.3.e2",
+          "case": "D09.3.c2",
+          "source": "Manage live catalogue sources / Go to audiobook downloads links",
+          "outcome": "Deep links land on exact screens and return"
+        }
+      ]
+    },
+    "D09.4": {
+      "source": "Register D09.4 real states",
+      "requiredDimensions": [
+        "dataScenarios"
+      ],
+      "requiredElements": [
+        "D09.4.e1"
+      ],
+      "requiredCases": [
+        "D09.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D09.4.e1",
+          "case": "D09.4.c1",
+          "source": "Update failure and recovery states",
+          "outcome": "Each real state induced; recovery keeps the last good version through process death during swap"
+        }
+      ]
+    },
+    "D10.1": {
+      "requiredElements": [
+        "D10.1.e1"
+      ],
+      "requiredCases": [
+        "D10.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.1.e1",
+          "case": "D10.1.c1",
+          "source": "Charts tab",
+          "outcome": "Native order, attribution, measure separation, mid-load disable, no-enabled-source state"
+        }
+      ]
+    },
+    "D10.2": {
+      "source": "Register D10.2 score situations",
+      "requiredDimensions": [
+        "scoreStates"
+      ],
+      "requiredElements": [
+        "D10.2.e1",
+        "D10.2.e2"
+      ],
+      "requiredCases": [
+        "D10.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.2.e1",
+          "case": "D10.2.c1",
+          "source": "Ratings breakdown",
+          "outcome": "Displayed aggregate equals independent calculation; separation rules hold; attribution with one source"
+        },
+        {
+          "element": "D10.2.e2",
+          "case": "D10.2.c1",
+          "source": "Recording score separation",
+          "outcome": "Displayed aggregate equals independent calculation; separation rules hold; attribution with one source"
+        }
+      ]
+    },
+    "D10.3": {
+      "source": "Register D10.3 stars 1-5 and clear",
+      "requiredDimensions": [
+        "stars"
+      ],
+      "requiredElements": [
+        "D10.3.e1"
+      ],
+      "requiredCases": [
+        "D10.3.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.3.e1",
+          "case": "D10.3.c1",
+          "source": "Star buttons and text value",
+          "outcome": "Each star, Clear, conflict resolution, persistence and privacy"
+        }
+      ]
+    },
+    "D10.4": {
+      "source": "Register D10.4 feeds",
+      "requiredDimensions": [
+        "rankingFeeds"
+      ],
+      "requiredElements": [
+        "D10.4.e1"
+      ],
+      "requiredCases": [
+        "D10.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.4.e1",
+          "case": "D10.4.c1",
+          "source": "Candidate pools with per-item qualification reasons",
+          "outcome": "Feed isolation with reasons; sixth-candidate win; search-alone exclusion; disabled-evidence recompute"
+        }
+      ]
+    },
+    "D10.5": {
+      "source": "Register D10.5 signals",
+      "requiredDimensions": [
+        "tasteSignals"
+      ],
+      "requiredElements": [
+        "D10.5.e1"
+      ],
+      "requiredCases": [
+        "D10.5.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.5.e1",
+          "case": "D10.5.c1",
+          "source": "Signal weighting and exclusions",
+          "outcome": "Judged order per signal; exclusions; diversity; daily tie-break stability"
+        }
+      ]
+    },
+    "D10.6": {
+      "source": "Plan market evidence table",
+      "requiredDimensions": [
+        "markets"
+      ],
+      "requiredElements": [
+        "D10.6.e1"
+      ],
+      "requiredCases": [
+        "D10.6.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D10.6.e1",
+          "case": "D10.6.c1",
+          "source": "Market-gated supplier qualification with recorded product-owner thresholds",
+          "outcome": "Per-supplier, pair and conflicting-pair runs against live observations under the recorded gate"
+        }
+      ]
+    },
+    "D11.1": {
+      "source": "Register D11.1 eight named defaults",
+      "requiredDimensions": [
+        "templates"
+      ],
+      "requiredElements": [
+        "D11.1.e1",
+        "D11.1.e2"
+      ],
+      "requiredCases": [
+        "D11.1.c1",
+        "D11.1.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.1.e1",
+          "case": "D11.1.c1",
+          "source": "New / Duplicate / Edit entries",
+          "outcome": "Manager entries and the eight defaults with independent drafts"
+        },
+        {
+          "element": "D11.1.e1",
+          "case": "D11.1.c2",
+          "source": "New / Duplicate / Edit entries",
+          "outcome": "New uses the Balanced template after deletion; duplicate unpinned; save updates references after recreation"
+        },
+        {
+          "element": "D11.1.e2",
+          "case": "D11.1.c2",
+          "source": "Immutable profile IDs; Save updates every reference by stable ID incl. Home labels",
+          "outcome": "New uses the Balanced template after deletion; duplicate unpinned; save updates references after recreation"
+        }
+      ]
+    },
+    "D11.2": {
+      "source": "Register D11.2 access and language options",
+      "requiredDimensions": [
+        "accessOptions",
+        "profileLanguageOptions"
+      ],
+      "requiredElements": [
+        "D11.2.e1",
+        "D11.2.e2"
+      ],
+      "requiredCases": [
+        "D11.2.c1",
+        "D11.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.2.e1",
+          "case": "D11.2.c1",
+          "source": "Name field with error indicator",
+          "outcome": "Name validation boundaries; at least one language required"
+        },
+        {
+          "element": "D11.2.e2",
+          "case": "D11.2.c2",
+          "source": "Access select + Under 10 hours",
+          "outcome": "Access options with global gate both ways; translated offers satisfy language preference"
+        }
+      ]
+    },
+    "D11.3": {
+      "source": "Register D11.3 presets",
+      "requiredDimensions": [
+        "presets"
+      ],
+      "requiredElements": [
+        "D11.3.e1"
+      ],
+      "requiredCases": [
+        "D11.3.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.3.e1",
+          "case": "D11.3.c1",
+          "source": "Weight preset select + Restore default weights",
+          "outcome": "Preset values change ranking; custom on edit; reset preserves name/language/pin; Home/See-all parity"
+        }
+      ]
+    },
+    "D11.4": {
+      "source": "Register D11.4 sliders",
+      "requiredDimensions": [
+        "weightDimensions"
+      ],
+      "requiredElements": [
+        "D11.4.e1"
+      ],
+      "requiredCases": [
+        "D11.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.4.e1",
+          "case": "D11.4.c1",
+          "source": "Weight sliders with outputs",
+          "outcome": "Each slider driven at min/mid/max via touch and a11y; reopen and compare; all-zero fallback"
+        }
+      ]
+    },
+    "D11.5": {
+      "requiredElements": [
+        "D11.5.e1",
+        "D11.5.e2"
+      ],
+      "requiredCases": [
+        "D11.5.c1",
+        "D11.5.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.5.e1",
+          "case": "D11.5.c1",
+          "source": "Pin/Unpin and Home order sorter",
+          "outcome": "Pin bounds, announcements, order after restart, cancelled drag"
+        },
+        {
+          "element": "D11.5.e2",
+          "case": "D11.5.c2",
+          "source": "Delete with confirmation and Undo",
+          "outcome": "Delete confirmation, last-profile protection, delete active, undo restores exact ID and prior pin position"
+        }
+      ]
+    },
+    "D11.6": {
+      "requiredElements": [
+        "D11.6.e1",
+        "D11.6.e2"
+      ],
+      "requiredCases": [
+        "D11.6.c1",
+        "D11.6.c2"
+      ],
+      "requiredDimensions": [
+        "discoverTabs",
+        "sortOptions"
+      ],
+      "source": "Register/walkthrough variant dimension",
+      "requiredMappings": [
+        {
+          "element": "D11.6.e1",
+          "case": "D11.6.c1",
+          "source": "Tab bar with per-tab state",
+          "outcome": "Per-tab state survives round trips through detail and Priority; restart recovery"
+        },
+        {
+          "element": "D11.6.e2",
+          "case": "D11.6.c2",
+          "source": "Filters disclosure, duration chip, sort, Save as profile",
+          "outcome": "Filters, duration, sort and Save-as-profile produce a reusable saved filter reachable from Home after restart"
+        }
+      ]
+    },
+    "D11.7": {
+      "requiredElements": [
+        "D11.7.e1"
+      ],
+      "requiredCases": [
+        "D11.7.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D11.7.e1",
+          "case": "D11.7.c1",
+          "source": "Restore default profiles + confirmation",
+          "outcome": "Full restore scenario with collision suffix and custom preservation; contrast weight-only reset"
+        }
+      ]
+    },
+    "D12.1": {
+      "source": "Register D12.1 pinned templates",
+      "requiredDimensions": [
+        "templates"
+      ],
+      "requiredElements": [
+        "D12.1.e1"
+      ],
+      "requiredCases": [
+        "D12.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.1.e1",
+          "case": "D12.1.c1",
+          "source": "Horizontal shelf lanes keyed by stable shelf/profile ID",
+          "outcome": "Independent scroll restoration per lane; order and selection stability under late offers, rotation and reorder"
+        }
+      ]
+    },
+    "D12.2": {
+      "source": "Register D12.2: expand/collapse plus single item, empty, loading, error and retry states",
+      "requiredDimensions": [
+        "seeAllStates",
+        "shelfStates"
+      ],
+      "requiredElements": [
+        "D12.2.e1",
+        "D12.2.e2"
+      ],
+      "requiredCases": [
+        "D12.2.c1",
+        "D12.2.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.2.e1",
+          "case": "D12.2.c1",
+          "source": "See all / Show less",
+          "outcome": "Expand and collapse BOTH independently required rows (Continue listening, Continue your series) with snapshot parity"
+        },
+        {
+          "element": "D12.2.e2",
+          "case": "D12.2.c2",
+          "source": "Shelf states: single item, empty, loading, error, retry",
+          "outcome": "Each required shelf state renders with its contract: single item, empty, loading, error, retry"
+        }
+      ]
+    },
+    "D12.3": {
+      "source": "Register D12.3 card sub-targets",
+      "requiredParameters": {
+        "D12.3.c1": [
+          "art",
+          "rating-badge",
+          "series-glyph",
+          "body",
+          "overflow-menu"
+        ]
+      },
+      "requiredElements": [
+        "D12.3.e1"
+      ],
+      "requiredCases": [
+        "D12.3.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.3.e1",
+          "case": "D12.3.c1",
+          "source": "Card sub-targets",
+          "outcome": "Sub-target routing and a11y labels; fallback art; availability states; no requests on swipe"
+        }
+      ]
+    },
+    "D12.4": {
+      "source": "Design Home paragraph card menu actions",
+      "requiredParameters": {
+        "D12.4.c1": [
+          "more-like-this",
+          "show-less",
+          "already-finished",
+          "undo"
+        ]
+      },
+      "requiredElements": [
+        "D12.4.e1"
+      ],
+      "requiredCases": [
+        "D12.4.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.4.e1",
+          "case": "D12.4.c1",
+          "source": "Card menu feedback actions",
+          "outcome": "Each feedback action with rank/suppression/history effects, undo, persistence, profile isolation"
+        }
+      ]
+    },
+    "D12.5": {
+      "source": "Register D12.5: verify at 360 and 390 dp",
+      "requiredParameters": {
+        "D12.5.c1": [
+          "360dp",
+          "390dp"
+        ]
+      },
+      "requiredElements": [
+        "D12.5.e1"
+      ],
+      "requiredCases": [
+        "D12.5.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.5.e1",
+          "case": "D12.5.c1",
+          "source": "Independent native chart row",
+          "outcome": "Chart independence from editable profiles; partial-card visibility verified by clipped bounds and screenshot at both widths"
+        }
+      ]
+    },
+    "D12.6": {
+      "source": "Register D12.6 glyph vs body",
+      "requiredParameters": {
+        "D12.6.c1": [
+          "glyph",
+          "body"
+        ]
+      },
+      "requiredElements": [
+        "D12.6.e1",
+        "D12.6.e2"
+      ],
+      "requiredCases": [
+        "D12.6.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D12.6.e1",
+          "case": "D12.6.c1",
+          "source": "Play glyph vs card body",
+          "outcome": "Glyph resumes exact recording+position via Media3; body opens detail without playback; focus and visuals verified"
+        },
+        {
+          "element": "D12.6.e2",
+          "case": "D12.6.c1",
+          "source": "Progress fill",
+          "outcome": "Glyph resumes exact recording+position via Media3; body opens detail without playback; focus and visuals verified"
+        }
+      ]
+    },
+    "D13.1": {
+      "source": "Register D13.1 EN/RU",
+      "requiredDimensions": [
+        "languages"
+      ],
+      "requiredElements": [
+        "D13.1.e1"
+      ],
+      "requiredCases": [
+        "D13.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D13.1.e1",
+          "case": "D13.1.c1",
+          "source": "Natural-language field + interpreted chips",
+          "outcome": "Each constraint type and combination in EN/RU; enforcement after rerank; uncertainty surfaced"
+        }
+      ]
+    },
+    "D13.2": {
+      "source": "Register D13.2 model states",
+      "requiredDimensions": [
+        "modelStates"
+      ],
+      "requiredElements": [
+        "D13.2.e1"
+      ],
+      "requiredCases": [
+        "D13.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D13.2.e1",
+          "case": "D13.2.c1",
+          "source": "Model lifecycle states",
+          "outcome": "Offline semantic queries vs standard search; exact-title precedence; lifecycle fallbacks"
+        }
+      ]
+    },
+    "D14.1": {
+      "source": "Register D14.1 failure modes",
+      "requiredParameters": {
+        "D14.1.c1": [
+          "wrong-secret",
+          "damaged",
+          "interrupted"
+        ]
+      },
+      "requiredElements": [
+        "D14.1.e1"
+      ],
+      "requiredCases": [
+        "D14.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D14.1.e1",
+          "case": "D14.1.c1",
+          "source": "Export / Restore from backup",
+          "outcome": "Second-device restore with full payload; failure modes leave state intact; exclusions verified"
+        }
+      ]
+    },
+    "D14.2": {
+      "source": "Register D14.2 server variants",
+      "requiredParameters": {
+        "D14.2.c1": [
+          "webdav",
+          "nextcloud",
+          "unsupported-server",
+          "rejected-access"
+        ]
+      },
+      "requiredElements": [
+        "D14.2.e1"
+      ],
+      "requiredCases": [
+        "D14.2.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D14.2.e1",
+          "case": "D14.2.c1",
+          "source": "Server address + Test connection",
+          "outcome": "Conditional writes and failure handling on both server types; exclusions hold"
+        }
+      ]
+    },
+    "D14.3": {
+      "source": "Register D14.3 conflict modes",
+      "requiredParameters": {
+        "D14.3.c1": [
+          "keep-local",
+          "use-remote",
+          "concurrent-scalar",
+          "delete-vs-update"
+        ]
+      },
+      "requiredElements": [
+        "D14.3.e1"
+      ],
+      "requiredCases": [
+        "D14.3.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D14.3.e1",
+          "case": "D14.3.c1",
+          "source": "Conflict resolution example",
+          "outcome": "Both choices converge on both devices; tombstones hold; progress scoped per recording"
+        }
+      ]
+    },
+    "D15.1": {
+      "source": "Design acceptance journey steps",
+      "requiredDimensions": [
+        "journeySteps"
+      ],
+      "requiredElements": [
+        "D15.1.e1"
+      ],
+      "requiredCases": [
+        "D15.1.c1"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D15.1.e1",
+          "case": "D15.1.c1",
+          "source": "End-to-end journey with live evidence",
+          "outcome": "Full journey with live D10.6 evidence per market profile and offline recovery repeat"
+        }
+      ]
+    },
+    "D15.2": {
+      "source": "Plan coverage rule 6: 16 configurations per target; register starts this evidence with each changed surface",
+      "requiredDimensions": [
+        "localeMatrix",
+        "testTargets"
+      ],
+      "cartesian": [
+        {
+          "caseId": "D15.2.c1",
+          "axes": [
+            "localeMatrix",
+            "testTargets"
+          ]
+        }
+      ],
+      "requiredElements": [
+        "D15.2.e1",
+        "D15.2.e2"
+      ],
+      "requiredCases": [
+        "D15.2.c1",
+        "D15.2.c2"
+      ],
+      "requiredParameters": {
+        "D15.2.c2": [
+          "changed-surface:D02:Discover",
+          "changed-surface:D02:My books",
+          "changed-surface:D02:Series",
+          "changed-surface:D02:Settings",
+          "changed-surface:D02:Sources",
+          "changed-surface:D03:Discover",
+          "changed-surface:D03:Home",
+          "changed-surface:D04:Book",
+          "changed-surface:D04:Priority",
+          "changed-surface:D05:Import",
+          "changed-surface:D05:Library",
+          "changed-surface:D06:Import",
+          "changed-surface:D06:Interests",
+          "changed-surface:D06:My books",
+          "changed-surface:D07:Book",
+          "changed-surface:D07:Home",
+          "changed-surface:D07:My books",
+          "changed-surface:D07:Series",
+          "changed-surface:D08:Discovery data",
+          "changed-surface:D09:Discovery data",
+          "changed-surface:D10:Book",
+          "changed-surface:D10:Discover",
+          "changed-surface:D10:Home",
+          "changed-surface:D10:Ratings",
+          "changed-surface:D11:Discover",
+          "changed-surface:D11:Profile",
+          "changed-surface:D11:Profiles",
+          "changed-surface:D12:Home",
+          "changed-surface:D13:Discover",
+          "changed-surface:D14:Sync"
+        ]
+      },
+      "activation": {
+        "D15.2.c2": {
+          "changed-surface:D02:Discover": "D02",
+          "changed-surface:D02:My books": "D02",
+          "changed-surface:D02:Series": "D02",
+          "changed-surface:D02:Settings": "D02",
+          "changed-surface:D02:Sources": "D02",
+          "changed-surface:D03:Discover": "D03",
+          "changed-surface:D03:Home": "D03",
+          "changed-surface:D04:Book": "D04",
+          "changed-surface:D04:Priority": "D04",
+          "changed-surface:D05:Import": "D05",
+          "changed-surface:D05:Library": "D05",
+          "changed-surface:D06:Import": "D06",
+          "changed-surface:D06:Interests": "D06",
+          "changed-surface:D06:My books": "D06",
+          "changed-surface:D07:Book": "D07",
+          "changed-surface:D07:Home": "D07",
+          "changed-surface:D07:My books": "D07",
+          "changed-surface:D07:Series": "D07",
+          "changed-surface:D08:Discovery data": "D08",
+          "changed-surface:D09:Discovery data": "D09",
+          "changed-surface:D10:Book": "D10",
+          "changed-surface:D10:Discover": "D10",
+          "changed-surface:D10:Home": "D10",
+          "changed-surface:D10:Ratings": "D10",
+          "changed-surface:D11:Discover": "D11",
+          "changed-surface:D11:Profile": "D11",
+          "changed-surface:D11:Profiles": "D11",
+          "changed-surface:D12:Home": "D12",
+          "changed-surface:D13:Discover": "D13",
+          "changed-surface:D14:Sync": "D14"
+        }
+      },
+      "caseActivation": {
+        "D15.2.c2": "D02"
+      },
+      "requiredMappings": [
+        {
+          "element": "D15.2.e1",
+          "case": "D15.2.c1",
+          "source": "16-configuration visual and accessibility matrix",
+          "outcome": "Every screen and failure state across the full Cartesian product: 16 configurations × 3 targets (API 29, current API, physical)"
+        },
+        {
+          "element": "D15.2.e2",
+          "case": "D15.2.c2",
+          "source": "Changed-surface visual and accessibility evidence lands with each package that changes a surface",
+          "outcome": "Visual and accessibility evidence per CHANGED SURFACE: each package captures its own walkthrough screens when it lands, expanding to the full matrix at D15"
+        }
+      ]
+    },
+    "D15.3": {
+      "source": "Register D15.3",
+      "requiredParameters": {
+        "D15.3.c1": [
+          "signed-upgrade"
+        ],
+        "D15.3.c2": [
+          "paired-delivery"
+        ]
+      },
+      "requiredElements": [
+        "D15.3.e1"
+      ],
+      "requiredCases": [
+        "D15.3.c1",
+        "D15.3.c2"
+      ],
+      "requiredMappings": [
+        {
+          "element": "D15.3.e1",
+          "case": "D15.3.c1",
+          "source": "Final bytes against the ledger",
+          "outcome": "Repeat D01.4 with final signed bytes; physical device run; both market profiles"
+        },
+        {
+          "element": "D15.3.e1",
+          "case": "D15.3.c2",
+          "source": "Final bytes against the ledger",
+          "outcome": "Install real publisher revisions and compatible model; reconcile IDs, evidence and approvals with the final ledger"
+        }
+      ]
+    }
+  },
+  "floorNote": "requiredElements/requiredCases are floors generated from the reviewed inventory: family files must contain at least these IDs. Legitimate additions extend the census in the same change; deletions fail the gate.",
+  "mappingNote": "requiredMappings pins source-traceable element->case edges with the source control, the required outcome and the grounding identity (class+method): swapping links between cases OR swapping only the runnable test references fails OBLIGATION_MAPPING. sharedRun requires all listed slots (artifact + both labels) to bind the SAME run once any is green.",
+  "mockBindings": {
+    "demo:abs-manage": {
+      "case": "D02.5.c1",
+      "parameter": null
+    },
+    "demo:book-listing-audible": {
+      "case": "D04.3.c2",
+      "parameter": "listing:audible"
+    },
+    "demo:book-listing-librofm": {
+      "case": "D04.3.c2",
+      "parameter": "listing:librofm"
+    },
+    "demo:book-play-free": {
+      "case": "D04.3.c1",
+      "parameter": "play:free"
+    },
+    "demo:book-play-library": {
+      "case": "D04.3.c1",
+      "parameter": "play:library"
+    },
+    "demo:library-following": {
+      "case": "D05.1.c1",
+      "parameter": "Following"
+    },
+    "demo:library-saved-searches": {
+      "case": "D05.1.c1",
+      "parameter": "Saved searches"
+    },
+    "demo:library-trash": {
+      "case": "D05.1.c1",
+      "parameter": "Trash"
+    },
+    "demo:library-updates": {
+      "case": "D05.1.c1",
+      "parameter": "Updates"
+    },
+    "demo:listen-again-compare": {
+      "case": "D06.4.c1",
+      "parameter": null
+    },
+    "demo:listening-play": {
+      "case": "D05.1.c1",
+      "parameter": "downloaded-play"
+    },
+    "demo:mybooks-filter-audio": {
+      "case": "D06.3.c1",
+      "parameter": "Audio"
+    },
+    "demo:mybooks-filter-format": {
+      "case": "D06.3.c1",
+      "parameter": "Format"
+    },
+    "demo:mybooks-filter-source": {
+      "case": "D06.3.c1",
+      "parameter": "Source"
+    },
+    "demo:mybooks-filter-stars": {
+      "case": "D06.3.c1",
+      "parameter": "Stars"
+    },
+    "demo:mybooks-filter-status": {
+      "case": "D06.3.c1",
+      "parameter": "Status"
+    },
+    "demo:sample-play": {
+      "case": "D04.3.c1",
+      "parameter": "play:sample"
+    },
+    "demo:sample-view-listing": {
+      "case": "D04.3.c2",
+      "parameter": "listing:sample"
+    },
+    "demo:sync-conflict-keep": {
+      "case": "D14.3.c1",
+      "parameter": "keep-local"
+    },
+    "demo:sync-conflict-use": {
+      "case": "D14.3.c1",
+      "parameter": "use-remote"
+    },
+    "demo:sync-export": {
+      "case": "D14.1.c1",
+      "parameter": null
+    },
+    "demo:sync-restore": {
+      "case": "D14.1.c1",
+      "parameter": null
+    },
+    "demo:sync-test-connection": {
+      "case": "D14.2.c1",
+      "parameter": null
+    },
+    "demo:volume-listen": {
+      "case": "D04.3.c1",
+      "parameter": "listen:volume"
+    },
+    "oneLookup": {
+      "case": "D02.7.c1",
+      "parameter": null
+    },
+    "recover": {
+      "case": "D09.4.c1",
+      "parameter": null
+    },
+    "resumeBook": {
+      "case": "D04.3.c1",
+      "parameter": "resume"
+    },
+    "started": {
+      "case": "D06.5.c2",
+      "parameter": null
+    }
+  },
+  "mockBindingNote": "Each walkthrough occurrence binds to its exact case and parameter slot. A resolution that points anywhere else fails MOCK_SLOT_MISMATCH; removing an occurrence or its resolution fails UNRESOLVED_MOCK; an occurrence without a census binding fails MISSING_MOCK_BINDING.",
+  "assertionNote": "requiredAssertions pins each case's assertion ID with its specific trusted outcome (and parameter scope, and per-parameter outcomes where variants differ): deleting a requirement or changing its outcome fails OBLIGATION_ASSERTION; requiredParameterGroundings pins each parameter's exact runnable grounding; swapping methods fails OBLIGATION_GROUNDING.",
+  "mustStayOpen": {
+    "D01.4.c2": "production signed in-place run recorded by the external driver (DISCOVERY_SINGLE_RELEASE_EXECUTION.md); until then the case stays open and lineage-only or wrong-scope grounding cannot close it"
+  },
+  "requiredLocales": {
+    "D01.1.c1": [
+      "EN"
+    ],
+    "D01.1.c2": [
+      "EN"
+    ],
+    "D01.1.c3": [
+      "EN"
+    ],
+    "D01.1.c4": [
+      "EN"
+    ],
+    "D01.1.c5": [
+      "EN"
+    ],
+    "D01.1.c6": [
+      "EN"
+    ],
+    "D01.1.c7": [
+      "EN"
+    ],
+    "D01.1.c8": [
+      "EN"
+    ],
+    "D01.1.c9": [
+      "EN"
+    ],
+    "D01.1.c10": [
+      "EN",
+      "RU"
+    ],
+    "D01.1.c11": [
+      "EN"
+    ],
+    "D01.1.c12": [
+      "EN"
+    ],
+    "D01.1.c13": [
+      "EN",
+      "RU"
+    ],
+    "D01.1.c14": [
+      "EN",
+      "RU"
+    ],
+    "D01.2.c1": [
+      "EN"
+    ],
+    "D01.2.c2": [
+      "EN"
+    ],
+    "D01.2.c3": [
+      "EN"
+    ],
+    "D01.2.c4": [
+      "EN"
+    ],
+    "D01.2.c5": [
+      "EN"
+    ],
+    "D01.2.c6": [
+      "EN"
+    ],
+    "D01.2.c7": [
+      "EN"
+    ],
+    "D01.2.c8": [
+      "EN",
+      "RU"
+    ],
+    "D01.2.c9": [
+      "EN"
+    ],
+    "D01.2.c10": [
+      "EN"
+    ],
+    "D01.2.c11": [
+      "EN"
+    ],
+    "D01.3.c1": [
+      "EN"
+    ],
+    "D01.3.c2": [
+      "EN"
+    ],
+    "D01.3.c3": [
+      "RU",
+      "EN"
+    ],
+    "D01.3.c4": [
+      "EN"
+    ],
+    "D01.3.c5": [
+      "EN"
+    ],
+    "D01.3.c6": [
+      "EN"
+    ],
+    "D01.3.c7": [
+      "EN"
+    ],
+    "D01.3.c8": [
+      "EN"
+    ],
+    "D01.3.c9": [
+      "EN"
+    ],
+    "D01.3.c10": [
+      "EN"
+    ],
+    "D01.3.c11": [
+      "EN"
+    ],
+    "D01.3.c12": [
+      "EN"
+    ],
+    "D01.3.c13": [
+      "EN"
+    ],
+    "D01.3.c14": [
+      "EN"
+    ],
+    "D01.3.c15": [
+      "EN"
+    ],
+    "D01.3.c16": [
+      "EN"
+    ],
+    "D01.3.c17": [
+      "EN"
+    ],
+    "D01.4.c1": [
+      "EN"
+    ],
+    "D01.4.c2": [
+      "EN",
+      "RU"
+    ],
+    "D01.4.c3": [
+      "EN"
+    ],
+    "D01.4.c4": [
+      "EN",
+      "RU"
+    ],
+    "D01.5.c1": [
+      "EN"
+    ],
+    "D01.5.c2": [
+      "EN"
+    ],
+    "D01.5.c3": [
+      "EN"
+    ],
+    "D01.5.c4": [
+      "EN"
+    ],
+    "D01.5.c5": [
+      "EN"
+    ],
+    "D01.5.c6": [
+      "EN"
+    ],
+    "D01.5.c7": [
+      "EN"
+    ],
+    "D01.5.c8": [
+      "EN"
+    ],
+    "D01.5.c9": [
+      "EN"
+    ],
+    "D01.5.c10": [
+      "EN",
+      "RU"
+    ],
+    "D01.5.c11": [
+      "EN",
+      "RU"
+    ],
+    "D01.5.c12": [
+      "EN"
+    ],
+    "D01.5.c13": [
+      "EN"
+    ],
+    "D01.5.c14": [
+      "EN"
+    ],
+    "D02.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.1.c2": [
+      "EN"
+    ],
+    "D02.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.3.c2": [
+      "EN"
+    ],
+    "D02.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.4.c2": [
+      "EN"
+    ],
+    "D02.4.c3": [
+      "EN",
+      "RU"
+    ],
+    "D02.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.5.c2": [
+      "EN"
+    ],
+    "D02.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.6.c2": [
+      "EN"
+    ],
+    "D02.7.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.7.c2": [
+      "EN"
+    ],
+    "D02.8.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.9.c1": [
+      "EN",
+      "RU"
+    ],
+    "D02.9.c2": [
+      "EN",
+      "RU"
+    ],
+    "D03.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D03.1.c2": [
+      "EN"
+    ],
+    "D03.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D03.2.c2": [
+      "EN"
+    ],
+    "D03.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D03.4.c1": [
+      "EN"
+    ],
+    "D04.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.1.c2": [
+      "EN",
+      "RU"
+    ],
+    "D04.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.2.c2": [
+      "EN"
+    ],
+    "D04.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.3.c2": [
+      "EN"
+    ],
+    "D04.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.5.c2": [
+      "EN"
+    ],
+    "D04.5.c3": [
+      "EN",
+      "RU"
+    ],
+    "D04.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D04.6.c2": [
+      "EN"
+    ],
+    "D05.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D05.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D05.2.c2": [
+      "EN"
+    ],
+    "D05.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D05.3.c2": [
+      "EN",
+      "RU"
+    ],
+    "D05.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D05.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D05.5.c2": [
+      "EN",
+      "RU"
+    ],
+    "D05.6.c1": [
+      "EN"
+    ],
+    "D05.7.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.3.c2": [
+      "EN",
+      "RU"
+    ],
+    "D06.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.5.c2": [
+      "EN"
+    ],
+    "D06.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.7.c1": [
+      "EN",
+      "RU"
+    ],
+    "D06.8.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.2.c2": [
+      "EN",
+      "RU"
+    ],
+    "D07.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.3.c2": [
+      "EN"
+    ],
+    "D07.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.4.c2": [
+      "EN"
+    ],
+    "D07.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D07.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D08.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D08.1.c2": [
+      "EN"
+    ],
+    "D08.2.c1": [
+      "EN"
+    ],
+    "D09.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D09.1.c2": [
+      "EN"
+    ],
+    "D09.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D09.3.c1": [
+      "EN"
+    ],
+    "D09.3.c2": [
+      "EN"
+    ],
+    "D09.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D10.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.1.c2": [
+      "EN"
+    ],
+    "D11.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.2.c2": [
+      "EN",
+      "RU"
+    ],
+    "D11.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.5.c2": [
+      "EN",
+      "RU"
+    ],
+    "D11.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D11.6.c2": [
+      "EN"
+    ],
+    "D11.7.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.2.c2": [
+      "EN",
+      "RU"
+    ],
+    "D12.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.4.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.5.c1": [
+      "EN",
+      "RU"
+    ],
+    "D12.6.c1": [
+      "EN",
+      "RU"
+    ],
+    "D13.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D13.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D14.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D14.2.c1": [
+      "EN"
+    ],
+    "D14.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D15.1.c1": [
+      "EN",
+      "RU"
+    ],
+    "D15.2.c1": [
+      "EN",
+      "RU"
+    ],
+    "D15.2.c2": [
+      "EN",
+      "RU"
+    ],
+    "D15.3.c1": [
+      "EN",
+      "RU"
+    ],
+    "D15.3.c2": [
+      "EN"
+    ]
+  },
+  "localeNote": "requiredLocales pins each case's locale coverage independently of the case file: dropping a locale (e.g. RU) from the case under validation fails OBLIGATION_LOCALE."
+}

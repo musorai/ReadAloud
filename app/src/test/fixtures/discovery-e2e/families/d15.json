@@ -1,0 +1,773 @@
+{
+  "package": "D15",
+  "families": [
+    {
+      "id": "D15.1",
+      "surface": "Release",
+      "outcome": "Complete acceptance journey: fresh install, import Kindle, rate five stars, pin separate English and Russian bestseller profiles, verify a relevant attributed result in each with live D10.6 evidence, find uncached library and free copies, change narrator, connect and return, play, finish, Listen again, series progression and second-device restore; repeat offline recovery.",
+      "anchors": [
+        "design.journey",
+        "design.checkpoints.f",
+        "register.D15.1"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "discover",
+          "libraryPage",
+          "seriesPage",
+          "ratings"
+        ],
+        "screens": [
+          "Discover",
+          "Book",
+          "Series",
+          "Ratings",
+          "My books",
+          "Import",
+          "Interests",
+          "Sources",
+          "Priority",
+          "Discovery data",
+          "Sync",
+          "Profiles",
+          "Settings",
+          "Library",
+          "Profile"
+        ]
+      },
+      "expands": [
+        "journeySteps"
+      ],
+      "elements": [
+        {
+          "id": "D15.1.e1",
+          "kind": "outcome",
+          "name": "End-to-end journey with live evidence",
+          "variants": [],
+          "coveredBy": [
+            "D15.1.c1"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D15.1.c1",
+          "title": "Full journey with live D10.6 evidence per market profile and offline recovery repeat",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D15.1.e1"
+          ],
+          "firstRunnable": "D15",
+          "expected": [
+            "every journey step observed on real services"
+          ],
+          "forbidden": [
+            "fixture-backed claim of live evidence"
+          ],
+          "parameters": [
+            {
+              "id": "fresh-install",
+              "result": "open"
+            },
+            {
+              "id": "import-kindle",
+              "result": "open"
+            },
+            {
+              "id": "rate-five",
+              "result": "open"
+            },
+            {
+              "id": "pin-en-ru",
+              "result": "open"
+            },
+            {
+              "id": "attributed-result",
+              "result": "open"
+            },
+            {
+              "id": "uncached-library-copy",
+              "result": "open"
+            },
+            {
+              "id": "free-copy",
+              "result": "open"
+            },
+            {
+              "id": "change-narrator",
+              "result": "open"
+            },
+            {
+              "id": "connect-return",
+              "result": "open"
+            },
+            {
+              "id": "play",
+              "result": "open"
+            },
+            {
+              "id": "finish",
+              "result": "open"
+            },
+            {
+              "id": "listen-again",
+              "result": "open"
+            },
+            {
+              "id": "series-progression",
+              "result": "open"
+            },
+            {
+              "id": "second-device-restore",
+              "result": "open"
+            },
+            {
+              "id": "offline-recovery",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D15.2",
+      "surface": "Release",
+      "outcome": "All destinations, dialogs, interactive elements and state indicators across the locale, appearance, font and accessibility matrix, compared with the wireframe and design captures: focus order, hit targets, announcements, selection, icons and no clipping; fail on missing coverage or unreviewed change.",
+      "anchors": [
+        "design.acceptance.android",
+        "design.checkpoints.f",
+        "plan.coverage",
+        "register.D15.2"
+      ],
+      "walkthrough": {
+        "applies": true,
+        "screen": "Home",
+        "renderers": [
+          "home",
+          "discover",
+          "editor",
+          "manager",
+          "ratings",
+          "seriesPage",
+          "dataPage",
+          "importView",
+          "renderBody:Book",
+          "renderBody:Settings",
+          "renderBody:Sources",
+          "renderBody:Sync",
+          "renderBody:Interests",
+          "renderBody:My books",
+          "renderBody:Priority",
+          "libraryPage"
+        ],
+        "screens": [
+          "Discover",
+          "Profile",
+          "Book",
+          "Series",
+          "Ratings",
+          "My books",
+          "Import",
+          "Interests",
+          "Sources",
+          "Priority",
+          "Discovery data",
+          "Sync",
+          "Profiles",
+          "Settings",
+          "Library"
+        ]
+      },
+      "expands": [
+        "localeMatrix",
+        "testTargets"
+      ],
+      "elements": [
+        {
+          "id": "D15.2.e1",
+          "kind": "outcome",
+          "name": "16-configuration visual and accessibility matrix",
+          "variants": [],
+          "coveredBy": [
+            "D15.2.c1"
+          ]
+        },
+        {
+          "id": "D15.2.e2",
+          "kind": "outcome",
+          "name": "Changed-surface visual and accessibility evidence lands with each package that changes a surface",
+          "variants": [],
+          "coveredBy": [
+            "D15.2.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D15.2.c1",
+          "title": "Every screen and failure state across the full Cartesian product: 16 configurations × 3 targets (API 29, current API, physical)",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D15.2.e1"
+          ],
+          "firstRunnable": "D15",
+          "expected": [
+            "16 configurations per target verified"
+          ],
+          "forbidden": [
+            "clipping",
+            "missing announcements"
+          ],
+          "parameters": [
+            {
+              "id": "EN-light-normal-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "EN-light-normal-tbOff on API 29 emulator"
+            },
+            {
+              "id": "EN-light-normal-tbOff:current API emulator",
+              "result": "open",
+              "note": "EN-light-normal-tbOff on current API emulator"
+            },
+            {
+              "id": "EN-light-normal-tbOff:physical device",
+              "result": "open",
+              "note": "EN-light-normal-tbOff on physical device"
+            },
+            {
+              "id": "EN-light-normal-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "EN-light-normal-tbOn on API 29 emulator"
+            },
+            {
+              "id": "EN-light-normal-tbOn:current API emulator",
+              "result": "open",
+              "note": "EN-light-normal-tbOn on current API emulator"
+            },
+            {
+              "id": "EN-light-normal-tbOn:physical device",
+              "result": "open",
+              "note": "EN-light-normal-tbOn on physical device"
+            },
+            {
+              "id": "EN-light-large-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "EN-light-large-tbOff on API 29 emulator"
+            },
+            {
+              "id": "EN-light-large-tbOff:current API emulator",
+              "result": "open",
+              "note": "EN-light-large-tbOff on current API emulator"
+            },
+            {
+              "id": "EN-light-large-tbOff:physical device",
+              "result": "open",
+              "note": "EN-light-large-tbOff on physical device"
+            },
+            {
+              "id": "EN-light-large-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "EN-light-large-tbOn on API 29 emulator"
+            },
+            {
+              "id": "EN-light-large-tbOn:current API emulator",
+              "result": "open",
+              "note": "EN-light-large-tbOn on current API emulator"
+            },
+            {
+              "id": "EN-light-large-tbOn:physical device",
+              "result": "open",
+              "note": "EN-light-large-tbOn on physical device"
+            },
+            {
+              "id": "EN-dark-normal-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "EN-dark-normal-tbOff on API 29 emulator"
+            },
+            {
+              "id": "EN-dark-normal-tbOff:current API emulator",
+              "result": "open",
+              "note": "EN-dark-normal-tbOff on current API emulator"
+            },
+            {
+              "id": "EN-dark-normal-tbOff:physical device",
+              "result": "open",
+              "note": "EN-dark-normal-tbOff on physical device"
+            },
+            {
+              "id": "EN-dark-normal-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "EN-dark-normal-tbOn on API 29 emulator"
+            },
+            {
+              "id": "EN-dark-normal-tbOn:current API emulator",
+              "result": "open",
+              "note": "EN-dark-normal-tbOn on current API emulator"
+            },
+            {
+              "id": "EN-dark-normal-tbOn:physical device",
+              "result": "open",
+              "note": "EN-dark-normal-tbOn on physical device"
+            },
+            {
+              "id": "EN-dark-large-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "EN-dark-large-tbOff on API 29 emulator"
+            },
+            {
+              "id": "EN-dark-large-tbOff:current API emulator",
+              "result": "open",
+              "note": "EN-dark-large-tbOff on current API emulator"
+            },
+            {
+              "id": "EN-dark-large-tbOff:physical device",
+              "result": "open",
+              "note": "EN-dark-large-tbOff on physical device"
+            },
+            {
+              "id": "EN-dark-large-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "EN-dark-large-tbOn on API 29 emulator"
+            },
+            {
+              "id": "EN-dark-large-tbOn:current API emulator",
+              "result": "open",
+              "note": "EN-dark-large-tbOn on current API emulator"
+            },
+            {
+              "id": "EN-dark-large-tbOn:physical device",
+              "result": "open",
+              "note": "EN-dark-large-tbOn on physical device"
+            },
+            {
+              "id": "RU-light-normal-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "RU-light-normal-tbOff on API 29 emulator"
+            },
+            {
+              "id": "RU-light-normal-tbOff:current API emulator",
+              "result": "open",
+              "note": "RU-light-normal-tbOff on current API emulator"
+            },
+            {
+              "id": "RU-light-normal-tbOff:physical device",
+              "result": "open",
+              "note": "RU-light-normal-tbOff on physical device"
+            },
+            {
+              "id": "RU-light-normal-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "RU-light-normal-tbOn on API 29 emulator"
+            },
+            {
+              "id": "RU-light-normal-tbOn:current API emulator",
+              "result": "open",
+              "note": "RU-light-normal-tbOn on current API emulator"
+            },
+            {
+              "id": "RU-light-normal-tbOn:physical device",
+              "result": "open",
+              "note": "RU-light-normal-tbOn on physical device"
+            },
+            {
+              "id": "RU-light-large-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "RU-light-large-tbOff on API 29 emulator"
+            },
+            {
+              "id": "RU-light-large-tbOff:current API emulator",
+              "result": "open",
+              "note": "RU-light-large-tbOff on current API emulator"
+            },
+            {
+              "id": "RU-light-large-tbOff:physical device",
+              "result": "open",
+              "note": "RU-light-large-tbOff on physical device"
+            },
+            {
+              "id": "RU-light-large-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "RU-light-large-tbOn on API 29 emulator"
+            },
+            {
+              "id": "RU-light-large-tbOn:current API emulator",
+              "result": "open",
+              "note": "RU-light-large-tbOn on current API emulator"
+            },
+            {
+              "id": "RU-light-large-tbOn:physical device",
+              "result": "open",
+              "note": "RU-light-large-tbOn on physical device"
+            },
+            {
+              "id": "RU-dark-normal-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "RU-dark-normal-tbOff on API 29 emulator"
+            },
+            {
+              "id": "RU-dark-normal-tbOff:current API emulator",
+              "result": "open",
+              "note": "RU-dark-normal-tbOff on current API emulator"
+            },
+            {
+              "id": "RU-dark-normal-tbOff:physical device",
+              "result": "open",
+              "note": "RU-dark-normal-tbOff on physical device"
+            },
+            {
+              "id": "RU-dark-normal-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "RU-dark-normal-tbOn on API 29 emulator"
+            },
+            {
+              "id": "RU-dark-normal-tbOn:current API emulator",
+              "result": "open",
+              "note": "RU-dark-normal-tbOn on current API emulator"
+            },
+            {
+              "id": "RU-dark-normal-tbOn:physical device",
+              "result": "open",
+              "note": "RU-dark-normal-tbOn on physical device"
+            },
+            {
+              "id": "RU-dark-large-tbOff:API 29 emulator",
+              "result": "open",
+              "note": "RU-dark-large-tbOff on API 29 emulator"
+            },
+            {
+              "id": "RU-dark-large-tbOff:current API emulator",
+              "result": "open",
+              "note": "RU-dark-large-tbOff on current API emulator"
+            },
+            {
+              "id": "RU-dark-large-tbOff:physical device",
+              "result": "open",
+              "note": "RU-dark-large-tbOff on physical device"
+            },
+            {
+              "id": "RU-dark-large-tbOn:API 29 emulator",
+              "result": "open",
+              "note": "RU-dark-large-tbOn on API 29 emulator"
+            },
+            {
+              "id": "RU-dark-large-tbOn:current API emulator",
+              "result": "open",
+              "note": "RU-dark-large-tbOn on current API emulator"
+            },
+            {
+              "id": "RU-dark-large-tbOn:physical device",
+              "result": "open",
+              "note": "RU-dark-large-tbOn on physical device"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D15.2.c2",
+          "title": "Visual and accessibility evidence per CHANGED SURFACE: each package captures its own walkthrough screens when it lands, expanding to the full matrix at D15",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D15.2.e2"
+          ],
+          "firstRunnable": "D02",
+          "parameters": [
+            {
+              "id": "changed-surface:D02:Discover",
+              "result": "open",
+              "firstRunnable": "D02",
+              "note": "D02 changed-surface evidence on Discover"
+            },
+            {
+              "id": "changed-surface:D02:My books",
+              "result": "open",
+              "firstRunnable": "D02",
+              "note": "D02 changed-surface evidence on My books"
+            },
+            {
+              "id": "changed-surface:D02:Series",
+              "result": "open",
+              "firstRunnable": "D02",
+              "note": "D02 changed-surface evidence on Series"
+            },
+            {
+              "id": "changed-surface:D02:Settings",
+              "result": "open",
+              "firstRunnable": "D02",
+              "note": "D02 changed-surface evidence on Settings"
+            },
+            {
+              "id": "changed-surface:D02:Sources",
+              "result": "open",
+              "firstRunnable": "D02",
+              "note": "D02 changed-surface evidence on Sources"
+            },
+            {
+              "id": "changed-surface:D03:Discover",
+              "result": "open",
+              "firstRunnable": "D03",
+              "note": "D03 changed-surface evidence on Discover"
+            },
+            {
+              "id": "changed-surface:D03:Home",
+              "result": "open",
+              "firstRunnable": "D03",
+              "note": "D03 changed-surface evidence on Home"
+            },
+            {
+              "id": "changed-surface:D04:Book",
+              "result": "open",
+              "firstRunnable": "D04",
+              "note": "D04 changed-surface evidence on Book"
+            },
+            {
+              "id": "changed-surface:D04:Priority",
+              "result": "open",
+              "firstRunnable": "D04",
+              "note": "D04 changed-surface evidence on Priority"
+            },
+            {
+              "id": "changed-surface:D05:Import",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "D05 changed-surface evidence on Import"
+            },
+            {
+              "id": "changed-surface:D05:Library",
+              "result": "open",
+              "firstRunnable": "D05",
+              "note": "D05 changed-surface evidence on Library"
+            },
+            {
+              "id": "changed-surface:D06:Import",
+              "result": "open",
+              "firstRunnable": "D06",
+              "note": "D06 changed-surface evidence on Import"
+            },
+            {
+              "id": "changed-surface:D06:Interests",
+              "result": "open",
+              "firstRunnable": "D06",
+              "note": "D06 changed-surface evidence on Interests"
+            },
+            {
+              "id": "changed-surface:D06:My books",
+              "result": "open",
+              "firstRunnable": "D06",
+              "note": "D06 changed-surface evidence on My books"
+            },
+            {
+              "id": "changed-surface:D07:Book",
+              "result": "open",
+              "firstRunnable": "D07",
+              "note": "D07 changed-surface evidence on Book"
+            },
+            {
+              "id": "changed-surface:D07:Home",
+              "result": "open",
+              "firstRunnable": "D07",
+              "note": "D07 changed-surface evidence on Home"
+            },
+            {
+              "id": "changed-surface:D07:My books",
+              "result": "open",
+              "firstRunnable": "D07",
+              "note": "D07 changed-surface evidence on My books"
+            },
+            {
+              "id": "changed-surface:D07:Series",
+              "result": "open",
+              "firstRunnable": "D07",
+              "note": "D07 changed-surface evidence on Series"
+            },
+            {
+              "id": "changed-surface:D08:Discovery data",
+              "result": "open",
+              "firstRunnable": "D08",
+              "note": "D08 changed-surface evidence on Discovery data"
+            },
+            {
+              "id": "changed-surface:D09:Discovery data",
+              "result": "open",
+              "firstRunnable": "D09",
+              "note": "D09 changed-surface evidence on Discovery data"
+            },
+            {
+              "id": "changed-surface:D10:Book",
+              "result": "open",
+              "firstRunnable": "D10",
+              "note": "D10 changed-surface evidence on Book"
+            },
+            {
+              "id": "changed-surface:D10:Discover",
+              "result": "open",
+              "firstRunnable": "D10",
+              "note": "D10 changed-surface evidence on Discover"
+            },
+            {
+              "id": "changed-surface:D10:Home",
+              "result": "open",
+              "firstRunnable": "D10",
+              "note": "D10 changed-surface evidence on Home"
+            },
+            {
+              "id": "changed-surface:D10:Ratings",
+              "result": "open",
+              "firstRunnable": "D10",
+              "note": "D10 changed-surface evidence on Ratings"
+            },
+            {
+              "id": "changed-surface:D11:Discover",
+              "result": "open",
+              "firstRunnable": "D11",
+              "note": "D11 changed-surface evidence on Discover"
+            },
+            {
+              "id": "changed-surface:D11:Profile",
+              "result": "open",
+              "firstRunnable": "D11",
+              "note": "D11 changed-surface evidence on Profile"
+            },
+            {
+              "id": "changed-surface:D11:Profiles",
+              "result": "open",
+              "firstRunnable": "D11",
+              "note": "D11 changed-surface evidence on Profiles"
+            },
+            {
+              "id": "changed-surface:D12:Home",
+              "result": "open",
+              "firstRunnable": "D12",
+              "note": "D12 changed-surface evidence on Home"
+            },
+            {
+              "id": "changed-surface:D13:Discover",
+              "result": "open",
+              "firstRunnable": "D13",
+              "note": "D13 changed-surface evidence on Discover"
+            },
+            {
+              "id": "changed-surface:D14:Sync",
+              "result": "open",
+              "firstRunnable": "D14",
+              "note": "D14 changed-surface evidence on Sync"
+            }
+          ],
+          "expected": [
+            "each changed surface captured and checked as it lands"
+          ],
+          "forbidden": [
+            "deferring all visual evidence to D15"
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    },
+    {
+      "id": "D15.3",
+      "surface": "Release",
+      "outcome": "Final signed upgrade and physical run with paired delivery: repeat D01.4 with final bytes, verify both market profiles, install real publisher revisions and the compatible model, and compare candidate IDs, assertion evidence, screenshots and approvals against the final ledger.",
+      "anchors": [
+        "design.checkpoints.f",
+        "plan.verification",
+        "register.D15.3"
+      ],
+      "walkthrough": {
+        "applies": false,
+        "reason": "Release mechanics; no walkthrough surface."
+      },
+      "elements": [
+        {
+          "id": "D15.3.e1",
+          "kind": "outcome",
+          "name": "Final bytes against the ledger",
+          "variants": [
+            "signed-upgrade",
+            "paired-delivery"
+          ],
+          "coveredBy": [
+            "D15.3.c1",
+            "D15.3.c2"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "D15.3.c1",
+          "title": "Repeat D01.4 with final signed bytes; physical device run; both market profiles",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN",
+            "RU"
+          ],
+          "elementIds": [
+            "D15.3.e1"
+          ],
+          "firstRunnable": "D15",
+          "expected": [
+            "certificate continuity held"
+          ],
+          "forbidden": [
+            "release signed with debug key"
+          ],
+          "parameters": [
+            {
+              "id": "signed-upgrade",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        },
+        {
+          "id": "D15.3.c2",
+          "title": "Install real publisher revisions and compatible model; reconcile IDs, evidence and approvals with the final ledger",
+          "status": "open",
+          "result": "open",
+          "locales": [
+            "EN"
+          ],
+          "elementIds": [
+            "D15.3.e1"
+          ],
+          "firstRunnable": "D15",
+          "expected": [
+            "zero open requirements before publication"
+          ],
+          "forbidden": [],
+          "parameters": [
+            {
+              "id": "paired-delivery",
+              "result": "open"
+            }
+          ],
+          "evidence": []
+        }
+      ],
+      "baseline": [],
+      "mockResolutions": []
+    }
+  ]
+}
