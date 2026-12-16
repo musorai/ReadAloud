@@ -1,0 +1,2207 @@
+#!/usr/bin/env python3
+"""External driver for the D01.4 signed in-place upgrade family (revision 3).
+
+Register (DISCOVERY_SINGLE_RELEASE_E2E.md, D01.4): an external runner installs
+each distinct pinned signed predecessor, seeds state through the UI, then
+installs the exact candidate in place, and verifies package, signing lineage,
+version, no data reset and the active D01.1 outcomes. Plan §"D01 production
+test target and devices": pin SHA-256, version code, application ID and
+signing certificate of both predecessor labels; identical bytes record both
+labels on one executed case; never clear storage; update in place.
+
+Revision 8 (measured API 29 and 35 formats):
+- Read the active locale from the first comma-separated group of the
+  hyphenated Android config, after optional MCC and MNC fields.
+- Request raw logcat messages so a retained native Cmdline line identifies
+  the exact package regardless of the platform's default log format.
+
+Revision 7 (Sol round 4):
+- `bmgr enabled` must read the EXACT full stock disabled status ("Backup
+  Manager currently disabled"); any other response leaves the case
+  diagnostic-only.
+- Auto-restore is verified from the LIVE `dumpsys backup` output
+  (`Auto-restore is disabled`): the real emulator-5556 reports
+  "Auto-restore is enabled" despite bmgr disabled, so the live dumpsys
+  line is the authority. Only the parsed line is recorded — never the
+  whole dump, which carries other apps' identifiers. Unknown or enabled
+  auto-restore classifies the case diagnostic-only.
+- Native crash identity also parses a retained `Cmdline: <pkg>` line with
+  an exact prefix match (longer package names never match).
+- The locale is parsed ONLY from the `config:` line, at the Android
+  qualifier position AFTER the leading optional mcc/mnc tokens; a config
+  line with no locale at that position (car, layoutdir, abi-only, ...)
+  refuses fail-closed.
+
+Revision 6 (real r6 diagnostic: launch form):
+
+- The app is launched through the launcher activity RESOLVED by the package
+  manager — `cmd package resolve-activity --brief --user <uid> -a
+  android.intent.action.MAIN -c android.intent.category.LAUNCHER <pkg>`
+  prints `org.readaloud.app/.MainActivity` on real API 29 — never by string
+  concatenation: `org.readaloud.app.MainActivity` (no slash) fails with
+  "Needs package/class form". The resolved component must be
+  `<package>/<class>` with a dot in the class, and `am start` must print
+  "Starting" (and no "Error") or the run fails.
+- Every command that parses real device output is audited and parsed
+  fail-closed (see the parsing helpers and their unit tests).
+
+Revision 5 (real API 29 diagnostic, round 2):
+
+- The effective device locale is DERIVED from the active configuration
+  (`am get-config`, the config the app actually runs under) with fallback to
+  verified props (`persist.sys.locale` — blank on real API 29 despite the
+  device running en-US — then `ro.product.locale`). The derived locale and
+  its source are recorded per case; an underivable locale refuses
+  fail-closed (locale-asserted UI checks cannot run on an unknown locale).
+- Installs stream the verified bytes to `pm install` WITHOUT the trailing
+  `-`: on real API 29 `pm install -r -S <size> -` throws "Unknown option -"
+  despite the help text; the measured working form is
+  `adb -s <serial> shell -T pm install -r -S <size>` with binary stdin.
+  The fixture models the grammar per API level (dash rejected on API 29,
+  tolerated on newer) so cross-API compatibility is exercised.
+
+Revision 4 (real platform contracts, verified read-only on API 29 by the
+coordinator):
+
+- App absence is affirmed with `pm list packages --user <uid> <pkg>` (exit 0,
+  empty output when absent), parsed as EXACT package lines
+  (`package:<package>` only; the device-side filter is substring-based, so
+  `package:org.readaloud.app.debug` can appear and never satisfies the probe;
+  malformed output fails closed; the query is scoped to the same Android user
+  as installation via device.user_id, default 0). `pm path` is NOT used: on
+  real API 29 an absent package exits 1, which can never certify absence.
+- Installs stream the verified bytes to the ON-DEVICE package manager:
+  `adb -s <serial> shell -T pm install -r -S <size> -` with binary subprocess
+  stdin (`-T` disables the pty so bytes reach pm unmodified; the host
+  `adb install` form requires a PACKAGE path and cannot take streamed bytes).
+  A non-default device.user_id adds `--user <uid>` to both the probe and the
+  install, keeping them scoped to the same user.
+
+Revision 3 (review fixes on top of revision 2):
+
+- REQUIRED predecessor identities: a qualifying manifest must pin BOTH
+  `published-0.8.3` and `baseline-b0c98da-v0.8.3`, each bound to the approved
+  pins (execution record bytes/version/cert), and the candidate is a separate
+  artifact whose label may not collide with a predecessor identity.
+- Settings navigation returns from About to the source rows with a bounded
+  scroll-to-top before touching source switches (sources sit at the top of
+  the real screen, About at the bottom).
+- Exact switch row binding for taps AND every state read: the switch must lie
+  inside the label's own row bounds; overlapping duplicate nodes must agree;
+  a checked neighbor can never satisfy a row's readback.
+- Affirmative app absence: preflight refuses unless `pm path` succeeds with
+  empty output; the probe is recorded per case. Entries of one identical-byte
+  group must pin consistent device settings; per-case device evidence is
+  local to its case.
+- Unique staged files (role + case index + digest + basename) and byte-bound
+  installs: the driver re-verifies the staged bytes in one read and streams
+  exactly those bytes to `adb install -r -S <size>`; there is no pathname
+  reopen between the final hash and adb.
+- Durable outcomes: the invocation directory is created before any check and
+  `execution.json` records completed AND refused outcomes with reasons.
+- The D01.1 retention register seeds and verifies the real mixed
+  recommendation preference `includeExternalInRecommendations` ("Include
+  external titles in For you", default off) independently of the source
+  toggles; the six fixture-dependent journeys stay open with prerequisites
+  and are never claimed as covered.
+
+Exit codes mirror scripts/smoke-test-release.sh: 0 green, 1 one or more
+checks failed mid-run (records are written), 125 refused before touching the
+device (or before any install). Standard library only; host-side.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+DRIVER_VERSION = "d01.4-driver-10"
+
+REFUSAL_EXIT = 125
+FAILURE_EXIT = 1
+
+MAIN_ACTIVITY_NOTE = ("launch component comes from `cmd package "
+                      "resolve-activity`, never from string concatenation")
+DEVICE_DUMP = "/sdcard/readaloud_upgrade_dump.xml"
+
+# Approved identity pins (DISCOVERY_SINGLE_RELEASE_EXECUTION.md, D01 baseline):
+# the published 0.8.3 release and the b0c98da/v0.8.3 baseline resolve to the
+# same approved bytes signed with the pinned release lineage. A qualifying
+# manifest must pin BOTH identities to THESE pins. Host tests override this
+# registry to fixture digests; production values below are authoritative.
+APPROVED_RELEASE_CERT_SHA256 = "20f75ba9e023d95ccbe4b211a5b08945f47777b754db1e88604ba9dbcdf21f3a"
+APPROVED_PUBLISHED_083_SHA256 = "6931e911a547a5433a33f0f737f833a34b3b3396b25cb8f763d8cf6d137e1dfb"
+REQUIRED_PREDECESSOR_IDENTITIES = {
+    "published-0.8.3": {
+        "sha256": APPROVED_PUBLISHED_083_SHA256,
+        "version_name": "0.8.3",
+        "version_code": 31,
+    },
+    "baseline-b0c98da-v0.8.3": {
+        "sha256": APPROVED_PUBLISHED_083_SHA256,
+        "version_name": "0.8.3",
+        "version_code": 31,
+    },
+}
+DEFAULT_CANDIDATE_LABEL = "upgrade-candidate"
+
+# adb commands the driver must never issue. Client verbs are checked by
+# FIRST TOKEN (adb parses them client-side); the remote-shell denylist scans
+# the joined argv of every call — `dumpsys backup` is a read-only service
+# dump the driver REQUIRES, so the backup prohibition targets the `adb
+# backup`/`adb restore` client verbs, not the word inside dumpsys output
+# commands. A hit refuses the run.
+FORBIDDEN_CLIENT_VERBS = ("backup", "restore", "uninstall", "clear", "wipe")
+FORBIDDEN_ADB_PATTERNS = (
+    r"\buninstall\b",
+    r"\bclear\b",
+    r"\bcleardata\b",
+    r"\breboot\b",
+    r"\bremount\b",
+    r"\bwipe\b",
+    r"\bsu\b",
+    r"\bbmgr\s+backup\b",
+    r"\bbmgr\s+restore\b",
+)
+
+BOOLEAN_DEVICE_KEYS = ("require_emulator", "require_english_locale",
+                       "allow_existing_install")
+ENTRY_DEVICE_KEYS = ("serial", "require_emulator", "require_english_locale",
+                     "allow_existing_install", "user_id")
+
+# Timing (seconds). Module-level so host tests can fast-forward.
+SETTLE_AFTER_LAUNCH_S = 8
+SETTLE_AFTER_TAP_S = 2
+SETTLE_AFTER_INSTALL_S = 5
+POLL_INTERVAL_S = 1
+HOME_TIMEOUT_S = 45
+SCREEN_TIMEOUT_S = 20
+TOGGLE_ATTEMPTS = 3
+DUMP_ATTEMPTS = 3
+
+SWITCH_MIN_CENTER_X = 900      # switches sit on the row's right edge (1080-wide refs)
+SWITCH_COINCIDE_PX = 8         # overlapping duplicate nodes must agree
+SWITCH_AMBIGUITY_MARGIN_PX = 20  # runner-up must lose by at least this much
+DESCRIPTION_JOIN_GAP_PX = 12   # a description renders immediately below its title
+
+MAX_SETTINGS_SCROLL_SWIPES = 8   # bound for reaching About / discovery rows
+ROW_SCROLL_SWIPES = 6            # bound for bringing one settings row on screen
+
+# The real mixed recommendation preference (SettingsScreen.kt:494-511,
+# settings.includeExternalInRecommendations, default false).
+INCLUDE_EXTERNAL_LABEL = "Include external titles in For you"
+
+# D01.1 register row, kept explicit: every requirement is either asserted by
+# this driver with its OWN evidence, or open with its stated prerequisite.
+# Open rows are never claimed as covered.
+D01_1_RETENTION_REQUIREMENTS = (
+    {
+        "id": "shelf_order",
+        "surface": "Home/Library shelves",
+        "requirement": "Shelf order preserved across the in-place upgrade",
+        "executable": False,
+        "prerequisite": "needs a UI journey that seeds a populated multi-card "
+                        "shelf on the predecessor first (catalogue fixture, "
+                        "network-bound); lands with its D01.1 family",
+    },
+    {
+        "id": "follows",
+        "surface": "Series follows",
+        "requirement": "Follow state preserved across the in-place upgrade",
+        "executable": False,
+        "prerequisite": "needs following a series through the UI on the "
+                        "predecessor (catalogue fixture); lands with its "
+                        "D01.1 family",
+    },
+    {
+        "id": "progress",
+        "surface": "Playback progress",
+        "requirement": "Playback position preserved across the in-place upgrade",
+        "executable": False,
+        "prerequisite": "needs a started playback with a real recording "
+                        "(network + audio fixture); lands with its D01.1 family",
+    },
+    {
+        "id": "saved_searches",
+        "surface": "Saved searches",
+        "requirement": "Saved searches preserved across the in-place upgrade",
+        "executable": False,
+        "prerequisite": "needs saving a search via the UI on the predecessor "
+                        "(catalogue fixture); lands with its D01.1 family",
+    },
+    {
+        "id": "credentials_scope",
+        "surface": "Account connections",
+        "requirement": "Credential scope preserved and not widened by the upgrade",
+        "executable": False,
+        "prerequisite": "needs configured account credentials on the test "
+                        "device (real account fixture, e.g. Audiobookshelf "
+                        "against a controlled server); lands with its D01.1 family",
+    },
+    {
+        "id": "exclusions",
+        "surface": "Settings source toggles",
+        "requirement": "Seeded source exclusions persist: Internet Archive off, "
+                       "Книга в Ухе on, read back through the UI after upgrade",
+        "executable": True,
+        "evidence_controls": ("source:internet_archive", "source:knigavuhe"),
+    },
+    {
+        "id": "mixed_setting",
+        "surface": "Settings discovery preference",
+        "requirement": "The real mixed recommendation preference persists: "
+                       "includeExternalInRecommendations ('Include external "
+                       "titles in For you', default off) seeded on and read "
+                       "back after upgrade, independently of the source toggles",
+        "executable": True,
+        "evidence_controls": ("setting:include_external_in_recs",),
+    },
+    {
+        "id": "old_book_work_links",
+        "surface": "Imported library links",
+        "requirement": "Old book/work links preserved across the in-place upgrade",
+        "executable": False,
+        "prerequisite": "needs an imported library fixture (D05/D06 journeys) "
+                        "seeded on the predecessor; lands with its D01.1 family",
+    },
+)
+
+
+class Refused(Exception):
+    """The run cannot start; nothing has been touched."""
+
+
+class CheckFailed(Exception):
+    """A mid-run check failed; the run stops and records the failure."""
+
+
+class AmbiguousSwitch(CheckFailed):
+    """A row's switch could not be bound exactly (neighbor tie or disagreeing
+    overlapping nodes)."""
+
+
+def _sleep(seconds):
+    time.sleep(seconds)
+
+
+def _now_utc():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_tool(argv, timeout=120):
+    """Run a host tool (aapt/apksigner), returning (returncode, combined output)."""
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, f"{exc.__class__.__name__}: {exc}"
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def parse_badging(text):
+    """Parse `aapt dump badging` output into a small dict (or raise)."""
+    match = re.search(
+        r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", text
+    )
+    if not match:
+        raise CheckFailed(f"could not parse aapt badging output: {text[:200]!r}")
+    return {
+        "package": match.group(1),
+        "version_code": int(match.group(2)),
+        "version_name": match.group(3),
+    }
+
+
+def parse_cert_digests(text):
+    """Extract APK signer certificates from numbered and scheme-labelled output."""
+    signer_digest = re.compile(
+        r"(?:Signer #[1-9][0-9]*|V(?:1|2|3\.0) Signer(?: #[1-9][0-9]*)?:)"
+        r" certificate SHA-256 digest: ([0-9a-fA-F]{64})"
+    )
+    digests = []
+    for line in text.splitlines():
+        if "certificate SHA-256 digest:" not in line:
+            continue
+        if re.fullmatch(r"Source Stamp Signer:? certificate SHA-256 digest: [0-9a-fA-F]{64}", line):
+            continue
+        match = signer_digest.fullmatch(line)
+        if not match:
+            return []
+        digests.append(match.group(1).lower())
+    return digests
+
+
+def parse_dumpsys_package(text):
+    """Pull install/update times and version from `dumpsys package <pkg>`."""
+    def grab(pattern):
+        match = re.search(pattern, text)
+        return match.group(1) if match else None
+
+    return {
+        "firstInstallTime": grab(r"firstInstallTime=([0-9: -]+)"),
+        "lastUpdateTime": grab(r"lastUpdateTime=([0-9: -]+)"),
+        "versionCode": grab(r"versionCode=(\d+)"),
+        "versionName": grab(r"versionName=([^\\\n]+)"),
+    }
+
+
+def parse_devices(text):
+    """Parse `adb devices -l` into [(serial, state)]."""
+    entries = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("List of devices"):
+            continue
+        parts = line.split()
+        if len(parts) >= 2 and not line.startswith("*"):
+            entries.append((parts[0], parts[1]))
+    return entries
+
+
+PACKAGE_LINE_RE = re.compile(r"^package:([A-Za-z0-9_][A-Za-z0-9._]*)$")
+# Android qualifier strings arrive FUSED with hyphens in the measured
+# `am get-config` output: `mcc310-mnc260-en-rUS-ldltr-sw411dp-...-v35`.
+# The locale part is the language (2-3 lowercase letters) optionally
+# followed by `-r<REGION>`; mcc/mnc are digits-suffixed parts.
+LANGUAGE_PART_RE = re.compile(r"[a-z]{2,3}")
+MCC_PART_RE = re.compile(r"^mcc(\d+)$")
+MNC_PART_RE = re.compile(r"^mnc(\d+)$")
+# Android configuration qualifier words that are NOT languages; a token at
+# the locale position carrying one of these refuses the derivation.
+NON_LOCALE_QUALIFIER_WORDS = frozenset({
+    "abi", "car", "desk", "television", "watch", "appliance", "vrheadset",
+    "night", "notnight", "day", "round", "notround", "long", "notlong",
+    "small", "normal", "large", "xlarge", "keyshidden", "keyssoft",
+    "navhidden", "navexposed", "nonav", "dpad", "trackball", "wheel",
+})
+
+
+def parse_package_list(text, package):
+    """Exact package-line parse of `pm list packages` output: a line counts
+    ONLY when it is exactly `package:<package>` (the device-side filter is
+    substring-based, so `package:org.readaloud.app.debug` can appear and must
+    never satisfy our probe). Returns the matched lines. Raises CheckFailed
+    on malformed output; presence is never inferred from malformed text."""
+    matched = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = PACKAGE_LINE_RE.match(line)
+        if match is None:
+            raise CheckFailed(
+                f"malformed `pm list packages` output line {raw_line!r}; "
+                f"presence is never inferred from malformed text"
+            )
+        if match.group(1) == package:
+            matched.append(line)
+    if len(matched) > 1:
+        raise CheckFailed(
+            f"package {package!r} listed {len(matched)} times in `pm list packages` "
+            f"output {matched}; refusing ambiguous presence"
+        )
+    return matched
+
+
+class Adb:
+    """adb wrapper: always targets the explicitly selected serial and refuses
+    destructive commands before they reach adb. Every argv is appended to the
+    invocation's adb-audit.jsonl for audit."""
+
+    def __init__(self, adb_bin, serial, audit_path):
+        if not serial:
+            raise Refused("internal: Adb constructed without a serial")
+        self.adb_bin = adb_bin
+        self.serial = serial
+        self.audit_path = audit_path
+        self.issued = []
+
+    def _guard(self, argv):
+        joined = " ".join(argv)
+        for pattern in FORBIDDEN_ADB_PATTERNS:
+            if re.search(pattern, joined):
+                raise Refused(
+                    f"driver attempted a forbidden adb command ({pattern}): {joined!r}"
+                )
+        # client verbs parse on the host, before any -s flag: adb backup /
+        # adb restore would read device data, adb uninstall/clear/wipe would
+        # destroy it — the first verb token decides.
+        body = argv[3:] if len(argv) > 3 and argv[1] == "-s" else argv[1:]
+        if body and body[0] in FORBIDDEN_CLIENT_VERBS:
+            raise Refused(
+                f"driver attempted a forbidden adb client verb ({body[0]!r})"
+            )
+
+    def _audit(self, argv):
+        self.issued.append(argv)
+        with open(self.audit_path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(argv) + "\n")
+
+    def list_devices(self):
+        """Host-side inventory (`adb devices -l`); never targets a device, so
+        it is the one adb call allowed without -s. Still audited and guarded."""
+        argv = [self.adb_bin, "devices", "-l"]
+        self._guard(argv)
+        self._audit(argv)
+        try:
+            proc = subprocess.run(
+                argv, capture_output=True, text=True, timeout=60, check=False
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CheckFailed(f"adb devices -l failed: {exc}") from exc
+        return proc.returncode, (proc.stdout or "").strip()
+
+    def raw(self, *args, timeout=120, stdin_bytes=None):
+        """Low-level adb invocation of NON-shell verbs; the argv is sent
+        verbatim (adb parses client-side options itself)."""
+        argv = [self.adb_bin, "-s", self.serial] + list(args)
+        self._guard(argv)
+        self._audit(argv)
+        try:
+            if stdin_bytes is None:
+                proc = subprocess.run(
+                    argv, capture_output=True, text=True, timeout=timeout, check=False
+                )
+                stdout, stderr = proc.stdout or "", proc.stderr or ""
+            else:
+                # Byte-bound invocation: the exact bytes handed to adb are the
+                # bytes this caller hashed; adb never reopens a pathname.
+                proc = subprocess.run(
+                    argv, capture_output=True, timeout=timeout, check=False,
+                    input=stdin_bytes,
+                )
+                stdout = (proc.stdout or b"").decode("utf-8", "replace")
+                stderr = (proc.stderr or b"").decode("utf-8", "replace")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CheckFailed(f"adb invocation failed: {argv[2:]}: {exc}") from exc
+        return proc.returncode, stdout.strip(), stderr.strip()
+
+    def shell_command(self, args, timeout=120, stdin_bytes=None, disable_pty=False):
+        """Run a REMOTE shell command with arguments QUOTED for the device
+        shell: adb concatenates its remote-shell argv with spaces and the
+        device shell re-splits them, so an argument like a `date` format or a
+        `logcat -T` timestamp containing spaces MUST arrive quoted —
+        `shlex.join` produces that quoting and the fixture models adb's
+        join-and-reparse on the other side. Binary stdin (`pm install`) is
+        unaffected by quoting and requires `-T` (no pty) so the bytes reach
+        the device unmodified."""
+        command = shlex.join([str(a) for a in args])
+        argv = [self.adb_bin, "-s", self.serial, "shell"]
+        if disable_pty:
+            argv.append("-T")
+        argv.append(command)
+        rc, out, err = self.raw(*argv[3:], timeout=timeout, stdin_bytes=stdin_bytes)
+        # raw() already built argv WITHOUT "shell"; rebuild for clarity in
+        # errors — rc/out/err already captured above.
+        if stdin_bytes is None and rc != 0:
+            raise CheckFailed(
+                f"adb shell {command} failed rc={rc}: {err or out}"
+            )
+        return rc, out, err
+
+    def shell(self, *args, timeout=120):
+        rc, out, _err = self.shell_command(list(args), timeout=timeout)
+        return out
+
+    def getprop(self, name):
+        return self.shell("getprop", name)
+
+
+# ---------------------------------------------------------------------------
+# uiautomator dump parsing (same approach as scripts/smoke-test-release.sh)
+# ---------------------------------------------------------------------------
+
+def _attr_regex(label):
+    return r'text="' + re.escape(label) + r'"'
+
+
+def find_label_bounds(xml, label):
+    """The label node's (y1, y2), or None when the row is not composed."""
+    match = re.search(
+        _attr_regex(label) + r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml
+    )
+    return None if not match else (int(match.group(2)), int(match.group(4)))
+
+
+def find_label_center(xml, label):
+    bounds = find_label_bounds(xml, label)
+    return None if bounds is None else (bounds[0] + bounds[1]) // 2
+
+
+def find_desc_center(xml, desc):
+    match = re.search(
+        r'content-desc="' + re.escape(desc) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        xml,
+    )
+    if not match:
+        return None
+    return (int(match.group(1)) + int(match.group(3))) // 2, \
+           (int(match.group(2)) + int(match.group(4))) // 2
+
+
+def find_text_center(xml, text):
+    """Vertical center of a text node (used for bottom-tab presence checks)."""
+    bounds = find_label_bounds(xml, text)
+    return None if bounds is None else (bounds[0] + bounds[1]) // 2
+
+
+def _right_edge_switches(xml):
+    """Right-edge toggle controls, as (cx, cy, checked). TWO accepted
+    signatures, both from real devices: the platform Switch
+    (`android.widget.Switch`) and the actual Compose switch seen on API 35
+    (`android.view.View` with checkable=true AND clickable=true, rendered
+    with child android.view.View nodes). A CheckBox is a DIFFERENT control
+    and is never bound or read; a View that is checkable but not clickable
+    is likewise not a toggle."""
+    found = []
+    for node in re.findall(r"<node[^>]*>", xml):
+        if 'checkable="true"' not in node:
+            continue
+        cls_match = re.search(r'class="([^"]*)"', node)
+        cls = cls_match.group(1) if cls_match else ""
+        if cls.endswith(".Switch"):
+            pass  # platform switch
+        elif cls == "android.view.View" and 'clickable="true"' in node:
+            pass  # Compose switch signature (real API 35 dump)
+        else:
+            continue  # CheckBox and every other class: never a row toggle
+        bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+        if not bounds:
+            continue
+        cx, cy = (int(bounds.group(1)) + int(bounds.group(3))) // 2, \
+                 (int(bounds.group(2)) + int(bounds.group(4))) // 2
+        if cx < SWITCH_MIN_CENTER_X:
+            continue
+        found.append((cx, cy, 'checked="true"' in node))
+    return found
+
+
+SEED_CONTROL_DESCRIPTIONS = {
+    # Exact 0.8.3 strings.xml values (row identity: SourceToggleRow renders
+    # Column(title[, description]) with the switch centered on that block).
+    "Книга в Ухе": "Opt-in source; off by default",
+    INCLUDE_EXTERNAL_LABEL: "For you may also show titles that need another "
+                            "service to play. Off by default.",
+}
+
+
+def row_bounds(xml, label, description=None):
+    """ACTUAL SourceToggleRow semantics: the vertical span of the row's own
+    content — the exact title text bounds, unioned with the EXACT known
+    description when the row declares one (real rows render
+    Column(title[, description]) with the switch centered on that block).
+    Generic adjacent text never extends the row: only a node whose text is
+    EXACTLY the known description, immediately below the title, does. A
+    checkable control whose center lies outside the row's span is in a
+    different row and is never bound or read. Ambiguity declines instead of
+    guessing (multiple description matches, or a known description that is
+    not adjacent to its title)."""
+    bounds = find_label_bounds(xml, label)
+    if bounds is None:
+        return None
+    y1, y2 = bounds
+    if not description:
+        return y1, y2
+    # The description is paired LOCAL to this row: only a node with the
+    # EXACT description text immediately below THIS title extends the row.
+    # Other rows sharing the same description text (four real source rows
+    # read "Opt-in source; off by default") are local to THEIR titles and
+    # never affect this binding.
+    adjacent = []
+    for match in re.finditer(r'text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+        if match.group(1) != description:
+            continue
+        ny1, ny2 = int(match.group(3)), int(match.group(5))
+        if y2 - 2 <= ny1 <= y2 + DESCRIPTION_JOIN_GAP_PX and ny2 > y2:
+            adjacent.append((ny1, ny2))
+    if len(adjacent) != 1:
+        raise AmbiguousSwitch(
+            f"row identity for {label!r} is ambiguous: the known description "
+            f"{description!r} must appear exactly once IMMEDIATELY below this "
+            f"title (found {len(adjacent)} adjacent); duplicate descriptions "
+            f"in other rows are irrelevant, and a missing or doubled local "
+            f"description refuses the binding"
+        )
+    return y1, max(y2, adjacent[0][1])
+
+
+def switch_candidates(xml, label, description=None):
+    """The label row's own switches: right-edge checkable nodes whose CENTER
+    sits within the row's own span. A neighbor row's switch — or an unrelated
+    checkbox just outside the row — can never be picked or read."""
+    bounds = row_bounds(xml, label, description)
+    if bounds is None:
+        return []
+    lo, hi = bounds
+    cands = [c for c in _right_edge_switches(xml) if lo <= c[1] <= hi]
+    center = (lo + hi) // 2
+    cands.sort(key=lambda c: abs(c[1] - center))
+    return cands
+
+
+def _resolve_switch_winner(xml, label, purpose, description=None):
+    """Bind THE row's switch exactly: nearest candidate to the row center;
+    a near-tie with a runner-up is ambiguous; overlapping duplicates must
+    agree about their checked state. Returns (cx, cy, checked) or None."""
+    cands = switch_candidates(xml, label, description)
+    if not cands:
+        return None
+    winner = cands[0]
+    # Exact-node agreement first: overlapping duplicate nodes are the same
+    # physical switch and must agree about their checked state.
+    agreeing = [c[2] for c in cands
+                if abs(c[0] - winner[0]) <= SWITCH_COINCIDE_PX
+                and abs(c[1] - winner[1]) <= SWITCH_COINCIDE_PX]
+    if len(set(agreeing)) > 1:
+        raise AmbiguousSwitch(
+            f"switch for {label!r} ({purpose}): overlapping nodes disagree about "
+            f"their checked state {agreeing}; refusing to tap or read a guess"
+        )
+    if len(cands) > 1:
+        bounds = row_bounds(xml, label, description)
+        center = (bounds[0] + bounds[1]) // 2
+        best_distance = abs(winner[1] - center)
+        runner_up = abs(cands[1][1] - center)
+        if runner_up - best_distance < SWITCH_AMBIGUITY_MARGIN_PX:
+            raise AmbiguousSwitch(
+                f"switch for {label!r} ({purpose}) is neighbor-ambiguous: candidates "
+                f"at dy={best_distance} and dy={runner_up} differ by less than "
+                f"{SWITCH_AMBIGUITY_MARGIN_PX}px; refusing to tap or read a guess"
+            )
+    return winner
+
+
+def switch_for_label(xml, label, description=None):
+    """Exact tap binding: the row's own switch, or None when absent.
+    Raises AmbiguousSwitch instead of guessing."""
+    winner = _resolve_switch_winner(xml, label, "tap", description)
+    return None if winner is None else (winner[0], winner[1])
+
+
+def read_switch_exact(xml, label, description=None):
+    """Exact read binding: the checked state of THE row's own switch only.
+    Returns 'true'/'false', or None when the row or its switch is absent.
+    A checked neighbor row — or an unrelated checkbox outside the row — can
+    never satisfy this read. Raises AmbiguousSwitch instead of guessing."""
+    winner = _resolve_switch_winner(xml, label, "read", description)
+    if winner is None:
+        return None
+    return "true" if winner[2] else "false"
+
+
+# ---------------------------------------------------------------------------
+# Manifest
+# ---------------------------------------------------------------------------
+
+def _require(condition, message):
+    if not condition:
+        raise Refused(message)
+
+
+def _validate_pin_shape(pin, role):
+    """Type-validate every pin field BEFORE touching files: a numeric digest
+    or non-string path must refuse, never crash the invocation without a
+    record. JSON booleans must be actual booleans — the string "false" is
+    truthy in Python and has already bypassed a safety refusal once."""
+    _require(isinstance(pin, dict), f"manifest {role} must be an object")
+    for field in ("path", "sha256", "version_name"):
+        _require(field in pin, f"manifest {role} is missing {field!r}")
+        _require(isinstance(pin[field], str), f"manifest {role}.{field} must be a string")
+    _require("version_code" in pin, f"manifest {role} is missing 'version_code'")
+    _require(isinstance(pin["version_code"], int)
+             and not isinstance(pin["version_code"], bool),
+             f"manifest {role}.version_code must be an integer")
+    _require(re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]),
+             f"manifest {role} sha256 must be a lowercase 64-hex digest")
+    _require(os.path.isfile(pin["path"]), f"manifest {role} artifact not found: {pin['path']}")
+
+
+def _validate_device(device, role):
+    _require(isinstance(device, dict), f"{role} must be an object")
+    unknown = set(device) - set(ENTRY_DEVICE_KEYS)
+    _require(not unknown,
+             f"{role} has unknown keys {sorted(unknown)}; allowed: {list(ENTRY_DEVICE_KEYS)}")
+    for key in BOOLEAN_DEVICE_KEYS:
+        if key in device:
+            _require(isinstance(device[key], bool),
+                     f"{role}.{key} must be a JSON boolean (got {device[key]!r}); "
+                     f"a string \"false\" is truthy and has already bypassed a "
+                     f"safety refusal")
+    if "serial" in device:
+        _require(isinstance(device["serial"], str) and device["serial"].strip(),
+                 f"{role}.serial must be a non-empty string")
+    if "user_id" in device:
+        _require(isinstance(device["user_id"], int)
+                 and not isinstance(device["user_id"], bool)
+                 and device["user_id"] >= 0,
+                 f"{role}.user_id must be a non-negative integer")
+
+
+def load_manifest(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            manifest = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise Refused(f"manifest {path} unreadable: {exc}") from exc
+    _require(isinstance(manifest, dict),
+             f"manifest {path} must be a JSON object (got "
+             f"{type(manifest).__name__}); a bare JSON null refuses with a "
+             f"durable record, never an unhandled crash")
+    for key in ("package", "release_cert_sha256", "candidate", "predecessors"):
+        _require(key in manifest, f"manifest {path} is missing required key {key!r}")
+    _require(isinstance(manifest["predecessors"], list) and manifest["predecessors"],
+             "manifest predecessors must be a non-empty list")
+    _require(manifest["release_cert_sha256"] == APPROVED_RELEASE_CERT_SHA256,
+             "release_cert_sha256 must be the approved release lineage "
+             f"{APPROVED_RELEASE_CERT_SHA256}; refusing any other certificate")
+    _validate_pin_shape(manifest["candidate"], "candidate")
+    device = manifest.get("device")
+    if device is not None:
+        _validate_device(device, "manifest device")
+    else:
+        _require("device" not in manifest,
+                 'manifest "device": null is malformed; omit the key or '
+                 "provide a JSON object")
+
+    labels = []
+    for index, pred in enumerate(manifest["predecessors"]):
+        role = f"predecessors[{index}]"
+        _validate_pin_shape(pred, role)
+        _require(isinstance(pred.get("labels"), list) and pred["labels"],
+                 f"{role} must carry at least one label")
+        for label in pred["labels"]:
+            _require(isinstance(label, str) and label.strip(),
+                     f"{role} labels must be non-empty strings")
+        labels.extend(pred["labels"])
+        if pred.get("device") is not None:
+            _validate_device(pred["device"], f"{role}.device")
+    _require(len(labels) == len(set(labels)),
+             "every predecessor needs a non-empty, unique label")
+
+    candidate_label = manifest["candidate"].get("label", DEFAULT_CANDIDATE_LABEL)
+    _require(isinstance(candidate_label, str) and candidate_label.strip(),
+             "manifest candidate label must be a non-empty string")
+    _require(candidate_label not in REQUIRED_PREDECESSOR_IDENTITIES,
+             f"candidate label {candidate_label!r} collides with a required "
+             f"predecessor identity; the candidate is a separate artifact")
+    _require(candidate_label not in labels,
+             f"candidate label {candidate_label!r} duplicates a predecessor label")
+    max_pred_code = max(pred["version_code"] for pred in manifest["predecessors"])
+    _require(manifest["candidate"]["version_code"] > max_pred_code,
+             f"candidate versionCode {manifest['candidate']['version_code']} must be greater "
+             f"than the highest predecessor versionCode {max_pred_code} (in-place upgrade)")
+    return manifest
+
+
+def group_validated_predecessors(manifest):
+    """Group predecessor ENTRIES by pinned bytes so identical digests share
+    one executed case that records every label; distinct bytes become
+    separate cases."""
+    groups = {}
+    for pred in manifest["predecessors"]:
+        groups.setdefault(pred["sha256"], {"labels": [], "entries": []})
+        groups[pred["sha256"]]["labels"].extend(pred["labels"])
+        groups[pred["sha256"]]["entries"].append(pred)
+    return [
+        {
+            "labels": group["labels"],
+            "entries": group["entries"],
+            "pin": group["entries"][0],
+            "labels_share_identical_bytes": len(group["labels"]) > 1,
+        }
+        for group in groups.values()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Driver
+# ---------------------------------------------------------------------------
+
+class UpgradeDriver:
+    def __init__(self, manifest, adb_bin, aapt_bin, apksigner_bin, output_dir,
+                 serial_override=None):
+        self.manifest = manifest
+        self.tools = {"adb": adb_bin, "aapt": aapt_bin, "apksigner": apksigner_bin}
+        self.output_dir = output_dir
+        self.serial_override = serial_override
+        self.invocation_dir = None
+        self.invocation_id = None
+        self.runs = []
+
+    # -- serial selection ----------------------------------------------------
+
+    def resolve_serial_context(self):
+        """Resolve the global serial from CLI / manifest / env. Any two
+        explicitly set sources that disagree refuse the run — no silent
+        override of an explicit selection."""
+        cli = self.serial_override
+        env = os.environ.get("ANDROID_SERIAL", "").strip() or None
+        manifest_serial = self.manifest.get("device", {}).get("serial")
+        sources = {"--serial": cli, "manifest.device.serial": manifest_serial,
+                   "ANDROID_SERIAL": env}
+        set_sources = {name: value for name, value in sources.items() if value}
+        if not set_sources:
+            raise Refused(
+                "no device serial selected: pass --serial, set manifest.device.serial, "
+                "or set ANDROID_SERIAL. The driver refuses an adb default target."
+            )
+        if len(set(set_sources.values())) > 1:
+            raise Refused(
+                f"serial conflict between explicitly set sources "
+                f"{set_sources}; refusing the ambiguous target"
+            )
+        return next(iter(set_sources.values())), set_sources
+
+    # -- per-case planning ---------------------------------------------------
+
+    def plan_cases(self, groups, global_serial, cli_serial):
+        """One case per distinct predecessor artifact. Cases run separately,
+        each with its own isolated install; a case's device settings must be
+        consistent across ALL of its labels; cases that would share one device
+        serial are refused up front unless the later case explicitly accepts
+        non-isolated state."""
+        cases = []
+        for group in groups:
+            entry_devices = [(entry.get("device") or {}) for entry in group["entries"]]
+            first = entry_devices[0]
+            for entry, device in zip(group["entries"], entry_devices):
+                _require(device == first,
+                         f"labels {group['labels']} resolve to identical bytes but pin "
+                         f"different device settings {entry_devices}; one executed case "
+                         f"runs on one device — make predecessors[].device consistent "
+                         f"across the group's labels")
+            entry_device = first
+            serial = entry_device.get("serial") or global_serial
+            if cli_serial and entry_device.get("serial") and \
+                    entry_device["serial"] != cli_serial:
+                raise Refused(
+                    f"--serial {cli_serial!r} conflicts with the per-entry serial "
+                    f"{entry_device['serial']!r} of {group['labels']}; the CLI "
+                    f"explicitly named one device for this invocation"
+                )
+            flags = dict(self.manifest.get("device", {}))
+            flags.update({k: v for k, v in entry_device.items() if v is not None})
+            cases.append({
+                "labels": group["labels"],
+                "entries": group["entries"],
+                "pin": group["pin"],
+                "labels_share_identical_bytes": group["labels_share_identical_bytes"],
+                "serial": serial,
+                "flags": flags,
+            })
+        by_serial = {}
+        for case in cases:
+            by_serial.setdefault(case["serial"], []).append(case)
+        for serial, same_serial_cases in by_serial.items():
+            for later in same_serial_cases[1:]:
+                if not later["flags"].get("allow_existing_install", False):
+                    raise Refused(
+                        f"distinct predecessors {later['labels']} would share serial "
+                        f"{serial!r} with an earlier case: a second install on the "
+                        f"same device is NOT isolated (the earlier case leaves the "
+                        f"app installed) and the driver never uninstalls or clears "
+                        f"data. Give each distinct predecessor its own device "
+                        f"(predecessors[].device.serial) or run separate driver "
+                        f"invocations; device.allow_existing_install=true accepts "
+                        f"non-isolated state explicitly (recorded as "
+                        f"isolated_install=false)."
+                    )
+        return cases
+
+    # -- required identities --------------------------------------------------
+
+    def _validate_identity_bindings(self):
+        """Both required predecessor identities must be pinned, each bound to
+        its approved pins (execution-record bytes/version). A manifest with
+        only one identity — or with self-consistent-but-unapproved pins — is
+        not qualifying upgrade evidence."""
+        labels = []
+        for pred in self.manifest["predecessors"]:
+            labels.extend(pred["labels"])
+        missing = [label for label in REQUIRED_PREDECESSOR_IDENTITIES
+                   if label not in labels]
+        _require(not missing,
+                 f"qualifying upgrade evidence requires BOTH predecessor identities "
+                 f"{sorted(REQUIRED_PREDECESSOR_IDENTITIES)}; missing: {missing}")
+        for pred in self.manifest["predecessors"]:
+            for label in pred["labels"]:
+                approved = REQUIRED_PREDECESSOR_IDENTITIES.get(label)
+                if approved is None:
+                    continue
+                for field in ("sha256", "version_name", "version_code"):
+                    _require(pred[field] == approved[field],
+                             f"identity {label!r} must bind to its approved pins: "
+                             f"{field} {pred[field]!r} != approved {approved[field]!r}")
+
+    # -- preflight -----------------------------------------------------------
+
+    def _effective_locale(self, adb):
+        """Derive the ACTIVE device locale from `am get-config` — WITHOUT
+        --user, which real API 29 does not support for this command (the
+        single-user preflight already binds the device to the target user).
+        Verified props (persist.sys.locale / ro.product.locale) are NOT
+        fallbacks: they can describe stale or product-default locales that
+        differ from the active configuration, and an English product default
+        would otherwise let a non-English device reach installation. Returns
+        (locale, source); refuses when the active locale cannot be derived
+        (fail-closed)."""
+        rc, out, err = adb.shell_command(["am", "get-config"])
+        if rc != 0:
+            raise Refused(
+                f"`am get-config` failed on {adb.serial} (rc={rc}, "
+                f"err={err[:120]!r}): the active locale cannot be derived"
+            )
+        # Parse ONLY the `config:` line(s). Real lines are fused,
+        # hyphen-qualified strings; comma-separated groups are ordered and
+        # the FIRST group's locale is the primary. A bounded PREFIX parse:
+        # optional mcc/mnc parts, then the locale part — the qualifier tail
+        # (ldltr, sw411dp, qwerty, v35, ...) is never scanned for
+        # locale-looking tokens, so car/layoutdir/abi-like parts at the
+        # locale position refuse fail-closed.
+        for line in (out or "").splitlines():
+            line = line.strip()
+            if not line.startswith("config:"):
+                continue
+            primary = line[len("config:"):].partition(",")[0].strip()
+            if not primary:
+                break
+            locale = self._locale_from_qualifier_group(primary, adb.serial, line)
+            return locale, "am get-config"  # PRIMARY: first group in the list
+        raise Refused(
+            f"no locale found in the `config:` line of the active "
+            f"configuration on {adb.serial} (`am get-config` output "
+            f"{out[:200]!r}); abi tokens and other lines are not locales and "
+            f"locale-asserted UI checks refuse to run on an unknown active locale"
+        )
+
+    @staticmethod
+    def _locale_from_qualifier_group(group, serial, line):
+        """Read the language and optional region after MCC and MNC.
+
+        The measured `mcc310-mnc260-en-rUS-ldltr-...` form splits into
+        language `en` and region `rUS`. The remaining qualifiers cannot
+        supply a locale.
+        """
+        parts = group.split("-")
+        i = 0
+        if i < len(parts) and MCC_PART_RE.match(parts[i]):
+            i += 1
+        if i < len(parts) and MNC_PART_RE.match(parts[i]):
+            i += 1
+        if i >= len(parts):
+            raise Refused(
+                f"qualifier group {group!r} on {serial} carries no locale "
+                f"after the leading mcc/mnc (`am get-config` line {line!r}); "
+                f"refusing a configuration without an Android-position locale"
+            )
+        candidate = parts[i]
+        if candidate in NON_LOCALE_QUALIFIER_WORDS:
+            raise Refused(
+                f"the qualifier at the locale position on {serial} is "
+                f"{candidate!r}, a configuration qualifier that is not a "
+                f"locale (`am get-config` line {line!r}); refusing a "
+                f"configuration without an Android-position locale"
+            )
+        if LANGUAGE_PART_RE.fullmatch(candidate):
+            if i + 1 < len(parts) and re.fullmatch(r"r[A-Z]{2}", parts[i + 1]):
+                return f"{candidate}-{parts[i + 1][1:]}"
+            return candidate
+        raise Refused(
+            f"the qualifier at the locale position on {serial} is "
+            f"{candidate!r}, not a locale (`am get-config` line "
+            f"{line!r}); refusing a configuration without an "
+            f"Android-position locale"
+        )
+
+    def preflight(self, adb, flags):
+        """Full device-safety preflight; returns the case-local device
+        evidence dict. Raises Refused when the target is unsafe. Device
+        read failures (a probe command failing) are ALSO refusals: a
+        preflight that cannot complete must never become a mid-run case
+        failure for the first case, because nothing has been installed yet.
+        App absence is affirmed positively via `pm list packages -u`."""
+        try:
+            return self._preflight(adb, flags)
+        except CheckFailed as exc:
+            raise Refused(
+                f"preflight could not complete on {adb.serial}: {exc}"
+            ) from exc
+
+    def _preflight(self, adb, flags):
+        rc, out = adb.list_devices()
+        if rc != 0:
+            raise Refused(f"adb devices -l failed (rc={rc}): {out[:200]}")
+        entries = parse_devices(out)
+        attached = dict(entries)
+        if adb.serial not in attached:
+            raise Refused(
+                f"serial {adb.serial!r} is not attached (devices: "
+                f"{', '.join(sorted(attached)) or 'none'}); refusing to pick a target"
+            )
+        state = attached[adb.serial]
+        if state != "device":
+            raise Refused(
+                f"serial {adb.serial!r} state is {state!r}, not 'device' (unauthorized/"
+                f"offline/recovery targets are refused)"
+            )
+        if adb.getprop("sys.boot_completed") != "1":
+            raise Refused(f"serial {adb.serial!r} has not finished booting")
+        locale, locale_source = self._effective_locale(adb)
+        if flags.get("require_english_locale", True) and locale.partition("-")[0] != "en":
+            raise Refused(
+                f"effective device locale is {locale!r} (derived from {locale_source}); "
+                f"UI selectors are asserted in English. Set device locale to en-US "
+                f"or opt out via require_english_locale=false."
+            )
+        qemu = adb.getprop("ro.kernel.qemu")
+        if flags.get("require_emulator", True) and qemu != "1":
+            raise Refused(
+                f"ro.kernel.qemu={qemu!r}: the selected device is not an emulator. Signed "
+                f"upgrade runs are isolated to emulators until the D15 physical repeat "
+                f"(opt out via device.require_emulator=false)."
+            )
+        # -u: also list packages uninstalled with data retained (real API 29
+        # flag); without it, a fixture that was uninstalled-with-data would
+        # look clean and Auto Backup could restore prior settings on install.
+        try:
+            rc, pm_out, err = adb.shell_command(
+                ["pm", "list", "packages", "-u", "--user",
+                 str(flags.get("user_id", 0)), self.manifest["package"]])
+        except CheckFailed as exc:
+            raise Refused(
+                f"package list query failed on {adb.serial}: {exc}; "
+                f"presence cannot be affirmed"
+            ) from exc
+        probe = {"probe": "pm list packages -u", "user": flags.get("user_id", 0), "rc": rc}
+        if rc != 0:
+            # Real platform contract: a failed query exits non-zero. It can
+            # never certify a clean install.
+            raise Refused(
+                f"package list query failed on {adb.serial} (rc={rc}, "
+                f"err={err[:120]!r}): presence cannot be affirmed"
+            )
+        try:
+            matched = parse_package_list(pm_out, self.manifest["package"])
+        except CheckFailed as exc:
+            raise Refused(f"unusable package list on {adb.serial}: {exc}") from exc
+        isolated = True
+        if matched:
+            if not flags.get("allow_existing_install", False):
+                raise Refused(
+                    f"package {self.manifest['package']} is already installed — or "
+                    f"uninstalled with data retained — on {adb.serial} "
+                    f"({matched[0]}). The driver never uninstalls or clears data, "
+                    f"and Auto Backup could restore prior settings; move to a clean "
+                    f"isolated device or opt in via device.allow_existing_install=true."
+                )
+            isolated = False
+            probe["matched_lines"] = matched
+        else:
+            probe["stdout_empty"] = pm_out == ""
+            probe["affirmed_absence"] = True
+        device = {
+            "serial": adb.serial,
+            "state": state,
+            "model": adb.getprop("ro.product.model"),
+            "android_release": adb.getprop("ro.build.version.release"),
+            "sdk": adb.getprop("ro.build.version.sdk"),
+            "qemu": qemu,
+            "locale": locale,
+            "locale_source": locale_source,
+            "isolated_install": isolated,
+            "package_presence_probe": probe,
+        }
+        device["user_isolation"] = self._verify_single_user(adb, flags.get("user_id", 0))
+        device["backup_state"] = self._backup_state(adb)
+        device["backup_verified_disabled"] = bool(
+            device["backup_state"].get("verified")
+            and device["backup_state"].get("backup_disabled")
+        )
+        device["auto_restore_state"] = self._auto_restore_state(adb)
+        device["auto_restore_verified_off"] = bool(
+            device["auto_restore_state"].get("verified")
+            and device["auto_restore_state"].get("auto_restore_off")
+        )
+        return device
+
+    AUTORESTORE_LINE_RE = re.compile(r"^\s*Auto-restore is (enabled|disabled)\s*$",
+                                     re.IGNORECASE)
+
+    def _auto_restore_state(self, adb):
+        """Auto-restore must be independently established OFF for qualifying
+        evidence, from the LIVE package manager state: `dumpsys backup`
+        carries an `Auto-restore is enabled|disabled` line. The real
+        emulator-5556 reports "Auto-restore is enabled" DESPITE bmgr
+        disabled — the live dumpsys line is the authority. Only the parsed
+        line is recorded (the dump carries other apps' identifiers and is
+        never archived); unknown or enabled auto-restore classifies the
+        case diagnostic-only. The driver never changes device state."""
+        try:
+            rc, out, err = adb.shell_command(["dumpsys", "backup"])
+        except CheckFailed as exc:
+            return {"probe": "dumpsys backup", "rc": None, "line": None,
+                    "verified": False, "auto_restore_off": False,
+                    "reason": str(exc)[:160]}
+        if rc != 0:
+            return {"probe": "dumpsys backup", "rc": rc, "line": None,
+                    "verified": False, "auto_restore_off": False,
+                    "reason": f"dumpsys backup failed rc={rc}: {err[:120]}"}
+        line = None
+        state_word = None
+        for raw in (out or "").splitlines():
+            match = self.AUTORESTORE_LINE_RE.match(raw)
+            if match is not None:
+                line = raw.strip()
+                state_word = match.group(1).lower()
+                break
+        if line is None:
+            return {"probe": "dumpsys backup", "rc": rc, "line": None,
+                    "verified": False, "auto_restore_off": False,
+                    "reason": "no `Auto-restore is enabled|disabled` line in "
+                              "dumpsys backup output"}
+        state = {"probe": "dumpsys backup", "rc": rc, "line": line}
+        if state_word == "disabled":
+            state.update({"verified": True, "auto_restore_off": True})
+        else:
+            state.update({"verified": True, "auto_restore_off": False,
+                          "reason": "Auto-restore is enabled on the device; "
+                                    "qualifying clean-fixture evidence "
+                                    "requires it disabled"})
+        return state
+
+    STOCK_BMGR_DISABLED_OUTPUT = "Backup Manager currently disabled"
+
+    def _backup_state(self, adb):
+        """Independently establish the backup precondition WITHOUT changing
+        device state: the driver only PROBES (`bmgr enabled`) and requires
+        the EXACT full stock disabled status; any other response (enabled,
+        unknown tooling text) leaves the clean-fixture claim unestablished
+        and classifies the case diagnostic-only."""
+        try:
+            rc, out, err = adb.shell_command(["bmgr", "enabled"])
+        except CheckFailed as exc:
+            return {"probe": "bmgr enabled", "rc": None, "output": None,
+                    "verified": False, "backup_disabled": None,
+                    "reason": str(exc)[:160]}
+        output = (out or "").strip()
+        state = {"probe": "bmgr enabled", "rc": rc, "output": output[:120]}
+        if rc == 0 and output == self.STOCK_BMGR_DISABLED_OUTPUT:
+            state.update({"verified": True, "backup_disabled": True})
+        else:
+            state.update({"verified": False, "backup_disabled": None,
+                          "reason": ("bmgr enabled did not read the exact stock "
+                                     f"disabled status {self.STOCK_BMGR_DISABLED_OUTPUT!r}"
+                                     if rc == 0 else f"bmgr query failed rc={rc}")})
+        return state
+
+    def _verify_single_user(self, adb, user_id):
+        """Fail-closed single-user preflight: the driver has no robust
+        multi-user isolation test, so it only runs on devices whose ONLY user
+        is the target user AND whose foreground user is that user. Checked in
+        preflight (before the first install) and re-checked immediately
+        before the candidate install."""
+        rc, out, err = adb.shell_command(["pm", "list", "users"])
+        if rc != 0:
+            raise Refused(
+                f"user list query failed on {adb.serial} (rc={rc}, err={err[:120]!r}); "
+                f"user-scoped isolation cannot be affirmed"
+            )
+        ids = sorted({int(m) for m in re.findall(r"UserInfo\{(\d+)", out)})
+        if not ids:
+            raise Refused(
+                f"could not parse any user from `pm list users` output "
+                f"{out[:200]!r}; refusing an unverifiable user scope"
+            )
+        if ids != [user_id]:
+            raise Refused(
+                f"device {adb.serial} has users {ids}; fail-closed single-user "
+                f"preflight requires exactly user {user_id} (no robust multi-user "
+                f"isolation test exists, and pm install without --user targets "
+                f"all users)"
+            )
+        rc, current, err = adb.shell_command(["am", "get-current-user"])
+        current = current.strip()
+        if rc != 0 or not current.isdigit():
+            raise Refused(
+                f"could not read the foreground user on {adb.serial} "
+                f"(rc={rc}, output {current!r}, err={err[:120]!r})"
+            )
+        if int(current) != user_id:
+            raise Refused(
+                f"foreground user is {current}, not the target user "
+                f"{user_id}; refusing to run against a background user"
+            )
+        return {"users": ids, "foreground_user": int(current)}
+
+    # -- artifact validation and staging --------------------------------------
+
+    def validate_artifact(self, pin, role):
+        """Full validation of ONE pinned artifact: exact bytes, application ID,
+        version, release signing certificate."""
+        actual_digest = sha256_file(pin["path"])
+        if actual_digest != pin["sha256"]:
+            raise Refused(
+                f"{role} {pin['path']} digests to {actual_digest} but the pin is "
+                f"{pin['sha256']}; refusing to install unverified bytes"
+            )
+        rc, badging = run_tool([self.tools["aapt"], "dump", "badging", pin["path"]])
+        if rc != 0:
+            raise Refused(f"aapt failed on {role} {pin['path']}: {badging[:300]}")
+        info = parse_badging(badging)
+        if info["package"] != self.manifest["package"]:
+            raise Refused(
+                f"{role} applicationId {info['package']!r} != pinned "
+                f"{self.manifest['package']!r}; in-place upgrade requires the same package"
+            )
+        if info["version_code"] != pin["version_code"] or info["version_name"] != pin["version_name"]:
+            raise Refused(
+                f"{role} version {info['version_name']}/{info['version_code']} does not "
+                f"match the pin {pin['version_name']}/{pin['version_code']}"
+            )
+        rc, certs_out = run_tool(
+            [self.tools["apksigner"], "verify", "--verbose", "--print-certs", pin["path"]]
+        )
+        if rc != 0:
+            raise Refused(f"apksigner failed on {role} {pin['path']}: {certs_out[:300]}")
+        digests = parse_cert_digests(certs_out)
+        signer_counts = re.findall(r"^Number of signers: ([0-9]+)$", certs_out, re.MULTILINE)
+        if signer_counts != ["1"] or digests != [self.manifest["release_cert_sha256"]]:
+            raise Refused(
+                f"{role} APK signer counts {signer_counts} and certificates {digests} must "
+                f"identify one signer with the pinned release certificate; refusing to "
+                f"break the signing lineage"
+            )
+        return {
+            "path": pin["path"],
+            "sha256": actual_digest,
+            "package": info["package"],
+            "version_code": info["version_code"],
+            "version_name": info["version_name"],
+            "cert_sha256": self.manifest["release_cert_sha256"],
+        }
+
+    def stage_artifact(self, info, role, index):
+        """Copy the validated exact bytes into the invocation's staged/ dir as
+        a read-only, uniquely named file (role + case index + digest + base
+        name: same-basename artifacts can never collide); the staged copy is
+        re-verified in one read at install time and streamed to adb."""
+        staged_dir = os.path.join(self.invocation_dir, "staged")
+        os.makedirs(staged_dir, exist_ok=True)
+        # Bounded name, independent of the source basename: a valid-but-long
+        # APK filename must never overflow the filesystem's name limit after
+        # the staging prefix is added (role + case index + digest is bounded).
+        staged_path = os.path.join(
+            staged_dir, f"{role}-{index:02d}-{info['sha256'][:16]}.apk")
+        shutil.copyfile(info["path"], staged_path)
+        os.chmod(staged_path, 0o444)
+        staged_digest = sha256_file(staged_path)
+        if staged_digest != info["sha256"]:
+            raise Refused(
+                f"staged {role} bytes changed during staging ({staged_digest} != "
+                f"{info['sha256']}); refusing to continue"
+            )
+        return {"path": staged_path, "sha256": staged_digest, "bytes": os.path.getsize(staged_path)}
+
+    # -- UI helpers ----------------------------------------------------------
+
+    def _dump(self, adb, run_dir, name):
+        """One uiautomator dump, archived; returns XML text or None."""
+        for attempt in range(DUMP_ATTEMPTS):
+            rc, out, err = adb.shell_command(
+                ["uiautomator", "dump", DEVICE_DUMP])
+            if rc == 0 and "dumped" in (out + err).lower():
+                rc2, xml, _ = adb.shell_command(["cat", DEVICE_DUMP], timeout=30)
+                if rc2 == 0 and "<hierarchy" in xml:
+                    adb.shell_command(["rm", "-f", DEVICE_DUMP])
+                    with open(os.path.join(run_dir, f"{name}.xml"), "w", encoding="utf-8") as h:
+                        h.write(xml)
+                    return xml
+            _sleep(POLL_INTERVAL_S)
+        return None
+
+    def _wait_for(self, adb, run_dir, name, predicate, timeout):
+        attempts = max(1, int(timeout / POLL_INTERVAL_S))
+        last_dump = None
+        for attempt in range(attempts):
+            xml = self._dump(adb, run_dir, f"{name}-{attempt:02d}")
+            if xml is not None and predicate(xml):
+                return xml
+            last_dump = os.path.join(run_dir, f"{name}-{attempt:02d}.xml")
+            _sleep(POLL_INTERVAL_S)
+        raise CheckFailed(
+            f"UI condition {name!r} not met within {timeout}s (last dump: {last_dump})"
+        )
+
+    def _scroll_until(self, adb, run_dir, name, predicate, max_swipes):
+        """Bounded downward scroll: dump, check, swipe down — never more than
+        max_swipes. Fails when the target is not reached within the bound."""
+        for attempt in range(max_swipes + 1):
+            xml = self._dump(adb, run_dir, f"{name}-{attempt:02d}")
+            if xml is not None and predicate(xml):
+                return xml
+            if attempt == max_swipes:
+                break
+            adb.shell("input", "swipe", "540", "1700", "540", "800", "300")
+            _sleep(1)
+        raise CheckFailed(
+            f"UI target {name!r} not reached within {max_swipes} swipes "
+            f"(bounded scroll; dumps archived under {run_dir})"
+        )
+
+    def _scroll_to_top(self, adb, run_dir, name, marker_predicate):
+        """Bounded upward scroll (finger moves down the screen) until the
+        marker row is composed again — how the driver returns from the bottom
+        (About) to the top (source rows)."""
+        for attempt in range(MAX_SETTINGS_SCROLL_SWIPES + 1):
+            xml = self._dump(adb, run_dir, f"{name}-{attempt:02d}")
+            if xml is not None and marker_predicate(xml):
+                return xml
+            if attempt == MAX_SETTINGS_SCROLL_SWIPES:
+                break
+            adb.shell("input", "swipe", "540", "800", "540", "1700", "250")
+            _sleep(1)
+        raise CheckFailed(
+            f"UI target {name!r} not reached within {MAX_SETTINGS_SCROLL_SWIPES} "
+            f"upward swipes (bounded return to top)"
+        )
+
+    def _tap(self, adb, coords):
+        adb.shell("input", "tap", str(coords[0]), str(coords[1]))
+        _sleep(SETTLE_AFTER_TAP_S)
+
+    def _resolve_launcher(self, adb, user_id):
+        """Resolve the launcher activity the way Android does, via the
+        package manager. Real API 29: `cmd package resolve-activity --brief
+        --user <uid> -a android.intent.action.MAIN -c
+        android.intent.category.LAUNCHER <pkg>` prints
+        `org.readaloud.app/.MainActivity`. String concatenation (no slash)
+        fails on the device with "Needs package/class form". Fail-closed
+        parse: the output must contain `<package>/<class>` with a dot in the
+        class part."""
+        rc, out, err = adb.shell_command(
+            ["cmd", "package", "resolve-activity",
+             "--brief", "--user", str(user_id),
+             "-a", "android.intent.action.MAIN",
+             "-c", "android.intent.category.LAUNCHER",
+             self.manifest["package"]],
+        )
+        if rc != 0:
+            raise CheckFailed(
+                f"launcher resolution failed on {adb.serial} (rc={rc}, "
+                f"err={err[:120]!r})"
+            )
+        prefix = self.manifest["package"] + "/"
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith(prefix):
+                continue
+            class_name = line[len(prefix):]
+            if class_name and ("." in class_name):
+                return line
+        raise CheckFailed(
+            f"no launcher activity for {self.manifest['package']!r} in "
+            f"`cmd package resolve-activity` output {out[:200]!r}; refusing to "
+            f"launch (the component must be <package>/<class> with a dot in "
+            f"the class)"
+        )
+
+    def _launch_main(self, adb, user_id):
+        """Launch the app under the preflight user via its RESOLVED launcher
+        component; `am start` must report Starting without an Error."""
+        component = self._resolve_launcher(adb, user_id)
+        out = adb.shell("am", "start", "--user", str(user_id), "-n", component)
+        if "Error" in out or "Starting" not in out:
+            raise CheckFailed(
+                f"am start did not launch {component!r} (output {out[:200]!r})"
+            )
+
+    def _wait_home(self, adb, run_dir, prefix):
+        return self._wait_for(
+            adb, run_dir, f"{prefix}-home",
+            lambda xml: find_text_center(xml, "Home") is not None
+            and find_text_center(xml, "Library") is not None,
+            HOME_TIMEOUT_S,
+        )
+
+    def _open_settings(self, adb, run_dir, prefix):
+        xml = self._wait_home(adb, run_dir, prefix)
+        gear = find_desc_center(xml, "Settings")
+        if gear is None:
+            raise CheckFailed(f"Settings control not found on Home ({prefix})")
+        self._tap(adb, gear)
+        return self._scroll_until(
+            adb, run_dir, f"{prefix}-settings",
+            lambda xml: find_label_center(xml, "LibriVox") is not None,
+            MAX_SETTINGS_SCROLL_SWIPES,
+        )
+
+    def _toggle_switch(self, adb, run_dir, name, label, want, description=None,
+                       require_change=False):
+        """Bring the EXACT row on screen with a bounded scroll, bind its own
+        switch (fail-closed on missing/ambiguous), tap, and read THE SAME
+        bound switch back. A checked neighbor — or any control outside the
+        row — can never satisfy the read. With require_change the control
+        must NOT already read `want` before the tap: seeding accepts only a
+        deliberate pre-to-post state change (a fixture that already carries
+        the desired state is not clean — Auto-Backup restore or prior
+        seeding — and is refused)."""
+        for attempt in range(TOGGLE_ATTEMPTS):
+            try:
+                xml = self._scroll_until(
+                    adb, run_dir, f"{name}-row-{attempt:02d}",
+                    lambda x: find_label_center(x, label) is not None,
+                    ROW_SCROLL_SWIPES,
+                )
+            except CheckFailed as exc:
+                raise CheckFailed(f"row {label!r} not reachable: {exc}") from exc
+            coords = switch_for_label(xml, label, description)  # raises AmbiguousSwitch
+            if coords is None:
+                raise CheckFailed(
+                    f"row {label!r} is on screen but carries no bound switch within "
+                    f"its own row bounds"
+                )
+            state = read_switch_exact(xml, label, description)
+            if require_change and state == want:
+                raise CheckFailed(
+                    f"{label!r} already reads {want!r} before seeding: the fixture "
+                    f"is not clean (possible Auto-Backup restore or prior seeding); "
+                    f"only a deliberate state change seeds qualifying evidence"
+                )
+            if state == want:
+                return state, xml
+            self._tap(adb, coords)
+            xml = self._dump(adb, run_dir, f"{name}-after-{attempt:02d}") or ""
+            if read_switch_exact(xml, label, description) == want:
+                return state, xml
+        raise CheckFailed(
+            f"switch {label!r} did not read back {want!r} after {TOGGLE_ATTEMPTS} attempts"
+        )
+
+    def _read_control(self, adb, run_dir, name, label, expected, description=None):
+        """Bounded scroll to the row, then an EXACT read of its own switch."""
+        xml = self._scroll_until(
+            adb, run_dir, f"{name}-row",
+            lambda x: find_label_center(x, label) is not None,
+            ROW_SCROLL_SWIPES,
+        )
+        observed = read_switch_exact(xml, label, description)
+        if observed != expected:
+            raise CheckFailed(
+                f"state lost in upgrade: {label!r} reads {observed!r}, "
+                f"expected {expected!r}"
+            )
+        return xml, observed
+
+    def _assert_about_version(self, adb, run_dir, prefix, expected, forbid=()):
+        """Bounded scroll to the REAL About section and assert the version row
+        there (About heading and version row in the same dump)."""
+        def about_with_version(xml):
+            return (find_label_center(xml, "About") is not None
+                    and f'text="ReadAloud {expected}"' in xml)
+
+        xml = self._scroll_until(
+            adb, run_dir, f"{prefix}-about",
+            about_with_version, MAX_SETTINGS_SCROLL_SWIPES,
+        )
+        for old in forbid:
+            if f'text="ReadAloud {old}"' in xml:
+                raise CheckFailed(
+                    f"stale version row 'ReadAloud {old}' still present after upgrade"
+                )
+        return xml
+
+    # -- seed and verify -----------------------------------------------------
+
+    def seed_state(self, adb, run_dir, predecessor, user_id):
+        """Seed meaningful, persisted state through the REAL UI on the
+        predecessor build: the discovery preference, the predecessor's own
+        About version, then a bounded RETURN to the top source rows for the
+        exclusions. Each seeded setting must show a DELIBERATE pre-to-post
+        state change: a control already in the desired state means the
+        fixture is not clean (Auto-Backup restore or prior seeding) and the
+        run refuses to seed qualifying evidence over it."""
+        self._launch_main(adb, user_id)
+        self._open_settings(adb, run_dir, "seed")
+        seed = {
+            "controls": [
+                {"control": "setting:include_external_in_recs",
+                 "label": INCLUDE_EXTERNAL_LABEL, "desired": "true",
+                 "description": SEED_CONTROL_DESCRIPTIONS.get(INCLUDE_EXTERNAL_LABEL)},
+                {"control": "source:internet_archive",
+                 "label": "Internet Archive", "desired": "false",
+                 "description": SEED_CONTROL_DESCRIPTIONS.get("Internet Archive")},
+                {"control": "source:knigavuhe",
+                 "label": "Книга в Ухе", "desired": "true",
+                 "description": SEED_CONTROL_DESCRIPTIONS.get("Книга в Ухе")},
+            ],
+            "observations": [],
+        }
+        # Discovery preference first (it sits above About on the real screen),
+        # then the About version assertion, then RETURN to the top for sources.
+        # Each observation captures the pre-seed state AND the seeded state —
+        # the deliberate change is the clean-fixture evidence.
+        for control in seed["controls"][:1]:
+            initial, xml = self._toggle_switch(
+                adb, run_dir, f"seed-{control['control']}",
+                control["label"], control["desired"],
+                description=control.get("description"), require_change=True,
+            )
+            observed = read_switch_exact(xml, control["label"],
+                                         control.get("description"))
+            if observed != control["desired"]:
+                raise CheckFailed(
+                    f"seed read-back for {control['label']!r} is {observed!r}, "
+                    f"expected {control['desired']!r}"
+                )
+            seed["observations"].append({
+                "control": control["control"],
+                "label": control["label"],
+                "initial_state": initial,
+                "state_before_upgrade": observed,
+            })
+        self._assert_about_version(adb, run_dir, "seed-version", predecessor["version_name"])
+        self._scroll_to_top(
+            adb, run_dir, "seed-return-to-top",
+            lambda xml: find_label_center(xml, "LibriVox") is not None,
+        )
+        final = ""
+        for control in seed["controls"][1:]:
+            initial, xml = self._toggle_switch(
+                adb, run_dir, f"seed-{control['control']}",
+                control["label"], control["desired"],
+                description=control.get("description"), require_change=True,
+            )
+            final = self._dump(adb, run_dir, f"seed-{control['control']}-readback") or ""
+            observed = read_switch_exact(final, control["label"],
+                                         control.get("description"))
+            if observed != control["desired"]:
+                raise CheckFailed(
+                    f"seed read-back for {control['label']!r} is {observed!r}, "
+                    f"expected {control['desired']!r}"
+                )
+            seed["observations"].append(
+                {"control": control["control"], "label": control["label"],
+                 "initial_state": initial,
+                 "state_before_upgrade": observed}
+            )
+        with open(os.path.join(run_dir, "seed-final.xml"), "w", encoding="utf-8") as handle:
+            handle.write(final)
+        return seed
+
+    def verify_state(self, adb, run_dir, predecessor, candidate, seed, user_id):
+        """After the in-place upgrade: relaunch, prove the new version through
+        the REAL About section, return to the top source rows, and prove each
+        seeded control independently with exact switch reads."""
+        self._launch_main(adb, user_id)
+        home = self._wait_home(adb, run_dir, "verify")
+        for tab in ("Home", "Library", "Discover"):
+            if find_text_center(home, tab) is None:
+                raise CheckFailed(f"bottom tab {tab!r} missing after upgrade")
+        self._open_settings(adb, run_dir, "verify")
+        observations = []
+        xml, ie_observed = self._read_control(
+            adb, run_dir, "verify-setting-include_external",
+            INCLUDE_EXTERNAL_LABEL, "true",
+            description=SEED_CONTROL_DESCRIPTIONS.get(INCLUDE_EXTERNAL_LABEL),
+        )
+        observations.append({
+            "control": "setting:include_external_in_recs",
+            "label": INCLUDE_EXTERNAL_LABEL,
+            "state_after_upgrade": ie_observed,
+        })
+        self._assert_about_version(
+            adb, run_dir, "verify-version",
+            expected=candidate["version_name"],
+            forbid=(predecessor["version_name"],),
+        )
+        self._scroll_to_top(
+            adb, run_dir, "verify-return-to-top",
+            lambda x: find_label_center(x, "LibriVox") is not None,
+        )
+        for control in seed["controls"]:
+            if control["control"] == "setting:include_external_in_recs":
+                continue
+            xml, observed = self._read_control(
+                adb, run_dir, f"verify-{control['control']}",
+                control["label"], control["desired"],
+                description=control.get("description"),
+            )
+            observations.append({
+                "control": control["control"],
+                "label": control["label"],
+                "state_after_upgrade": observed,
+            })
+        with open(os.path.join(run_dir, "verify-final.xml"), "w", encoding="utf-8") as handle:
+            handle.write(xml)
+        return observations
+
+    # -- retention register ---------------------------------------------------
+
+    def retention_requirements(self, seed_observations, after_observations):
+        """The D01.1 retention register with explicit per-requirement status.
+        Asserted rows carry ONLY their own controls' evidence (no shared
+        oracle); open rows carry their prerequisite and are never claimed as
+        covered."""
+        before = {obs["control"]: obs for obs in seed_observations}
+        after = {obs["control"]: obs for obs in after_observations}
+        rows = []
+        for requirement in D01_1_RETENTION_REQUIREMENTS:
+            row = dict(requirement)
+            if requirement.get("executable"):
+                controls = requirement["evidence_controls"]
+                row["status"] = "asserted"
+                row["evidence"] = {
+                    "seed": [
+                        {"control": before[c]["control"],
+                         "state_before_upgrade": before[c]["state_before_upgrade"]}
+                        for c in controls if c in before
+                    ],
+                    "after_upgrade": [
+                        {"control": after[c]["control"],
+                         "state_after_upgrade": after[c]["state_after_upgrade"]}
+                        for c in controls if c in after
+                    ],
+                }
+                row["evidence_controls"] = list(controls)
+                row.pop("prerequisite", None)
+            else:
+                row["status"] = "open"
+                row["prerequisite"] = requirement["prerequisite"]
+            rows.append(row)
+        return rows
+
+    # -- package truth -------------------------------------------------------
+
+    def _package_state(self, adb):
+        out = adb.shell("dumpsys", "package", self.manifest["package"])
+        parsed = parse_dumpsys_package(out)
+        missing = [key for key, value in parsed.items() if value is None]
+        if missing:
+            raise CheckFailed(f"dumpsys package missing fields {missing}")
+        return parsed
+
+    def _install(self, adb, staged, role, user_id=0):
+        """Install the staged artifact bound to its verified bytes, scoped to
+        the preflight user: one read of the staged copy, digest re-verified,
+        then exactly those bytes streamed as binary stdin to the on-device
+        package manager: `adb -s <serial> shell -T pm install --user <uid>
+        -r -S <size>`. The user is ALWAYS explicit — on API 29 `pm install`
+        without --user targets ALL users. There is no trailing `-` (real
+        API 29 rejects it with "Unknown option -") and no pathname reopen
+        between the final hash and adb."""
+        with open(staged["path"], "rb") as handle:
+            data = handle.read()
+        digest = sha256_bytes(data)
+        if digest != staged["sha256"]:
+            raise CheckFailed(
+                f"staged {role} bytes changed after validation (read {digest} != "
+                f"validated {staged['sha256']}); refusing to install mutated bytes"
+            )
+        rc, out, err = adb.shell_command(
+            ["pm", "install", "--user", str(user_id),
+             "-r", "-S", str(len(data))],
+            timeout=600, stdin_bytes=data, disable_pty=True)
+        if rc != 0 or "Success" not in out:
+            raise CheckFailed(
+                f"{role} streamed install failed rc={rc}: {(out or err).strip()[:300]}; "
+                f"`adb -s <serial> shell -T pm install --user <uid> -r -S <size>` is "
+                f"required so the installed bytes are the verified bytes, scoped to "
+                f"the preflight user"
+            )
+        _sleep(SETTLE_AFTER_INSTALL_S)
+
+    def _crash_buffer_marker(self, adb):
+        """Run-scoped crash reading: take the DEVICE's current time as the
+        lower bound ONCE per case (before anything is installed) instead of
+        clearing the buffer — clearing would erase other apps' crash evidence
+        and a prior run's entries behind an unchecked result."""
+        marker = adb.shell("date", "+%m-%d %H:%M:%S.000").strip()  # shell() quotes
+        if not re.fullmatch(r"\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}", marker):
+            raise CheckFailed(
+                f"could not read the device time for run-scoped crash scoping "
+                f"(got {marker!r})"
+            )
+        return marker
+
+    def _crash_entries(self, adb, since):
+        """Read the crash buffer entries newer than the run's marker, with the
+        command's return code checked. The buffer is never cleared, so every
+        entry — ours and other apps' — survives behind the verdict."""
+        rc, out, err = adb.shell_command(
+            ["logcat", "-b", "crash", "-d", "-v", "raw", "-T", since], timeout=60)
+        if rc != 0:
+            raise CheckFailed(
+                f"logcat crash buffer read failed rc={rc}: {err[:120]}"
+            )
+        return out
+
+    def _count_app_crashes(self, entries):
+        """Match the exact package in Android's Java and native crash headers.
+
+        The raw logcat format exposes each payload directly, including a
+        standalone native Cmdline identity when the rest of its header has
+        aged out of the buffer.
+        """
+        package = self.manifest["package"]
+        cmdline_header = f"Cmdline: {package}"
+        blocks = re.split(r"--------- beginning of crash", entries)
+        hits = []
+        for block in blocks:
+            java = f"Process: {package}," in block
+            native_header = f">>> {package} <<<" in block
+            native_cmdline = any(
+                line.strip() == cmdline_header
+                for line in block.splitlines())
+            native_paren = f"({package})" in block
+            if java or native_header or native_cmdline or native_paren:
+                hits.append(block)
+        return len(hits), hits
+
+    # -- one executed case ---------------------------------------------------
+
+    def _run_name(self, case, run_index):
+        """Directory name bounded by the case ID: labels may be long (they are
+        evidence identifiers, kept whole in the records), but file and
+        directory names must never overflow filesystem limits."""
+        slug = "-".join(
+            re.sub(r"[^A-Za-z0-9]+", "-", label).strip("-").lower()
+            for label in case["labels"][:2]
+        )
+        return f"run-{run_index:02d}-{slug}"[:96]
+
+    def _write_run_evidence(self, record, run_dir, adb):
+        record["finished_utc"] = _now_utc()
+        record["record_path"] = os.path.join(run_dir, "record.json")
+        with open(record["record_path"], "w", encoding="utf-8") as handle:
+            json.dump(record, handle, indent=2, ensure_ascii=False)
+        with open(os.path.join(run_dir, "adb.log"), "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(argv) + "\n" for argv in adb.issued)
+        self.runs.append(record)
+
+    def _failed_case_record(self, adb, case, run_index, exc, device):
+        """A record for a case that failed before its own runner started
+        (per-case preflight or staging). Device evidence is LOCAL to this
+        case: a later case never inherits an earlier case's metadata."""
+        run_name = self._run_name(case, run_index)
+        run_dir = os.path.join(self.invocation_dir, run_name)
+        os.makedirs(run_dir, exist_ok=True)
+        record = {
+            "driver_version": DRIVER_VERSION,
+            "invocation_id": self.invocation_id,
+            "started_utc": _now_utc(),
+            "serial": adb.serial,
+            "device": device,
+            "predecessor": {
+                "labels": case["labels"],
+                "paths": [entry["path"] for entry in case["entries"]],
+                "labels_share_identical_bytes": case["labels_share_identical_bytes"],
+                "label_evidence": case.get("label_evidence", {}),
+                "sha256": case["pin"]["sha256"],
+                "version_code": case["pin"]["version_code"],
+                "version_name": case["pin"]["version_name"],
+            },
+            "steps": [],
+            "failure": str(exc),
+            "result": "fail",
+            "qualifying": False,
+        }
+        self._write_run_evidence(record, run_dir, adb)
+        print(f"FAIL: [{run_name}] {exc}", file=sys.stderr)
+        return record
+
+    def run_one(self, adb, case, device, candidate_info, pred_staged, cand_staged,
+                run_index, eligible):
+        run_name = self._run_name(case, run_index)
+        run_dir = os.path.join(self.invocation_dir, run_name)
+        os.makedirs(run_dir, exist_ok=True)
+        pin = case["pin"]
+        user_id = case["flags"].get("user_id", 0)
+        isolated = bool(device and device.get("isolated_install"))
+        backup_ok = bool(device and device.get("backup_verified_disabled"))
+        restore_off = bool(device and device.get("auto_restore_verified_off"))
+        eligible = bool(eligible and isolated and backup_ok and restore_off)
+        case_kind = ("isolated-upgrade" if eligible
+                     else "existing-install-diagnostic" if not isolated
+                     else "backup-state-diagnostic")
+        record = {
+            "driver_version": DRIVER_VERSION,
+            "invocation_id": self.invocation_id,
+            "started_utc": _now_utc(),
+            "serial": adb.serial,
+            "device": device,
+            "case_kind": case_kind,
+            "isolated_install_eligible": isolated,
+            "backup_verified_disabled": backup_ok,
+            "qualifying": False,
+            "predecessor": {
+                "labels": case["labels"],
+                "paths": [entry["path"] for entry in case["entries"]],
+                "labels_share_identical_bytes": case["labels_share_identical_bytes"],
+                "label_evidence": case["label_evidence"],
+                "staged": pred_staged,
+                "isolated_install": isolated,
+                "sha256": pin["sha256"],
+                "version_code": pin["version_code"],
+                "version_name": pin["version_name"],
+            },
+            "candidate": dict(candidate_info,
+                              label=self.manifest["candidate"].get("label", DEFAULT_CANDIDATE_LABEL),
+                              staged=cand_staged),
+            "steps": [],
+            "result": "fail",
+        }
+
+        def step(name, detail=""):
+            record["steps"].append({"step": name, "status": "pass", "detail": detail})
+            print(f"PASS: [{run_name}] {name}" + (f" - {detail}" if detail else ""))
+
+        try:
+            # Run-scoped crash reading: no buffer clearing — take the device
+            # time marker BEFORE anything is installed, and verify presence
+            # probe and installs in that order.
+            crash_since = self._crash_buffer_marker(adb)
+            self._install(adb, pred_staged, "predecessor",
+                          user_id=case["flags"].get("user_id", 0))
+            step("install_predecessor", ", ".join(case["labels"]))
+
+            rc, listed, _err = adb.shell_command(
+                ["pm", "list", "packages", "-u", "--user",
+                 str(case["flags"].get("user_id", 0)), self.manifest["package"]])
+            present = rc == 0 and parse_package_list(listed, self.manifest["package"])
+            if not present:
+                raise CheckFailed(
+                    "predecessor install reported Success but the package list does "
+                    f"not show exactly {self.manifest['package']!r} (rc={rc})"
+                )
+            step("predecessor_present", present[0])
+
+            before = self._package_state(adb)
+            if int(before["versionCode"]) != pin["version_code"]:
+                raise CheckFailed(
+                    f"installed versionCode {before['versionCode']} != pinned predecessor "
+                    f"{pin['version_code']}"
+                )
+            record["in_place_evidence"] = {"before": before}
+            step("predecessor_package_state", json.dumps(before, sort_keys=True))
+
+            seed = self.seed_state(adb, run_dir, pin, case["flags"].get("user_id", 0))
+            record["seed"] = seed
+            step("seed_state_via_ui", json.dumps(seed["observations"], ensure_ascii=False))
+
+            # Re-verify user isolation immediately before the candidate
+            # install: the package replacement must never run against an
+            # unexpected foreground user or a multi-user device.
+            try:
+                record["user_isolation_before_candidate"] = self._verify_single_user(
+                    adb, user_id
+                )
+            except Refused as exc:
+                raise CheckFailed(
+                    f"user isolation check failed before candidate install: {exc}"
+                ) from exc
+            self._install(adb, cand_staged, "candidate", user_id=user_id)
+            step("install_candidate_in_place", candidate_info["version_name"])
+
+            after = self._package_state(adb)
+            record["in_place_evidence"]["after"] = after
+            if int(after["versionCode"]) != candidate_info["version_code"]:
+                raise CheckFailed(
+                    f"installed versionCode {after['versionCode']} != pinned candidate "
+                    f"{candidate_info['version_code']}"
+                )
+            if after["firstInstallTime"] != before["firstInstallTime"]:
+                raise CheckFailed(
+                    f"firstInstallTime changed {before['firstInstallTime']!r} -> "
+                    f"{after['firstInstallTime']!r}: the install was NOT in place "
+                    f"(uninstall/reinstall or data reset)"
+                )
+            if after["lastUpdateTime"] == before["lastUpdateTime"]:
+                raise CheckFailed(
+                    "lastUpdateTime did not change across the upgrade; candidate bytes "
+                    "may not have been applied"
+                )
+            step("package_state_in_place",
+                 f"firstInstallTime stable at {after['firstInstallTime']!r}, "
+                 f"lastUpdateTime {before['lastUpdateTime']!r} -> {after['lastUpdateTime']!r}")
+
+            record["state_after_upgrade"] = self.verify_state(
+                adb, run_dir, pin, candidate_info, seed,
+                case["flags"].get("user_id", 0)
+            )
+            step("verify_retained_state_via_ui",
+                 json.dumps(record["state_after_upgrade"], ensure_ascii=False))
+
+            entries = self._crash_entries(adb, crash_since)
+            # Preserve the entries behind the verdict, then count the app's
+            # crashes (Java or native identity) within the run scope only.
+            entries_path = os.path.join(run_dir, "crash-buffer-since.txt")
+            with open(entries_path, "w", encoding="utf-8") as handle:
+                handle.write(entries)
+            crashes, hits = self._count_app_crashes(entries)
+            record["crashes_in_buffer"] = crashes
+            record["crash_buffer"] = {
+                "since": crash_since,
+                "entries_archived": entries_path,
+                "app_crash_blocks": [block[:400] for block in hits],
+                "buffer_cleared": False,
+            }
+            if crashes != 0:
+                raise CheckFailed(f"{crashes} app crashes in the run-scoped crash buffer")
+            step("crash_buffer_run_scoped_clean",
+                 "0 app crashes since marker (buffer preserved, not cleared)")
+
+            record["retention_requirements"] = self.retention_requirements(
+                seed["observations"], record["state_after_upgrade"]
+            )
+            record["retention_asserted"] = sum(
+                1 for row in record["retention_requirements"] if row["status"] == "asserted"
+            )
+            record["retention_total"] = len(D01_1_RETENTION_REQUIREMENTS)
+            step("d01_1_retention_register",
+                 f"{record['retention_asserted']}/{record['retention_total']} asserted; "
+                 f"open rows carry stated prerequisites and are not claimed as covered")
+            record["result"] = "pass"
+        except CheckFailed as exc:
+            record["failure"] = str(exc)
+            print(f"FAIL: [{run_name}] {exc}", file=sys.stderr)
+        # Qualification is SEPARATE from isolation eligibility: eligibility
+        # (isolated fixture + verified backup-disabled state) is recorded
+        # above; a case only QUALIFIES when it was eligible AND its checks
+        # passed. Failed cases are never qualifying.
+        record["qualifying"] = bool(eligible and record["result"] == "pass")
+        self._write_run_evidence(record, run_dir, adb)
+        return record
+
+    # -- orchestration -------------------------------------------------------
+
+    def _new_invocation_dir(self):
+        """A fresh per-invocation evidence directory, created BEFORE any
+        check runs so every refusal has a durable outcome. Refuses if the
+        computed directory already exists (no stale-evidence mixing)."""
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        for _attempt in range(5):
+            invocation_id = f"inv-{stamp}-{secrets.token_hex(2)}"
+            path = os.path.join(self.output_dir, invocation_id)
+            if not os.path.exists(path):
+                os.makedirs(path)
+                return invocation_id, path
+        raise Refused(f"could not create a fresh invocation directory under {self.output_dir}")
+
+    def _write_execution(self, execution):
+        with open(os.path.join(self.invocation_dir, "execution.json"), "w",
+                  encoding="utf-8") as handle:
+            json.dump(execution, handle, indent=2, ensure_ascii=False)
+
+    def execute(self):
+        self.invocation_id, self.invocation_dir = self._new_invocation_dir()
+        execution = {
+            "driver_version": DRIVER_VERSION,
+            "invocation_id": self.invocation_id,
+            "started_utc": _now_utc(),
+            "outcome": "completed",
+            "package": self.manifest["package"],
+            "runs": [],
+        }
+        try:
+            global_serial, serial_sources = self.resolve_serial_context()
+            execution["serial_selection"] = serial_sources
+            self._validate_identity_bindings()
+            candidate_info = self.validate_artifact(self.manifest["candidate"], "candidate")
+            # Every logical label's artifact is validated BEFORE grouping: each
+            # label must individually resolve to its own pinned exact bytes.
+            label_evidence = {}
+            for index, pred in enumerate(self.manifest["predecessors"]):
+                for label in pred["labels"]:
+                    evidence = self.validate_artifact(
+                        pred, f"predecessors[{index}] label {label!r}"
+                    )
+                    if label in REQUIRED_PREDECESSOR_IDENTITIES:
+                        evidence["approved_identity"] = True
+                    label_evidence[label] = evidence
+            groups = group_validated_predecessors(self.manifest)
+            cases = self.plan_cases(groups, global_serial, self.serial_override)
+            cand_staged = self.stage_artifact(candidate_info, "candidate", 0)
+            print(f"INVOCATION {self.invocation_id}: evidence in {self.invocation_dir}; "
+                  f"serials from {serial_sources}")
+            for index, case in enumerate(cases, start=1):
+                audit_path = os.path.join(self.invocation_dir, "adb-audit.jsonl")
+                adb = Adb(self.tools["adb"], case["serial"], audit_path)
+                case["label_evidence"] = {
+                    label: label_evidence[label] for label in case["labels"]
+                }
+                case_device = None  # per-case evidence; never inherited
+                try:
+                    if index == 1:
+                        # Nothing has touched any device yet: a first-case
+                        # preflight failure refuses the whole invocation.
+                        case_device = self.preflight(adb, case["flags"])
+                    else:
+                        # Per-case preflight for every later case; a failure
+                        # fails exactly that case (earlier cases already ran).
+                        try:
+                            case_device = self.preflight(adb, case["flags"])
+                        except Refused as exc:
+                            raise CheckFailed(f"case preflight failed: {exc}") from exc
+                    isolated_install = case_device["isolated_install"]
+                    backup_eligible = (
+                        case_device.get("backup_verified_disabled", False)
+                        and case_device.get("auto_restore_verified_off", False))
+                    pred_staged = self.stage_artifact(
+                        {"path": case["pin"]["path"], "sha256": case["pin"]["sha256"]},
+                        "predecessor", index,
+                    )
+                    record = self.run_one(adb, case, case_device, candidate_info,
+                                          pred_staged, cand_staged, index,
+                                          isolated_install and backup_eligible)
+                except CheckFailed as exc:
+                    record = self._failed_case_record(adb, case, index, exc, case_device)
+                except OSError as exc:
+                    # Expected filesystem failures (name limits, ENOSPC,
+                    # permissions) are recorded as case failures with the
+                    # invocation outcome written either way — never a silent
+                    # crash after earlier cases already completed.
+                    record = self._failed_case_record(
+                        adb, case, index,
+                        CheckFailed(f"filesystem failure: {exc.__class__.__name__}: {exc}"),
+                        case_device)
+                execution["runs"].append({
+                    "labels": record["predecessor"]["labels"],
+                    "serial": record["serial"],
+                    "isolated_install": record["predecessor"].get("isolated_install"),
+                    "result": record["result"],
+                    "record_path": record.get("record_path"),
+                })
+        except Refused as exc:
+            execution["outcome"] = "refused"
+            execution["refusal"] = str(exc)
+            execution["finished_utc"] = _now_utc()
+            self._write_execution(execution)
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            return REFUSAL_EXIT
+        except OSError as exc:
+            # Expected filesystem failures (name limits, ENOSPC, permissions —
+            # e.g. an unreadable candidate artifact) get a durable outcome
+            # like every other refusal.
+            execution["outcome"] = "refused"
+            execution["refusal"] = f"filesystem failure: {exc.__class__.__name__}: {exc}"
+            execution["finished_utc"] = _now_utc()
+            self._write_execution(execution)
+            print(f"REFUSED: {execution['refusal']}", file=sys.stderr)
+            return REFUSAL_EXIT
+        execution["finished_utc"] = _now_utc()
+        execution["results"] = [r["result"] for r in self.runs]
+        execution["qualifying"] = bool(self.runs) and all(
+            r.get("qualifying", False) for r in self.runs
+        )
+        asserted = sum(r.get("retention_asserted", 0) for r in self.runs)
+        total = len(D01_1_RETENTION_REQUIREMENTS) * max(len(self.runs), 1)
+        execution["retention"] = {
+            "asserted": asserted, "total": total,
+            "open_note": "open D01.1 journeys are NOT claimed as covered; "
+                         "each carries its prerequisite in the run records",
+        }
+        self._write_execution(execution)
+        if self.runs and all(result == "pass" for result in execution["results"]):
+            labels = sum((r["predecessor"]["labels"] for r in self.runs), [])
+            if execution["qualifying"]:
+                print(f"UPGRADE DRIVER GREEN: labels {labels} recorded; "
+                      f"D01.1 retention assertions {asserted}/{total} "
+                      f"(open rows carry stated prerequisites; not covered); "
+                      f"evidence: {self.invocation_dir}")
+            else:
+                print(f"UPGRADE DRIVER GREEN (NON-QUALIFYING): labels {labels} ran "
+                      f"as existing-install diagnostics on pre-existing app state; "
+                      f"NOT qualifying upgrade evidence; "
+                      f"D01.1 retention assertions {asserted}/{total} "
+                      f"(open rows carry stated prerequisites; not covered); "
+                      f"evidence: {self.invocation_dir}")
+            return 0
+        print("UPGRADE DRIVER FAILED", file=sys.stderr)
+        return FAILURE_EXIT
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="D01.4 signed in-place upgrade driver (explicit device required)")
+    parser.add_argument("--manifest", required=True, help="run manifest JSON (see README)")
+    parser.add_argument("--serial", help="explicitly selected device serial")
+    parser.add_argument("--output-dir", help="evidence output base directory")
+    parser.add_argument("--adb", default=os.path.expanduser("~/Library/Android/sdk/platform-tools/adb"))
+    parser.add_argument("--aapt", help="aapt from Android build-tools (default: autodetect)")
+    parser.add_argument("--apksigner", help="apksigner from build-tools (default: autodetect)")
+    args = parser.parse_args(argv)
+
+    for tool in ("adb", "aapt", "apksigner"):
+        value = getattr(args, tool)
+        if value is None:
+            value = _autodetect_tool(tool)
+        setattr(args, tool, value)
+        if not value or not os.path.isfile(value):
+            print(f"REFUSED: {tool} not found ({value})", file=sys.stderr)
+            return REFUSAL_EXIT
+
+    manifest = None
+    try:
+        manifest = load_manifest(args.manifest)
+    except Refused as exc:
+        # A manifest that never loaded leaves no output base to write to
+        # unless the operator passed --output-dir; record there when present.
+        if args.output_dir:
+            try:
+                os.makedirs(args.output_dir, exist_ok=True)
+                with open(os.path.join(args.output_dir, "refusal.json"), "w",
+                          encoding="utf-8") as handle:
+                    json.dump({"driver_version": DRIVER_VERSION, "outcome": "refused",
+                               "stage": "manifest-load", "refusal": str(exc),
+                               "finished_utc": _now_utc()}, handle, indent=2)
+            except OSError:
+                pass
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return REFUSAL_EXIT
+    output_dir = args.output_dir or manifest.get("output_dir") or "build/upgrade-run-records"
+    try:
+        driver = UpgradeDriver(manifest, args.adb, args.aapt, args.apksigner,
+                               output_dir, serial_override=args.serial)
+        return driver.execute()
+    except Refused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return REFUSAL_EXIT
+
+
+def _autodetect_tool(name):
+    sdk = os.path.expanduser("~/Library/Android/sdk")
+    if name == "adb":
+        candidate = os.path.join(sdk, "platform-tools", "adb")
+        return candidate if os.path.isfile(candidate) else None
+    build_tools = os.path.join(sdk, "build-tools")
+    if os.path.isdir(build_tools):
+        for version in sorted(os.listdir(build_tools), reverse=True):
+            candidate = os.path.join(build_tools, version, name)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+if __name__ == "__main__":
+    sys.exit(main())

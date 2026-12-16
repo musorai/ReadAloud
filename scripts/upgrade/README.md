@@ -1,0 +1,282 @@
+# Signed in-place upgrade driver (D01.4, revision 3)
+
+External driver + host tests for the D01.4 register family: "External runner
+installs each distinct pinned signed predecessor, seeds each through UI, then
+installs exact candidate in place. Verify matching package, signing lineage,
+version, no data reset." (See `DISCOVERY_SINGLE_RELEASE_E2E.md` · D01.4 and
+plan §"D01 production test target and devices".)
+
+Files:
+
+- [upgrade_driver.py](upgrade_driver.py) — the driver (Python 3 stdlib only).
+- [upgrade_driver_test.py](upgrade_driver_test.py) — host tests; run with
+  `python3 scripts/upgrade/upgrade_driver_test.py` (80 tests, no device, no
+  Gradle). Fixtures: a stateful fake `adb` simulating multiple serials with
+  per-device install/UI state, paginated settings screens (sources on top,
+  About at the bottom — the real 0.8.3 layout), stdin-streamed installs keyed
+  by received-bytes digest (path installs refused), and fake
+  `aapt`/`apksigner`.
+- [run_manifest.example.json](run_manifest.example.json) — manifest template.
+
+## Required predecessor identities
+
+A qualifying manifest must pin BOTH predecessor identities, each bound to the
+approved pins baked into the driver (execution record: org.readaloud.app
+0.8.3, versionCode 31, SHA-256 `6931e911…`, release cert `20f75ba9…`):
+
+- `published-0.8.3` — the published release bytes;
+- `baseline-b0c98da-v0.8.3` — the current baseline build (tag v0.8.3;
+  identical approved bytes per the execution record).
+
+A manifest with only one identity, or with an identity pinned to
+self-consistent-but-unapproved bytes, is refused: it is not qualifying
+upgrade evidence. The candidate (`upgrade-candidate`, versionCode 32) is a
+SEPARATE artifact; its label may not collide with any predecessor identity.
+Extra non-required predecessor identities (e.g. a D15 final-bytes label) may
+be added, each with its own consistent pins. Pin fields are type-validated
+(a numeric digest refuses with a durable record) and all device safety flags
+(`require_emulator`, `require_english_locale`, `allow_existing_install`)
+must be real JSON booleans — the string `"false"` is refused, not silently
+truthy.
+
+## Single-user preflight and clean-fixture preconditions (fail-closed)
+
+The driver has no robust multi-user isolation test, so it runs only on
+devices whose ONLY user is the target user (`device.user_id`, default 0) AND
+whose foreground user is that user: `pm list users` must show exactly one
+user and `am get-current-user` must match, checked in preflight (before the
+first install) and re-checked immediately before the candidate install.
+Every scoped command carries the user explicitly — `pm list packages
+--user <uid> -u`, `pm install --user <uid>`, `am start --user <uid>` —
+because on API 29 `pm install` without `--user` targets ALL users and an
+implicit `am start` opens the foreground user.
+
+Clean-fixture preconditions are verified, not assumed:
+
+- the backup/restore state is probed independently, read-only, and BOTH
+  conditions must hold for a case to qualify: `bmgr enabled` must read the
+  EXACT full stock disabled status (`Backup Manager currently disabled` —
+  any other response, including an enabled variant, is unestablished), and
+  the LIVE `dumpsys backup` output must carry `Auto-restore is disabled`
+  (the real emulator-5556 reports `Auto-restore is enabled` DESPITE bmgr
+  disabled — the live dumpsys line is the authority). Only the parsed line
+  is recorded: the dump itself carries other apps' identifiers and is
+  never archived. The driver never changes device state; a backup-enabled
+  device or an unusable probe classifies the case
+  `backup-state-diagnostic` / `existing-install-diagnostic` with
+  `qualifying: false` and the NON-QUALIFYING banner;
+- the presence probe passes `-u` (real API 29 flag): a package UNINSTALLED
+  with data retained is visible and refuses the run — ReadAloud ships Auto
+  Backup rules (`full_backup_content.xml`), so a retained/restored fixture
+  would silently pre-set settings;
+- every seeded setting must show a DELIBERATE pre-to-post state change: a
+  control already in the desired state before seeding fails the run
+  ("fixture is not clean — possible Auto-Backup restore or prior seeding").
+  The initial → seeded transition is recorded per control.
+
+## Usage (coordinator, on the device host)
+
+```bash
+python3 scripts/upgrade/upgrade_driver.py \
+  --manifest scripts/upgrade/run_manifest.example.json \
+  --serial emulator-5558            # explicit, isolated test device
+```
+
+Serial resolution (strict): `--serial`, `manifest.device.serial` and
+`ANDROID_SERIAL` must all agree — any two explicitly set sources that
+disagree REFUSE the run. A per-predecessor `device.serial` may differ on
+purpose (that is how distinct predecessors get their own isolated devices),
+but must not conflict with `--serial`, and ALL labels of one identical-byte
+group must pin consistent device settings (a group runs on one device).
+Distinct predecessors sharing a serial are refused up front: a second install
+on the same device is not isolated and the driver never clears data — give
+each distinct predecessor its own serial or run separate invocations
+(`allow_existing_install=true` accepts non-isolated state explicitly and is
+recorded as `isolated_install=false`).
+
+Exit codes: `0` green, `1` mid-run check failure (records are written),
+`125` refused (the invocation directory and `execution.json` record the
+refusal outcome and reason — manifest-load failures write `refusal.json` only
+when `--output-dir` is passed explicitly, since no output base is otherwise
+known).
+
+## What one invocation does
+
+1. **Plan and validate** — both required identities bound; EVERY predecessor
+   entry (each logical label) validated before grouping: exact pinned bytes
+   (SHA-256), application ID, versionCode/versionName, release signing
+   certificate (`apksigner verify --verbose --print-certs`). The signer count
+   and exactly one APK certificate must agree with the pin. The parser
+   handles numbered and scheme-labelled APK signer records. Source stamps
+   are separate metadata.
+   Entries group by digest:
+   identical bytes share ONE executed case recording every label; distinct
+   bytes become SEPARATE cases with their own isolated installs and per-case
+   preflights (case 1's preflight refusal aborts the untouched invocation;
+   later-case preflight failures fail exactly that case, with case-local
+   device evidence only — no metadata leakage between cases).
+2. **Preflight with affirmative absence and derived locale** — attached +
+   `device` state, booted, single-user scope (see above), emulator until the
+   D15 physical repeat, the package's absence affirmed positively via
+   `pm list packages --user <uid> <pkg>` (real API 29 contract: the query
+   exits 0 with empty output when absent; `pm path` exits 1 on absent
+   packages and can never certify absence), exact package-line parse only —
+   the device-side filter is substring-based, so
+   `package:org.readaloud.app.debug` can appear and never satisfies the
+   probe; malformed output fails closed; `-u` additionally exposes packages
+   UNINSTALLED with data retained, which Auto Backup could restore on
+    install — and the ACTIVE locale derived from `am get-config` (what the
+    app actually runs under), WITHOUT `--user` (real API 29 rejects that
+    option; the single-user preflight binds the device to the target user).
+    Real config lines are FUSED, hyphen-qualified strings (measured API 35:
+    `config: mcc310-mnc260-en-rUS-ldltr-sw411dp-w411dp-h914dp-normal-long-
+    notround-nowidecg-lowdr-port-notnight-420dpi-finger-keysexposed-qwerty-
+    navhidden-nonav-2400x1080-v35`); a bounded PREFIX parser skips the
+    optional mcc/mnc parts and reads the locale at the Android qualifier
+    position (`en` + `rUS` in that example). Later qualifiers cannot
+    supply the locale. There are NO property
+    fallbacks: `persist.sys.locale` is blank on real API 29 devices that
+    still run en-US and `ro.product.locale` describes the product DEFAULT —
+    an English product default must never mask the active configuration.
+    Comma-separated groups are ordered and the FIRST group's locale is
+    primary (`mcc310-mnc260-ru,en-rUS` runs ru); a non-locale qualifier at
+    the locale position (car, layoutdir, abi, a bare mcc/mnc-only group)
+    refuses fail-closed; the derived locale and its source are recorded per
+    case. The measured API 29 and API 35 captures are host-test regressions
+    and both derive en-US.
+3. **Stage immutable exact bytes** — each validated artifact copied into the
+   invocation's `staged/` as a read-only file with a BOUNDED name
+   (`{role}-{case-index}-{digest16}.apk`, independent of the source
+   basename: a long APK filename cannot overflow the filesystem name limit).
+4. **Install bound to verified bytes** — one read of the staged copy, digest
+   re-verified, then EXACTLY those bytes streamed as binary stdin to the
+   ON-DEVICE package manager: `adb -s <serial> shell -T pm install --user
+   <uid> -r -S <size>` (`-T` disables the pty so the bytes reach `pm`
+   unmodified; the host `adb install` form requires a PACKAGE path and
+   cannot take streamed bytes). There is NO trailing `-`: real API 29
+   rejects it with "Unknown option -" despite the help text (the fixture
+   models the grammar per API level — dash rejected on 29, tolerated on
+   newer). There is no pathname reopen between the final hash and adb and
+   no path-based install fallback.
+ 5. **Seed through the real UI** — the app is launched through its
+    RESOLVED launcher component: `cmd package resolve-activity --brief
+    --user <uid> -a android.intent.action.MAIN -c
+    android.intent.category.LAUNCHER <pkg>` prints
+    `org.readaloud.app/.MainActivity` on real API 29; concatenating the
+    package and activity name (no slash) fails with "Needs package/class
+    form". The resolved component must be `<package>/<class>` with a dot in
+    the class, and `am start` must print "Starting" without an "Error" —
+    every command that parses real device output is parsed fail-closed.
+    Bounded scrolls only: the discovery
+   preference "Include external titles in For you" (the real
+   `includeExternalInRecommendations`, default off) toggled on with an exact
+   read-back; the predecessor's REAL About section (About heading + version
+   row in one dump; the row renders the installed versionName); then a bounded
+   RETURN TO TOP before touching the source rows (sources sit at the top of
+   the real screen): Internet Archive off, Книга в Ухе on.
+6. **Exact switch row binding, for taps AND every read** — the switch must
+   lie within the label's own row bounds; a missing row/switch fails
+   fail-closed; a near-tie neighbor or disagreeing overlapping nodes raise
+   `AmbiguousSwitch` without tapping; the binding requires an ACTUAL
+   toggle control — either the platform `android.widget.Switch` or the real
+   Compose switch signature from the API 35 diagnostic (`android.view.View`
+   with checkable=true AND clickable=true, rendered with child
+   android.view.View nodes); a CheckBox is a different control and is never
+   bound or read. The row span is the
+   title text unioned with the description that renders immediately below
+   it (the real `SourceToggleRow` layout) with NO pixel tolerance, and the
+   description pairing is LOCAL to the row: other rows sharing the same
+   description text (four real source rows read "Opt-in source; off by
+   default") never affect the binding. Selectors come from the actual 0.8.3
+   `SettingsScreen.kt`/`ReadAloudApp.kt` sources and the proven smoke-script
+   dump pattern).
+7. **Install candidate in place** (staged, streamed) — only after the seed is
+   verified. The update kills the app process.
+8. **Prove "in place, no reset"** — `dumpsys package`: versionCode equals the
+   candidate pin, `firstInstallTime` UNCHANGED, `lastUpdateTime` changed; UI
+   relaunch: Include-external still on, the REAL About section shows the
+   candidate version (old version absent), return to top, both source toggles
+   read back as seeded, bottom tabs render.
+9. **Crash buffer, run-scoped and never cleared** — the device time is
+   captured once per case before any install (the `date` format and the
+   `logcat -T` timestamp are shell-quoted remote arguments); the verdict
+   reads `logcat -b crash -d -v raw -T <marker>` and checks its exit code.
+   The timestamp scopes the read. The raw format supplies the message
+   payload directly, regardless of the platform's default log format.
+   The Java `Process: <pkg>,` and native `>>> <pkg> <<<`,
+   `Cmdline: <pkg>`, and fatal-signal `(<pkg>)` identities match the exact
+   application ID. A lone `Cmdline:` entry can identify a native crash.
+   The read is archived in the run directory. The device buffer stays intact.
+
+## D01.1 retention register (explicit, not overstated)
+
+Every record carries all 8 register requirements:
+
+- **asserted (2)**, each with its OWN controls' evidence: `exclusions` (the
+  two source toggles) and `mixed_setting` (the real "Include external titles
+  in For you" preference, seeded and verified independently of the source
+  toggles);
+- **open (6)**, never claimed as covered: `shelf_order`, `follows`,
+  `progress`, `saved_searches`, `credentials_scope`, `old_book_work_links` —
+  each carries its prerequisite (catalogue / playback / imported-library /
+  account fixtures) and lands with its D01.1 family.
+
+The banner and `execution.json.retention` report `2/8` and say so.
+
+## Evidence (per invocation)
+
+`--output-dir` (default `build/upgrade-run-records/`) never accumulates stale
+state: each invocation creates `inv-<UTC stamp>-<id>/` (collision refused)
+and writes ALL evidence inside: `execution.json` (outcome `completed` OR
+`refused` + reason), per-case `run-NN-<labels>/record.json` (per-case device
+preflight incl. the absence probe, `predecessor.label_evidence` with
+`approved_identity` marks, `staged` paths/digests/sizes actually installed,
+`isolated_install`, steps, seed/verify observations, `in_place_evidence`,
+crash count, retention register), archived uiautomator dumps (incl. the
+bounded scroll sequences), `adb-audit.jsonl` + per-run `adb.log`, and
+`staged/`.
+
+## Safety contract (enforced in code, tested)
+
+- Explicit serial required everywhere; any explicit-source serial conflict
+  refuses; no adb default target, no multi-device guessing.
+- Denylist guard on every adb invocation: `uninstall`, `clear`, `backup`,
+  `restore`, `reboot`, `remount`, `wipe`, `su` — a hit refuses the run. The
+  driver never uninstalls and never clears data.
+- No signing, no production code changes; complements (does not depend on)
+  the D01 inventory and notification-test patches.
+- **Qualification is separate from isolation eligibility**: eligibility
+  comes from the clean isolated fixture (`isolated_install`); a case only
+  QUALIFIES when it was eligible AND its checks passed
+  (`record.qualifying`, `execution.qualifying`). A failed isolated case is
+  never qualifying. Existing-install diagnostics (explicit opt-in on a
+  pre-existing install) are recorded `case_kind:
+  existing-install-diagnostic`, `qualifying: false`, and the banner says
+  "NON-QUALIFYING" — they never read as qualifying green evidence.
+- **Durable outcomes everywhere**: malformed manifests (wrong types, bare
+  JSON `null`) and expected filesystem failures (unreadable artifacts, name
+  limits, ENOSPC) produce recorded refusals or case failures with the
+  invocation outcome written; run and staged names are bounded by IDs, so
+  long labels or APK basenames cannot overflow filesystem limits.
+- Expected filesystem failures (name limits, ENOSPC, permissions) are
+  recorded as case failures or invocation refusals — never a silent crash,
+  and malformed pins write a durable refusal record (`refusal.json` when
+  `--output-dir` is explicit for manifest-load refusals).
+
+## Open (actual-device steps and journeys)
+
+1. **Published bytes**: fetch the published v0.8.3 APK and verify
+   `6931e911…` before assigning the `published-0.8.3` label; the worktree's
+   `build-release-check/app-release.apk` is a stale 0.4.1 debug-lineage
+   artifact — do NOT use it.
+2. **Signed candidate**: produce the signed incremented current-build
+   candidate (versionCode 32) via the release key. Signing is out of scope.
+3. **Real execution**: run on the provisioned isolated emulator (execution
+   record: `ReadAloud_D01_API29` on `emulator-5558`) with its explicit
+   serial; archive the invocation evidence directory.
+4. **Six D01.1 journeys are NOT covered and must not be claimed**: shelf
+   order, follows, progress, saved searches, credential scope, and old
+   book/work links each need their fixture-dependent seeding journey
+   (prerequisites stated per row in every record).
+5. **Physical device**: the D15 repeat with final signed bytes, one isolated
+   install per distinct predecessor, `device.require_emulator=false`.
