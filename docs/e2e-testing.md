@@ -20,6 +20,117 @@ suffix and the launcher label "ReadAloud Debug"), so a test run never shares
 data with an installed release app. `adb` commands that name the package must
 use `org.readaloud.app.debug` for debug builds.
 
+## Production-wired suite (D01.3)
+
+A second instrumentation route runs against the REAL application graph - the
+file Room database, file-backed DataStore stores, production provider bindings
+and the real persistent WorkManager - with NO fake module replaced. It lives
+in the same androidTest APK sources (AGP builds one androidTest variant per
+module), and the route selects a DIFFERENT runner for that APK at build time:
+
+- Classes: `app/src/androidTest/java/org/readaloud/app/prodwire/`.
+- Graph seam: `org.readaloud.app.di.InstrumentationGraph` - the singleton
+  graph's `@EntryPoint`, declared in the MAIN source set because entry points
+  are woven into the generated component of their own compilation and the
+  androidTest APK never repackages the app's classes. Nothing in the app
+  calls it; it exists for this route and the follow-on D01.3 slices.
+- Runner: `org.readaloud.app.testing.ProdWiredRunner`, made the manifest
+  instrumentation of the androidTest APK by the `-Pprodwired` build switch
+  (`testInstrumentationRunner` in app/build.gradle.kts). The switch is
+  build-time on purpose: the framework creates the application from the
+  manifest's runner before any `am instrument` argument is readable, and AGP
+  keeps exactly one instrumentation per test APK.
+- Fixture package: the `-Pprodwired` app APK installs as the DEDICATED,
+  test-only application `org.readaloud.app.prodwire` (launcher label
+  "ReadAloud Prodwire"), which exists solely as this route's fixture - it
+  never holds real user data, and it coexists on one device with a debug
+  install (`org.readaloud.app.debug`, unchanged) and the release app
+  (`org.readaloud.app`, unchanged). The runner HARD-REFUSES any other
+  package before deleting anything, so it can never wipe a debug or release
+  install even if misrouted.
+- Reset boundary: the fixture data directories are wiped exactly ONCE per
+  fixture lifetime - the first instrumented start whose data dir carries no
+  `.prodwired-fixture` marker (normally right after `pm clear` or a fresh
+  install). Afterwards nothing resets again: in-run restarts keep their
+  state, `am start` relaunches run the real uninstrumented app (no runner,
+  no reset), and follow-up instrumented runs keep the previous run's
+  persisted state - which is what the persistence-across-death/relaunch
+  slices will assert against. A FRESH fixture is explicit:
+  `adb shell pm clear org.readaloud.app.prodwire` (or reinstall) before the
+  run.
+
+  **Fresh vs reused - which evidence comes from which:** a FRESH fixture
+  (marker absent, right after `pm clear`) is where Application-onCreate
+  startup evidence is verified from scratch - the first periodic schedule,
+  the first store creation, the runner's logged `Fixture reset`. Clear the
+  dedicated fixture before a run when fresh-startup evidence is required. A
+  REUSED fixture (marker present) instead exercises persistence across runs
+  - exactly the state the later process-death/relaunch slices assert
+  against. The production-wired cases pass under BOTH: every write case uses
+  a per-run identity (Room UUID row; DataStore value picked to differ from
+  the actual prior) with its own cleanup, so neither path can pass as a
+  no-op. `ProductionStartupTest` logs `Fixture is FRESH/REUSED` (logcat tag
+  `ProdwireStartup`) as per-run evidence of which path produced its result -
+  the label is the runner's CAPTURED PRE-RESET state, so a fresh launch is
+  labeled FRESH even though the runner then writes the marker (a marker
+  re-check at test time would always see it and mislabel fresh launches);
+  the runner's own `Fixture reset once` / `already reset; keeping existing
+  state` lines remain the low-level authority.
+
+Build and run the route explicitly (NOT a gradle connected task - the
+package filter keeps every fake suite out of this route):
+
+```bash
+./gradlew -Pprodwired assembleDebug assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # installs as org.readaloud.app.prodwire
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# optional fresh fixture:
+adb shell pm clear org.readaloud.app.prodwire
+adb shell am instrument -w \
+  org.readaloud.app.prodwire.test/org.readaloud.app.testing.ProdWiredRunner
+```
+
+No `-e package` argument is needed: the APK's manifest runner args already
+carry a positive `package` filter for `org.readaloud.app.prodwire`, so the
+route enumerates EXACTLY the production-wired classes. `-e class <FQCN>`
+still works for a single class.
+
+Build WITHOUT the property afterwards to restore the fake-suite APK:
+
+```bash
+./gradlew assembleDebugAndroidTest
+```
+
+Current inventory: 5 cases in 3 classes - `ProductionStartupTest` (real
+`MainActivity` reaches RESUMED through the production graph; production
+bindings stay in place: `SettingsRepositoryImpl`, real on-demand
+WorkManager), `ProductionFilePersistenceTest` (a production write lands in
+the `readaloud.db` FILE, read back by an independent file-backed connection;
+the settings write lands in the DataStore file on disk), and
+`ProductionWorkSchedulingTest` (startup schedules exactly ONE periodic
+updates scan on the persistent WorkManager - whose WorkDatabase lives in
+`no_backup/androidx.work.workdb`, with `-wal`/`-shm` journals - the persisted
+WorkSpec row names the real `UpdatesScanWorker` class and the 12-hour
+interval, the scan carries the app's real CONNECTED constraint, it is
+expected idle (ENQUEUED; RUNNING accepted if a device fires the first period
+early), and KEEP re-schedules keep the SAME work id without duplicating it).
+
+What it deliberately does NOT prove (separate D01.3 slices): external process
+death / PID exit + relaunch recovery, worker re-execution after force-stop,
+request-ledger observation of outbound traffic, and any live network
+behaviour.
+
+Suite selection between the two routes is STRUCTURAL, per APK, via the
+instrumentation element's manifest runner args (see
+app/src/androidTest/AndroidManifest.xml): the default fake-Hilt APK carries
+`notAnnotation=org.readaloud.app.prodwire.ProductionWired` (the
+@ProductionWired classes are absent from `connectedDebugAndroidTest` - not
+skipped in it), and the -Pprodwired APK carries a positive
+`package=org.readaloud.app.prodwire` filter (only the production-wired
+classes are enumerated there). No route runs the other's cases, and no case
+is skipped anywhere.
+
+
 ## Test architecture
 
 - **Fakes:** `app/src/androidTest/java/org/readaloud/app/testing/FakeRepositories.kt`

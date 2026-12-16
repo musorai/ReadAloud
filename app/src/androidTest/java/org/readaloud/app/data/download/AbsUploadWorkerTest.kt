@@ -11,6 +11,8 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartReader
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -20,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -94,6 +97,60 @@ class AbsUploadWorkerTest {
     private val dispatcherUploadBodies = mutableListOf<String>()
 
     private fun okioBuffer(bytes: ByteArray) = okio.Buffer().write(bytes)
+
+    /**
+     * The upload oracle, shared by the worker test and the boundary/spoof
+     * regressions: parses the body with the REAL boundary from its own
+     * Content-Type header (OkHttp's [MultipartReader]) and requires exactly
+     * one file part whose filename is [expectedFilename] and whose payload
+     * is byte-for-byte [expectedBytes]. The random boundary - a UUID whose
+     * hex can carry any pair, the `c9` inside `d7809c93…` that tripped the
+     * old whole-body `contains("c9")` twice on full-suite runs - and every
+     * text part are invisible to the verdict, and a spoofed text part or a
+     * wrong actual file part fails with its evidence.
+     */
+    private fun assertSoleFilePart(
+        body: ByteArray,
+        contentType: String,
+        expectedFilename: String,
+        expectedBytes: ByteArray,
+    ) {
+        val boundary = contentType.toMediaTypeOrNull()?.parameter("boundary")
+        assertNotNull(
+            "the upload Content-Type must carry a multipart boundary: $contentType",
+            boundary,
+        )
+        val fileParts = mutableListOf<Pair<String, ByteArray>>()
+        MultipartReader(Buffer().apply { write(body) }, boundary!!).use { reader ->
+            while (true) {
+                val part = reader.nextPart() ?: break
+                part.use {
+                    val filename = Regex("filename=\"([^\"]*)\"")
+                        .find(it.headers["Content-Disposition"].orEmpty())
+                        ?.groupValues?.get(1)
+                    if (filename != null) {
+                        fileParts.add(filename to it.body.readByteArray())
+                    }
+                }
+            }
+        }
+        assertEquals(
+            "exactly one file part uploads - fileParts=${fileParts.map { (name, bytes) -> "$name ${bytes.size}B" }}",
+            1,
+            fileParts.size,
+        )
+        assertEquals(
+            "the file part's name - fileParts=${fileParts.map { (name, bytes) -> "$name ${bytes.size}B" }}",
+            expectedFilename,
+            fileParts.single().first,
+        )
+        assertTrue(
+            "the file part's payload is byte-for-byte the expected one - " +
+                "got ${fileParts.single().second.size}B/${fileParts.single().second.take(4).joinToString()} " +
+                "expected ${expectedBytes.size}B/${expectedBytes.take(4).joinToString()}",
+            fileParts.single().second.contentEquals(expectedBytes),
+        )
+    }
 
     @Before
     fun setUp() {
@@ -957,14 +1014,17 @@ class AbsUploadWorkerTest {
     fun onlyVisibleChaptersUpload() {
         // NotFound before the upload; the scan surfaces the item after it.
         var uploads = 0
-        val uploadBodies = mutableListOf<String>()
+        val uploadCaptures = mutableListOf<Pair<ByteArray, String>>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path!!.contains("/search?q=") ->
                     MockResponse().setResponseCode(200).setBody(searchJson(if (uploads == 0) null else "scanned-item"))
                 request.path!!.startsWith("/api/upload") -> {
                     uploads++
-                    uploadBodies.add(request.body?.readUtf8().orEmpty())
+                    uploadCaptures.add(
+                        (request.body?.readByteArray() ?: ByteArray(0)) to
+                            request.headers["Content-Type"].orEmpty(),
+                    )
                     MockResponse().setResponseCode(200).setBody("OK")
                 }
                 else -> MockResponse().setResponseCode(404)
@@ -1003,14 +1063,118 @@ class AbsUploadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished())
 
         assertEquals(1, uploads)
-        val body = uploadBodies.single()
-        assertTrue(
-            "the visible chapter uploads — body=${body.take(400)}",
-            body.contains("001 - Chapter 1.mp3"),
+        val (body, contentType) = uploadCaptures.single()
+        // The oracle parses with the REAL boundary from the recorded
+        // Content-Type (OkHttp MultipartReader) and reads part headers +
+        // part payloads: the random boundary - a UUID that carried "c9"
+        // inside it twice on full-suite runs (d7809c93…, …80331c98) - and
+        // every text part are invisible to the verdict. Requiring the SOLE
+        // file part to be exactly "001 - Chapter 1.mp3" with exactly the
+        // visible file's bytes is the strengthened form of "the stale kept
+        // row never uploads": no part can carry the stale row's name or
+        // bytes.
+        assertSoleFilePart(
+            body,
+            contentType,
+            expectedFilename = "001 - Chapter 1.mp3",
+            expectedBytes = visibleFile.readBytes(),
         )
-        assertFalse(
-            "the stale kept row never uploads — body=${body.take(400)}",
-            body.contains("c9"),
+    }
+
+    @Test
+    fun aBoundaryCarryingC9IsNeverTheStaleRow() {
+        // The flake that bit the full suite twice (clean bodies starting
+        // `--d7809c93…` / `--998c0c53-…-943f80331c98`): the multipart
+        // boundary is a random UUID and "c9" can land inside it. The oracle
+        // parses with the body's own Content-Type boundary and reads part
+        // headers + part payloads, so this synthetic CLEAN one-part upload
+        // whose boundary carries "c9" stays green (the old whole-body
+        // `contains("c9")` tripped exactly here).
+        val visibleBytes = ByteArray(32) { 1 }
+        val boundary = "d7809c93-1725-46c4-8eef-6eb9b387c5ec"
+        val contentType = "multipart/mixed; boundary=$boundary"
+        val body =
+            ("--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"title\"\r\n" +
+                "Content-Type: text/plain; charset=utf-8\r\n" +
+                "Content-Length: 9\r\n" +
+                "\r\n" +
+                "Copy Book\r\n" +
+                "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"files\"; filename=\"001 - Chapter 1.mp3\"\r\n" +
+                "Content-Type: application/octet-stream\r\n" +
+                "Content-Length: 32\r\n" +
+                "\r\n").toByteArray(Charsets.US_ASCII) +
+                visibleBytes +
+                "\r\n--$boundary--\r\n".toByteArray(Charsets.US_ASCII)
+
+        // The trap stays pinned: the synthetic body DOES carry c9 - inside
+        // the boundary. The oracle below must stay green regardless.
+        assertTrue(
+            "the synthetic body still carries c9 inside the boundary",
+            String(body, Charsets.US_ASCII).contains("c9"),
+        )
+        assertSoleFilePart(
+            body,
+            contentType,
+            expectedFilename = "001 - Chapter 1.mp3",
+            expectedBytes = visibleBytes,
+        )
+    }
+
+    @Test
+    fun aSpoofedTextPartNeverCountsAsTheFilePart() {
+        // The oracle's negative: the expected filename AND the expected
+        // bytes both ride a TEXT part (a whole-body header scan or byte
+        // search passes this body), while the REAL file part carries the
+        // wrong payload - the stale chapter's bytes. The part-level oracle
+        // must reject exactly this.
+        val visibleBytes = ByteArray(32) { 1 }
+        val staleBytes = ByteArray(9) { 9 }
+        val boundary = "d7809c93-1725-46c4-8eef-6eb9b387c5ec"
+        val contentType = "multipart/mixed; boundary=$boundary"
+        val spoofedPayload =
+            "Content-Disposition: form-data; name=\"files\"; filename=\"001 - Chapter 1.mp3\"\r\n" +
+                String(visibleBytes, Charsets.US_ASCII)
+        val body =
+            ("--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"title\"\r\n" +
+                "Content-Type: text/plain; charset=utf-8\r\n" +
+                "Content-Length: ${spoofedPayload.length}\r\n" +
+                "\r\n" +
+                "$spoofedPayload\r\n" +
+                "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"files\"; filename=\"001 - Chapter 1.mp3\"\r\n" +
+                "Content-Type: application/octet-stream\r\n" +
+                "Content-Length: 9\r\n" +
+                "\r\n").toByteArray(Charsets.US_ASCII) +
+                staleBytes +
+                "\r\n--$boundary--\r\n".toByteArray(Charsets.US_ASCII)
+
+        // The spoof is real: a fake files header and the expected bytes ride
+        // the text part's payload; a whole-body scanner sees both.
+        assertTrue(
+            "the fake files header rides the text payload",
+            String(body, Charsets.US_ASCII).contains("filename=\"001 - Chapter 1.mp3\""),
+        )
+        // assertThrows wraps ONLY the oracle call, so the oracle's own
+        // AssertionError is the one inspected below - a silent oracle (no
+        // throw) fails here outright instead of tripping the spoof's own
+        // failure message.
+        val thrown = assertThrows(
+            "the oracle must reject a spoofed upload whose real file part carries the wrong payload",
+            AssertionError::class.java,
+        ) {
+            assertSoleFilePart(
+                body,
+                contentType,
+                expectedFilename = "001 - Chapter 1.mp3",
+                expectedBytes = visibleBytes,
+            )
+        }
+        assertTrue(
+            "the failure names the payload mismatch: ${thrown.message}",
+            thrown.message!!.contains("payload"),
         )
     }
 

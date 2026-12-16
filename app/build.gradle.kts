@@ -54,6 +54,31 @@ val releaseKeyConfigured: Boolean = listOf(
     releaseKeyPassword,
 ).all { !it.isNullOrBlank() }
 
+// D01.3 production-wired instrumentation route: `./gradlew -Pprodwired ...`
+// builds the androidTest APK against the REAL application graph (see the
+// testInstrumentationRunner comment below and docs/e2e-testing.md). The
+// default build (no property) is identical to before this switch existed.
+val prodWiredRoute = providers.gradleProperty("prodwired").isPresent
+
+// The androidTest APK's manifest carries the route's filter as meta-data on
+// the instrumentation element (androidx.test reads it as a runner arg), so
+// each route's suite selection is EXACT: the default APK excludes the
+// @ProductionWired classes; the -Pprodwired APK runs a POSITIVE package
+// filter - only the production-wired classes, never a fake suite and never
+// any other androidTest class under the real application.
+// The dedicated, test-only fixture package of the production route; the
+// debug block's ".prodwire" suffix and ProdWiredRunner.DEDICATED_PACKAGE
+// hard-guard this exact id. Default and release application IDs unchanged.
+val prodWiredFixturePackage = "org.readaloud.app.prodwire"
+
+val prodWiredTestRunner =
+    if (prodWiredRoute) "org.readaloud.app.testing.ProdWiredRunner"
+    else "org.readaloud.app.testing.HiltTestRunner"
+val prodWiredFilterArg = if (prodWiredRoute) "package" else "notAnnotation"
+val prodWiredFilterValue =
+    if (prodWiredRoute) prodWiredFixturePackage
+    else "org.readaloud.app.prodwire.ProductionWired"
+
 val missingReleaseProperties: List<String> = listOf(
     "release.storeFile (RELEASE_STORE_FILE)" to releaseStoreFile,
     "release.storePassword (RELEASE_STORE_PASSWORD)" to releaseStorePassword,
@@ -87,7 +112,10 @@ android {
         versionCode = 31
         versionName = "0.8.3"
 
-        testInstrumentationRunner = "org.readaloud.app.testing.HiltTestRunner"
+        testInstrumentationRunner = prodWiredTestRunner
+        manifestPlaceholders["prodWiredTestRunner"] = prodWiredTestRunner
+        manifestPlaceholders["prodWiredFilterArg"] = prodWiredFilterArg
+        manifestPlaceholders["prodWiredFilterValue"] = prodWiredFilterValue
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -117,10 +145,18 @@ android {
             // Review remediation plan F0.3 (T5): a debug install must never
             // share its data directory, launcher entry or WorkManager database
             // with the release app. The namespace (R class, class names) is
-            // unchanged; only the application id becomes
-            // org.readaloud.app.debug and the launcher label differs.
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "@string/app_name_debug"
+            // unchanged; only the application id differs and the launcher
+            // label names the install.
+            //
+            // D01.3 fixture isolation: the -Pprodwired build gets a DISTINCT,
+            // test-only application id (`org.readaloud.app.prodwire`) instead
+            // of `.debug`, so the production-wired route's fixture data can
+            // never touch (nor require wiping) a debug user's data - the two
+            // installs coexist. Without the property the suffix stays `.debug`.
+            // ProdWiredRunner.DEDICATED_PACKAGE hard-guards this exact id.
+            applicationIdSuffix = if (prodWiredRoute) ".prodwire" else ".debug"
+            manifestPlaceholders["appLabel"] =
+                if (prodWiredRoute) "@string/app_name_prodwire" else "@string/app_name_debug"
         }
     }
 

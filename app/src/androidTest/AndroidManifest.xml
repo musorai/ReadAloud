@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Structural suite selection between the two instrumented routes of the same
+  androidTest sources (D01.3 - see docs/e2e-testing.md, "Production-wired
+  suite").
+
+  The androidTest APK has exactly ONE instrumentation (AGP 9 strips any
+  other); its runner class is switched at build time by the -Pprodwired
+  property via the ${prodWiredTestRunner} placeholder (testInstrumentationRunner
+  in app/build.gradle.kts), so the element below - named with the SAME
+  placeholder - merges into the generated one.
+
+  androidx.test reads the instrumentation element's meta-data as runner args
+  (RunnerArgs.fromManifest), so each route's APK selects its suite EXACTLY,
+  at enumeration time:
+
+  - DEFAULT APK (HiltTestRunner + fake modules): excludes the
+    @ProductionWired classes - connectedDebugAndroidTest never runs them and
+    never skips them; they are simply absent from that suite.
+  - -Pprodwired APK (ProdWiredRunner + real application): a POSITIVE
+    `package` filter for org.readaloud.app.prodwire - the explicit
+    `am instrument` production route runs ONLY the production-wired classes
+    (no `-e package` argument needed), never any fake suite and never any
+    other androidTest class under the real application.
+
+  ${applicationId} is substituted with the application id of the app under
+  test (org.readaloud.app.debug for the debug androidTest variant).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <instrumentation
+        android:name="${prodWiredTestRunner}"
+        android:targetPackage="${applicationId}">
+        <meta-data
+            android:name="${prodWiredFilterArg}"
+            android:value="${prodWiredFilterValue}" />
+    </instrumentation>
+
+</manifest>
