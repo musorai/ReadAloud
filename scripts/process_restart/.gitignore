@@ -1,0 +1,4 @@
+# Run evidence is machine-generated per run; keep it out of the repo.
+evidence/
+__pycache__/
+*.pyc

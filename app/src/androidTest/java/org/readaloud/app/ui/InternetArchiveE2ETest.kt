@@ -43,8 +43,11 @@ import retrofit2.Retrofit
  * the real app assets, which now approve ALL collections plus the documented
  * LibriVox subset), wired in as the fake router's IA delegate. Verifies the
  * source is browsable, the language preference is sent as IA's native ISO
- * 639-2 code, and the audio-type chips behave: podcasts filter on IA's
- * subject marker, audiobooks merge tagged-first with untagged audio after.
+ * 639-2 code - through the UI as a deliberate token search fired by the
+ * debounced typing path (never the IME submit action), and focused on the
+ * real browse (getNewReleases) branch against a controlled server - and the
+ * audio-type chips behave: podcasts filter on IA's subject marker,
+ * audiobooks merge tagged-first with untagged audio after.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -67,8 +70,13 @@ class InternetArchiveE2ETest {
             """{"identifier":"ia_book_2","title":"Die Verwandlung","creator":"Franz Kafka","language":"deu","year":1915}""" +
             "]}}"
 
-    /** Every q the UI has sent, for clause assertions. */
-    private val capturedQueries = mutableListOf<String>()
+    /** Every q the UI has sent, for clause assertions. Written from
+     *  MockWebServer dispatcher threads, read from the test thread. */
+    private val capturedQueries = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    // The query builder uses parentheses and spaces around each language clause.
+    private val gerClause = Regex("(?:^|[ (])language:ger(?=[ )]|$)")
+    private val standaloneDe = Regex("(?:^|[ (])language:de(?=[ )]|$)")
 
     private val alwaysOnline = object : NetworkMonitor {
         override val isOnline = flowOf(true)
@@ -152,22 +160,121 @@ class InternetArchiveE2ETest {
     fun languagePreferenceIsSentToIAAsIso6392() {
         // The user's preferred tag "de" must become IA's native "ger" in the query,
         // never the normalised tag (plan risk F1 / DESIGN.md language filtering).
+        // The delegate is shared app-wide, so the fixture is SYNCHRONISED with
+        // one deliberate query instead of asserting against whatever traffic
+        // queues first: the screen opens BEFORE the delegate attaches, and only
+        // a query carrying the unique token reaches the German fixture and the
+        // submitted-query record. Home lanes and the enablement re-browse fire
+        // on the same settings change, carry no term, and land in the generic
+        // branch - served, never correlated.
+        goToSearch()
+        val token = "ia_lang_probe"
+        val germanBody =
+            """{"response":{"numFound":1,"start":0,"docs":[""" +
+                """{"identifier":"ia_ger_probe","title":"Die Donnerfabrik","creator":"Autor Unbekannt","language":"deu","year":1926}""" +
+                "]}}"
+        // MockWebServer dispatcher threads write, the test thread reads.
+        val submittedQueries = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val q = request.requestUrl?.queryParameter("q").orEmpty()
+                if (q.contains(token)) {
+                    submittedQueries.add(q)
+                    return MockResponse().setBody(germanBody).setHeader("Content-Type", "application/json")
+                }
+                return MockResponse().setBody(iaSearchBody).setHeader("Content-Type", "application/json")
+            }
+        }
+        // Delegate first: the enablement change re-runs the browse, and it
+        // must already reach the MockWebServer-backed repository.
         FakeHolder.bookRepository.iaDelegate = iaRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             preferredLanguages = listOf("de"),
             enabledSources = listOf("INTERNET_ARCHIVE"),
         )
-        goToSearch()
-        // Review nit: cold start after install - the first IA round trip can
-        // exceed 8s.
-        composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
-                .fetchSemanticsNodes().isNotEmpty()
+        // Deliberate search: searchFor types the token into the field and the
+        // query fires on the field's debounce (DEBOUNCE_MS, 300ms) - never
+        // through the IME submit action.
+        searchFor(token)
+        // The deliberate query runs the production federated stream, whose
+        // per-source budget is SOURCE_TIMEOUT_MS (8s, UnifiedDiscoveryRepository).
+        // The wait ends on the row, or on an error ELIGIBLE as this token
+        // search's own terminal result: typing cancels the browse job, and
+        // the token run clears the error state to Loading BEFORE its request
+        // dispatches - so an error visible once the token query has been
+        // submitted can only be the token search's own, never a background
+        // browse failure. The browse therefore never gates this test.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_ger_probe")
+                .fetchSemanticsNodes().isNotEmpty() ||
+                (submittedQueries.isNotEmpty() &&
+                    composeRule.onAllNodesWithTag(SearchTags.ERROR_TEXT).fetchSemanticsNodes().isNotEmpty())
         }
-        val request = server.takeRequest()
-        val q = request.requestUrl?.queryParameter("q").orEmpty()
-        assertTrue("query should carry IA's native language code, got: $q", q.contains("language:ger"))
-        assertTrue("query must not carry the normalised tag as a language code, got: $q", !q.contains("language:de "))
+        // Correlated request/response assertions: ONLY the deliberate query is
+        // recorded, so each entry is the search screen's own wire request.
+        assertTrue(
+            "the token search must have reached IA, submitted: $submittedQueries",
+            submittedQueries.isNotEmpty(),
+        )
+        submittedQueries.forEachIndexed { i, q ->
+            assertTrue("query $i must carry the submitted token, got: $q", q.contains(token))
+            assertTrue("query $i should carry a standalone language:ger, got: $q", gerClause.containsMatchIn(q))
+            assertTrue(
+                "query $i must not carry the normalised tag as a language code, got: $q",
+                !standaloneDe.containsMatchIn(q),
+            )
+        }
+        // Visible result: the German edition returned for the token renders as
+        // the exact row.
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_ger_probe").assertExists()
+        composeRule.onNodeWithText("Die Donnerfabrik").assertExists()
+    }
+
+    @Test
+    fun browseReleasesHonourGermanPreference() {
+        // The browse branch (no term) runs the same normalisation: the stored
+        // preference flows into getNewReleases' own advancedsearch query. This
+        // check is focused OUT of the UI - the real repository against a
+        // controlled MockWebServer - so the exact German result and the
+        // actual wire query are verified without the federated stream, the
+        // screen or the per-source budget.
+        FakeHolder.settingsRepository.state.value = AppSettings(preferredLanguages = listOf("de"))
+        val browseBody =
+            """{"response":{"numFound":1,"start":0,"docs":[""" +
+                """{"identifier":"ia_browse_ger","title":"Die Donnerfabrik","creator":"Autor Unbekannt","language":"deu","year":1926}""" +
+                "]}}"
+        val recordedQueries = java.util.concurrent.CopyOnWriteArrayList<String>()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                recordedQueries.add(request.requestUrl?.queryParameter("q").orEmpty())
+                return MockResponse().setBody(browseBody).setHeader("Content-Type", "application/json")
+            }
+        }
+        val repo = iaRepo()
+        val page = kotlinx.coroutines.runBlocking {
+            repo.getNewReleases(
+                org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE,
+                page = 0,
+                languageOverride = null, // null = the stored preference decides
+            )
+        }
+        // Exactly one browse request reached the server.
+        assertEquals(1, recordedQueries.size)
+        // Exact German result, as the Book carries it: the normalised tag and
+        // IA's native spelling side by side.
+        assertEquals(1, page.books.size)
+        val book = page.books.single()
+        assertEquals("ia_browse_ger", book.id)
+        assertEquals("Die Donnerfabrik", book.title)
+        assertEquals("de", book.language)
+        assertEquals("deu", book.languageNative)
+        // The actual IA query: the boundary-checked ger clause, never a bare de.
+        val q = recordedQueries.single()
+        assertTrue("browse query should carry a standalone language:ger, got: $q", gerClause.containsMatchIn(q))
+        assertTrue(
+            "browse query must not carry the normalised tag as a language code, got: $q",
+            !standaloneDe.containsMatchIn(q),
+        )
     }
     // --- Audio-type chips (owner decision 2026-12-06) ---
 
