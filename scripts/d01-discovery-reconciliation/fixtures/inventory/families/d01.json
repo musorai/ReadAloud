@@ -1,0 +1,137 @@
+{
+  "package": "D01",
+  "fixture": true,
+  "note": "Synthetic D01-shaped family file. 8 distinct androidTest entry points across 9 grounded slots (fromVersion1 is double-slotted: case-level grounding + parameter slot), 1 jvm-baseline slot, 1 open case, 1 open parameter (sibling-class inference target).",
+  "families": [
+    {
+      "id": "D01.1",
+      "surface": "fixture library surface",
+      "outcome": "fixture outcome",
+      "anchors": ["D01.anchor.fixture"],
+      "walkthrough": {"applies": "false", "reason": "fixture family"},
+      "elements": [
+        {"id": "D01.1.e1", "kind": "control", "label": "lane visibility", "coveredBy": ["D01.1.c1"]},
+        {"id": "D01.1.e2", "kind": "state", "label": "lane order", "coveredBy": ["D01.1.c2"]},
+        {"id": "D01.1.e3", "kind": "outcome", "label": "migration chain preserved", "coveredBy": ["D01.1.c3"]},
+        {"id": "D01.1.e4", "kind": "state", "label": "follow identity", "coveredBy": ["D01.1.c4"]}
+      ],
+      "cases": [
+        {
+          "id": "D01.1.c1",
+          "title": "hiding a lane removes it and restoring brings it back",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.1.e1"],
+          "firstRunnable": "D01",
+          "grounding": {"source": "androidTest", "class": "org.example.app.ui.LanePrefsE2ETest", "method": "hideRemovesTheLaneAndRestoreBringsItBack"},
+          "requiredAssertions": [
+            {"id": "D01.1.c1.a1", "expectedOutcome": "the lane is absent after hiding and present after restoring"}
+          ],
+          "expected": ["the lane is absent after hiding and present after restoring"],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c2",
+          "title": "reordering changes the lane sequence",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.1.e2"],
+          "firstRunnable": "D01",
+          "grounding": {"source": "androidTest", "class": "org.example.app.ui.LanePrefsE2ETest", "method": "reorderChangesTheLaneSequence"},
+          "requiredAssertions": [
+            {"id": "D01.1.c2.a1", "expectedOutcome": "the lane sequence follows the reorder"}
+          ],
+          "expected": ["the lane sequence follows the reorder"],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c3",
+          "title": "every migration step serves the preservation save",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.1.e3"],
+          "firstRunnable": "D01",
+          "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "fromVersion1"},
+          "parameters": [
+            {"id": "fromVersion1", "result": "grounded", "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "fromVersion1"}},
+            {"id": "fromVersion2", "result": "grounded", "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "fromVersion2"}},
+            {"id": "fromVersion3", "result": "grounded", "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "fromVersion3"}},
+            {"id": "fromVersion4", "result": "grounded", "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "fromVersion4"}},
+            {"id": "migratedSchemaServesThePreservationSave", "result": "grounded", "grounding": {"source": "androidTest", "class": "org.example.app.data.local.db.MigrationChainTest", "method": "migratedSchemaServesThePreservationSave"}},
+            {"id": "fromVersion5", "result": "open", "note": "future variant: no test exists yet; sibling class inferred from the case's grounded parameters"}
+          ],
+          "requiredAssertions": [
+            {"id": "D01.1.c3.a1", "expectedOutcomesByParameter": {"fromVersion1": "v1 migration serves the preservation save"}}
+          ],
+          "expected": ["every grounded variant serves the preservation save"],
+          "forbidden": [],
+          "evidence": []
+        },
+        {
+          "id": "D01.1.c4",
+          "title": "same external id from a different source is a different follow",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.1.e4"],
+          "firstRunnable": "D01",
+          "grounding": {"source": "androidTest", "class": "org.example.app.data.repository.FollowRepositoryTest", "method": "sameExternalIdDifferentSourceIsADifferentFollow"},
+          "requiredAssertions": [
+            {"id": "D01.1.c4.a1", "expectedOutcome": "the two follows stay distinct"}
+          ],
+          "expected": ["the two follows stay distinct"],
+          "forbidden": [],
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "D01.4",
+      "surface": "fixture upgrade surface",
+      "outcome": "fixture outcome",
+      "anchors": ["D01.anchor.fixture"],
+      "walkthrough": {"applies": "false", "reason": "fixture family"},
+      "elements": [
+        {"id": "D01.4.e1", "kind": "outcome", "label": "in-place upgrade keeps data", "coveredBy": ["D01.4.c2"]},
+        {"id": "D01.4.e2", "kind": "design-rule", "label": "checker mutations fail closed", "coveredBy": ["D01.4.c3"]}
+      ],
+      "cases": [
+        {
+          "id": "D01.4.c2",
+          "title": "in-place upgrade keeps user data (open future work)",
+          "status": "open",
+          "result": "open",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.4.e1"],
+          "firstRunnable": "D01",
+          "blockedOn": "external signed execution driver (fixture stand-in for the real register note)",
+          "expected": ["upgrade keeps user data"],
+          "forbidden": [],
+          "evidence": [],
+          "requiredAssertions": []
+        },
+        {
+          "id": "D01.4.c3",
+          "title": "checker mutations fail closed (JVM baseline)",
+          "status": "grounded",
+          "result": "grounded",
+          "locales": ["en", "ru"],
+          "elementIds": ["D01.4.e2"],
+          "firstRunnable": "D01",
+          "grounding": {"source": "jvm", "class": "org.example.app.testing.DiscoveryCheckerTest", "method": "mutationSkipsFailTheChecker"},
+          "requiredAssertions": [
+            {"id": "D01.4.c3.a1", "expectedOutcome": "the checker reports the mutation"}
+          ],
+          "expected": ["the checker reports the mutation"],
+          "forbidden": [],
+          "evidence": []
+        }
+      ]
+    }
+  ]
+}

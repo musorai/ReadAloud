@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "runId": "fixture-golden-d01-r2",
+  "serial": "emulator-5558",
+  "treeDigest": "sha256:fixture-frozen-tree-digest-0001",
+  "apkAppDigest": "sha256:fixture-frozen-app-apk-digest",
+  "apkTestDigest": "sha256:fixture-frozen-androidtest-apk-digest",
+  "testPackage": "org.example.app.debug.test",
+  "runner": "org.example.app.testing.HiltTestRunner",
+  "discoveryDigest": "5f1f22077f9c59b0b7514ef9815b7f2b208b0f9001f9a62891fde0f354bb20ff",
+  "exitCode": 0,
+  "exitCodeFile": "test-result-exit-code.txt",
+  "exitCodeFileDigest": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+  "results": {
+    "TEST-ExampleD01(AVD) - 10.xml": "453f10f9836879b15e222567354b80da1bb0cea6c4677c5bd01e798b570892ef"
+  }
+}

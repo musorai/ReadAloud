@@ -1,0 +1,17 @@
+{
+  "inventoryId": "d01-reconciliation-fixture-inventory",
+  "version": 1,
+  "fixture": true,
+  "note": "SYNTHETIC D01-shaped subset for the discovery/result reconciliation tests. Not the committed acceptance inventory: classes live under org.example.app and IDs exercise the reconciliation rules only. Schema mirrors the real inventory (status/result vocabulary, grounding {source, class, method}, parameters).",
+  "meta": {
+    "baseline": {"revision": "b0c98da", "versionCode": 31, "versionName": "0.8.3"},
+    "candidateTree": {"digest": null, "note": "frozen by the coordinator; the run context carries it, never this file"},
+    "statusVocabulary": {
+      "caseStatus": ["open", "grounded"],
+      "results": ["open", "grounded", "pass", "fail", "skipped", "ignored", "flaky"]
+    }
+  },
+  "families": [
+    "families/d01.json"
+  ]
+}

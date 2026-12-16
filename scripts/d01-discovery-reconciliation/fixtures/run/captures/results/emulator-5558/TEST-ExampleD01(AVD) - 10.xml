@@ -1,0 +1,26 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="8" failures="0" errors="0" skipped="0" time="8.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
+  <testsuite name="org.example.app.data.local.db.MigrationChainTest" tests="5" failures="0" errors="0" skipped="0" time="1.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5558" />
+    </properties>
+    <testcase name="fromVersion1" classname="org.example.app.data.local.db.MigrationChainTest" time="0.100" />
+    <testcase name="fromVersion2" classname="org.example.app.data.local.db.MigrationChainTest" time="0.100" />
+    <testcase name="fromVersion3" classname="org.example.app.data.local.db.MigrationChainTest" time="0.100" />
+    <testcase name="fromVersion4" classname="org.example.app.data.local.db.MigrationChainTest" time="0.100" />
+    <testcase name="migratedSchemaServesThePreservationSave" classname="org.example.app.data.local.db.MigrationChainTest" time="0.100" />
+  </testsuite>
+  <testsuite name="org.example.app.data.repository.FollowRepositoryTest" tests="1" failures="0" errors="0" skipped="0" time="1.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5558" />
+    </properties>
+    <testcase name="sameExternalIdDifferentSourceIsADifferentFollow" classname="org.example.app.data.repository.FollowRepositoryTest" time="0.100" />
+  </testsuite>
+  <testsuite name="org.example.app.ui.LanePrefsE2ETest" tests="2" failures="0" errors="0" skipped="0" time="1.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
+    <properties>
+      <property name="device" value="emulator-5558" />
+    </properties>
+    <testcase name="hideRemovesTheLaneAndRestoreBringsItBack" classname="org.example.app.ui.LanePrefsE2ETest" time="0.100" />
+    <testcase name="reorderChangesTheLaneSequence" classname="org.example.app.ui.LanePrefsE2ETest" time="0.100" />
+  </testsuite>
+</testsuites>

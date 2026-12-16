@@ -1,0 +1,20 @@
+{
+  "runId": "fixture-golden-d01-r2",
+  "activatedPackages": [
+    "D01"
+  ],
+  "frozenTreeDigest": "sha256:fixture-frozen-tree-digest-0001",
+  "frozenApkDigests": {
+    "app": "sha256:fixture-frozen-app-apk-digest",
+    "androidTest": "sha256:fixture-frozen-androidtest-apk-digest"
+  },
+  "testPackage": "org.example.app.debug.test",
+  "runner": "org.example.app.testing.HiltTestRunner",
+  "serials": [
+    {
+      "serial": "emulator-5558",
+      "discovery": "captures/discovery-emulator-5558.txt",
+      "resultsDir": "captures/results/emulator-5558"
+    }
+  ]
+}
