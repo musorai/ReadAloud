@@ -3,6 +3,7 @@ package org.readaloud.app.data.imports
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,7 +15,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-enum class LibraryFileFormat { CSV, JSON, GOODREADS }
+enum class LibraryFileFormat { CSV, JSON, GOODREADS, KINDLE, AUDIBLE }
 
 object LibraryFiles {
     const val JSON_TEMPLATE = """[
@@ -36,9 +37,14 @@ object LibraryFiles {
 ]
 """
 
-    suspend fun parse(input: InputStream): ParsedLibraryFile {
+    suspend fun parse(input: InputStream, cacheDir: File? = null): ParsedLibraryFile {
         val stream = BufferedInputStream(input)
         stream.mark(4096)
+        val signature = List(4) { stream.read() }
+        stream.reset()
+        if (signature == listOf(80, 75, 3, 4) || signature == listOf(80, 75, 5, 6)) {
+            return AmazonLibraryArchive.parse(stream, cacheDir ?: throw ImportReadException(ImportIssue.INVALID_ARCHIVE))
+        }
         var first = stream.read()
         if (first == 0xef) {
             if (stream.read() != 0xbb || stream.read() != 0xbf) throw ImportReadException(ImportIssue.INVALID_CSV)
@@ -73,23 +79,7 @@ object LibraryFiles {
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes.toByteArray())).toString().removePrefix("\uFEFF")
 
-        // Reject nested data before passing it to the general JSON decoder.
-        var depth = 0
-        var quoted = false
-        var escaped = false
-        text.forEach { char ->
-            if (quoted) {
-                when {
-                    escaped -> escaped = false
-                    char == '\\' -> escaped = true
-                    char == '"' -> quoted = false
-                }
-            } else when (char) {
-                '"' -> quoted = true
-                '[', '{' -> if (++depth > 2) throw ImportReadException(ImportIssue.INVALID_JSON)
-                ']', '}' -> depth--
-            }
-        }
+        checkJsonDepth(text, 2)
         val array = try {
             Json.parseToJsonElement(text) as? JsonArray
         } catch (_: SerializationException) {
@@ -114,4 +104,26 @@ object LibraryFiles {
         }
         return ParsedLibraryFile(headers, data, LibraryFileFormat.JSON)
     }
+}
+
+
+internal fun checkJsonDepth(text: String, limit: Int) {
+    // Reject nested data before passing it to the general JSON decoder.
+    var depth = 0
+    var quoted = false
+    var escaped = false
+    text.forEach { char ->
+        if (quoted) {
+            when {
+                escaped -> escaped = false
+                char == '\\' -> escaped = true
+                char == '"' -> quoted = false
+            }
+        } else when (char) {
+            '"' -> quoted = true
+            '[', '{' -> if (++depth > limit) throw ImportReadException(ImportIssue.INVALID_JSON)
+            ']', '}' -> depth--
+        }
+    }
+    if (quoted || depth != 0) throw ImportReadException(ImportIssue.INVALID_JSON)
 }

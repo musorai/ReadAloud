@@ -586,6 +586,18 @@
     <string name="import_goodreads_guide">In the Goodreads website, open My Books, then Import and export under Tools. Choose Export Library and download the CSV when it is ready. On a narrow screen, try the browser’s desktop site option.</string>
     <string name="import_goodreads_open">Open Goodreads export</string>
     <string name="import_goodreads_help">Goodreads export help</string>
+    <string name="import_amazon_kindle_title">Kindle export guide</string>
+    <string name="import_amazon_audible_title">Audible export guide</string>
+    <string name="import_amazon_kindle_text">Sign in to your UK Amazon account in the browser. In Request My Data, choose Kindle and submit the request. Confirm the email if prompted, then download the original ZIP when Amazon sends the link.</string>
+    <string name="import_amazon_audible_text">Sign in to the UK Amazon account you use for Audible. In Request My Data, choose Audible and submit the request. Confirm the email if prompted, then download the original ZIP when Amazon sends the link.</string>
+    <string name="import_amazon_request_uk">Request My Data on Amazon UK</string>
+    <string name="import_amazon_help">Help with the export</string>
+    <string name="import_amazon_requested">I’ve requested my data</string>
+    <string name="import_amazon_pending">You marked this export as requested.</string>
+    <string name="import_amazon_dismiss">Dismiss reminder</string>
+    <string name="import_amazon_choose_zip">I have the ZIP</string>
+    <string name="import_invalid_archive">This ZIP does not contain a supported Kindle or Audible library export.</string>
+    <string name="import_ambiguous_archive">Choose the original ZIP from one provider. This file contains more than one library.</string>
     <string-array name="import_book_columns">
         <item>Title</item>
         <item>Author</item>
@@ -601,5 +613,6 @@
         <item>Updated date</item>
         <item>Rating</item>
         <item>Added date</item>
+        <item>Narrator</item>
     </string-array>
 </resources>

@@ -9,6 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
@@ -64,7 +67,20 @@ class LibraryImportE2ETest {
         "Book Id,Title,Author,My Rating,Exclusive Shelf,Date Read\n42,The Glass Observatory,Mira Vale,5,read,2025/03/01",
     )
 
-    private fun importSharedFile(mimeType: String, text: String) {
+    @Test
+    fun sharedAudibleArchiveUsesTheSamePreviewCommitAndUndoJourney() {
+        val archive = ByteArrayOutputStream()
+        ZipOutputStream(archive).use { zip ->
+            zip.putNextEntry(ZipEntry("Library/Library.csv"))
+            zip.write("ASIN,Title,Authors,Narrators\nB012345678,The Glass Observatory,Mira Vale,Sam Bell".toByteArray())
+            zip.closeEntry()
+        }
+        importSharedFile("application/zip", archive.toByteArray())
+    }
+
+    private fun importSharedFile(mimeType: String, text: String) = importSharedFile(mimeType, text.toByteArray())
+
+    private fun importSharedFile(mimeType: String, content: ByteArray) {
         val activity = composeRule.activity
         val resolver = activity.contentResolver
         val uri = checkNotNull(resolver.insert(
@@ -76,7 +92,7 @@ class LibraryImportE2ETest {
         ))
         try {
             checkNotNull(resolver.openOutputStream(uri)).use { stream ->
-                stream.write(text.toByteArray(Charsets.UTF_8))
+                stream.write(content)
             }
             composeRule.runOnUiThread {
                 activity.startActivity(Intent(activity, MainActivity::class.java).apply {

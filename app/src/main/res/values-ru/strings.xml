@@ -582,6 +582,18 @@
     <string name="import_goodreads_guide">На сайте Goodreads откройте My Books, затем Import and export в разделе Tools. Выберите Export Library и скачайте готовый CSV. На небольшом экране включите в браузере полную версию сайта.</string>
     <string name="import_goodreads_open">Открыть экспорт Goodreads</string>
     <string name="import_goodreads_help">Справка по экспорту Goodreads</string>
+    <string name="import_amazon_kindle_title">Как экспортировать библиотеку Kindle</string>
+    <string name="import_amazon_audible_title">Как экспортировать библиотеку Audible</string>
+    <string name="import_amazon_kindle_text">Войдите в британский аккаунт Amazon в браузере. На странице Request My Data выберите Kindle и отправьте запрос. При необходимости подтвердите запрос по электронной почте, а затем скачайте исходный ZIP-файл по ссылке Amazon.</string>
+    <string name="import_amazon_audible_text">Войдите в британский аккаунт Amazon, который используете для Audible. На странице Request My Data выберите Audible и отправьте запрос. При необходимости подтвердите запрос по электронной почте, а затем скачайте исходный ZIP-файл по ссылке Amazon.</string>
+    <string name="import_amazon_request_uk">Запросить данные на Amazon UK</string>
+    <string name="import_amazon_help">Справка по экспорту</string>
+    <string name="import_amazon_requested">Я запросил данные</string>
+    <string name="import_amazon_pending">Вы отметили, что запросили этот экспорт.</string>
+    <string name="import_amazon_dismiss">Убрать напоминание</string>
+    <string name="import_amazon_choose_zip">У меня есть ZIP-файл</string>
+    <string name="import_invalid_archive">В этом ZIP-файле нет поддерживаемого экспорта библиотеки Kindle или Audible.</string>
+    <string name="import_ambiguous_archive">Выберите исходный ZIP-файл от одного поставщика. Этот файл содержит несколько библиотек.</string>
     <string-array name="import_book_columns">
         <item>Название</item>
         <item>Автор</item>
@@ -597,5 +609,6 @@
         <item>Дата обновления</item>
         <item>Оценка</item>
         <item>Дата добавления</item>
+        <item>Диктор</item>
     </string-array>
 </resources>

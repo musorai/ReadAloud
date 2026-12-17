@@ -42,6 +42,7 @@
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="text/comma-separated-values" />
                 <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip" />
             </intent-filter>
         </activity>
 

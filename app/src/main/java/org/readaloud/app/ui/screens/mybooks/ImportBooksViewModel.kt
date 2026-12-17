@@ -2,6 +2,10 @@ package org.readaloud.app.ui.screens.mybooks
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,10 +53,14 @@ data class ImportBooksState(
 class ImportBooksViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val repository: LibraryImportRepository,
+    private val preferences: DataStore<Preferences>,
     savedState: SavedStateHandle,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ImportBooksState())
     val state = mutable.asStateFlow()
+    val pendingExports = preferences.data.map { prefs ->
+        amazonFormats.filter { prefs[requestKey(it)] == true }.toSet()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     private var file: ParsedLibraryFile? = null
     private var choices = emptySet<ImportedBook>()
     private var preparation: Job? = null
@@ -68,7 +79,7 @@ class ImportBooksViewModel @Inject constructor(
             val parsed = catching {
                 require(uri.scheme == "content")
                 withContext(Dispatchers.IO) {
-                    checkNotNull(context.contentResolver.openInputStream(uri)).use { LibraryFiles.parse(it) }
+                    checkNotNull(context.contentResolver.openInputStream(uri)).use { LibraryFiles.parse(it, context.cacheDir) }
                 }
             }
             val next = parsed.getOrNull()
@@ -128,6 +139,7 @@ class ImportBooksViewModel @Inject constructor(
             }.getOrNull()) {
                 is LibraryImportResult.Saved -> {
                     file = null
+                    if (input.format in amazonFormats) catching { savePending(input.format, false) }
                     mutable.update { it.copy(committing = false, savedBatch = result.batchId) }
                 }
                 is LibraryImportResult.Changed -> {
@@ -140,6 +152,24 @@ class ImportBooksViewModel @Inject constructor(
         }
     }
 
+    fun setPendingExport(format: LibraryFileFormat, pending: Boolean) {
+        if (format !in amazonFormats) return
+        viewModelScope.launch {
+            if (catching { savePending(format, pending) }.isFailure) {
+                mutable.update { it.copy(writeFailed = true) }
+            }
+        }
+    }
+
+    private suspend fun savePending(format: LibraryFileFormat, pending: Boolean) {
+        preferences.edit { prefs ->
+            val key = requestKey(format)
+            if (pending) prefs[key] = true else prefs.remove(key)
+        }
+    }
+
+    private fun requestKey(format: LibraryFileFormat) = booleanPreferencesKey("library_export_pending_${format.name}")
+
     fun writeTemplate(uri: Uri, format: LibraryFileFormat) {
         viewModelScope.launch {
             val written = catching {
@@ -149,7 +179,8 @@ class ImportBooksViewModel @Inject constructor(
                         val template = when (format) {
                             LibraryFileFormat.CSV -> LibraryCsv.TEMPLATE
                             LibraryFileFormat.JSON -> LibraryFiles.JSON_TEMPLATE
-                            LibraryFileFormat.GOODREADS -> error("Goodreads provides its own export")
+                            LibraryFileFormat.GOODREADS, LibraryFileFormat.KINDLE, LibraryFileFormat.AUDIBLE ->
+                                error("This provider supplies its own export")
                         }
                         output.write(template.toByteArray(Charsets.UTF_8))
                     }
@@ -157,5 +188,8 @@ class ImportBooksViewModel @Inject constructor(
             }.isSuccess
             if (!written) mutable.update { it.copy(writeFailed = true) }
         }
+    }
+    private companion object {
+        val amazonFormats = setOf(LibraryFileFormat.KINDLE, LibraryFileFormat.AUDIBLE)
     }
 }

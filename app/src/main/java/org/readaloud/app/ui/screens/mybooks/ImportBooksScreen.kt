@@ -53,6 +53,10 @@ fun ImportBooksScreen(
     viewModel: ImportBooksViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val pendingExports by viewModel.pendingExports.collectAsStateWithLifecycle()
+    val pickArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::open)
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::open)
     }
@@ -106,6 +110,18 @@ fun ImportBooksScreen(
                 Text(stringResource(R.string.import_goodreads_help))
             }
         }
+        if (state.headers.isEmpty()) {
+            listOf(LibraryFileFormat.KINDLE, LibraryFileFormat.AUDIBLE).forEach { format ->
+                item(key = format.name) {
+                    AmazonImportGuide(
+                        format = format,
+                        pending = format in pendingExports,
+                        onPendingChange = { viewModel.setPendingExport(format, it) },
+                        onChoose = { pickArchive.launch(arrayOf("application/zip", "application/x-zip-compressed")) },
+                    )
+                }
+            }
+        }
         if (state.reading || state.committing) {
             item { CircularProgressIndicator() }
         }
@@ -141,7 +157,12 @@ fun ImportBooksScreen(
                 Column(Modifier.testTag(ImportBooksTags.PREVIEW)) {
                     Text(stringResource(R.string.import_preview), style = MaterialTheme.typography.titleMedium)
                     state.format?.let {
-                        val format = if (it == LibraryFileFormat.GOODREADS) "Goodreads" else it.name
+                        val format = when (it) {
+                            LibraryFileFormat.GOODREADS -> "Goodreads"
+                            LibraryFileFormat.KINDLE -> "Kindle"
+                            LibraryFileFormat.AUDIBLE -> "Audible"
+                            else -> it.name
+                        }
                         Text(stringResource(R.string.import_format, format))
                     }
                     Text(stringResource(R.string.import_counts, preview.additions.size, preview.updates.size,
@@ -233,6 +254,8 @@ private fun ImportMappingRow(
 
 private fun ImportIssue.messageId(): Int = when (this) {
     ImportIssue.INVALID_CSV -> R.string.import_invalid_csv
+    ImportIssue.INVALID_ARCHIVE -> R.string.import_invalid_archive
+    ImportIssue.AMBIGUOUS_ARCHIVE -> R.string.import_ambiguous_archive
     ImportIssue.INVALID_JSON -> R.string.import_invalid_json
     ImportIssue.TOO_LARGE -> R.string.import_too_large
     ImportIssue.MISSING_COLUMNS -> R.string.import_missing_columns

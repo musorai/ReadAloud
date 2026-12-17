@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 data class ImportedBook(
     val title: String,
     val author: String = "",
+    val narrator: String = "",
     val externalId: String = "",
     val library: String = "",
     val format: String = "",
@@ -41,10 +42,10 @@ data class ImportedBook(
 enum class ImportColumn(val token: String) {
     TITLE("title"), AUTHOR("author"), ID("id"), LIBRARY("library"), FORMAT("format"),
     LANGUAGE("language"), SERIES("series"), SERIES_POSITION("series_position"), ISBN("isbn"),
-    STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"), ADDED_ON("added_on"),
+    STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"), ADDED_ON("added_on"), NARRATOR("narrator"),
 }
 
-enum class ImportIssue { INVALID_CSV, INVALID_JSON, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
+enum class ImportIssue { INVALID_CSV, INVALID_JSON, INVALID_ARCHIVE, AMBIGUOUS_ARCHIVE, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
 
 class ImportReadException(val issue: ImportIssue) : Exception(issue.name)
 
@@ -85,7 +86,8 @@ data class ParsedLibraryFile(
                 rejected += RejectedImportRow(index + 2, issue)
             } else {
                 accepted += ImportedBook(
-                    title = title, author = author, externalId = id, library = field(ImportColumn.LIBRARY),
+                    title = title, author = author, narrator = field(ImportColumn.NARRATOR),
+                    externalId = id, library = field(ImportColumn.LIBRARY),
                     format = field(ImportColumn.FORMAT), language = field(ImportColumn.LANGUAGE),
                     series = field(ImportColumn.SERIES), seriesPosition = field(ImportColumn.SERIES_POSITION),
                     isbn = field(ImportColumn.ISBN).let {
@@ -115,8 +117,8 @@ private val goodreadsHeadings = mapOf(
 
 
 object LibraryCsv {
-    const val TEMPLATE = "title,author,id,library,format,language,series,series_position,isbn,status,finished_on,updated_on,rating,added_on\n" +
-        "The Glass Observatory,Mira Vale,example-1,Personal,ebook,en,Observatory,1,,finished,2025-03-01,2025-03-02,5,2025-01-01\n"
+    const val TEMPLATE = "title,author,id,library,format,language,series,series_position,isbn,status,finished_on,updated_on,rating,added_on,narrator\n" +
+        "The Glass Observatory,Mira Vale,example-1,Personal,ebook,en,Observatory,1,,finished,2025-03-01,2025-03-02,5,2025-01-01,\n"
 
     private enum class FieldState { START, TEXT, QUOTED, CLOSED }
 
