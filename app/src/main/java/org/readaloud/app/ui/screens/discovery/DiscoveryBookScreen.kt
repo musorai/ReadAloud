@@ -35,6 +35,7 @@ import org.readaloud.app.ui.components.BookCover
 object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
+    const val SOURCE_PRIORITY = "discoveryBook.sourcePriority"
     const val OFFER_ROW = "discoveryBook.offerRow"
     const val OUTSIDE_DURATION = "discoveryBook.outsideDuration"
     const val OFFER_ACTION = "discoveryBook.offerAction"
@@ -55,6 +56,7 @@ fun DiscoveryBookScreen(
     viewModel: DiscoveryBookViewModel = hiltViewModel(),
     onPlayRecording: (Book) -> Unit,
     onOpenRecording: (Book) -> Unit,
+    onOpenSourcePriority: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -173,6 +175,16 @@ fun DiscoveryBookScreen(
                 }
             }
 
+            if (state.offers.isNotEmpty()) {
+                item(key = "source_priority") {
+                    TextButton(
+                        onClick = onOpenSourcePriority,
+                        modifier = Modifier.testTag(DiscoveryBookTags.SOURCE_PRIORITY),
+                    ) {
+                        Text(stringResource(R.string.source_priority_title))
+                    }
+                }
+            }
             items(state.offers, key = { "offer:${it.recording.source.name}:${it.recording.id}" }) { option ->
                 val canPlay = option.offer.action == OfferAction.PLAY
                 OfferRow(

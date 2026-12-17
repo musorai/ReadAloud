@@ -110,6 +110,7 @@ data class AppSettings(
      */
     val hiddenShelves: List<String> = emptyList(),
     val shelfOrder: List<String> = emptyList(),
+    val sourcePriority: SourcePriority = SourcePriority(),
     /**
      * Update notifications (plan Task 15.3): opt-in, default off. The master
      * switch gates everything; [mutedUpdateTypes] holds the FollowEntityType

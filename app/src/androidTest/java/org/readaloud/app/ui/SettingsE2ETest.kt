@@ -3,11 +3,14 @@ package org.readaloud.app.ui
 import android.Manifest
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.rule.GrantPermissionRule
@@ -26,6 +29,7 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.settings.SettingsTags
+import org.readaloud.app.ui.screens.settings.SourcePriorityTags
 
 /**
  * E2E: settings screen (plan Phase 7, settings rows). The notification
@@ -100,6 +104,30 @@ class SettingsE2ETest {
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").assertExists()
         composeRule.onNodeWithTag("nav.back").performClick()
         composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).assertExists()
+    }
+
+    @Test
+    fun sourcePriorityEditsCategoriesAndProvidersIndependently() {
+        goToSettings()
+        composeRule.onNodeWithTag(SettingsTags.SOURCE_PRIORITY_ROW).performScrollTo().performClick()
+        composeRule.onNodeWithTag("${SourcePriorityTags.UP}.FREE").performClick()
+        val library = composeRule.onNodeWithTag("${SourcePriorityTags.ROW}.LIBRARY")
+        val free = composeRule.onNodeWithTag("${SourcePriorityTags.ROW}.FREE")
+        assertTrue(free.fetchSemanticsNode().boundsInRoot.top < library.fetchSemanticsNode().boundsInRoot.top)
+        composeRule.onNodeWithText("Free recordings").performClick()
+        val archive = composeRule.onNodeWithTag("${SourcePriorityTags.HANDLE}.INTERNET_ARCHIVE")
+        val first = composeRule.onNodeWithTag("${SourcePriorityTags.ROW}.LIBRIVOX")
+        val row = composeRule.onNodeWithTag("${SourcePriorityTags.ROW}.INTERNET_ARCHIVE")
+        val distance = row.fetchSemanticsNode().boundsInRoot.top - first.fetchSemanticsNode().boundsInRoot.top
+        archive.performTouchInput { swipe(start = center, end = center - Offset(0f, distance * 1.5f)) }
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            FakeHolder.settingsRepository.state.value.sourcePriority
+                .providersIn(org.readaloud.app.domain.model.ListeningCategory.FREE).first() ==
+                org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE
+        }
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag(SettingsTags.SOURCE_PRIORITY_ROW).assertExists()
     }
 
     @Test

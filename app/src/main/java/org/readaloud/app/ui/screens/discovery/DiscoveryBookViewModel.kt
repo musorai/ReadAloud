@@ -6,7 +6,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,6 +27,7 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.Offer
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.domain.model.WorkIdentity
@@ -39,6 +42,7 @@ data class RecordingOffer(
     val recording: Book,
     val offer: Offer,
     val matchesDuration: Boolean,
+    val category: ListeningCategory,
 )
 
 /** The resolved content of the shared book view (discovery design section 5). */
@@ -75,7 +79,21 @@ class DiscoveryBookViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DiscoveryBookUiState())
-    val state: StateFlow<DiscoveryBookUiState> = _state.asStateFlow()
+    val state: StateFlow<DiscoveryBookUiState> =
+        combine(_state, settingsRepository.settings) { state, settings ->
+            val priority = settings.sourcePriority
+            state.copy(
+                offers = state.offers.sortedWith(
+                    compareBy(
+                        { !it.matchesDuration },
+                        { offerRank(it.offer.access) },
+                        { priority.categories.indexOf(it.category) },
+                        { priority.providersIn(it.category).indexOf(it.recording.source) },
+                    ),
+                ),
+            )
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, DiscoveryBookUiState())
+
 
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
     private val duration = DurationFacet.fromStored(savedStateHandle["duration"])
@@ -286,20 +304,26 @@ class DiscoveryBookViewModel @Inject constructor(
     internal suspend fun buildOffers(recordings: List<Book>): List<RecordingOffer> {
         val settings: AppSettings = settingsRepository.settings.first()
         return recordings.map { book ->
+            val localCopy = hasCompleteLocalCopy(book)
             val inputs = DiscoveryAccess.Inputs(
-                completeLocalDownload = hasCompleteLocalCopy(book),
+                completeLocalDownload = localCopy,
                 reachableServerLibrary =
                     book.source == BookSource.ABS_SERVER && settings.absUrl.isNotBlank(),
             )
-            val access = DiscoveryAccess.classify(book, inputs)
-            RecordingOffer(book, offerFor(book, access), duration.matches(book.durationMs))
-        }.sortedWith(
-            compareBy(
-                { !it.matchesDuration },
-                { offerRank(it.offer.access) },
-                { it.offer.provider },
-            ),
-        )
+            val category = when {
+                localCopy -> ListeningCategory.DOWNLOADS
+                book.source == BookSource.ABS_SERVER -> ListeningCategory.LIBRARY
+                book.source in ListeningCategory.FREE.sources -> ListeningCategory.FREE
+                book.source in ListeningCategory.SUBSCRIPTIONS.sources -> ListeningCategory.SUBSCRIPTIONS
+                else -> ListeningCategory.PURCHASES
+            }
+            RecordingOffer(
+                book,
+                offerFor(book, DiscoveryAccess.classify(book, inputs)),
+                duration.matches(book.durationMs),
+                category,
+            )
+        }
     }
 
     private suspend fun hasCompleteLocalCopy(book: Book): Boolean {

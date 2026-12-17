@@ -480,6 +480,15 @@
     <string name="search_external_unavailable">External services are unavailable</string>
     <string name="search_external_retry">Retry</string>
     <string name="external_listing_open">Open listing</string>
+    <string name="source_priority_title">Source priority</string>
+    <string name="source_priority_downloads">My downloads</string>
+    <string name="source_priority_library">My library</string>
+    <string name="source_priority_free">Free recordings</string>
+    <string name="source_priority_subscriptions">Subscriptions</string>
+    <string name="source_priority_purchases">Purchases</string>
+    <string name="source_priority_up">Move %1$s up</string>
+    <string name="source_priority_down">Move %1$s down</string>
+    <string name="source_priority_moved">%1$s moved to position %2$d of %3$d</string>
     <string name="detail_where_to_listen">Where to listen</string>
     <string name="discovery_book_duration">%1$d h %2$d min</string>
     <string name="discovery_book_outside_duration">Outside your duration filter</string>

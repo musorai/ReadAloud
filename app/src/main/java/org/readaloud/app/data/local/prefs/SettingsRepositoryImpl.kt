@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
+import org.readaloud.app.domain.model.SourcePriority
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySourceMode
 import org.readaloud.app.domain.model.DownloadDestination
@@ -94,6 +97,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                     ?.filter { it.isNotEmpty() }
                     .orEmpty(),
             ),
+            sourcePriority = decodeSourcePriority(prefs),
             updateNotificationsEnabled = prefs[KEY_UPDATE_NOTIFICATIONS] ?: false,
             mutedUpdateTypes = prefs[KEY_MUTED_UPDATE_TYPES]
                 ?.split(',')
@@ -203,6 +207,33 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             prefs[KEY_HIDDEN_SHELVES] = hidden.joinToString(",")
         }
     }
+
+    private fun decodeSourcePriority(prefs: Preferences): SourcePriority {
+        fun <T : Enum<T>> ordered(value: String?, defaults: List<T>): List<T> =
+            (value.orEmpty().split(',').mapNotNull { name -> defaults.firstOrNull { it.name == name } } +
+                defaults).distinct()
+
+        return SourcePriority(
+            categories = ordered(prefs[KEY_LISTENING_CATEGORIES], ListeningCategory.entries),
+            providers = ListeningCategory.entries.associateWith { category ->
+                ordered(prefs[listeningProviderKey(category)], category.sources)
+            },
+        )
+    }
+
+    override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) {
+        dataStore.edit { prefs ->
+            val priority = decodeSourcePriority(prefs).move(category, source, by)
+            if (source == null) {
+                prefs[KEY_LISTENING_CATEGORIES] = priority.categories.joinToString(",") { it.name }
+            } else {
+                prefs[listeningProviderKey(category)] = priority.providersIn(category).joinToString(",") { it.name }
+            }
+        }
+    }
+
+    private fun listeningProviderKey(category: ListeningCategory) =
+        stringPreferencesKey("listening_priority_providers_${category.name.lowercase()}")
 
     override suspend fun moveShelf(typeName: String, up: Boolean) {
         dataStore.edit { prefs ->
@@ -399,6 +430,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_ENRICHMENT_ENABLED = booleanPreferencesKey("enrichment_enabled")
         val KEY_EXPANSION_DISCLOSURE = booleanPreferencesKey("expansion_disclosure_accepted")
         val KEY_HIDDEN_SHELVES = stringPreferencesKey("hidden_shelves")
+        val KEY_LISTENING_CATEGORIES = stringPreferencesKey("listening_priority_categories")
         val KEY_SHELF_ORDER = stringPreferencesKey("shelf_order")
         val KEY_UPDATE_NOTIFICATIONS = booleanPreferencesKey("update_notifications")
         val KEY_MUTED_UPDATE_TYPES = stringPreferencesKey("muted_update_types")

@@ -3,6 +3,8 @@ package org.readaloud.app.domain.repository
 import kotlinx.coroutines.flow.Flow
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.SourcePreference
@@ -43,6 +45,9 @@ interface SettingsRepository {
 
     /** Moves ONE shelf up/down inside a single edit (M29). */
     suspend fun moveShelf(typeName: String, up: Boolean)
+
+    /** Moves either a listening category or one of its own providers in one edit. */
+    suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int)
 
     /** Mutes/unmutes ONE update type inside a single edit (M29). */
     suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean)

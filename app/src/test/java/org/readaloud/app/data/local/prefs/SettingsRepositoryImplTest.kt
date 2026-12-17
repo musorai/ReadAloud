@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 
 /**
@@ -194,6 +195,35 @@ class SettingsRepositoryImplTest {
         assertEquals(org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT, afterRestart.discoverySourceMode)
         assertTrue(afterRestart.enabledSources.isEmpty())
         assertTrue(org.readaloud.app.domain.model.DiscoveryScope.enabledSources(afterRestart).isEmpty())
+    }
+
+    @Test
+    fun priorityOrdersPersistIndependentlyAcrossRestart() = runBlocking {
+        val file = temp.root.resolve("priority.preferences_pb")
+        suspend fun withStore(action: suspend (SettingsRepositoryImpl) -> Unit) {
+            val job = Job()
+            val repository = SettingsRepositoryImpl(
+                PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file },
+            )
+            try {
+                action(repository)
+            } finally {
+                job.cancelAndJoin()
+            }
+        }
+
+        withStore { repository ->
+            repository.moveSourcePriority(ListeningCategory.FREE, null, -2)
+            repository.moveSourcePriority(ListeningCategory.FREE, BookSource.INTERNET_ARCHIVE, -1)
+        }
+        withStore { repository ->
+            val settings = repository.settings.first()
+            val priority = settings.sourcePriority
+            assertEquals(ListeningCategory.FREE, priority.categories.first())
+            assertEquals(BookSource.INTERNET_ARCHIVE, priority.providersIn(ListeningCategory.FREE).first())
+            assertEquals(BookSource.LIBRIVOX, priority.providersIn(ListeningCategory.DOWNLOADS).first())
+            assertTrue(settings.enabledSources.isEmpty())
+        }
     }
 
     @Test

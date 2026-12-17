@@ -37,6 +37,7 @@ import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.discovery.DiscoveryBookTags
 import org.readaloud.app.ui.screens.player.PlayerTags
 import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.screens.settings.SourcePriorityTags
 
 /**
  * E2E: player controls (review remediation plan F2.7/F2.9, H1/H2).
@@ -255,6 +256,12 @@ class PlayerE2ETest {
             composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
             composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
             composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_DURATION)
+            if (visit == 0) {
+                composeRule.onNodeWithTag(DiscoveryBookTags.SOURCE_PRIORITY).performClick()
+                repeat(2) { composeRule.onNodeWithTag("${SourcePriorityTags.UP}.FREE").performClick() }
+                composeRule.onNodeWithTag("nav.back").performClick()
+                composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_DURATION)
+            }
             val firstY = composeRule.onNodeWithTag(firstAction).fetchSemanticsNode().boundsInRoot.top
             val secondY = composeRule.onNodeWithTag(secondAction).fetchSemanticsNode().boundsInRoot.top
             assertTrue(firstY < secondY)

@@ -91,6 +91,14 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
         }
     }
 
+    override suspend fun moveSourcePriority(
+        category: org.readaloud.app.domain.model.ListeningCategory,
+        source: org.readaloud.app.domain.model.BookSource?,
+        by: Int,
+    ) {
+        state.update { it.copy(sourcePriority = it.sourcePriority.move(category, source, by)) }
+    }
+
     override suspend fun moveShelf(typeName: String, up: Boolean) {
         state.update { settings ->
             val current = settings.shelfOrder

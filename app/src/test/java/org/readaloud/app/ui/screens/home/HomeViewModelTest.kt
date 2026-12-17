@@ -24,6 +24,7 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
@@ -180,6 +181,8 @@ class HomeViewModelTest {
         override suspend fun removePreferredLanguage(tag: String) = Unit
         override suspend fun clearPreferredLanguages() = Unit
         override suspend fun clearHiddenShelves() = Unit
+        override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) = error("unused")
+
         override suspend fun moveShelf(typeName: String, up: Boolean) = Unit
         override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = Unit
         override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) = Unit

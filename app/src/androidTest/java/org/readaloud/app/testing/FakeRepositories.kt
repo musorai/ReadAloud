@@ -13,6 +13,7 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.ContinueItem
@@ -585,6 +586,10 @@ class FakeSettingsRepository : SettingsRepository {
             if (visible) hidden.remove(typeName) else if (typeName !in hidden) hidden.add(typeName)
             settings.copy(hiddenShelves = hidden)
         }
+    }
+
+    override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) {
+        state.update { it.copy(sourcePriority = it.sourcePriority.move(category, source, by)) }
     }
 
     override suspend fun moveShelf(typeName: String, up: Boolean) {

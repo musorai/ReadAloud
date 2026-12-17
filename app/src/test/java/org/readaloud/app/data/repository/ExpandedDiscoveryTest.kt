@@ -14,6 +14,7 @@ import org.readaloud.app.data.remote.enrichment.OpenLibraryApi
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.MetadataAvailability
@@ -74,6 +75,8 @@ class ExpandedDiscoveryTest {
         override suspend fun clearPreferredLanguages() {}
         override suspend fun clearHiddenShelves() {}
         override suspend fun setShelfHidden(typeName: String, visible: Boolean) {}
+        override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) = error("unused")
+
         override suspend fun moveShelf(typeName: String, up: Boolean) {}
         override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) {}
         override suspend fun setBrowseSort(sort: org.readaloud.app.domain.model.BrowseSort) {}

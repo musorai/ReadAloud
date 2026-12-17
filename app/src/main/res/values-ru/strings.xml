@@ -476,6 +476,15 @@
     <string name="search_external_unavailable">Внешние сервисы недоступны</string>
     <string name="search_external_retry">Повторить</string>
     <string name="external_listing_open">Открыть в магазине</string>
+    <string name="source_priority_title">Приоритет источников</string>
+    <string name="source_priority_downloads">Мои загрузки</string>
+    <string name="source_priority_library">Моя библиотека</string>
+    <string name="source_priority_free">Бесплатные записи</string>
+    <string name="source_priority_subscriptions">Подписки</string>
+    <string name="source_priority_purchases">Покупки</string>
+    <string name="source_priority_up">Переместить «%1$s» выше</string>
+    <string name="source_priority_down">Переместить «%1$s» ниже</string>
+    <string name="source_priority_moved">«%1$s» на позиции %2$d из %3$d</string>
     <string name="detail_where_to_listen">Где слушать</string>
     <string name="discovery_book_duration">%1$d ч %2$d мин</string>
     <string name="discovery_book_outside_duration">Вне выбранного диапазона длительности</string>

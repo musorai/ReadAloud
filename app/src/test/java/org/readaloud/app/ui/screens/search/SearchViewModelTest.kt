@@ -24,6 +24,7 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryMode
@@ -140,6 +141,8 @@ class SearchViewModelTest {
         override suspend fun removePreferredLanguage(tag: String) = error("unused")
         override suspend fun clearPreferredLanguages() = error("unused")
         override suspend fun clearHiddenShelves() = error("unused")
+        override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) = error("unused")
+
         override suspend fun moveShelf(typeName: String, up: Boolean) = error("unused")
         override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = error("unused")
         override suspend fun setAbsLibrarySelection(libraryId: String, folderId: String) = error("unused")

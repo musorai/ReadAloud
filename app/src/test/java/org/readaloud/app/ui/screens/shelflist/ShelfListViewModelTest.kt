@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
@@ -52,6 +53,8 @@ class ShelfListViewModelTest {
         override suspend fun setShelfHidden(typeName: String, visible: Boolean) = error("unused")
         override suspend fun clearHiddenShelves() = error("unused")
         override suspend fun restoreShelfDefaults() = error("unused")
+        override suspend fun moveSourcePriority(category: ListeningCategory, source: BookSource?, by: Int) = error("unused")
+
         override suspend fun moveShelf(typeName: String, up: Boolean) = error("unused")
         override suspend fun setUpdateTypeMuted(typeName: String, muted: Boolean) = error("unused")
         override suspend fun setBrowseSort(sort: BrowseSort) = error("unused")

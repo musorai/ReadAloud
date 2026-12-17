@@ -91,6 +91,7 @@ object SettingsTags {
     const val DISCOVERY_EDIT_INTERESTS = "settings.discovery.editInterests"
     // D02: the Settings row that opens the Discovery sources destination,
     // and the empty-scope notice inside that destination.
+    const val SOURCE_PRIORITY_ROW = "settings.sourcePriority"
     const val DISCOVERY_SOURCES_ROW = "settings.discoverySources"
     const val DISCOVERY_SOURCES_NONE = "settings.discoverySources.none"
     const val SHELF_TOGGLE = "settings.shelfToggle"
@@ -118,6 +119,7 @@ private val LANGUAGE_OPTIONS = listOf("en", "de", "fr", "ru", "es", "it", "pt", 
 @Composable
 fun SettingsScreen(
     onOpenDiscoverySources: () -> Unit = {},
+    onOpenSourcePriority: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -166,6 +168,21 @@ fun SettingsScreen(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = stringResource(R.string.settings_discovery_sources),
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clickable(onClick = onOpenSourcePriority)
+                .testTag(SettingsTags.SOURCE_PRIORITY_ROW)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.source_priority_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

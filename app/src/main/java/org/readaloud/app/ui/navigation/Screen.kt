@@ -2,6 +2,7 @@ package org.readaloud.app.ui.navigation
 
 import android.net.Uri
 import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.ListeningCategory
 
 /**
  * Navigation routes (Phase 8 redesign).
@@ -61,6 +62,12 @@ sealed class Screen(val route: String) {
     }
 
     data object Settings : Screen("settings")
+
+    data object SourcePriority : Screen("settings/source-priority?category={category}") {
+        fun createRoute(category: ListeningCategory? = null): String =
+            if (category == null) "settings/source-priority"
+            else "settings/source-priority?category=${category.name}"
+    }
 
     /**
      * D02 (plan "Admissible change order"): the Discovery sources

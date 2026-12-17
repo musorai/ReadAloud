@@ -44,6 +44,7 @@ import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
 import org.readaloud.app.ui.screens.entity.EntityScreen
 import org.readaloud.app.ui.screens.following.FollowingScreen
@@ -121,6 +122,7 @@ fun ReadAloudApp(
 
     val isPlayer = currentRoute == Screen.Player.route
     val isSettings = currentRoute == Screen.Settings.route
+    val isSourcePriority = currentRoute == Screen.SourcePriority.route
     val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
     val isDetail = currentRoute == Screen.BookDetail.route
     val isDiscoveryBook = currentRoute == Screen.DiscoveryBook.route
@@ -131,7 +133,7 @@ fun ReadAloudApp(
     // The trash is a pushed management screen (like Following/SavedSearches/
     // Updates): excluded from the bottom bar. Discovery sources (D02) is a
     // pushed Settings destination with the same treatment.
-    val showBottomBar = !isPlayer && !isSettings && !isDiscoverySources && !isFollowing &&
+    val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
         !isSavedSearches && !isUpdates && !isTrash
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
@@ -203,6 +205,7 @@ fun ReadAloudApp(
                                         stringResource(R.string.settings_discovery_sources)
                                     Screen.DiscoveryBook.route ->
                                         stringResource(R.string.detail_where_to_listen)
+                                    Screen.SourcePriority.route -> stringResource(R.string.source_priority_title)
                                     Screen.Following.route -> stringResource(R.string.following_title)
                                     Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
                                     Screen.Updates.route -> stringResource(R.string.updates_title)
@@ -213,7 +216,7 @@ fun ReadAloudApp(
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isDiscoveryBook || isSettings || isDiscoverySources || isFollowing ||
+                        if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
                             isSavedSearches || isUpdates ||
                             isTrash ||
                             currentRoute == Screen.Entity.route ||
@@ -391,6 +394,9 @@ fun ReadAloudApp(
                     onOpenDiscoverySources = {
                         navController.navigate(Screen.DiscoverySources.route)
                     },
+                    onOpenSourcePriority = {
+                        navController.navigate(Screen.SourcePriority.createRoute())
+                    },
                 )
             }
             // D02: the Discovery sources destination (provider participation
@@ -398,6 +404,22 @@ fun ReadAloudApp(
             // the system back - never a tab reselection.
             composable(Screen.DiscoverySources.route) {
                 org.readaloud.app.ui.screens.settings.DiscoverySourcesScreen()
+            }
+            composable(
+                route = Screen.SourcePriority.route,
+                arguments = listOf(navArgument("category") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+            ) { entry ->
+                val category = ListeningCategory.entries.firstOrNull {
+                    it.name == entry.arguments?.getString("category")
+                }
+                org.readaloud.app.ui.screens.settings.SourcePriorityScreen(
+                    category = category,
+                    onOpenCategory = { navController.navigate(Screen.SourcePriority.createRoute(it)) },
+                )
             }
             composable(Screen.Following.route) {
                 FollowingScreen(onBack = { navController.popBackStack() })
@@ -494,6 +516,7 @@ fun ReadAloudApp(
                         )
                     },
                     onOpenRecording = { book -> openBook(book.id, book.source.name, duration) },
+                    onOpenSourcePriority = { navController.navigate(Screen.SourcePriority.createRoute()) },
                 )
             }
             composable(Screen.SavedSearches.route) {

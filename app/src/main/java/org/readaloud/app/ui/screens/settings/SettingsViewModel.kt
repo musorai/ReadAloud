@@ -94,6 +94,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { libroFmAuthManager.signOut() }
     }
 
+    fun moveSourcePriority(
+        category: org.readaloud.app.domain.model.ListeningCategory,
+        source: org.readaloud.app.domain.model.BookSource?,
+        by: Int,
+    ) {
+        viewModelScope.launch { settingsRepository.moveSourcePriority(category, source, by) }
+    }
+
     val settings: StateFlow<AppSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 

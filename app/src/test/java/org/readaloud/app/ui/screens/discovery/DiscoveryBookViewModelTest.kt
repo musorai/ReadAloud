@@ -17,6 +17,7 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.testing.FakeBookDao
 import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.testing.TestSettingsRepository
@@ -70,7 +71,7 @@ class DiscoveryBookViewModelTest {
         routeKey: String,
         books: List<BookEntity>,
         payload: String? = null,
-        settings: AppSettings = AppSettings(),
+        settings: TestSettingsRepository = TestSettingsRepository(),
     ): DiscoveryBookViewModel {
         val dao = FakeBookDao()
         books.forEach { runBlocking { dao.insertOrIgnore(it) } }
@@ -79,7 +80,7 @@ class DiscoveryBookViewModelTest {
             bookDao = dao,
             chapterDao = FakeChapterDao(),
             observations = observations,
-            settingsRepository = TestSettingsRepository(settings),
+            settingsRepository = settings,
             savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey)),
         )
     }
@@ -142,6 +143,27 @@ class DiscoveryBookViewModelTest {
     }
 
     @Test
+    fun settingsChangesReorderExistingEligibleOffers() = runTest {
+        val settings = TestSettingsRepository(AppSettings(absUrl = "https://library.example"))
+        val vm = viewModel(
+            "work:ol:OL123W",
+            listOf(
+                entity("server", BookSource.ABS_SERVER.name, "OL123W"),
+                entity("libri", BookSource.LIBRIVOX.name, "OL123W"),
+                entity("archive", BookSource.INTERNET_ARCHIVE.name, "OL123W"),
+            ),
+            settings = settings,
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("server", "libri", "archive"), vm.state.value.offers.map { it.recording.id })
+
+        settings.moveSourcePriority(ListeningCategory.FREE, null, -1)
+        settings.moveSourcePriority(ListeningCategory.FREE, BookSource.INTERNET_ARCHIVE, -1)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("archive", "libri", "server"), vm.state.value.offers.map { it.recording.id })
+    }
+
+    @Test
     fun privateRecordingKeepsListeningOptionsInTheServerLibrary() = runTest {
         val viewModel = viewModel(
             "rec:ABS_SERVER:mine",
@@ -150,7 +172,7 @@ class DiscoveryBookViewModelTest {
                 entity("another-server-copy", BookSource.ABS_SERVER.name, "OL123W"),
                 entity("public-recording", BookSource.LIBRIVOX.name, "OL123W"),
             ),
-            settings = AppSettings(absUrl = "https://library.example"),
+            settings = TestSettingsRepository(AppSettings(absUrl = "https://library.example")),
         )
         testScheduler.advanceUntilIdle()
 
