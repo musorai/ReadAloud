@@ -255,12 +255,12 @@ class PlayerE2ETest {
             composeRule.onNodeWithTag(result).performClick()
             composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
             composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
-            composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_DURATION)
+            composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_FILTERS)
             if (visit == 0) {
                 composeRule.onNodeWithTag(DiscoveryBookTags.SOURCE_PRIORITY).performClick()
                 repeat(2) { composeRule.onNodeWithTag("${SourcePriorityTags.UP}.FREE").performClick() }
                 composeRule.onNodeWithTag("nav.back").performClick()
-                composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_DURATION)
+                composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_FILTERS)
             }
             val firstY = composeRule.onNodeWithTag(firstAction).fetchSemanticsNode().boundsInRoot.top
             val secondY = composeRule.onNodeWithTag(secondAction).fetchSemanticsNode().boundsInRoot.top

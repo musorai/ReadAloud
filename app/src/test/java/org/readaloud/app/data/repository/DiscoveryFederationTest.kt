@@ -26,6 +26,7 @@ import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.data.local.prefs.SettingsRepositoryImpl
+import org.readaloud.app.testing.StubPlaybackRepository
 
 /**
  * Unified catalogue federation rules (UNIFIED_DISCOVER_DESIGN.md 7), tested
@@ -127,64 +128,6 @@ class DiscoveryFederationTest {
 
         override suspend fun genreSuggestions(source: BookSource): List<String> =
             vocabulary[source] ?: emptyList()
-    }
-
-    private class StubPlaybackRepository : org.readaloud.app.domain.repository.PlaybackRepository {
-        var positions: List<org.readaloud.app.domain.model.PlaybackPosition> = emptyList()
-        var continueItems: List<org.readaloud.app.domain.model.ContinueItem> = emptyList()
-
-        override fun observePosition(
-            bookId: String,
-            source: BookSource,
-        ): Flow<org.readaloud.app.domain.model.PlaybackPosition?> =
-            flowOf(positions.firstOrNull { it.bookId == bookId && it.bookSource == source })
-
-        override suspend fun getPosition(
-            bookId: String,
-            source: BookSource,
-        ): org.readaloud.app.domain.model.PlaybackPosition? =
-            positions.firstOrNull { it.bookId == bookId && it.bookSource == source }
-
-        override suspend fun savePosition(position: org.readaloud.app.domain.model.PlaybackPosition) {}
-        override suspend fun clearPosition(
-            bookId: String,
-            source: BookSource,
-        ) {}
-
-        override suspend fun getMostRecentPosition():
-            org.readaloud.app.domain.model.PlaybackPosition? = positions.maxByOrNull { it.updatedAt }
-
-        override fun observeAllPositions():
-            Flow<List<org.readaloud.app.domain.model.PlaybackPosition>> = flowOf(positions)
-
-        override fun observeContinueListening(
-            includeFinished: Boolean,
-        ): Flow<List<org.readaloud.app.domain.model.ContinueItem>> =
-            flowOf(if (includeFinished) continueItems else continueItems.filter { !it.isFinished })
-
-        // Continue-listing removal members: the federation tests never remove
-        // anything; the no-ops keep the stub compiling (R0 compile split).
-        override suspend fun removeFromContinue(
-            bookId: String,
-            source: BookSource,
-        ) {}
-        override suspend fun restoreFromContinue(
-            bookId: String,
-            source: BookSource,
-        ) {}
-        override suspend fun permanentlyDelete(
-            bookId: String,
-            source: BookSource,
-        ) {}
-        override fun observeTrashed():
-            Flow<List<org.readaloud.app.domain.model.PlaybackPosition>> = flowOf(emptyList())
-        override fun observeTrashedContinue():
-            Flow<List<org.readaloud.app.domain.model.ContinueItem>> = flowOf(emptyList())
-        override suspend fun getMostRecentActivePosition():
-            org.readaloud.app.domain.model.PlaybackPosition? = positions
-            .filter { it.removedAt == null }
-            .maxByOrNull { it.updatedAt }
-        override suspend fun touchLastPlayed(bookId: String, source: BookSource) {}
     }
 
     private val onlineMonitor = object : NetworkMonitor {

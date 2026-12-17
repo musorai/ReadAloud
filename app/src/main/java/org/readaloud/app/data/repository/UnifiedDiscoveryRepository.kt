@@ -300,12 +300,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 .toSet()
             result = result.filter { book ->
                 val key = book.source.name + ":" + book.id
-                when (query.listening) {
-                    ListeningFacet.NOT_STARTED -> key !in started
-                    ListeningFacet.IN_PROGRESS -> key in started && key !in finished
-                    ListeningFacet.COMPLETED -> key in finished
-                    ListeningFacet.ANY -> true
-                }
+                query.listening.matches(started = key in started, finished = key in finished)
             }
         }
         return result

@@ -2,6 +2,7 @@ package org.readaloud.app.ui.screens.search
 
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryFocus
@@ -73,6 +74,7 @@ data class SearchUiState(
      *  momentarily empty (between the last source and the entity fan-out). */
     val pageComplete: Boolean = true,
     val bookmarkedKeys: Set<String> = emptySet(),
+    val displayedRecordingConstraints: RecordingConstraints = RecordingConstraints(),
     /** Search field lives in the top bar (morph pattern); false = hidden. */
     val searchVisible: Boolean = false,
     val browseSort: BrowseSort = BrowseSort.NEWEST,

@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -24,7 +26,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryAccess
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.DiscoveryScope
-import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.ListeningCategory
@@ -32,6 +34,7 @@ import org.readaloud.app.domain.model.Offer
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.domain.model.WorkIdentity
 import org.readaloud.app.domain.repository.ProviderObservationRepository
+import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
@@ -41,8 +44,9 @@ import org.readaloud.app.domain.repository.ObservationKind
 data class RecordingOffer(
     val recording: Book,
     val offer: Offer,
-    val matchesDuration: Boolean,
+    val matchesConstraints: Boolean,
     val category: ListeningCategory,
+    val canResume: Boolean = false,
 )
 
 /** The resolved content of the shared book view (discovery design section 5). */
@@ -73,36 +77,54 @@ data class DiscoveryBookUiState(
 class DiscoveryBookViewModel @Inject constructor(
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
+    playbackRepository: PlaybackRepository,
     private val observations: ProviderObservationRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
 
+    private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
+    private val constraints = RecordingConstraints.decode(savedStateHandle["constraints"])
     private val _state = MutableStateFlow(DiscoveryBookUiState())
+    private val startedRecordings = playbackRepository.observeAllPositions()
+        .map { positions -> positions.map { it.bookSource to it.bookId }.toSet() }
+        .distinctUntilChanged()
+    private val finishedRecordings = playbackRepository.observeContinueListening(includeFinished = true)
+        .map { items -> items.filter { it.isFinished }.map { it.book.source to it.book.id }.toSet() }
+        .distinctUntilChanged()
+
     val state: StateFlow<DiscoveryBookUiState> =
-        combine(_state, settingsRepository.settings) { state, settings ->
+        combine(_state, settingsRepository.settings, startedRecordings, finishedRecordings) { state, settings, started, finished ->
             val priority = settings.sourcePriority
             val enabled = DiscoveryScope.enabledSources(settings)
             val selected = state.key as? DiscoveryItemKey.ConnectedRecording
             fun Book.isEligible(): Boolean = source in enabled ||
                 (source == selected?.source && id == selected.recordingId)
 
+            val offers = state.offers.filter { it.recording.isEligible() }.map { option ->
+                val key = option.recording.source to option.recording.id
+                val hasStarted = key in started
+                val hasFinished = key in finished
+                option.copy(
+                    matchesConstraints = option.matchesConstraints &&
+                        constraints.listening.matches(hasStarted, hasFinished),
+                    canResume = hasStarted && !hasFinished,
+                )
+            }
             state.copy(
                 recordings = state.recordings.filter { it.isEligible() },
                 candidates = state.candidates.filter { it.source in enabled },
-                offers = state.offers.filter { it.recording.isEligible() }.sortedWith(
+                offers = offers.sortedWith(
                     compareBy(
-                        { !it.matchesDuration },
+                        { !it.matchesConstraints },
                         { offerRank(it.offer.access) },
+                        { !it.canResume },
                         { priority.categories.indexOf(it.category) },
                         { priority.providersIn(it.category).indexOf(it.recording.source) },
                     ),
                 ),
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, DiscoveryBookUiState())
-
-    private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
-    private val duration = DurationFacet.fromStored(savedStateHandle["duration"])
 
     init {
         viewModelScope.launch { load(parseKey(routeKey)) }
@@ -322,7 +344,7 @@ class DiscoveryBookViewModel @Inject constructor(
             RecordingOffer(
                 book,
                 offerFor(book, DiscoveryAccess.classify(book, inputs)),
-                duration.matches(book.durationMs),
+                constraints.matches(book),
                 category,
             )
         }

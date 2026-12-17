@@ -43,7 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
 import org.readaloud.app.ui.screens.entity.EntityScreen
@@ -141,8 +141,8 @@ fun ReadAloudApp(
     // card is gone), so it shows on Home too, not just other tabs.
     val showMiniPlayer = showBottomBar && miniPlayerState.hasBook
 
-    fun openBook(bookId: String, source: String, duration: DurationFacet = DurationFacet.ANY) {
-        navController.navigate(Screen.BookDetail.createRoute(bookId, source, duration))
+    fun openBook(bookId: String, source: String, constraints: RecordingConstraints = RecordingConstraints()) {
+        navController.navigate(Screen.BookDetail.createRoute(bookId, source, constraints))
     }
 
     fun onTabSelected(tabRoute: String) {
@@ -346,9 +346,7 @@ fun ReadAloudApp(
             composable(Screen.Search.route) {
                 SearchScreen(
                     viewModel = searchViewModel,
-                    onBookClick = { book ->
-                        openBook(book.id, book.source.name, searchViewModel.uiState.value.durationFacet)
-                    },
+                    onBookClick = { book, constraints -> openBook(book.id, book.source.name, constraints) },
                     onExternalListingClick = { listing ->
                         navController.navigate(
                             Screen.DiscoveryBook.createRoute(
@@ -505,20 +503,21 @@ fun ReadAloudApp(
                 route = Screen.DiscoveryBook.route,
                 arguments = listOf(
                     navArgument("key") { type = NavType.StringType },
-                    navArgument("duration") {
+                    navArgument("constraints") {
                         type = NavType.StringType
-                        defaultValue = DurationFacet.ANY.name
+                        nullable = true
+                        defaultValue = null
                     },
                 ),
             ) { entry ->
-                val duration = DurationFacet.fromStored(entry.arguments?.getString("duration"))
+                val constraints = RecordingConstraints.decode(entry.arguments?.getString("constraints"))
                 org.readaloud.app.ui.screens.discovery.DiscoveryBookScreen(
                     onPlayRecording = { book ->
                         navController.navigate(
                             Screen.Player.createRoute(book.id, book.source.name, play = true, resumeRecording = true),
                         )
                     },
-                    onOpenRecording = { book -> openBook(book.id, book.source.name, duration) },
+                    onOpenRecording = { book -> openBook(book.id, book.source.name, constraints) },
                     onOpenSourcePriority = { navController.navigate(Screen.SourcePriority.createRoute()) },
                 )
             }
@@ -535,22 +534,23 @@ fun ReadAloudApp(
                 arguments = listOf(
                     navArgument("bookId") { type = NavType.StringType },
                     navArgument("source") { type = NavType.StringType },
-                    navArgument("duration") {
+                    navArgument("constraints") {
                         type = NavType.StringType
-                        defaultValue = DurationFacet.ANY.name
+                        nullable = true
+                        defaultValue = null
                     },
                 ),
             ) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
-                val duration = DurationFacet.fromStored(entry.arguments?.getString("duration"))
+                val constraints = RecordingConstraints.decode(entry.arguments?.getString("constraints"))
                 BookDetailScreen(
                     onWhereToListen = { book ->
                         navController.navigate(
-                            Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}", duration),
+                            Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}", constraints),
                         )
                     },
-                    onRecordingClick = { book -> openBook(book.id, book.source.name, duration) },
+                    onRecordingClick = { book -> openBook(book.id, book.source.name, constraints) },
                     onSeriesClick = { book ->
                         val seriesId = book.seriesId
                         val seriesName = book.seriesName

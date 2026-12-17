@@ -15,6 +15,10 @@ package org.readaloud.app.domain.model
  */
 object DiscoveryFilters {
 
+    fun matchesLanguage(language: String?, preferredLanguages: List<String>): Boolean =
+        preferredLanguages.isEmpty() || language.isNullOrBlank() ||
+            LanguageTags.primarySubtag(language) in preferredLanguages.mapNotNull(LanguageTags::primarySubtag)
+
     /**
      * Language matching compares PRIMARY subtags (review remediation F6.3):
      * "en-US" satisfies an "en" preference. An unknown book language is kept -

@@ -81,6 +81,13 @@ enum class ListeningFacet {
     COMPLETED,
     ;
 
+    fun matches(started: Boolean, finished: Boolean): Boolean = when (this) {
+        ANY -> true
+        NOT_STARTED -> !started
+        IN_PROGRESS -> started && !finished
+        COMPLETED -> finished
+    }
+
     companion object {
         fun fromStored(value: String?): ListeningFacet =
             entries.firstOrNull { it.name == value } ?: ANY

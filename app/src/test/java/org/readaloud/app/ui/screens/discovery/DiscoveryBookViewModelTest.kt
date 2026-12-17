@@ -18,9 +18,14 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.ListeningCategory
+import org.readaloud.app.domain.model.ListeningFacet
+import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.model.RecordingConstraints
+import org.readaloud.app.domain.model.NarrationType
 import org.readaloud.app.testing.FakeBookDao
 import org.readaloud.app.testing.FakeChapterDao
 import org.readaloud.app.testing.TestSettingsRepository
+import org.readaloud.app.testing.StubPlaybackRepository
 
 /**
  * The shared book view's local restoration (discovery design section 5):
@@ -72,6 +77,8 @@ class DiscoveryBookViewModelTest {
         books: List<BookEntity>,
         payload: String? = null,
         settings: TestSettingsRepository = TestSettingsRepository(),
+        constraints: RecordingConstraints = RecordingConstraints(),
+        playback: StubPlaybackRepository = StubPlaybackRepository(),
     ): DiscoveryBookViewModel {
         val dao = FakeBookDao()
         books.forEach { runBlocking { dao.insertOrIgnore(it) } }
@@ -79,9 +86,10 @@ class DiscoveryBookViewModelTest {
         return DiscoveryBookViewModel(
             bookDao = dao,
             chapterDao = FakeChapterDao(),
+            playbackRepository = playback,
             observations = observations,
             settingsRepository = settings,
-            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey)),
+            savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey, "constraints" to constraints.encode())),
         )
     }
 
@@ -164,6 +172,56 @@ class DiscoveryBookViewModelTest {
         settings.moveSourcePriority(ListeningCategory.FREE, BookSource.INTERNET_ARCHIVE, -1)
         testScheduler.advanceUntilIdle()
         assertEquals(listOf("archive", "libri", "server"), vm.state.value.offers.map { it.recording.id })
+    }
+
+    @Test
+    fun optionsOutsideTheOriginatingLanguageNarrationOrSourceStayVisibleBelowEligibleEditions() = runTest {
+        val vm = viewModel(
+            "rec:LIBRIVOX:matching",
+            listOf(
+                entity("matching", BookSource.LIBRIVOX.name, "OL123W").copy(language = "en-US"),
+                entity("russian", BookSource.LIBRIVOX.name, "OL123W").copy(language = "ru"),
+                entity("synthetic", BookSource.LIBRIVOX.name, "OL123W").copy(
+                    language = "en", narrationType = NarrationType.SYNTHETIC.name,
+                ),
+                entity("other-source", BookSource.INTERNET_ARCHIVE.name, "OL123W").copy(language = "en"),
+            ),
+            constraints = RecordingConstraints(
+                languages = listOf("en"),
+                narration = NarrationType.HUMAN,
+                sources = listOf(BookSource.LIBRIVOX),
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+
+        val offers = vm.state.value.offers
+        assertEquals("matching", offers.first().recording.id)
+        assertTrue(offers.first().matchesConstraints)
+        assertEquals(setOf("russian", "synthetic", "other-source"), offers.drop(1).map { it.recording.id }.toSet())
+        assertTrue(offers.drop(1).none { it.matchesConstraints })
+    }
+
+    @Test
+    fun progressUpdatesTheResumeOptionWithoutOverridingTheListeningFilter() = runTest {
+        val playback = StubPlaybackRepository()
+        val vm = viewModel(
+            "rec:LIBRIVOX:first",
+            listOf(
+                entity("first", BookSource.LIBRIVOX.name, "OL123W"),
+                entity("other", BookSource.LIBRIVOX.name, "OL123W"),
+            ),
+            constraints = RecordingConstraints(listening = ListeningFacet.NOT_STARTED),
+            playback = playback,
+        )
+        testScheduler.advanceUntilIdle()
+        playback.positions = listOf(PlaybackPosition("first", BookSource.LIBRIVOX, "chapter", 1_000, 1))
+        testScheduler.advanceUntilIdle()
+
+        val options = vm.state.value.offers
+        assertEquals(listOf("other", "first"), options.map { it.recording.id })
+        assertTrue(options.first().matchesConstraints)
+        assertFalse(options.last().matchesConstraints)
+        assertTrue(options.last().canResume)
     }
 
     @Test

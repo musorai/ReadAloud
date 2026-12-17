@@ -491,7 +491,7 @@
     <string name="source_priority_moved">«%1$s» на позиции %2$d из %3$d</string>
     <string name="detail_where_to_listen">Где слушать</string>
     <string name="discovery_book_duration">%1$d ч %2$d мин</string>
-    <string name="discovery_book_outside_duration">Вне выбранного диапазона длительности</string>
+    <string name="discovery_book_outside_filters">Не соответствует фильтрам поиска</string>
     <string name="discovery_book_missing">Подробностей об этой книге пока нет на устройстве.</string>
     <string name="discovery_book_open_listing">Открыть в %1$s</string>
     <string name="discovery_book_candidates">Возможные совпадения в ваших каталогах (не подтверждены)</string>

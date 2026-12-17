@@ -1,7 +1,7 @@
 package org.readaloud.app.ui.navigation
 
 import android.net.Uri
-import org.readaloud.app.domain.model.DurationFacet
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.ListeningCategory
 
 /**
@@ -23,11 +23,9 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Library : Screen("library")
 
-    data object BookDetail : Screen("book/{bookId}/{source}?duration={duration}") {
-        fun createRoute(bookId: String, source: String, duration: DurationFacet = DurationFacet.ANY): String {
-            val base = "book/${encodeRouteArg(bookId)}/$source"
-            return if (duration == DurationFacet.ANY) base else "$base?duration=${duration.name}"
-        }
+    data object BookDetail : Screen("book/{bookId}/{source}?constraints={constraints}") {
+        fun createRoute(bookId: String, source: String, constraints: RecordingConstraints = RecordingConstraints()): String =
+            withRecordingConstraints("book/${encodeRouteArg(bookId)}/$source", constraints)
     }
 
     /**
@@ -137,14 +135,16 @@ sealed class Screen(val route: String) {
      * metadata or a bounded refresh; existing recording links keep going to
      * the recording detail route.
      */
-    data object DiscoveryBook : Screen("discovery-book/{key}?duration={duration}") {
-        fun createRoute(key: String, duration: DurationFacet = DurationFacet.ANY): String {
-            val base = "discovery-book/${Uri.encode(key)}"
-            return if (duration == DurationFacet.ANY) base else "$base?duration=${duration.name}"
-        }
+    data object DiscoveryBook : Screen("discovery-book/{key}?constraints={constraints}") {
+        fun createRoute(key: String, constraints: RecordingConstraints = RecordingConstraints()): String =
+            withRecordingConstraints("discovery-book/${encodeRouteArg(key)}", constraints)
     }
 
     companion object {
+        private fun withRecordingConstraints(base: String, constraints: RecordingConstraints): String =
+            if (constraints == RecordingConstraints()) base
+            else "$base?constraints=${encodeRouteArg(constraints.encode())}"
+
         private fun encodeRouteArg(value: String): String =
             java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 

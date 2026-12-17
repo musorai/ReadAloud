@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryMode
@@ -860,6 +861,7 @@ class SearchViewModel @Inject constructor(
             // bumps the generation and cancels this job - a stale emission
             // landing anyway is dropped.
             val generation = discoveryGeneration
+            val constraints = RecordingConstraints.from(query)
             session.searchStream(queryWithCursors).collect { results ->
                 if (generation != discoveryGeneration) return@collect
                 // B1 (review): the repository marks EXACTLY one emission
@@ -901,6 +903,7 @@ class SearchViewModel @Inject constructor(
                         errorKind = if (allFailed) mapFailureKind(failureStatuses) else null,
                         appendError = if (appendAllFailed) mapFailureKind(failureStatuses) else null,
                         books = merged,
+                        displayedRecordingConstraints = constraints,
                         outcomes = if (append) {
                             mergePageOutcomes(s.outcomes, results.outcomes)
                         } else {

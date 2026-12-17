@@ -51,6 +51,7 @@ import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.MetadataAvailability
 import org.readaloud.app.domain.model.MetadataWork
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.R
 
@@ -68,7 +69,7 @@ import org.readaloud.app.R
 @Composable
 fun SearchScreen(
     viewModel: SearchViewModel,
-    onBookClick: (Book) -> Unit,
+    onBookClick: (Book, RecordingConstraints) -> Unit,
     onEntityClick: (EntityRef) -> Unit = {},
     onWorkClick: (MetadataWork) -> Unit = {},
     onManageSources: () -> Unit = {},
@@ -322,7 +323,7 @@ fun SearchScreen(
                 BookRow(
                     book = book,
                     isBookmarked = state.isBookmarked(book),
-                    onClick = { onBookClick(book) },
+                    onClick = { onBookClick(book, state.displayedRecordingConstraints) },
                     onBookmarkClick = { viewModel.toggleBookmark(book) },
                 )
             }

@@ -37,7 +37,7 @@ object DiscoveryBookTags {
     const val MISSING = "discoveryBook.missing"
     const val SOURCE_PRIORITY = "discoveryBook.sourcePriority"
     const val OFFER_ROW = "discoveryBook.offerRow"
-    const val OUTSIDE_DURATION = "discoveryBook.outsideDuration"
+    const val OUTSIDE_FILTERS = "discoveryBook.outsideFilters"
     const val OFFER_ACTION = "discoveryBook.offerAction"
     const val CANDIDATE_ROW = "discoveryBook.candidateRow"
     const val EXTERNAL_LINK = "discoveryBook.externalLink"
@@ -190,7 +190,11 @@ fun DiscoveryBookScreen(
                 OfferRow(
                     option = option,
                     actionTag = "${DiscoveryBookTags.OFFER_ACTION}.${option.recording.source.name}.${option.recording.id}",
-                    actionLabel = if (canPlay) R.string.discovery_book_play else R.string.discovery_book_open_recording,
+                    actionLabel = when {
+                        !canPlay -> R.string.discovery_book_open_recording
+                        option.canResume -> R.string.detail_resume
+                        else -> R.string.discovery_book_play
+                    },
                     onAction = {
                         if (canPlay) onPlayRecording(option.recording) else onOpenRecording(option.recording)
                     },
@@ -311,11 +315,11 @@ private fun OfferRow(option: RecordingOffer, actionTag: String, actionLabel: Int
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (!option.matchesDuration) {
+            if (!option.matchesConstraints) {
                 Text(
-                    text = stringResource(R.string.discovery_book_outside_duration),
+                    text = stringResource(R.string.discovery_book_outside_filters),
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.testTag(DiscoveryBookTags.OUTSIDE_DURATION),
+                    modifier = Modifier.testTag(DiscoveryBookTags.OUTSIDE_FILTERS),
                 )
             }
             if (offer.action == OfferAction.PREVIEW) {
