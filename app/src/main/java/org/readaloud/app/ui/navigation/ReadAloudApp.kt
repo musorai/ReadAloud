@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,6 +137,7 @@ fun ReadAloudApp(
     val isPlayer = currentRoute == Screen.Player.route
     val isSeriesSearch = currentRoute == Screen.SeriesSearch.route
     val isCharts = currentRoute == Screen.Charts.route
+    val isProfileScreen = currentRoute in listOf(Screen.Profiles.route, Screen.ProfileEdit.route, Screen.Picks.route)
     val seriesSearchViewModel: SearchViewModel? = if (isSeriesSearch) {
         backStackEntry?.let { androidx.hilt.navigation.compose.hiltViewModel(it) }
     } else null
@@ -160,7 +162,7 @@ fun ReadAloudApp(
     // Updates): excluded from the bottom bar. Discovery sources (D02) is a
     // pushed Settings destination with the same treatment.
     val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
-        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch && !isCharts
+        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch && !isCharts && !isProfileScreen
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -196,7 +198,12 @@ fun ReadAloudApp(
         SearchScreen(
             viewModel = model,
             onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.route) } },
-            onBookClick = { book, constraints -> openBook(book.id, book.source.name, constraints) },
+            onOpenPicks = if (isSeriesSearch) null else { { navController.navigate(Screen.Picks.createRoute()) } },
+            onBookClick = { book, constraints ->
+                if (book.offlineMetadata) navController.navigate(Screen.DiscoveryBook.createRoute(
+                    "rec:${book.source.name}:${book.id}", constraints, indexOrigin = true,
+                )) else openBook(book.id, book.source.name, constraints)
+            },
             onExternalListingClick = { listing ->
                 navController.navigate(
                     Screen.DiscoveryBook.createRoute(
@@ -265,6 +272,9 @@ fun ReadAloudApp(
                                 when (currentRoute) {
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.Charts.route -> stringResource(R.string.discover_charts)
+                                    Screen.Profiles.route -> stringResource(R.string.profiles_manage)
+                                    Screen.ProfileEdit.route -> stringResource(R.string.profiles_edit)
+                                    Screen.Picks.route -> stringResource(R.string.discover_picks)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.MyBooks.route, Screen.LibraryHolding.route -> stringResource(R.string.library_my_books)
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
@@ -285,7 +295,7 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
-                            isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts ||
+                            isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts || isProfileScreen ||
                             isTrash ||
                             currentRoute == Screen.Entity.route || currentRoute == Screen.SeriesDetail.route ||
                             currentRoute == Screen.ShelfList.route
@@ -398,6 +408,8 @@ fun ReadAloudApp(
                         navController.navigate(Screen.Player.createRoute(bookId, source))
                     },
                     onBrowseClick = { onTabSelected(Screen.Search.route) },
+                    onProfiles = { navController.navigate(Screen.Profiles.route) },
+                    onProfilePicks = { navController.navigate(Screen.Picks.createRoute(it)) },
                     onSeriesGap = { seriesId, name, volume ->
                         val source = seriesId.substringAfter(':', "").substringBefore(':')
                         if (BookSource.entries.any { it.name == source }) {
@@ -419,6 +431,48 @@ fun ReadAloudApp(
             }
             composable(Screen.Search.route) {
                 searchContent(searchViewModel)
+            }
+            composable(Screen.Profiles.route) {
+                org.readaloud.app.ui.screens.discovery.DiscoveryProfilesScreen(
+                    onEdit = { navController.navigate(Screen.ProfileEdit.createRoute(profileId = it)) },
+                    onNew = { navController.navigate(Screen.ProfileEdit.createRoute(duplicateId = it)) },
+                )
+            }
+            composable(
+                Screen.ProfileEdit.route,
+                arguments = listOf(
+                    navArgument("profileId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("duplicateId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
+            ) { entry ->
+                org.readaloud.app.ui.screens.discovery.DiscoveryProfileEditor(
+                    profileId = entry.arguments?.getString("profileId"),
+                    duplicateId = entry.arguments?.getString("duplicateId"),
+                    onDone = { navController.popBackStack() },
+                )
+            }
+            composable(
+                Screen.Picks.route,
+                arguments = listOf(navArgument("profileId") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            ) { entry ->
+                val home: org.readaloud.app.ui.screens.home.HomeViewModel = androidx.hilt.navigation.compose.hiltViewModel(
+                    remember(entry) { navController.getBackStackEntry(Screen.Home.route) },
+                )
+                org.readaloud.app.ui.screens.discovery.DiscoveryPicksScreen(
+                    profileId = entry.arguments?.getString("profileId"),
+                    home = home,
+                    onProfiles = { navController.navigate(Screen.Profiles.route) },
+                    onEdit = { navController.navigate(Screen.ProfileEdit.createRoute(profileId = it)) },
+                    onBook = { book, check ->
+                        if (check) navController.navigate(Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}"))
+                        else openBook(book.id, book.source.name)
+                    },
+                    onListing = { listing ->
+                        navController.navigate(Screen.DiscoveryBook.createRoute(
+                            "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                        ))
+                    },
+                )
             }
             composable(Screen.Charts.route) {
                 org.readaloud.app.ui.screens.discovery.DiscoveryChartsScreen(onListing = { listing ->
@@ -494,6 +548,7 @@ fun ReadAloudApp(
                     onOpenDiscoverySources = {
                         navController.navigate(Screen.DiscoverySources.route)
                     },
+                    onOpenProfiles = { navController.navigate(Screen.Profiles.route) },
                     onOpenSourcePriority = {
                         navController.navigate(Screen.SourcePriority.createRoute())
                     },
@@ -597,6 +652,7 @@ fun ReadAloudApp(
             composable(
                 route = Screen.DiscoveryBook.route,
                 arguments = listOf(
+                    navArgument("indexOrigin") { type = NavType.BoolType; defaultValue = false },
                     navArgument("key") { type = NavType.StringType },
                     navArgument("constraints") {
                         type = NavType.StringType

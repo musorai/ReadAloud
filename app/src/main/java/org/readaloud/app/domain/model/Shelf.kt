@@ -17,6 +17,7 @@ enum class ShelfType {
     SAVED_SEARCH,
     /** Popular across services (discovery design sections 1/6). */
     POPULAR,
+    DISCOVERY_PROFILE,
     ;
 
     /** Stable string-resource key for the lane title; resolved in the UI. */
@@ -42,6 +43,8 @@ data class ShelfItem(
     /** Provider-scoped series identity for lanes that act per series (skip). */
     val seriesId: String? = null,
     val missingSeriesVolume: Int? = null,
+    val providerRank: Int? = null,
+    val needsAccessCheck: Boolean = false,
     /**
      * A verified external offer (discovery design section 1, mixed mode):
      * exactly one of [book] / [externalListing] is set. External cards NEVER
@@ -99,6 +102,11 @@ data class Shelf(
     val savedSearchId: String? = null,
     /** Dynamic lane title (saved-search names); null falls back to the type label. */
     val titleOverride: String? = null,
+    val profile: DiscoveryProfile? = null,
 ) {
-    val key: String get() = if (savedSearchId != null) "$type:$savedSearchId" else type.name
+    val key: String get() = when {
+        profile != null -> "$type:${profile.id}"
+        savedSearchId != null -> "$type:$savedSearchId"
+        else -> type.name
+    }
 }

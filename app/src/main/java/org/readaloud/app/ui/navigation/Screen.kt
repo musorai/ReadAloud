@@ -22,6 +22,18 @@ sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Search : Screen("search")
     data object Charts : Screen("discover/charts")
+    data object Profiles : Screen("discover/profiles")
+    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}") {
+        fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {
+            profileId != null -> "discover/edit-profile?id=${encodeRouteArg(profileId)}"
+            duplicateId != null -> "discover/edit-profile?copy=${encodeRouteArg(duplicateId)}"
+            else -> "discover/edit-profile"
+        }
+    }
+    data object Picks : Screen("discover/picks?profileId={profileId}") {
+        fun createRoute(profileId: String? = null): String =
+            if (profileId == null) "discover/picks" else "discover/picks?profileId=${encodeRouteArg(profileId)}"
+    }
     data object Library : Screen("library")
     data object MyBooks : Screen("my-books")
     data object SeriesSearch : Screen("series-search/{source}/{lookup}") {
@@ -158,9 +170,13 @@ sealed class Screen(val route: String) {
      * metadata or a bounded refresh; existing recording links keep going to
      * the recording detail route.
      */
-    data object DiscoveryBook : Screen("discovery-book/{key}?constraints={constraints}") {
-        fun createRoute(key: String, constraints: RecordingConstraints = RecordingConstraints()): String =
-            withRecordingConstraints("discovery-book/${encodeRouteArg(key)}", constraints)
+    data object DiscoveryBook : Screen("discovery-book/{key}?constraints={constraints}&indexOrigin={indexOrigin}") {
+        fun createRoute(key: String, constraints: RecordingConstraints = RecordingConstraints(), indexOrigin: Boolean = false): String {
+            val route = withRecordingConstraints("discovery-book/${encodeRouteArg(key)}", constraints)
+            if (!indexOrigin) return route
+            val separator = if ('?' in route) '&' else '?'
+            return "$route${separator}indexOrigin=true"
+        }
     }
 
     companion object {

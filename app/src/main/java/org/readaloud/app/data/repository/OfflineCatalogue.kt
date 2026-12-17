@@ -62,6 +62,11 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
         }
     }
 
+    suspend fun find(source: BookSource, id: String, settings: AppSettings): Book? =
+        partition(source, settings)?.let { key ->
+            dao.find(source.name, key, id)?.let { Json.decodeFromString<Book>(it.payload) }
+        }
+
     suspend fun read(source: BookSource, partition: String, query: DiscoveryQuery, settings: AppSettings, page: Int): SourcePage {
         if (source == BookSource.INTERNET_ARCHIVE && query.iaAudioType != IaAudioType.ALL) return SourcePage(emptyList())
         val terms = normalize(query.text).split(' ').filter(String::isNotBlank).distinct().take(12)

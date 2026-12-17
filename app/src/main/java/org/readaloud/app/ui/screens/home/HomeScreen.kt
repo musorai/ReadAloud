@@ -88,6 +88,8 @@ fun HomeScreen(
     onBrowseClick: () -> Unit,
     onGenreClick: (genre: String) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit = { _, _, _ -> },
+    onProfiles: () -> Unit = {},
+    onProfilePicks: (String) -> Unit = {},
     onSeeAll: (shelfType: ShelfType) -> Unit = {},
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
@@ -105,9 +107,15 @@ fun HomeScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .testTag("home.shelves"),
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
+                item(key = "manage_profiles") {
+                    TextButton(onClick = onProfiles, modifier = Modifier.padding(horizontal = 12.dp).testTag("home.profiles")) {
+                        Text(stringResource(R.string.profiles_manage))
+                    }
+                }
                 if (state.shelves.isEmpty()) {
                     item(key = "coldstart") {
                         ColdStartDiscovery(onBrowseClick = onBrowseClick)
@@ -131,6 +139,7 @@ fun HomeScreen(
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
+                            onProfilePicks = onProfilePicks,
                             onListingClick = onExternalListingClick,
                             onSeriesGap = onSeriesGap,
                             // Continue-listing removal (design 2.1): the X
@@ -277,16 +286,20 @@ private fun ShelfLane(
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onSeeAll: (ShelfType) -> Unit = {},
+    onProfilePicks: (String) -> Unit,
     onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit,
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
         // so several pinned shelves never collide in tests or semantics.
-        val tagSuffix = shelf.savedSearchId?.let { ".$it" }.orEmpty()
+        val tagSuffix = (shelf.profile?.id ?: shelf.savedSearchId)?.let { ".$it" }.orEmpty()
+        val profileTitle = shelf.profile?.let {
+            org.readaloud.app.ui.screens.discovery.displayName(it, org.readaloud.app.ui.screens.discovery.profileLabels())
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
+                text = profileTitle ?: shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier
                     .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
@@ -296,10 +309,10 @@ private fun ShelfLane(
             // "See all" opens the lane's full list (paginated feeds only).
             if (shelf.seeAll) {
                 TextButton(
-                    onClick = { onSeeAll(shelf.type) },
+                    onClick = { shelf.profile?.let { onProfilePicks(it.id) } ?: onSeeAll(shelf.type) },
                     modifier = Modifier
                         .padding(end = 8.dp)
-                        .testTag("${HomeTags.SEE_ALL}.${shelf.type.name}"),
+                        .testTag("${HomeTags.SEE_ALL}.${shelf.type.name}$tagSuffix"),
                 ) {
                     Text(stringResource(R.string.home_see_all))
                 }
@@ -328,7 +341,9 @@ private fun ShelfLane(
                     Text(stringResource(R.string.home_retry))
                 }
             }
-            ShelfState.EMPTY -> Unit // an empty success lane is hidden, not padded
+            ShelfState.EMPTY -> if (shelf.profile != null) {
+                Text(stringResource(R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
+            }
             ShelfState.SUCCESS -> LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -593,4 +608,5 @@ internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.EXPLORE_GENRES -> R.string.home_new_releases
     ShelfType.SAVED_SEARCH -> R.string.home_new_releases
     ShelfType.POPULAR -> R.string.home_popular
+    ShelfType.DISCOVERY_PROFILE -> R.string.profiles_manage
 }

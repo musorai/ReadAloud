@@ -1,0 +1,77 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.domain.model.DiscoveryProfiles
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.awaitTag
+
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+class DiscoveryProfilesE2ETest {
+    @get:Rule(order = 0) val hiltRule = HiltAndroidRule(this)
+    @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
+    @Inject lateinit var store: DiscoveryProfileStore
+
+    @Before
+    fun setup() {
+        hiltRule.inject()
+        FakeHolder.reset()
+        runBlocking { store.editProfiles { DiscoveryProfiles() } }
+    }
+
+    @After
+    fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles() } }
+
+    @Test
+    fun createPinAndOpenTheSameProfileFromHomeAndDiscover() {
+        compose.onNodeWithTag("home.profiles").performClick()
+        compose.awaitTag("profiles.new")
+        compose.onNodeWithTag("profiles.new").performClick()
+        compose.awaitTag("profiles.name")
+        compose.onNodeWithTag("profiles.name").performTextInput("English favourites")
+        compose.onNodeWithTag("profiles.language.en").performScrollTo().performClick()
+        compose.onNodeWithTag("profiles.editor.pin").performScrollTo().performClick()
+        compose.onNodeWithTag("profiles.save").performScrollTo().performClick()
+
+        compose.awaitTag("profiles.new")
+        val saved = runBlocking { store.profiles.first() }
+        val id = saved.profiles.single { it.name == "English favourites" }.id
+        assertEquals(listOf(id), saved.pinnedIds)
+        assertEquals(listOf("en"), saved.profiles.single { it.id == id }.languages)
+        compose.onNodeWithTag("nav.back").performClick()
+        compose.onNodeWithTag("home.shelves").performScrollToNode(hasText("English favourites"))
+        compose.onNodeWithTag("home.seeAll.DISCOVERY_PROFILE.$id").performClick()
+        compose.onNodeWithText("English favourites").assertExists()
+
+        compose.onNodeWithTag("nav.back").performClick()
+        compose.onNodeWithTag("nav.search").performClick()
+        compose.awaitTag("discover.picks")
+        compose.onNodeWithTag("discover.picks").performClick()
+        compose.awaitTag("picks.profile")
+        compose.onNodeWithTag("picks.profile").performClick()
+        compose.onNodeWithText("English favourites").performClick()
+        compose.onNodeWithText("English favourites").assertExists()
+        assertEquals(id, runBlocking { store.profiles.first().activeId })
+    }
+}

@@ -76,6 +76,8 @@ class HomeViewModel @Inject constructor(
     private val feedbackRepository: org.readaloud.app.domain.repository.RecommendationFeedbackRepository,
     private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
     private val chartsLoader: org.readaloud.app.domain.repository.ExternalChartsLoader,
+    private val profileStore: org.readaloud.app.data.local.prefs.DiscoveryProfileStore? = null,
+    private val libraryImports: org.readaloud.app.data.imports.LibraryImportRepository? = null,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -87,6 +89,8 @@ class HomeViewModel @Inject constructor(
         /** Selected canonical interest genre IDs. */
         val interestGenres: List<String> = emptyList(),
         val favourites: List<DiscoveryFavourite> = emptyList(),
+        val profiles: org.readaloud.app.domain.model.DiscoveryProfiles = org.readaloud.app.domain.model.DiscoveryProfiles(),
+        val profileItems: Map<String, List<org.readaloud.app.domain.model.ShelfItem>> = emptyMap(),
         /** The interests invitation was completed (Save or explicit Skip). */
         val interestSetupDone: Boolean = false,
         /** The first-setup invitation sheet is open (never auto-shown twice). */
@@ -137,6 +141,11 @@ class HomeViewModel @Inject constructor(
     private var preferredLanguages: List<String> = emptyList()
     private var dismissedKeys: Set<String> = emptySet()
     private var interestGenres: Set<String> = emptySet()
+    private var personalRatings: Map<String, Int> = emptyMap()
+    private var libraryFavourites: List<DiscoveryFavourite> = emptyList()
+    private var finishedWorks: Set<String> = emptySet()
+    private var profileSources: Set<BookSource> = emptySet()
+    private var nativeCharts: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
     private var feedbackWeights: Map<String, Double> = emptyMap()
     private var interestCandidates: List<Book> = emptyList()
     private var interestCandidatesSignature: Set<String> = emptySet()
@@ -230,6 +239,24 @@ class HomeViewModel @Inject constructor(
     private var exploreGeneration = 0L
 
     init {
+        profileStore?.let { store ->
+            viewModelScope.launch {
+                combine(store.profiles, store.ratings) { profiles, ratings -> profiles to ratings }.collect { (profiles, ratings) ->
+                    personalRatings = ratings
+                    _uiState.update { it.copy(profiles = profiles) }
+                    recomputeShelves()
+                }
+            }
+        }
+        libraryImports?.let { imports ->
+            viewModelScope.launch {
+                imports.holdings.collect { holdings ->
+                    libraryFavourites = holdings.asSequence().filter { (it.rating ?: 0) >= 4 }
+                        .map { DiscoveryFavourite(it.book.title, it.book.author) }.distinct().take(100).toList()
+                    recomputeShelves()
+                }
+            }
+        }
         viewModelScope.launch {
             // Continue-listing removal design 4.2: the observations stay
             // UNFILTERED (listening history is never erased); the list
@@ -237,6 +264,7 @@ class HomeViewModel @Inject constructor(
             // and the finished-suppression set (F2.8, M18): the JOIN-backed
             // flow is collected once and fans into both states.
             playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
+                finishedWorks = items.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
                 finishedKeys = items.filter { it.isFinished }
                     .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
                     .toSet()
@@ -324,7 +352,10 @@ class HomeViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settingsRepository.settings.collect { settings ->
+            combine(settingsRepository.settings, profileStore?.chartsEnabled ?: kotlinx.coroutines.flow.flowOf(true)) { settings, charts ->
+                settings to charts
+            }.collect { (settings, chartsEnabled) ->
+                profileSources = DiscoveryScope.enabledSources(settings).toSet()
                 preferredLanguages = settings.preferredLanguages
                 dismissedKeys = settings.dismissedRecommendations.toSet()
                 hiddenShelves = settings.hiddenShelves
@@ -376,16 +407,21 @@ class HomeViewModel @Inject constructor(
                     // would otherwise resurrect chart rows after a toggle-off
                     // and race the OFF-processing recompute.
                     chartsJob?.cancel()
-                    chartsJob = viewModelScope.launch {
-                        val entries = catching {
-                            chartsLoader.load(storefront)
-                        }.getOrDefault(emptyList())
-                        val stillOn = settingsRepository.settings.first()
-                            .includeExternalInRecommendations
-                        if (stillOn) {
-                            externalPopular = entries
-                            recomputeShelves()
+                    if (chartsEnabled) {
+                        chartsJob = viewModelScope.launch {
+                            val entries = catching { chartsLoader.loadNative(storefront) }.getOrDefault(emptyList())
+                            val stillOn = settingsRepository.settings.first().includeExternalInRecommendations &&
+                                (profileStore?.chartsEnabled?.first() ?: true)
+                            if (stillOn) {
+                                nativeCharts = entries
+                                externalPopular = entries.distinctBy { it.listing.provider to it.listing.listingId }
+                                    .mapIndexed { index, row -> row.copy(feedPosition = index) }
+                                recomputeShelves()
+                            }
                         }
+                    } else {
+                        nativeCharts = emptyList()
+                        externalPopular = emptyList()
                     }
                     // catching keeps android.util.Log JVM-test-safe (not mocked).
                     catching {
@@ -395,6 +431,7 @@ class HomeViewModel @Inject constructor(
                     chartsJob?.cancel()
                     externalForYou = emptyList()
                     externalPopular = emptyList()
+                    nativeCharts = emptyList()
                 }
                 _uiState.update {
                     it.copy(
@@ -969,8 +1006,7 @@ class HomeViewModel @Inject constructor(
      */
     private fun recomputeShelves() {
         _uiState.update { s ->
-            val (shelves, recommendations) = buildHomeShelves(
-                inputs = HomeShelfInputs(
+            val inputs = HomeShelfInputs(
                     continueItems = s.continueItems,
                     newReleases = s.newReleases,
                     newReleasesLoading = s.newReleasesLoading,
@@ -993,9 +1029,22 @@ class HomeViewModel @Inject constructor(
                     includeExternalInRecommendations = includeExternalInRecommendations,
                     externalForYou = externalForYou,
                     externalPopular = externalPopular,
-                ),
-                reasonLabel = ::reasonLabelFor,
             )
+            val (shelves, recommendations) = buildHomeShelves(inputs, reasonLabel = ::reasonLabelFor)
+            val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
+                libraryFavourites, finishedWorks, nativeCharts, nowMs())
+            val profilesById = s.profiles.profiles.associateBy { it.id }
+            val pinned = s.profiles.pinnedIds.mapNotNull { id ->
+                val profile = profilesById[id] ?: return@mapNotNull null
+                val items = profileItems[id].orEmpty()
+                org.readaloud.app.domain.model.Shelf(
+                    type = org.readaloud.app.domain.model.ShelfType.DISCOVERY_PROFILE,
+                    items = items.take(10),
+                    state = if (items.isEmpty()) org.readaloud.app.domain.model.ShelfState.EMPTY
+                    else org.readaloud.app.domain.model.ShelfState.SUCCESS,
+                    profile = profile, seeAll = true,
+                )
+            }
             catching {
                 android.util.Log.i(
                     "SHELVES_DEBUG",
@@ -1004,7 +1053,7 @@ class HomeViewModel @Inject constructor(
                         " shelves=" + shelves.joinToString("; ") { "${it.type.name}[${it.items.size}]" },
                 )
             }
-            s.copy(shelves = shelves, recommendations = recommendations)
+            s.copy(shelves = shelves + pinned, recommendations = recommendations, profileItems = profileItems)
         }
     }
 

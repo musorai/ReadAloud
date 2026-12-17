@@ -92,8 +92,10 @@ class DiscoveryBookViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
     private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor? = null,
+    private val offlineCatalogue: org.readaloud.app.data.repository.OfflineCatalogue? = null,
 ) : ViewModel() {
 
+    private val indexOrigin = savedStateHandle.get<Boolean>("indexOrigin") == true
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
     private val constraints = RecordingConstraints.decode(savedStateHandle["constraints"])
     private val _state = MutableStateFlow(DiscoveryBookUiState())
@@ -122,7 +124,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 val hasFinished = key in finished
                 val offer = when {
                     option.category == ListeningCategory.DOWNLOADS -> option.offer
-                    !online -> offerFor(option.recording, AccessEvidence(AccessKind.UNKNOWN, null))
+                    !online || option.recording.offlineMetadata -> offerFor(option.recording, AccessEvidence(AccessKind.UNKNOWN, null))
                     option.recording.source == BookSource.ABS_SERVER -> offerFor(option.recording, DiscoveryAccess.classify(
                         option.recording, DiscoveryAccess.Inputs(reachableServerLibrary = settings.absUrl.isNotBlank()),
                     ))
@@ -275,13 +277,14 @@ class DiscoveryBookViewModel @Inject constructor(
     }
 
     private suspend fun loadRecording(key: DiscoveryItemKey.ConnectedRecording) {
-        val entity = bookDao.getById(key.recordingId, key.source.name)
-        if (entity == null) {
+        val settings = settingsRepository.settings.first()
+        val indexed = offlineCatalogue?.find(key.source, key.recordingId, settings)
+        val book = if (indexOrigin) indexed else bookDao.getById(key.recordingId, key.source.name)?.toDomain() ?: indexed
+        if (book == null) {
             _state.update { it.copy(key = key, missing = true) }
             return
         }
-        val book = entity.toDomain()
-        val alternatives = book.workKey?.let { bookDao.getByWorkKey(it).map(BookEntity::toDomain) }
+        val alternatives = book.workKey.takeUnless { indexOrigin }?.let { bookDao.getByWorkKey(it).map(BookEntity::toDomain) }
             .orEmpty()
             .filter { candidate -> book.source != BookSource.ABS_SERVER || candidate.source == book.source }
         val workRecordings = (listOf(book) + alternatives).distinctBy { it.source to it.id }

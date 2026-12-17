@@ -12,6 +12,9 @@ interface OfflineCatalogueDao {
     @Upsert
     suspend fun store(entries: List<OfflineCatalogueEntry>)
 
+    @Query("SELECT * FROM offline_catalogue WHERE source = :source AND account = :account AND recordingId = :recordingId")
+    suspend fun find(source: String, account: String, recordingId: String): OfflineCatalogueEntry?
+
     @RawQuery
     suspend fun read(query: SupportSQLiteQuery): List<OfflineCatalogueEntry>
 

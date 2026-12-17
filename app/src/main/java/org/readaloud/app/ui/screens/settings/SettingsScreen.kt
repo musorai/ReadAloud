@@ -121,6 +121,7 @@ private val LANGUAGE_OPTIONS = listOf("en", "de", "fr", "ru", "es", "it", "pt", 
 fun SettingsScreen(
     onOpenDiscoverySources: () -> Unit = {},
     onOpenSourcePriority: () -> Unit,
+    onOpenProfiles: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -334,6 +335,9 @@ fun SettingsScreen(
         // Discovery (discovery design "Settings and migration"): the switches
         // and marketplace that govern external search and the For-you
         // composition. The interests editor shares the Home sheet.
+        TextButton(onClick = onOpenProfiles, modifier = Modifier.testTag("settings.discovery.profiles")) {
+            Text(stringResource(R.string.profiles_manage))
+        }
         var showInterestSheet by remember { mutableStateOf(false) }
         SectionLabel(stringResource(R.string.settings_discovery))
         Row(

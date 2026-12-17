@@ -75,6 +75,7 @@ fun SearchScreen(
     onManageSources: () -> Unit = {},
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onOpenCharts: (() -> Unit)? = null,
+    onOpenPicks: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -120,8 +121,13 @@ fun SearchScreen(
                 .testTag(SEARCH_LIST_TAG),
         ) {
             if (onOpenCharts != null && !state.privateOrigin && state.query.isBlank()) item(key = "open_charts") {
-                TextButton(onClick = onOpenCharts, modifier = Modifier.padding(horizontal = 16.dp).testTag("discover.charts")) {
-                    Text(stringResource(R.string.discover_charts))
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (onOpenPicks != null) TextButton(onClick = onOpenPicks, modifier = Modifier.testTag("discover.picks")) {
+                        Text(stringResource(R.string.discover_picks))
+                    }
+                    TextButton(onClick = onOpenCharts, modifier = Modifier.testTag("discover.charts")) {
+                        Text(stringResource(R.string.discover_charts))
+                    }
                 }
             }
             // Genre/section chips: the federated vocabulary union - every chip
