@@ -71,6 +71,7 @@ internal class SearchSession(
             sort = state.sortFacet,
             pageSize = SearchUiState.PAGE_SIZE,
             iaAudioType = state.iaAudioType,
+            useCatalogueIndex = !state.privateOrigin,
         )
     }
 

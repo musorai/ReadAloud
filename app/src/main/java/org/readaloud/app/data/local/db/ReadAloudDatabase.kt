@@ -2,6 +2,8 @@ package org.readaloud.app.data.local.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import org.readaloud.app.data.local.db.dao.OfflineCatalogueDao
+import org.readaloud.app.data.local.db.entity.OfflineCatalogueEntry
 import org.readaloud.app.data.local.db.dao.LibraryAudioDao
 import org.readaloud.app.data.local.db.dao.LibraryImportDao
 import org.readaloud.app.data.local.db.entity.LibraryAudioResult
@@ -64,13 +66,15 @@ import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
         LibraryBookEdit::class,
         LibraryAudioResult::class,
         LibraryScanPolicy::class,
+        OfflineCatalogueEntry::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun libraryImportDao(): LibraryImportDao
     abstract fun libraryAudioDao(): LibraryAudioDao
+    abstract fun offlineCatalogueDao(): OfflineCatalogueDao
     abstract fun bookDao(): BookDao
     abstract fun chapterDao(): ChapterDao
     abstract fun playbackPositionDao(): PlaybackPositionDao

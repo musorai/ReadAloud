@@ -65,6 +65,7 @@ data class AppSettings(
     val autoCleanup: Boolean = true,
     /** Audiobookshelf connection (empty URL = not configured). */
     val absUrl: String = "",
+    val absUsername: String = "",
     val absLibraryId: String = "",
     val absFolderId: String = "",
     val absWifiOnly: Boolean = false,

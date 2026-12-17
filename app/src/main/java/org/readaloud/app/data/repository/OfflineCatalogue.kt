@@ -1,0 +1,110 @@
+package org.readaloud.app.data.repository
+
+import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
+import java.security.MessageDigest
+import java.text.Normalizer
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.serialization.json.Json
+import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.db.entity.OfflineCatalogueEntry
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.IaAudioType
+import org.readaloud.app.domain.model.LanguageTags
+import org.readaloud.app.domain.model.SourcePage
+
+/** A bounded, on-device index of catalogue metadata already returned to the app. */
+@Singleton
+class OfflineCatalogue @Inject constructor(private val database: ReadAloudDatabase) {
+    private val dao = database.offlineCatalogueDao()
+
+    internal fun partition(source: BookSource, settings: AppSettings): String? {
+        if (!DiscoveryScope.isEnabled(source, settings)) return null
+        if (source != BookSource.ABS_SERVER) return "public"
+        if (settings.absUrl.isBlank() || settings.absUsername.isBlank()) return null
+        val key = listOf(settings.absUrl, settings.absUsername, settings.absLibraryId)
+            .joinToString("") { "${it.length}:$it" }
+        return MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    suspend fun record(source: BookSource, partition: String, books: List<Book>) {
+        val now = System.currentTimeMillis()
+        val rows = books.asSequence().filter { it.source == source && it.id.isNotBlank() && it.title.isNotBlank() }
+            .distinctBy(Book::id).take(100).map { book ->
+                // Keep metadata and stable IDs, never account URLs, credentials or live access evidence.
+                val stored = book.copy(
+                    url = null, coverUrl = null, rating = null, ratingCount = null,
+                    listenersCount = null, reviewCount = null, offlineMetadata = true,
+                    description = book.description?.take(4_096),
+                )
+                OfflineCatalogueEntry(
+                    source = source.name,
+                    account = partition,
+                    recordingId = book.id,
+                    searchText = normalize(listOfNotNull(book.title, book.author, book.narrator, book.seriesName).joinToString(" ")),
+                    genres = (book.genres + listOfNotNull(book.genre)).map(::normalize).distinct().joinToString("|", "|", "|"),
+                    language = LanguageTags.primarySubtag(book.language.orEmpty()),
+                    observedAt = now,
+                    payload = Json.encodeToString(stored),
+                )
+            }.toList()
+        if (rows.isEmpty()) return
+        database.withTransaction {
+            dao.store(rows)
+            dao.trim(source.name, partition, MAX_ROWS_PER_SOURCE)
+        }
+    }
+
+    suspend fun read(source: BookSource, partition: String, query: DiscoveryQuery, settings: AppSettings, page: Int): SourcePage {
+        if (source == BookSource.INTERNET_ARCHIVE && query.iaAudioType != IaAudioType.ALL) return SourcePage(emptyList())
+        val terms = normalize(query.text).split(' ').filter(String::isNotBlank).distinct().take(12)
+        val genres = query.genres.map(::normalize).filter(String::isNotBlank).distinct()
+        val languages = when {
+            query.languagesAll -> emptyList()
+            query.languages.isNotEmpty() -> query.languages
+            else -> settings.preferredLanguages
+        }.mapNotNull(LanguageTags::primarySubtag).distinct()
+        val limit = query.pageSize.coerceIn(1, 100)
+        val args = mutableListOf<Any>(source.name, partition)
+        val sql = buildString {
+            append("SELECT * FROM offline_catalogue WHERE source = ? AND account = ?")
+            terms.forEach { term ->
+                append(" AND instr(searchText, ?) > 0")
+                args.add(term)
+            }
+            if (genres.isNotEmpty()) {
+                append(genres.joinToString(" OR ", " AND (", ")") { "instr(genres, ?) > 0" })
+                genres.forEach { args.add("|$it|") }
+            }
+            if (languages.isNotEmpty()) {
+                append(languages.joinToString(", ", " AND (language IS NULL OR language IN (", "))") { "?" })
+                args.addAll(languages)
+            }
+            append(" ORDER BY observedAt DESC, recordingId LIMIT ? OFFSET ?")
+            args.add(limit + 1)
+            args.add(page.coerceIn(0, MAX_ROWS_PER_SOURCE) * limit)
+        }
+        val rows = dao.read(SimpleSQLiteQuery(sql, args.toTypedArray()))
+        return SourcePage(
+            books = rows.take(limit).map { Json.decodeFromString<Book>(it.payload) },
+            fromCache = true,
+            fullPage = rows.size > limit,
+        )
+    }
+
+    private fun normalize(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+            .replace('ё', 'е').replace(WORD_SEPARATOR, " ").trim()
+
+    private companion object {
+        const val MAX_ROWS_PER_SOURCE = 4_000
+        val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
+    }
+}

@@ -334,7 +334,7 @@ class LibraryAudioRepository @Inject constructor(
         return manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
-    private fun personalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absLibraryId)
+    private fun personalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
     private fun publicSources(prefs: AppSettings) = DiscoveryScope.enabledSources(prefs).filter { it != BookSource.ABS_SERVER }
     private fun sourceNames(sources: Collection<BookSource>) = sources.sortedBy(BookSource::ordinal).joinToString(",", transform = BookSource::name)
     private fun parseSources(names: String) = BookSource.entries.filterTo(mutableSetOf()) { it.name in names.split(',') }

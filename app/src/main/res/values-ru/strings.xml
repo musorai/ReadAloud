@@ -471,7 +471,7 @@
     <string name="detail_available_recordings">Доступные записи</string>
     <string name="entity_series">Серии</string>
     <string name="entity_series_count">%1$d книг</string>
-    <string name="discover_cached_results">Показаны кэшированные результаты - устройство офлайн.</string>
+    <string name="discover_cached_results">Офлайн показаны сохранённые данные каталогов. Подключитесь к сети, чтобы проверить доступность.</string>
     <string name="discover_from_cache_note">Часть результатов взята из локального кэша.</string>
     <string name="discover_partial_sources">Некоторые источники вернули только неполные страницы.</string>
     <!-- Внешний поиск по отправленному запросу (дизайн обнаружения, раздел 3). -->

@@ -211,6 +211,7 @@ data class DiscoveryQuery(
      * the fetch.
      */
     val includeEntities: Boolean = true,
+    val useCatalogueIndex: Boolean = true,
 )
 
 /**

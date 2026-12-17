@@ -31,6 +31,7 @@ import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourceOutcome
+import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DiscoveryRepository
@@ -64,6 +65,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val networkMonitor: NetworkMonitor,
     private val playbackRepository: PlaybackRepository,
+    private val offlineCatalogue: OfflineCatalogue? = null,
 ) : DiscoveryRepository {
 
     private val availabilitySlots = Semaphore(2)
@@ -150,6 +152,30 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 send(early) // explained / zero-source results are complete by definition
                 return@channelFlow
             }
+            val catalogue = offlineCatalogue
+            if (catalogue != null && query.useCatalogueIndex && !availability && !networkMonitor.isCurrentlyOnline()) {
+                val saved = scoped.map { source ->
+                    val cursor = query.cursors[source]
+                    val partition = catalogue.partition(source, settings)
+                    val page = if (cursor == "" || partition == null) SourcePage(emptyList())
+                    else catalogue.read(source, partition, query, settings, cursor?.toIntOrNull() ?: query.page)
+                    val current = settingsRepository.settings.first()
+                    val stillEligible = partition != null && partition == catalogue.partition(source, current)
+                    val next = (cursor?.toIntOrNull() ?: query.page) + 1
+                    SourceFetch(
+                        books = if (stillEligible) page.books else emptyList(),
+                        outcome = SourceOutcome(source, SourceStatus.OFFLINE),
+                        fullPage = stillEligible && page.fullPage,
+                        fromCache = stillEligible && page.books.isNotEmpty(),
+                        continuation = if (stillEligible && page.fullPage) next.toString() else "",
+                    )
+                }
+                val localFilters = query.narration == NarrationType.HUMAN ||
+                    query.duration != DurationFacet.ANY || query.listening != ListeningFacet.ANY
+                val result = buildResults(saved, null, query, emptyList(), localFilters, complete = true)
+                send(result.copy(hasMore = saved.any { it.fullPage }, cached = true))
+                return@channelFlow
+            }
             val done = java.util.concurrent.ConcurrentHashMap<BookSource, SourceFetch>()
             val entityDone = java.util.concurrent.atomic.AtomicReference<EntityFetch?>(null)
             val sendMutex = kotlinx.coroutines.sync.Mutex()
@@ -186,7 +212,16 @@ class UnifiedDiscoveryRepository @Inject constructor(
                             // The source budget starts when its work starts.
                             val deadline = System.currentTimeMillis() +
                                 sourceTimeoutMs(source, streaming) - SOURCE_DEADLINE_MARGIN_MS
-                            return fetchSource(source, query, currentSettings, deadline)
+                            val result = fetchSource(source, query, currentSettings, deadline)
+                            if (catalogue != null && query.useCatalogueIndex && !availability && !result.fromCache &&
+                                result.outcome.status == SourceStatus.OK && result.books.isNotEmpty()
+                            ) {
+                                val partition = catalogue.partition(source, currentSettings)
+                                if (partition != null && partition == catalogue.partition(source, settingsRepository.settings.first())) {
+                                    catching { catalogue.record(source, partition, result.books) }
+                                }
+                            }
+                            return result
                         }
 
                         done[source] = if (availability) {
@@ -556,6 +591,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
                     else org.readaloud.app.domain.model.IaAudioType.ALL,
                     languageOverride = languageOverride(query),
                     deadlineAt = deadline,
+                    useQueryCache = query.useCatalogueIndex,
                 ),
             )
         }

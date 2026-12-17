@@ -147,6 +147,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_14_15,
         DatabaseModule.MIGRATION_15_16,
         DatabaseModule.MIGRATION_16_17,
+        DatabaseModule.MIGRATION_17_18,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -164,7 +165,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 18, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -377,7 +378,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(12))
+        helper.runMigrationsAndValidate(name, 18, true, *migrationsFrom(12))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -412,7 +413,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 11)
         db.close()
-        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(11))
+        helper.runMigrationsAndValidate(name, 18, true, *migrationsFrom(11))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray()).build()
@@ -470,7 +471,7 @@ class MigrationChainTest {
         seedCoreTables(db, from = 13)
         seedVersionedTables(db, 13)
         db.close()
-        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(13))
+        helper.runMigrationsAndValidate(name, 18, true, *migrationsFrom(13))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())

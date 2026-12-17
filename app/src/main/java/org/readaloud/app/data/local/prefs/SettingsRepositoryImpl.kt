@@ -60,6 +60,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 cacheLimitBytes = prefs[KEY_CACHE_LIMIT] ?: AppSettings.DEFAULT_CACHE_LIMIT_BYTES,
                 autoCleanup = prefs[KEY_AUTO_CLEANUP] ?: true,
                 absUrl = prefs[KEY_ABS_URL] ?: "",
+                absUsername = prefs[org.readaloud.app.data.remote.abs.AbsPrefs.USER] ?: "",
                 absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
                 absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
                 absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,

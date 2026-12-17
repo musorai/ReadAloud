@@ -123,6 +123,8 @@ data class Book(
     val listenersCount: Long? = null,
     /** Review/impression count (Yandex: impressions_count). */
     val reviewCount: Long? = null,
+    /** Local catalogue metadata alone cannot establish live listening access. */
+    val offlineMetadata: Boolean = false,
 )
 
 /**

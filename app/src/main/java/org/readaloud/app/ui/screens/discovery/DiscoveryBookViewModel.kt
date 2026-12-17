@@ -91,6 +91,7 @@ class DiscoveryBookViewModel @Inject constructor(
     private val observations: ProviderObservationRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
+    private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor? = null,
 ) : ViewModel() {
 
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
@@ -106,7 +107,9 @@ class DiscoveryBookViewModel @Inject constructor(
         .distinctUntilChanged()
 
     val state: StateFlow<DiscoveryBookUiState> =
-        combine(_state, settingsRepository.settings, startedRecordings, finishedRecordings) { state, settings, started, finished ->
+        combine(_state, settingsRepository.settings, startedRecordings, finishedRecordings,
+            networkMonitor?.isOnline ?: kotlinx.coroutines.flow.flowOf(true),
+        ) { state, settings, started, finished, online ->
             val priority = settings.sourcePriority
             val enabled = DiscoveryScope.enabledSources(settings)
             val selected = state.key as? DiscoveryItemKey.ConnectedRecording
@@ -117,14 +120,14 @@ class DiscoveryBookViewModel @Inject constructor(
                 val key = option.recording.source to option.recording.id
                 val hasStarted = key in started
                 val hasFinished = key in finished
-                val offer = if (
-                    option.recording.source == BookSource.ABS_SERVER && option.category != ListeningCategory.DOWNLOADS
-                ) {
-                    offerFor(option.recording, DiscoveryAccess.classify(
-                        option.recording,
-                        DiscoveryAccess.Inputs(reachableServerLibrary = settings.absUrl.isNotBlank()),
+                val offer = when {
+                    option.category == ListeningCategory.DOWNLOADS -> option.offer
+                    !online -> offerFor(option.recording, AccessEvidence(AccessKind.UNKNOWN, null))
+                    option.recording.source == BookSource.ABS_SERVER -> offerFor(option.recording, DiscoveryAccess.classify(
+                        option.recording, DiscoveryAccess.Inputs(reachableServerLibrary = settings.absUrl.isNotBlank()),
                     ))
-                } else option.offer
+                    else -> option.offer
+                }
                 option.copy(
                     offer = offer,
                     matchesConstraints = option.matchesConstraints &&

@@ -44,6 +44,7 @@ object DiscoveryAccess {
 
     fun classify(book: Book, inputs: Inputs): AccessEvidence = when {
         inputs.completeLocalDownload -> AccessEvidence(AccessKind.FULL, "complete local copy")
+        book.offlineMetadata -> AccessEvidence(AccessKind.UNKNOWN, "saved catalogue metadata")
         inputs.reachableServerLibrary -> AccessEvidence(AccessKind.FULL, "server library")
         inputs.currentlyEntitledFull -> AccessEvidence(AccessKind.FULL, "your library")
         inputs.itemFullAccessHint -> AccessEvidence(AccessKind.FULL, "free collection")
