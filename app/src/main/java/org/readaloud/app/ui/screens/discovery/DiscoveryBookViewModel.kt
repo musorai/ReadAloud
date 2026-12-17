@@ -168,7 +168,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 }
                 lookupSources = sources.toSet()
                 val results = catching {
-                    discoveryRepository.search(
+                    discoveryRepository.findAvailability(
                         DiscoveryQuery(text = before.title, sources = sources, includeEntities = false),
                     )
                 }.getOrNull()

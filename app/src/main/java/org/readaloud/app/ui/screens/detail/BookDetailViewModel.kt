@@ -681,7 +681,7 @@ class BookDetailViewModel @Inject constructor(
         if (workKey.isNullOrBlank()) return
         viewModelScope.launch {
             val results = catching {
-                discoveryRepository.search(
+                discoveryRepository.findAvailability(
                     org.readaloud.app.domain.model.DiscoveryQuery(
                         text = book.title,
                         sources = if (book.source == BookSource.ABS_SERVER) listOf(book.source) else emptyList(),

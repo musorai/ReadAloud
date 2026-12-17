@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,6 +65,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val playbackRepository: PlaybackRepository,
 ) : DiscoveryRepository {
+
+    private val availabilitySlots = Semaphore(2)
+
+    override suspend fun findAvailability(query: DiscoveryQuery): DiscoveryResults =
+        searchOnce(query.copy(includeEntities = false), streaming = false, availability = true).last()
 
     override suspend fun enabledSources(): List<BookSource> =
         DiscoveryScope.enabledSources(settingsRepository.settings.first())
@@ -131,7 +138,11 @@ class UnifiedDiscoveryRepository @Inject constructor(
      * stream: sent after every source AND the entity fan-out finished. All
      * intermediate snapshots carry complete = false.
      */
-    private fun searchOnce(query: DiscoveryQuery, streaming: Boolean): Flow<DiscoveryResults> =
+    private fun searchOnce(
+        query: DiscoveryQuery,
+        streaming: Boolean,
+        availability: Boolean = false,
+    ): Flow<DiscoveryResults> =
         kotlinx.coroutines.flow.channelFlow {
             val settings = settingsRepository.settings.first()
             val (scoped, early) = scopedSources(query, settings)
@@ -171,16 +182,25 @@ class UnifiedDiscoveryRepository @Inject constructor(
                 }
                 scoped.map { source ->
                     launch {
-                        // Review N1: the source's own deadline ends a margin
-                        // BEFORE the outer timeout, so a source whose partial
-                        // path reads deadlineAt (Knigavuhe validation,
-                        // LibriVox author enrichment) always wins over the
-                        // outer TIMED_OUT.
-                        val deadline = System.currentTimeMillis() +
-                            sourceTimeoutMs(source, streaming) -
-                            SOURCE_DEADLINE_MARGIN_MS
-                        val fetch = fetchSource(source, query, settings, deadline)
-                        done[source] = fetch
+                        suspend fun fetch(currentSettings: AppSettings): SourceFetch {
+                            // The source budget starts when its work starts.
+                            val deadline = System.currentTimeMillis() +
+                                sourceTimeoutMs(source, streaming) - SOURCE_DEADLINE_MARGIN_MS
+                            return fetchSource(source, query, currentSettings, deadline)
+                        }
+
+                        done[source] = if (availability) {
+                            availabilitySlots.withPermit {
+                                val currentSettings = settingsRepository.settings.first()
+                                if (DiscoveryScope.isEnabled(source, currentSettings)) {
+                                    fetch(currentSettings)
+                                } else {
+                                    SourceFetch(emptyList(), SourceOutcome(source, SourceStatus.UNSUPPORTED), false)
+                                }
+                            }
+                        } else {
+                            fetch(settings)
+                        }
                         snapshot(entityDone.get())
                     }
                 }

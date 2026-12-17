@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -39,6 +40,7 @@ class DiscoveryFederationTest {
 
     private class StubBookRepository : BookRepository {
         val searchCalls = mutableListOf<SearchQuery>()
+        val startedSearches = mutableListOf<SearchQuery>()
         val browseCalls = mutableListOf<BookSource>()
         var searchResults: Map<BookSource, List<Book>> = emptyMap()
         var browseResults: Map<BookSource, List<Book>> = emptyMap()
@@ -65,6 +67,7 @@ class DiscoveryFederationTest {
         var delaySources: Map<BookSource, Long> = emptyMap()
 
         override suspend fun search(query: SearchQuery): org.readaloud.app.domain.model.SourcePage {
+            startedSearches.add(query)
             delaySources[query.source]?.let { kotlinx.coroutines.delay(it) }
             if (query.source in throwOnSources) throw java.io.IOException("boom")
             if (query.source in offlineSources) throw org.readaloud.app.domain.model.OfflineException()
@@ -200,6 +203,44 @@ class DiscoveryFederationTest {
     )
 
     // --- tests ---
+
+    @Test
+    fun disablingAProviderWhileItWaitsForAnAvailabilitySlotPreventsTheRequest() = runTest {
+        val books = StubBookRepository().apply {
+            delaySources = BookSource.entries.associateWith { 1_000L }
+        }
+        val settings = SettingsRepositoryImpl(newDataStore(AppSettings()))
+        val discovery = UnifiedDiscoveryRepository(
+            books, StubEntityRepository(), settings, onlineMonitor, StubPlaybackRepository(),
+        )
+        val result = async { discovery.findAvailability(DiscoveryQuery(text = "title")) }
+        testScheduler.runCurrent()
+        val queued = BookSource.INTERNET_ARCHIVE
+        assertEquals(2, books.startedSearches.size)
+        assertTrue(books.startedSearches.none { it.source == queued })
+
+        settings.setSourceEnabled(queued.name, false)
+
+        assertEquals(2, result.await().searched.size)
+        assertTrue(books.startedSearches.none { it.source == queued })
+    }
+
+    @Test
+    fun availabilityLookupsShareTwoSlotsAcrossBooks() = runTest {
+        val (discovery, books) = newRepo()
+        books.delaySources = BookSource.entries.associateWith { 1_000L }
+        val first = async { discovery.findAvailability(DiscoveryQuery(text = "first")) }
+        val second = async { discovery.findAvailability(DiscoveryQuery(text = "second")) }
+
+        testScheduler.runCurrent()
+        assertEquals(2, books.startedSearches.size)
+        testScheduler.advanceTimeBy(1_000)
+        testScheduler.runCurrent()
+        assertEquals(4, books.startedSearches.size)
+
+        assertEquals(3, first.await().searched.size)
+        assertEquals(3, second.await().searched.size)
+    }
 
     @Test
     fun offlineSourceIsReportedOfflineNotFailed() = runTest {

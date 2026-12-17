@@ -14,6 +14,10 @@ import org.readaloud.app.domain.model.DiscoveryResults
 interface DiscoveryRepository {
     suspend fun search(query: DiscoveryQuery): DiscoveryResults
 
+    /** Looks for recording availability without spending the interactive search budget. */
+    suspend fun findAvailability(query: DiscoveryQuery): DiscoveryResults =
+        search(query.copy(includeEntities = false))
+
     /**
      * B3 (owner decision): streams per-source snapshots - one [DiscoveryResults]
      * per finished source (books merged so far, outcomes for the finished
