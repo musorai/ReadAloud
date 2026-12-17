@@ -273,6 +273,24 @@ dump "$TMP/s12.xml"
 check "library: All tab" 'text="All"' "$TMP/s12.xml"
 check "library: Downloaded tab" 'text="Downloaded"' "$TMP/s12.xml"
 
+open_discovery_sources() {
+  local xml=$1
+  dump "$xml"
+  local target
+  target=$(coords_of "$xml" 'text="Discovery sources"')
+  if [ "$target" = "NOTFOUND" ]; then
+    echo "FAIL: Discovery sources entry missing"
+    FAIL=$((FAIL+1))
+    return 1
+  fi
+  tap_coords "$target"; sleep 2
+}
+
+back_from_discovery_sources() {
+  $ADB shell input keyevent KEYCODE_BACK; sleep 1
+  $ADB shell input keyevent KEYCODE_BACK; sleep 1
+}
+
 echo "=== Flow 10: Audiobookshelf live server (gated) ==="
 if curl -s -o /dev/null http://localhost:13378/; then
   # Navigate to settings from wherever we are: tap the gear if present.
@@ -284,8 +302,7 @@ if curl -s -o /dev/null http://localhost:13378/; then
     C=$(coords_of "$TMP/s13.xml" 'content-desc="Settings"')
   fi
   tap_coords "$C"; sleep 3
-  # Settings grew (shelf preferences, notification controls): scroll until the
-  # ABS section is on screen instead of assuming it is.
+  open_discovery_sources "$TMP/s14.xml" || exit 1
   scroll_until_found "Audiobookshelf server" "$TMP/s14.xml" 8
   check "abs: section rendered" "Audiobookshelf server" "$TMP/s14.xml"
   # The soft keyboard covers lower fields after each input: dismiss it and
@@ -323,9 +340,7 @@ if curl -s -o /dev/null http://localhost:13378/; then
   # server joins the discovery scope automatically. Prove it through the
   # source facet dialog on Discover, which lists eligible sources only.
   # Settings hides the bottom bar: go back to a tab screen first.
-  dump "$TMP/s16.xml"
-  C=$(coords_of "$TMP/s16.xml" 'content-desc="Back"')
-  if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 2; fi
+  back_from_discovery_sources
   scroll_to_top
   sleep 1
   dump "$TMP/s16.xml"
@@ -369,6 +384,7 @@ if curl -s -o /dev/null -m 12 -A "Mozilla/5.0" https://knigavuhe.org/; then
   fi
   tap_coords "$C"; sleep 3
 
+  open_discovery_sources "$TMP/s19.xml" || exit 1
   # Helpers: tap the Switch on a source row's right edge; read its state.
   # The Python lives in a file inside the run's temporary directory (a heredoc
   # with a quoted delimiter, so the regexes stay literal): the XML path is
@@ -458,9 +474,8 @@ KVHELPER
   }
 
   # Isolation: LibriVox and Akniga off (they carry the genre vocabularies),
-  # Internet Archive left ON deliberately: it contributes no genre vocabulary,
-  # and disabling the LAST default source trips the pre-existing collapse
-  # quirk (an empty list re-enables everything). With LV+AK off and KV on,
+  # Internet Archive stays enabled because it contributes no genre vocabulary.
+  # With LibriVox and Akniga off and Knigavuhe on,
   # the Explore Genres lane can only be backed by Knigavuhe. Each toggle is
   # verified by reading the switch state back, with retries.
   for label in "LibriVox" "Akniga"; do
@@ -482,8 +497,7 @@ KVHELPER
   # backed by Knigavuhe - a KV-only genre label proves the federation sees
   # it. (A live Cyrillic search belongs to the manual register: adb input
   # text cannot type it.)
-  C=$(coords_of "$TMP/skv.xml" 'content-desc="Back"')
-  tap_coords "$C"; sleep 2
+  back_from_discovery_sources
   dump "$TMP/s20.xml"
   C=$(coords_of "$TMP/s20.xml" 'text="Home"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi

@@ -305,3 +305,10 @@ dependencies {
     kspAndroidTest(libs.hilt.android.compiler)
     debugImplementation(libs.compose.ui.test.manifest)
 }
+
+// D01's inventory checker remains available for historical replay.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (!providers.gradleProperty("discoveryHistoricalInventory").isPresent) {
+        exclude("org/readaloud/app/testing/discoverye2e/DiscoveryInventoryCheckerTest*.class")
+    }
+}

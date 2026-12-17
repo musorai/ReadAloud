@@ -2867,8 +2867,40 @@ class UpgradeDriver:
         self._tap(adb, gear)
         return self._scroll_until(
             adb, run_dir, f"{prefix}-settings",
-            lambda xml: find_label_center(xml, "LibriVox") is not None,
+            self._source_navigation_visible,
             MAX_SETTINGS_SCROLL_SWIPES,
+        )
+
+    @staticmethod
+    def _source_navigation_visible(xml):
+        return (find_label_center(xml, "LibriVox") is not None
+                or find_label_center(xml, "Discovery sources") is not None)
+
+    def _enter_discovery_sources(self, adb, run_dir, prefix, settings_xml):
+        # Signed 0.8.x builds have inline controls. Later candidates expose
+        # the same controls through a dedicated push/pop destination.
+        if find_label_center(settings_xml, "Discovery sources") is None:
+            return False
+        self._saved_tap(adb, run_dir, f"{prefix}-open-discovery-sources",
+                        settings_xml, text="Discovery sources")
+        self._saved_wait(
+            adb, run_dir, f"{prefix}-discovery-sources",
+            lambda x: (find_label_center(x, "Discovery sources") is not None
+                       and find_label_center(x, "LibriVox") is not None),
+        )
+        return True
+
+    def _leave_discovery_sources(self, adb, run_dir, prefix):
+        xml = self._saved_wait(
+            adb, run_dir, f"{prefix}-sources-back-ready",
+            lambda x: find_label_center(x, "Discovery sources") is not None
+            and tappable_center(x, desc="Back") is not None,
+        )
+        self._saved_tap(adb, run_dir, f"{prefix}-sources-back", xml, desc="Back")
+        self._saved_wait(
+            adb, run_dir, f"{prefix}-sources-parent",
+            lambda x: find_label_center(x, "Settings") is not None
+            and self._source_navigation_visible(x),
         )
 
     def _toggle_switch(self, adb, run_dir, name, label, want, description=None,
@@ -4176,7 +4208,9 @@ class UpgradeDriver:
         fixture = handle["fixture"]
         endpoint = seeded_state["endpoint"]
         captures = []
-        self._open_settings(adb, run_dir, "verify-credential")
+        settings_xml = self._open_settings(adb, run_dir, "verify-credential")
+        sources_open = self._enter_discovery_sources(
+            adb, run_dir, "verify-credential", settings_xml)
         # the cold readback polls READ-ONLY with bounded viewport recovery
         # (the measured blocker: the card renders below the connected label)
         connected_xml = None
@@ -4245,6 +4279,8 @@ class UpgradeDriver:
             )
         captures.append(self._saved_archive(
             run_dir, "verify-credential-settled-final", connected_xml))
+        if sources_open:
+            self._leave_discovery_sources(adb, run_dir, "verify-credential")
         self._credential_close_settings(adb, run_dir, "verify-credential")
         return {
             "control": "credentials_scope",
@@ -4417,10 +4453,10 @@ class UpgradeDriver:
             expected=candidate["version_name"],
             forbid=(predecessor["version_name"],),
         )
-        self._scroll_to_top(
-            adb, run_dir, "verify-return-to-top",
-            lambda x: find_label_center(x, "LibriVox") is not None,
+        xml = self._scroll_to_top(
+            adb, run_dir, "verify-return-to-top", self._source_navigation_visible,
         )
+        sources_open = self._enter_discovery_sources(adb, run_dir, "verify", xml)
         for control in seed["controls"]:
             if control["control"] == "setting:include_external_in_recs":
                 continue
@@ -4436,6 +4472,8 @@ class UpgradeDriver:
             })
         with open(os.path.join(run_dir, "verify-final.xml"), "w", encoding="utf-8") as handle:
             handle.write(self._credential_redact(xml))
+        if sources_open:
+            self._leave_discovery_sources(adb, run_dir, "verify")
         # D01.1 shelf_order: read the seeded order back through the same
         # REAL Settings controls after the in-place upgrade and new launch.
         # Runs AFTER verify-final.xml so the existing evidence slice keeps
