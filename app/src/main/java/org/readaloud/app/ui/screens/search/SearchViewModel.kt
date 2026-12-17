@@ -80,6 +80,7 @@ class SearchViewModel @Inject constructor(
     private var lastExternalSwitch: Boolean? = null
 
     private var searchJob: Job? = null
+    private var genreOptionsJob: Job? = null
     private var currentPage = 0
 
     /**
@@ -160,17 +161,14 @@ class SearchViewModel @Inject constructor(
                     externalSearch.onGlobalSwitchChanged(settings.searchExternalServices)
                     lastExternalSwitch = settings.searchExternalServices
                 }
-                if (first) {
+                if (sig != lastDiscoverySig) {
                     lastDiscoverySig = sig
-                    if (enabled.isNotEmpty()) loadNewReleases()
-                } else if (sig != lastDiscoverySig) {
-                    // Discovery scope or server configuration changed (design
-                    // 4.1/4.2): the federated result follows, so the current
-                    // mode re-runs.
-                    lastDiscoverySig = sig
-                    retry()
+                    // Neither provider lookup may hold up the settings collector.
+                    // A subsequent scope change cancels work for the old scope.
+                    if (!first || searchJob == null) retry()
+                    genreOptionsJob?.cancel()
+                    genreOptionsJob = viewModelScope.launch { refreshGenreOptions(enabled) }
                 }
-                refreshGenreOptions(enabled)
             }
         }
         viewModelScope.launch {

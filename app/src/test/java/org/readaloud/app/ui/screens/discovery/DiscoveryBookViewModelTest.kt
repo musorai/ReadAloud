@@ -113,6 +113,9 @@ class DiscoveryBookViewModelTest {
                 entity("lv1", BookSource.LIBRIVOX.name, "OL123W"),
                 entity("yd1", BookSource.YANDEX_BOOKS.name, "OL123W"),
             ),
+            settings = TestSettingsRepository(
+                AppSettings(enabledSources = listOf(BookSource.LIBRIVOX.name, BookSource.YANDEX_BOOKS.name)),
+            ),
         )
         testScheduler.advanceUntilIdle()
 
@@ -161,6 +164,29 @@ class DiscoveryBookViewModelTest {
         settings.moveSourcePriority(ListeningCategory.FREE, BookSource.INTERNET_ARCHIVE, -1)
         testScheduler.advanceUntilIdle()
         assertEquals(listOf("archive", "libri", "server"), vm.state.value.offers.map { it.recording.id })
+    }
+
+    @Test
+    fun disabledAlternativeDisappearsFromAnAlreadyOpenBook() = runTest {
+        val settings = TestSettingsRepository()
+        val vm = viewModel(
+            "rec:LIBRIVOX:first",
+            listOf(
+                entity("first", BookSource.LIBRIVOX.name, "OL123W"),
+                entity("archive", BookSource.INTERNET_ARCHIVE.name, "OL123W"),
+            ),
+            settings = settings,
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("first", "archive"), vm.state.value.offers.map { it.recording.id })
+
+        settings.setSourceEnabled(BookSource.INTERNET_ARCHIVE.name, enabled = false)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("first"), vm.state.value.offers.map { it.recording.id })
+
+        settings.setSourceEnabled(BookSource.INTERNET_ARCHIVE.name, enabled = true)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("first", "archive"), vm.state.value.offers.map { it.recording.id })
     }
 
     @Test

@@ -582,8 +582,9 @@ class SearchViewModelTest {
         settingsRepository.state.update {
             it.copy(preferredLanguages = listOf("en"))
         }
-        // One browse page for the init feed, one for the genre page 0.
+        // Let the initial feed settle before selecting the genre.
         discoveryRepository.browsePages.addLast(DiscoveryResults())
+        testScheduler.advanceUntilIdle()
         discoveryRepository.browsePages.addLast(
             DiscoveryResults(
                 books = listOf(book("g1")),
@@ -1424,6 +1425,28 @@ class SearchViewModelTest {
         assertTrue(state.sourceScope.isEmpty())
         // The hand-off searched the new query, not the stale one.
         assertEquals("fresh query", discoveryRepository.searchCalls.last().text)
+    }
+
+    @Test
+    fun disablingTheLastSourceCancelsAnInFlightInitialBrowse() = runTest {
+        discoveryRepository.hangNextSearch = true
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, discoveryRepository.searchCalls.size)
+
+        settingsRepository.state.value = settingsRepository.state.value.copy(
+            enabledSources = emptyList(),
+            discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+        )
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.zeroSourcesEnabled)
+        assertEquals(SearchStatus.Success, viewModel.uiState.value.status)
+
+        discoveryRepository.browsePages.addLast(DiscoveryResults(books = listOf(book("late"))))
+        discoveryRepository.releaseHeldSearch()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.books.isEmpty())
+        assertEquals(1, discoveryRepository.searchCalls.size)
     }
 
     @Test

@@ -3,7 +3,7 @@ package org.readaloud.app.domain.model
 enum class ListeningCategory(val sources: List<BookSource>) {
     DOWNLOADS(BookSource.entries),
     LIBRARY(listOf(BookSource.ABS_SERVER)),
-    FREE(listOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.AKNINGA, BookSource.KNIGAVUHE)),
+    FREE(DiscoveryAccess.STRUCTURAL_FULL.toList()),
     SUBSCRIPTIONS(listOf(BookSource.YANDEX_BOOKS)),
     PURCHASES(listOf(BookSource.LIBRO_FM, BookSource.LITRES)),
 }

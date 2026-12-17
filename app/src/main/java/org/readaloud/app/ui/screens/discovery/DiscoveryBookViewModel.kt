@@ -82,8 +82,15 @@ class DiscoveryBookViewModel @Inject constructor(
     val state: StateFlow<DiscoveryBookUiState> =
         combine(_state, settingsRepository.settings) { state, settings ->
             val priority = settings.sourcePriority
+            val enabled = DiscoveryScope.enabledSources(settings)
+            val selected = state.key as? DiscoveryItemKey.ConnectedRecording
+            fun Book.isEligible(): Boolean = source in enabled ||
+                (source == selected?.source && id == selected.recordingId)
+
             state.copy(
-                offers = state.offers.sortedWith(
+                recordings = state.recordings.filter { it.isEligible() },
+                candidates = state.candidates.filter { it.source in enabled },
+                offers = state.offers.filter { it.recording.isEligible() }.sortedWith(
                     compareBy(
                         { !it.matchesDuration },
                         { offerRank(it.offer.access) },
@@ -93,7 +100,6 @@ class DiscoveryBookViewModel @Inject constructor(
                 ),
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, DiscoveryBookUiState())
-
 
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
     private val duration = DurationFacet.fromStored(savedStateHandle["duration"])
@@ -163,13 +169,9 @@ class DiscoveryBookViewModel @Inject constructor(
             return
         }
         val book = entity.toDomain()
-        val enabled = DiscoveryScope.enabledSources(settingsRepository.settings.first())
         val alternatives = book.workKey?.let { bookDao.getByWorkKey(it).map(BookEntity::toDomain) }
             .orEmpty()
-            .filter { candidate ->
-                candidate.source in enabled &&
-                    (book.source != BookSource.ABS_SERVER || candidate.source == book.source)
-            }
+            .filter { candidate -> book.source != BookSource.ABS_SERVER || candidate.source == book.source }
         val workRecordings = (listOf(book) + alternatives).distinctBy { it.source to it.id }
         _state.update {
             it.copy(
