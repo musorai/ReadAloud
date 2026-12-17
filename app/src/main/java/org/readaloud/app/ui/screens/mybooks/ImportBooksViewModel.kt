@@ -20,6 +20,8 @@ import org.readaloud.app.data.imports.ImportIssue
 import org.readaloud.app.data.imports.ImportReadException
 import org.readaloud.app.data.imports.ImportedBook
 import org.readaloud.app.data.imports.LibraryCsv
+import org.readaloud.app.data.imports.LibraryFiles
+import org.readaloud.app.data.imports.LibraryFileFormat
 import org.readaloud.app.data.imports.LibraryImportPreview
 import org.readaloud.app.data.imports.LibraryImportRepository
 import org.readaloud.app.data.imports.LibraryImportResult
@@ -27,6 +29,7 @@ import org.readaloud.app.data.imports.ParsedLibraryFile
 import org.readaloud.app.util.catching
 
 data class ImportBooksState(
+    val format: LibraryFileFormat? = null,
     val headers: List<String> = emptyList(),
     val mapping: Map<ImportColumn, Int> = emptyMap(),
     val preview: LibraryImportPreview? = null,
@@ -65,7 +68,7 @@ class ImportBooksViewModel @Inject constructor(
             val parsed = catching {
                 require(uri.scheme == "content")
                 withContext(Dispatchers.IO) {
-                    checkNotNull(context.contentResolver.openInputStream(uri)).use { LibraryCsv.parse(it) }
+                    checkNotNull(context.contentResolver.openInputStream(uri)).use { LibraryFiles.parse(it) }
                 }
             }
             val next = parsed.getOrNull()
@@ -104,6 +107,7 @@ class ImportBooksViewModel @Inject constructor(
         val required = ImportColumn.TITLE in mapping && (ImportColumn.AUTHOR in mapping || ImportColumn.ID in mapping)
         val result = if (required) catching { withContext(Dispatchers.Default) { repository.preview(input, mapping, choices) } } else null
         mutable.value = ImportBooksState(
+            format = input.format,
             headers = input.headers,
             mapping = mapping,
             preview = result?.getOrNull(),
@@ -136,13 +140,17 @@ class ImportBooksViewModel @Inject constructor(
         }
     }
 
-    fun writeTemplate(uri: Uri) {
+    fun writeTemplate(uri: Uri, format: LibraryFileFormat) {
         viewModelScope.launch {
             val written = catching {
                 require(uri.scheme == "content")
                 withContext(Dispatchers.IO) {
                     checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { output ->
-                        output.write(LibraryCsv.TEMPLATE.toByteArray(Charsets.UTF_8))
+                        val template = when (format) {
+                            LibraryFileFormat.CSV -> LibraryCsv.TEMPLATE
+                            LibraryFileFormat.JSON -> LibraryFiles.JSON_TEMPLATE
+                        }
+                        output.write(template.toByteArray(Charsets.UTF_8))
                     }
                 }
             }.isSuccess

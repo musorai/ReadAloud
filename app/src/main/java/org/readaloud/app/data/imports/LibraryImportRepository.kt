@@ -44,7 +44,7 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
         selectedConflicts: Set<ImportedBook> = emptySet(),
     ): LibraryImportPreview {
         val (incoming, rejected) = file.read(mapping)
-        val current = dao.activeItems().filter { it.source == SOURCE }.associateBy { it.library to it.identity }
+        val current = dao.activeItems().filter { it.source == file.format.name }.associateBy { it.library to it.identity }
         val additions = mutableListOf<ImportedBook>()
         val updates = mutableListOf<ImportedBook>()
         val conflicts = mutableListOf<LibraryImportConflict>()
@@ -87,7 +87,7 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
         if (current != expected || current.writeCount == 0) {
             return@withTransaction LibraryImportResult.Changed(current)
         }
-        val batchId = dao.insertBatch(LibraryImportBatch(source = SOURCE, importedAt = System.currentTimeMillis()))
+        val batchId = dao.insertBatch(LibraryImportBatch(source = file.format.name, importedAt = System.currentTimeMillis()))
         dao.insertItems((current.additions + current.updates).map { book ->
             LibraryImportItem(batchId, book.library, book.identity(), Json.encodeToString(ImportedBook.serializer(), book))
         })
@@ -96,7 +96,4 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
 
     suspend fun undo(batchId: Long) = dao.undo(batchId)
 
-    private companion object {
-        const val SOURCE = "CSV"
-    }
 }

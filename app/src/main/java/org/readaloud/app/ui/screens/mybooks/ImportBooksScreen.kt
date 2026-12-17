@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
 import org.readaloud.app.data.imports.ImportColumn
 import org.readaloud.app.data.imports.ImportIssue
+import org.readaloud.app.data.imports.LibraryFileFormat
 
 object ImportBooksTags {
     const val CHOOSE = "importBooks.choose"
@@ -55,7 +56,10 @@ fun ImportBooksScreen(
         uri?.let(viewModel::open)
     }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        uri?.let(viewModel::writeTemplate)
+        uri?.let { viewModel.writeTemplate(it, LibraryFileFormat.CSV) }
+    }
+    val createJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let { viewModel.writeTemplate(it, LibraryFileFormat.JSON) }
     }
     LaunchedEffect(state.savedBatch) {
         if (state.savedBatch != null) onComplete()
@@ -83,6 +87,12 @@ fun ImportBooksScreen(
             Text(stringResource(R.string.import_csv_guide))
             OutlinedButton(onClick = { create.launch("readaloud-library.csv") }, enabled = !state.committing) {
                 Text(stringResource(R.string.import_save_template))
+            }
+        }
+        item {
+            Text(stringResource(R.string.import_json_guide))
+            OutlinedButton(onClick = { createJson.launch("readaloud-library.json") }, enabled = !state.committing) {
+                Text(stringResource(R.string.import_save_json_template))
             }
         }
         if (state.reading || state.committing) {
@@ -119,6 +129,7 @@ fun ImportBooksScreen(
             item {
                 Column(Modifier.testTag(ImportBooksTags.PREVIEW)) {
                     Text(stringResource(R.string.import_preview), style = MaterialTheme.typography.titleMedium)
+                    state.format?.let { Text(stringResource(R.string.import_format, it.name)) }
                     Text(stringResource(R.string.import_counts, preview.additions.size, preview.updates.size,
                         preview.duplicates, preview.conflicts.count { it.selected == null }, preview.rejected.size))
                     (preview.additions + preview.updates).take(5).forEach { Text(it.title) }
@@ -208,6 +219,7 @@ private fun ImportMappingRow(
 
 private fun ImportIssue.messageId(): Int = when (this) {
     ImportIssue.INVALID_CSV -> R.string.import_invalid_csv
+    ImportIssue.INVALID_JSON -> R.string.import_invalid_json
     ImportIssue.TOO_LARGE -> R.string.import_too_large
     ImportIssue.MISSING_COLUMNS -> R.string.import_missing_columns
     ImportIssue.MISSING_IDENTITY -> R.string.import_missing_identity

@@ -43,7 +43,7 @@ enum class ImportColumn(val token: String) {
     STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"),
 }
 
-enum class ImportIssue { INVALID_CSV, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
+enum class ImportIssue { INVALID_CSV, INVALID_JSON, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
 
 class ImportReadException(val issue: ImportIssue) : Exception(issue.name)
 
@@ -52,6 +52,7 @@ data class RejectedImportRow(val number: Int, val issue: ImportIssue)
 data class ParsedLibraryFile(
     val headers: List<String>,
     val rows: List<List<String>>,
+    val format: LibraryFileFormat = LibraryFileFormat.CSV,
 ) {
     val defaultMapping: Map<ImportColumn, Int> get() = ImportColumn.entries.mapNotNull { field ->
         headers.indexOfFirst { it.lowercase(Locale.ROOT) == field.token }.takeIf { it >= 0 }?.let { field to it }

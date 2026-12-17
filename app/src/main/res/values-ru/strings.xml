@@ -549,6 +549,10 @@
     <string name="import_choose">Выбрать файл экспорта</string>
     <string name="import_choose_another">Выбрать другой файл</string>
     <string name="import_csv_guide">Выберите таблицу CSV в кодировке UTF-8 со строкой заголовков. Укажите название и автора или постоянный идентификатор. Оценки ставятся по шкале от 1 до 5. Формат дат: ГГГГ-ММ-ДД.</string>
+    <string name="import_json_guide">Выберите массив JSON с данными о книгах. Для каждой книги укажите название и автора или постоянный идентификатор.</string>
+    <string name="import_save_json_template">Сохранить пример JSON</string>
+    <string name="import_invalid_json">Файл должен содержать массив JSON с простыми объектами книг.</string>
+    <string name="import_format">Формат: %1$s</string>
     <string name="import_save_template">Сохранить пример CSV</string>
     <string name="import_mapping">Настроить соответствие столбцов</string>
     <string name="import_hide_mapping">Скрыть соответствие столбцов</string>

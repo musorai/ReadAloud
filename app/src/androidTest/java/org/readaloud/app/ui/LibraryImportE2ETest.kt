@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.data.imports.LibraryCsv
+import org.readaloud.app.data.imports.LibraryFiles
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.mybooks.ImportBooksTags
@@ -50,24 +51,31 @@ class LibraryImportE2ETest {
     }
 
     @Test
-    fun sharedContentFileIsReadOnlyUntilConfirmationAndCanBeUndone() {
+    fun sharedContentFileIsReadOnlyUntilConfirmationAndCanBeUndone() =
+        importSharedFile("text/csv", LibraryCsv.TEMPLATE)
+
+    @Test
+    fun sharedJsonUsesTheSamePreviewCommitAndUndoJourney() =
+        importSharedFile("application/json", LibraryFiles.JSON_TEMPLATE)
+
+    private fun importSharedFile(mimeType: String, text: String) {
         val activity = composeRule.activity
         val resolver = activity.contentResolver
         val uri = checkNotNull(resolver.insert(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "readaloud-import-fixture-${System.nanoTime()}.txt")
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             },
         ))
         try {
             checkNotNull(resolver.openOutputStream(uri)).use { stream ->
-                stream.write(LibraryCsv.TEMPLATE.toByteArray(Charsets.UTF_8))
+                stream.write(text.toByteArray(Charsets.UTF_8))
             }
             composeRule.runOnUiThread {
                 activity.startActivity(Intent(activity, MainActivity::class.java).apply {
                     action = Intent.ACTION_SEND
-                    type = "text/csv"
+                    type = mimeType
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 })

@@ -553,6 +553,10 @@
     <string name="import_choose">Choose an existing export</string>
     <string name="import_choose_another">Choose another file</string>
     <string name="import_csv_guide">Choose a UTF-8 CSV spreadsheet with a header row. Include a title and either an author or a stable ID. Ratings use a 1–5 scale. Use YYYY-MM-DD for dates.</string>
+    <string name="import_json_guide">Choose a JSON array of book objects. Each object needs a title and an author or stable ID. Use the example as a guide.</string>
+    <string name="import_save_json_template">Save example JSON</string>
+    <string name="import_invalid_json">This file is not a JSON array of flat book objects.</string>
+    <string name="import_format">Format: %1$s</string>
     <string name="import_save_template">Save example CSV</string>
     <string name="import_mapping">Edit column mapping</string>
     <string name="import_hide_mapping">Hide column mapping</string>
