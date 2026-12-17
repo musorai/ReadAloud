@@ -3007,10 +3007,18 @@ class UpgradeDriver:
             xml = self._dump(adb, run_dir, dump_name)
             if xml is not None and self._shelf_section_visible(xml):
                 break
+            header = xml and find_label_bounds(xml, SHELF_SECTION_HEADER)
+            restore = xml and find_label_bounds(xml, SHELF_RESTORE_MARKER)
             xml, dump_name = None, None
             if attempt == SHELF_SCROLL_SWIPES:
                 break
-            adb.shell("input", "swipe", "540", "1700", "540", "800", "300")
+            # A full swipe can skip over a viewport that contains both anchors.
+            if header and not restore:
+                adb.shell("input", "swipe", "540", "1700", "540", "1100", "600")
+            elif restore and not header:
+                adb.shell("input", "swipe", "540", "1100", "540", "1500", "600")
+            else:
+                adb.shell("input", "swipe", "540", "1700", "540", "800", "300")
             _sleep(1)
         if xml is None:
             raise CheckFailed(
