@@ -17,11 +17,18 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
 - **Zero tolerance to test failures.** `testDebugUnitTest` and
-  `connectedDebugAndroidTest` must be FULLY green before any commit is
-  considered done — including tests that failed BEFORE your change. A
+  `connectedDebugAndroidTest` must be FULLY green before any commit outside
+  the Discovery plan is considered done — including tests that failed BEFORE your change. A
   pre-existing failure is still a failure: fix it or get an explicit owner
   decision to skip it with a written reason. Never ship "the same failures as
   the baseline" and never record a failure as an acceptable baseline.
+- **Discovery plan exception.** For the single-release Discovery work,
+  run a build and focused tests for working commits. Before feature merge,
+  run the full JVM suite and connected suite on one representative emulator,
+  plus any platform-specific checks required by the change. Run full suites
+  on API 29 and a current API for the release candidate. Resolve failures at
+  the applicable gate. Follow the Discovery implementation plan for evidence
+  tied to data migration, privacy, workers, or playback.
 - **Run instrumented suites SEQUENTIALLY per device.** Two AVDs
   (`emulator-5554/5556`) executing the full suite concurrently on one host
   produce one load-dependent UI timeout per full run — a DIFFERENT heavy

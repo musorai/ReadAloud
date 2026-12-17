@@ -1,6 +1,8 @@
 package org.readaloud.app.ui.screens.discovery
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -12,7 +14,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -24,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +65,7 @@ import org.readaloud.app.domain.model.DiscoveryProfiles
 import org.readaloud.app.domain.model.ProfileAccess
 import org.readaloud.app.domain.model.ProfileKind
 import org.readaloud.app.domain.model.ProfileWeights
+import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.util.catching
 
 @HiltViewModel
@@ -183,8 +192,25 @@ fun DiscoveryProfilesScreen(
         items(display, key = DiscoveryProfile::id) { profile ->
             val name = displayName(profile, labels)
             val pinIndex = profiles.pinnedIds.indexOf(profile.id)
-            Column(Modifier.fillMaxWidth().testTag("profiles.row.${profile.id}")) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
+            var height by remember { mutableIntStateOf(0) }
+            Column(Modifier.fillMaxWidth().onSizeChanged { height = it.height }.testTag("profiles.row.${profile.id}")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (pinIndex >= 0) {
+                        Icon(Icons.Filled.DragHandle, contentDescription = null,
+                            modifier = Modifier.size(44.dp).testTag("profiles.drag.${profile.id}")
+                                .pointerInput(profile.id, pinIndex, height) {
+                                    if (height <= 0) return@pointerInput
+                                    var travel = 0f
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { travel = 0f },
+                                        onDragEnd = { viewModel.reorder(profile.id, (travel / height).roundToInt()) },
+                                        onDrag = { change, amount -> change.consume(); travel += amount.y },
+                                    )
+                                },
+                        )
+                    }
+                    Text(name, style = MaterialTheme.typography.titleMedium)
+                }
                 if (pinIndex >= 0) Text(stringResource(R.string.profile_pin_order, pinIndex + 1))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton(onClick = { onEdit(profile.id) }, modifier = Modifier.testTag("profiles.edit.${profile.id}")) {
@@ -226,6 +252,8 @@ fun DiscoveryProfilesScreen(
 fun DiscoveryProfileEditor(
     profileId: String?,
     duplicateId: String?,
+    seedFilters: RecordingConstraints,
+    seedText: String,
     onDone: () -> Unit,
     viewModel: DiscoveryProfilesViewModel = hiltViewModel(),
 ) {
@@ -240,7 +268,10 @@ fun DiscoveryProfileEditor(
             id = newId,
             name = stringResource(R.string.profile_copy_name, displayName(source, labels)),
         )
-        else -> DiscoveryProfile(id = newId)
+        else -> DiscoveryProfile(
+            id = newId, catalogueFilters = seedFilters.copy(languages = emptyList()), languages = seedFilters.languages,
+            titleFilter = seedText,
+        )
     }
     var draft by rememberSaveable(stateSaver = Saver(
         save = { value: DiscoveryProfile -> Json.encodeToString(value) },
@@ -283,6 +314,13 @@ fun DiscoveryProfileEditor(
         }
         FilterChip(draft.maxMinutes != null, { draft = draft.copy(maxMinutes = if (draft.maxMinutes == null) 600 else null) },
             label = { Text(stringResource(R.string.profile_under_ten)) })
+        if (draft.catalogueFilters != RecordingConstraints() || draft.titleFilter.isNotBlank()) {
+            Text(stringResource(R.string.profile_catalogue_filters))
+            if (draft.titleFilter.isNotBlank()) Text(draft.titleFilter)
+            TextButton(onClick = { draft = draft.copy(catalogueFilters = RecordingConstraints(), titleFilter = "") }) {
+                Text(stringResource(R.string.my_books_clear_filters))
+            }
+        }
         Text(stringResource(R.string.profile_weights), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(

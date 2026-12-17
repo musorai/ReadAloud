@@ -603,6 +603,8 @@
     <string name="profile_exploration">Exploration</string>
     <string name="profile_weight_value">%1$s · %2$d</string>
     <string name="profile_save">Save profile</string>
+    <string name="profile_save_filters">Save filters as profile</string>
+    <string name="profile_catalogue_filters">Saved catalogue filters</string>
     <string name="profile_filters">Filters</string>
     <string name="profile_sort_ranked">Recommended</string>
     <string name="profile_sort_title">Title</string>
@@ -623,6 +625,7 @@
     <string name="chart_disabled">Audible charts are disabled.</string>
     <string name="chart_unavailable">No chart available for this market.</string>
     <string name="chart_checked">Checked %1$s</string>
+    <string name="chart_native_rank">Published chart position %1$d</string>
     <string name="chart_position">%1$d · %2$s</string>
     <string name="chart_score">%1$.2f / %2$.0f · %3$s</string>
     <string name="chart_votes">Votes: %1$d</string>
@@ -756,6 +759,9 @@
     <string name="my_books_scan_allow">Allow scan</string>
     <string name="my_books_scan_stop">Stop and revoke permission</string>
     <string name="my_books_scan_stop_explain">Cancel public catalogue checks and remove their matches from My books. Your imported books and personal matches stay.</string>
+    <string name="my_books_link_recording">Confirm same work</string>
+    <string name="my_books_unlink_recording">Remove confirmed match</string>
+    <string name="my_books_link_prompt">Link %1$s with %2$s. Your reading status will apply to this work in Discovery and series. Playback positions stay with their recordings.</string>
     <string name="my_books_audio_unchecked">Audio availability unchecked</string>
     <string name="import_goodreads_guide">In the Goodreads website, open My Books, then Import and export under Tools. Choose Export Library and download the CSV when it is ready. On a narrow screen, try the browser’s desktop site option.</string>
     <string name="import_goodreads_open">Open Goodreads export</string>

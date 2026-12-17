@@ -49,6 +49,19 @@ class DiscoveryBackupTest {
     }
 
     @Test
+    fun aWeakValidatorIsReadAgainRatherThanUsedForAWrite() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val client = PrivateWebDav(OkHttpClient())
+            val url = client.target(server.url("/personal.backup").toString())
+            server.enqueue(MockResponse().setResponseCode(200).addHeader("ETag", "W/\"fresh\""))
+            server.enqueue(MockResponse().setResponseCode(200).addHeader("ETag", "\"fresh\"").setBody("encrypted"))
+            assertEquals("\"fresh\"", client.read(url, "", "").etag)
+            repeat(2) { assertEquals("GET", server.takeRequest(2, TimeUnit.SECONDS)?.method) }
+        }
+    }
+
+    @Test
     fun webDavWritesAreConditionalAndRedirectsAreNotFollowed() = runBlocking {
         MockWebServer().use { server ->
             server.start()

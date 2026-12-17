@@ -96,6 +96,9 @@ class PortableDiscoveryRepository @Inject constructor(
                         holdingKey(name)
                         require(edit.completion == null || LibraryReadingStatus.entries.any { it.name == edit.completion })
                         require(edit.rating == null || edit.rating in 1..5)
+                        edit.linkedRecording?.let {
+                            require(Json.decodeFromString<org.readaloud.app.data.imports.LibraryAudioOption>(it).id.isNotBlank())
+                        }
                     }
                     "position" -> {
                         val item = Json.decodeFromJsonElement<PortablePosition>(value)

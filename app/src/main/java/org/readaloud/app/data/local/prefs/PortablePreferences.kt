@@ -51,7 +51,7 @@ class PortablePreferences @Inject constructor(private val data: DataStore<Prefer
                 "profile" -> {
                     val profile = Json.decodeFromJsonElement<DiscoveryProfile>(value)
                     require(profile.id == key.substringAfter('|') && profile.name.length <= 48)
-                    require(profile.languages.size <= 20 && profile.exploration in 0..100)
+                    require(profile.languages.size <= 20 && profile.exploration in 0..100 && profile.titleFilter.length <= 300)
                     require(profile.weights.values().all { it in 0..100 })
                     require(profile.maxMinutes == null || profile.maxMinutes in 1..100_000)
                 }

@@ -23,12 +23,15 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Charts : Screen("discover/charts")
     data object Profiles : Screen("discover/profiles")
-    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}") {
+    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}") {
         fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {
             profileId != null -> "discover/edit-profile?id=${encodeRouteArg(profileId)}"
             duplicateId != null -> "discover/edit-profile?copy=${encodeRouteArg(duplicateId)}"
             else -> "discover/edit-profile"
         }
+
+        fun fromCatalogue(filters: RecordingConstraints, text: String): String =
+            "discover/edit-profile?filters=${encodeRouteArg(filters.encode())}&text=${encodeRouteArg(text.take(300))}"
     }
     data object Picks : Screen("discover/picks?profileId={profileId}") {
         fun createRoute(profileId: String? = null): String =
@@ -171,12 +174,23 @@ sealed class Screen(val route: String) {
      * metadata or a bounded refresh; existing recording links keep going to
      * the recording detail route.
      */
-    data object DiscoveryBook : Screen("discovery-book/{key}?constraints={constraints}&indexOrigin={indexOrigin}") {
-        fun createRoute(key: String, constraints: RecordingConstraints = RecordingConstraints(), indexOrigin: Boolean = false): String {
+    data object DiscoveryBook : Screen("discovery-book/{key}?constraints={constraints}&indexOrigin={indexOrigin}&measure={chartMeasure}&rank={chartRank}") {
+        fun createRoute(
+            key: String,
+            constraints: RecordingConstraints = RecordingConstraints(),
+            indexOrigin: Boolean = false,
+            chartMeasure: String? = null,
+            chartRank: Int? = null,
+        ): String {
             val route = withRecordingConstraints("discovery-book/${encodeRouteArg(key)}", constraints)
-            if (!indexOrigin) return route
+            val extras = buildList {
+                if (indexOrigin) add("indexOrigin=true")
+                if (chartMeasure != null) add("measure=${encodeRouteArg(chartMeasure)}")
+                if (chartRank != null) add("rank=$chartRank")
+            }
+            if (extras.isEmpty()) return route
             val separator = if ('?' in route) '&' else '?'
-            return "$route${separator}indexOrigin=true"
+            return route + separator + extras.joinToString("&")
         }
     }
 

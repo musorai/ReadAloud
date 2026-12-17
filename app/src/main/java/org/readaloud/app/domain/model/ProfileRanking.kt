@@ -13,6 +13,8 @@ data class ProfileCandidate(
     val similarity: Double? = null,
     val knownCreator: Boolean? = null,
     val recordedFeedback: Double = 1.0,
+    val started: Boolean = false,
+    val finished: Boolean = false,
 )
 
 enum class ProfileReason { TASTE, SIMILARITY, CREATOR, POPULARITY, QUALITY, ACCESS, RECENCY }
@@ -48,6 +50,10 @@ object ProfileRanking {
                 (!accessibleOnly || candidate.access == AccessKind.FULL) &&
                 (languages.isEmpty() || LanguageTags.primarySubtag(book.language.orEmpty()) in languages) &&
                 (maxRuntime == null || book.durationMs?.let { it <= maxRuntime } == true) &&
+                profile.catalogueFilters.matches(book) &&
+                profile.catalogueFilters.listening.matches(candidate.started, candidate.finished) &&
+                (profile.titleFilter.isBlank() || listOf(book.title, book.author, book.narrator.orEmpty())
+                    .any { it.contains(profile.titleFilter, ignoreCase = true) }) &&
                 when (profile.kind) {
                     ProfileKind.MY_LIBRARY -> book.source == BookSource.ABS_SERVER && candidate.access == AccessKind.FULL
                     ProfileKind.FREE -> book.source in DiscoveryAccess.STRUCTURAL_FULL && candidate.access == AccessKind.FULL

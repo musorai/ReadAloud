@@ -42,6 +42,7 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
                 completionOverride = row.completion?.let(LibraryReadingStatus::valueOf),
                 ratingOverride = row.rating,
                 hasRatingOverride = row.hasRatingOverride,
+                linkedRecording = row.linkedRecording?.let { Json.decodeFromString<LibraryAudioOption>(it) },
             )
         }
     }
@@ -56,6 +57,10 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
         it.copy(rating = stars, hasRatingOverride = true)
     }
 
+    suspend fun setLinkedRecording(key: LibraryHoldingKey, recording: LibraryAudioOption?) = edit(key) {
+        it.copy(linkedRecording = recording?.let { option -> Json.encodeToString(option) })
+    }
+
     suspend fun restoreImportedRating(key: LibraryHoldingKey) = edit(key) {
         it.copy(rating = null, hasRatingOverride = false)
     }
@@ -66,7 +71,7 @@ class LibraryImportRepository @Inject constructor(private val database: ReadAlou
             val previous = dao.getEdit(source, key.library, key.identity)
                 ?: LibraryBookEdit(source, key.library, key.identity)
             val next = update(previous)
-            if (next.completion == null && !next.hasRatingOverride) {
+            if (next.completion == null && !next.hasRatingOverride && next.linkedRecording == null) {
                 dao.deleteEdit(source, key.library, key.identity)
             } else {
                 dao.saveEdit(next)

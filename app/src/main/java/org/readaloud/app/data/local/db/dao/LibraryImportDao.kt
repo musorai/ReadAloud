@@ -37,7 +37,7 @@ interface LibraryImportDao {
 
     @Query("""
         SELECT active.source, active.library, active.identity, active.payload,
-            edits.completion, edits.rating, COALESCE(edits.hasRatingOverride, 0) AS hasRatingOverride
+            edits.completion, edits.rating, COALESCE(edits.hasRatingOverride, 0) AS hasRatingOverride, edits.linkedRecording
         FROM ($ACTIVE_IMPORTS) AS active
         LEFT JOIN library_book_edits AS edits
           ON edits.source = active.source AND edits.library = active.library AND edits.identity = active.identity

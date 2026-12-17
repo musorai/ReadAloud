@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.imports.LibraryAudioRepository
+import org.readaloud.app.data.imports.LibraryAudioOption
 import org.readaloud.app.data.imports.LibraryHolding
 import org.readaloud.app.data.imports.LibraryHoldingKey
 import org.readaloud.app.data.imports.LibraryImportRepository
@@ -39,6 +40,8 @@ class MyBooksViewModel @Inject constructor(
     }
 
     fun setRating(key: LibraryHoldingKey, stars: Int?) = write { repository.setRating(key, stars) }
+
+    fun setLinkedRecording(key: LibraryHoldingKey, recording: LibraryAudioOption?) = write { repository.setLinkedRecording(key, recording) }
 
     fun restoreImportedRating(key: LibraryHoldingKey) = write { repository.restoreImportedRating(key) }
 

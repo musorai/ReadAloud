@@ -3,6 +3,7 @@ package org.readaloud.app.data.portability
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -33,19 +34,31 @@ class PrivateWebDav @Inject constructor(base: OkHttpClient) {
         return url
     }
 
-    internal suspend fun read(url: HttpUrl, username: String, password: String): RemoteSnapshot =
-        request(url, username, password).get().build().perform { response ->
-            when (response.code) {
-                404 -> RemoteSnapshot(null, null)
-                200 -> {
-                    val etag = response.headers("ETag").singleOrNull()
-                        ?.takeIf { STRONG_ETAG.matches(it) } ?: throw IOException("A strong ETag is required")
-                    val bytes = requireNotNull(response.body).byteStream().use(DiscoveryBackup::read)
-                    RemoteSnapshot(bytes, etag)
+    internal suspend fun read(url: HttpUrl, username: String, password: String): RemoteSnapshot {
+        // Apache labels a freshly written resource weak until its timestamp
+        // settles. Retry the read briefly and never use a weak validator for PUT.
+        repeat(3) { attempt ->
+            val result = request(url, username, password).get().build().perform { response ->
+                when (response.code) {
+                    404 -> RemoteSnapshot(null, null)
+                    200 -> {
+                        val tag = response.headers("ETag").singleOrNull()
+                        when {
+                            tag != null && STRONG_ETAG.matches(tag) -> RemoteSnapshot(
+                                checkNotNull(response.body).byteStream().use(DiscoveryBackup::read), tag,
+                            )
+                            tag != null && tag.startsWith("W/") && STRONG_ETAG.matches(tag.removePrefix("W/")) -> null
+                            else -> throw IOException("A strong ETag is required")
+                        }
+                    }
+                    else -> throw IOException("WebDAV read failed (${response.code})")
                 }
-                else -> throw IOException("WebDAV read failed (${response.code})")
             }
+            if (result != null) return result
+            if (attempt < 2) delay(1_100)
         }
+        throw IOException("The server did not provide a strong ETag")
+    }
 
     internal suspend fun write(url: HttpUrl, username: String, password: String, encrypted: ByteArray, previous: String?) {
         val request = request(url, username, password)

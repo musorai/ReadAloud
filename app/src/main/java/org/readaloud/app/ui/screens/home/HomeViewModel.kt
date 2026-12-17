@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.readaloud.app.data.imports.LibraryHolding
+import org.readaloud.app.data.imports.LibraryReadingStatus
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -143,6 +145,9 @@ class HomeViewModel @Inject constructor(
     private var interestGenres: Set<String> = emptySet()
     private var personalRatings: Map<String, Int> = emptyMap()
     private var libraryFavourites: List<DiscoveryFavourite> = emptyList()
+    private val importedHoldings = MutableStateFlow<List<LibraryHolding>>(emptyList())
+    private var importedFinishedWorks: Set<String> = emptySet()
+    private var importedFinishedRecordings: Set<String> = emptySet()
     private var finishedWorks: Set<String> = emptySet()
     private var profileSources: Set<BookSource> = emptySet()
     private var nativeCharts: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
@@ -251,6 +256,7 @@ class HomeViewModel @Inject constructor(
         libraryImports?.let { imports ->
             viewModelScope.launch {
                 imports.holdings.collect { holdings ->
+                    importedHoldings.value = holdings
                     libraryFavourites = holdings.asSequence().filter { (it.rating ?: 0) >= 4 }
                         .map { DiscoveryFavourite(it.book.title, it.book.author) }.distinct().take(100).toList()
                     recomputeShelves()
@@ -312,10 +318,14 @@ class HomeViewModel @Inject constructor(
                 playbackRepository.observeAllPositions(),
                 seriesRepository.observeWorkStates(),
                 settingsRepository.settings,
+                importedHoldings,
                 ::deriveSeriesPlanInputs,
             )
                 .distinctUntilChanged()
                 .collect { inputs ->
+                    importedFinishedWorks = inputs.finishedWorkKeys
+                    importedFinishedRecordings = inputs.finishedKeys
+                    recomputeShelves()
                     val previous = lastSeriesFollows.map(Follow::id)
                     inferredSeries = inputs.inferredSeries
                     if (previous != lastSeriesFollows.map(Follow::id)) {
@@ -772,7 +782,7 @@ class HomeViewModel @Inject constructor(
         val positions = playbackRepository.observeAllPositions().first()
         val workStates = seriesRepository.observeWorkStates().first()
         val settings = settingsRepository.settings.first()
-        return deriveSeriesPlanInputs(items, positions, workStates, settings)
+        return deriveSeriesPlanInputs(items, positions, workStates, settings, importedHoldings.value)
     }
 
     /** The plan inputs derived from local state (the B5 distinct key). */
@@ -781,28 +791,33 @@ class HomeViewModel @Inject constructor(
         positions: List<PlaybackPosition>,
         workStates: List<WorkState>,
         settings: AppSettings,
+        holdings: List<LibraryHolding>,
     ): SeriesPlanInputs {
+        val linked = holdings.asSequence().filter { it.status == LibraryReadingStatus.FINISHED }
+            .mapNotNull { it.linkedRecording }.filter { it.matchesAccount(settings) }.toList()
         val finishedItems = items.filter { it.isFinished }
-        val finished = finishedItems.map { "${it.book.source.name}:${it.book.id}" }.toSet()
+        val finished = finishedItems.map { "${it.book.source.name}:${it.book.id}" }.toSet() +
+            linked.map { "${it.source.name}:${it.id}" }
         val markedRead = workStates.filter { it.readElsewhere }.map { it.workKey }
         val enabled = DiscoveryScope.enabledSources(settings)
-        val inferred = items.asSequence()
-            .filter { it.isFinished || it.book.workKey?.let(markedRead::contains) == true || "rec:${ContinueSeriesPlanner.bookKey(it.book)}" in markedRead }
+        fun series(source: BookSource, stableId: String?, label: String?): Follow? {
+            if (source !in enabled || (!entitySearchRepository.supports(source) && source != BookSource.AKNINGA) ||
+                stableId.isNullOrBlank() || label.isNullOrBlank()
+            ) return null
+            return Follow("SERIES:${source.name}:$stableId", FollowEntityType.SERIES, source, stableId, label, 0L)
+        }
+        val fromPlayback = items.asSequence()
+            .filter { it.isFinished || it.book.workKey?.let(markedRead::contains) == true ||
+                "rec:${ContinueSeriesPlanner.bookKey(it.book)}" in markedRead }
             .sortedByDescending { it.position.updatedAt }
-            .mapNotNull { item ->
-                val book = item.book
-                if (book.source !in enabled || (!entitySearchRepository.supports(book.source) && book.source != BookSource.AKNINGA)) {
-                    return@mapNotNull null
-                }
-                val id = book.seriesId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                val name = book.seriesName?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                Follow("SERIES:${book.source.name}:$id", FollowEntityType.SERIES, book.source, id, name, 0L)
-            }.distinctBy(Follow::id).take(12).toList()
+            .mapNotNull { item -> series(item.book.source, item.book.seriesId, item.book.seriesName) }
+        val inferred = (fromPlayback + linked.asSequence().mapNotNull { series(it.source, it.seriesId, it.seriesName) })
+            .distinctBy(Follow::id).take(12).toList()
         return SeriesPlanInputs(
             finishedKeys = finished,
             inferredSeries = inferred,
             finishedWorkKeys = finishedItems.mapNotNull { it.book.workKey?.takeIf(String::isNotBlank) }.toSet() +
-                markedRead.filterNot { it.startsWith("rec:") },
+                markedRead.filterNot { it.startsWith("rec:") } + linked.mapNotNull { it.workKey?.takeIf(String::isNotBlank) },
             currentUnfinishedKey = positions.maxByOrNull { it.updatedAt }
                 ?.let { "${it.bookSource.name}:${it.bookId}" }
                 ?.takeUnless { key -> key in finished },
@@ -1017,7 +1032,7 @@ class HomeViewModel @Inject constructor(
                     continueSeriesError = s.continueSeriesError,
                     follows = lastFollows,
                     preferredLanguages = preferredLanguages,
-                    finishedKeys = finishedKeys,
+                    finishedKeys = finishedKeys + importedFinishedRecordings,
                     currentBookKey = lastCurrentKey,
                     dismissedKeys = dismissedKeys,
                     hiddenShelves = hiddenShelves,
@@ -1032,7 +1047,7 @@ class HomeViewModel @Inject constructor(
             )
             val (shelves, recommendations) = buildHomeShelves(inputs, reasonLabel = ::reasonLabelFor)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
-                libraryFavourites, finishedWorks, nativeCharts, nowMs())
+                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts, nowMs())
             val profilesById = s.profiles.profiles.associateBy { it.id }
             val pinned = s.profiles.pinnedIds.mapNotNull { id ->
                 val profile = profilesById[id] ?: return@mapNotNull null

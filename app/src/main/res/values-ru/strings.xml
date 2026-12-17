@@ -599,6 +599,8 @@
     <string name="profile_exploration">Новые авторы</string>
     <string name="profile_weight_value">%1$s · %2$d</string>
     <string name="profile_save">Сохранить профиль</string>
+    <string name="profile_save_filters">Сохранить фильтры как профиль</string>
+    <string name="profile_catalogue_filters">Сохранённые фильтры каталога</string>
     <string name="profile_filters">Фильтры</string>
     <string name="profile_sort_ranked">По рекомендации</string>
     <string name="profile_sort_title">По названию</string>
@@ -619,6 +621,7 @@
     <string name="chart_disabled">Чарты Audible выключены.</string>
     <string name="chart_unavailable">Для этого региона нет доступного чарта.</string>
     <string name="chart_checked">Проверено %1$s</string>
+    <string name="chart_native_rank">Место в чарте источника — %1$d</string>
     <string name="chart_position">%1$d · %2$s</string>
     <string name="chart_score">%1$.2f / %2$.0f · %3$s</string>
     <string name="chart_votes">Голосов: %1$d</string>
@@ -754,6 +757,9 @@
     <string name="my_books_scan_allow">Разрешить проверку</string>
     <string name="my_books_scan_stop">Остановить и отозвать разрешение</string>
     <string name="my_books_scan_stop_explain">Проверки общедоступных каталогов будут отменены, а найденные ими аудиоверсии исчезнут из раздела «Мои книги». Импортированные книги и совпадения с личной библиотекой сохранятся.</string>
+    <string name="my_books_link_recording">Подтвердить совпадение</string>
+    <string name="my_books_unlink_recording">Удалить подтверждённое совпадение</string>
+    <string name="my_books_link_prompt">Связать «%1$s» и «%2$s». Статус чтения будет учитываться в подборках и сериях. Позиция прослушивания останется у своей записи.</string>
     <string name="my_books_audio_unchecked">Наличие аудиокниги не проверено</string>
     <string name="import_goodreads_guide">На сайте Goodreads откройте My Books, затем Import and export в разделе Tools. Выберите Export Library и скачайте готовый CSV. На небольшом экране включите в браузере полную версию сайта.</string>
     <string name="import_goodreads_open">Открыть экспорт Goodreads</string>

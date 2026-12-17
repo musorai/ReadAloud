@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
-import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.ui.screens.mybooks.libraryDate
@@ -80,7 +79,7 @@ class DiscoveryChartsViewModel @Inject constructor(
 
 @Composable
 fun DiscoveryChartsScreen(
-    onListing: (ExternalListing) -> Unit,
+    onListing: (PopularRanking.Ranked.ChartRanked) -> Unit,
     viewModel: DiscoveryChartsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -119,7 +118,7 @@ fun DiscoveryChartsScreen(
                     rows.first().observedAt?.let { Text(stringResource(R.string.chart_checked, libraryDate(it))) }
                 }
                 items(rows.take(limit), key = { "${measure.name}:${it.listing.provider.name}:${it.listing.listingId}" }) { row ->
-                    Column(Modifier.fillMaxWidth().clickable { onListing(row.listing) }.padding(vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { onListing(row) }.padding(vertical = 8.dp)) {
                         Text(stringResource(R.string.chart_position, row.feedPosition + 1, row.listing.title))
                         row.listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         row.listing.rating?.takeIf { it.voteCount != 0 }?.let { rating ->

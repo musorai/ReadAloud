@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +59,7 @@ fun LibraryHoldingScreen(
         return
     }
 
+    var linkCandidate by remember(holding.key) { mutableStateOf<LibraryAudioOption?>(null) }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("myBooks.detail"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -78,10 +81,19 @@ fun LibraryHoldingScreen(
                 Text(stringResource(if (checking) R.string.my_books_checking else R.string.my_books_check_personal))
             }
         }
+        val linked = holding.linkedRecording
+        if (linked != null) TextButton(onClick = { viewModel.setLinkedRecording(holding.key, null) }) {
+            Text(stringResource(R.string.my_books_unlink_recording))
+        }
         evidence?.options.orEmpty().forEach { recording ->
             TextButton(onClick = { onRecording(recording) }) {
                 Text(listOf(recording.title, stringResource(sourceLabelRes(recording.source)), recording.narrator)
                     .filterNotNull().filter(String::isNotBlank).joinToString(" · "))
+            }
+            if (linked?.let { it.id == recording.id && it.source == recording.source && it.account == recording.account } != true) {
+                TextButton(onClick = { linkCandidate = recording }) {
+                    Text(stringResource(R.string.my_books_link_recording))
+                }
             }
         }
 
@@ -103,6 +115,21 @@ fun LibraryHoldingScreen(
         }
         if (writeFailed) Text(stringResource(R.string.import_write_failed))
     }
+    linkCandidate?.let { recording ->
+        AlertDialog(
+            onDismissRequest = { linkCandidate = null },
+            title = { Text(stringResource(R.string.my_books_link_recording)) },
+            text = { Text(stringResource(R.string.my_books_link_prompt, holding.book.title, recording.title)) },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.setLinkedRecording(holding.key, recording)
+                    linkCandidate = null
+                }) { Text(stringResource(R.string.my_books_link_recording)) }
+            },
+            dismissButton = { TextButton(onClick = { linkCandidate = null }) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+
 }
 
 internal class CollectionMenuScope(private val close: () -> Unit) {

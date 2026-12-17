@@ -69,6 +69,7 @@ data class DiscoveryBookUiState(
     val externalListing: ExternalListing? = null,
     /** The chart measure's localized placement label (chart rows only). */
     val measureLabelRes: Int? = null,
+    val nativeChartRank: Int? = null,
     val missing: Boolean = false,
     val findingCopies: Boolean = false,
     val lookupFailures: Set<BookSource> = emptySet(),
@@ -95,6 +96,8 @@ class DiscoveryBookViewModel @Inject constructor(
     private val offlineCatalogue: org.readaloud.app.data.repository.OfflineCatalogue? = null,
 ) : ViewModel() {
 
+    private val chartMeasure = savedStateHandle.get<String>("chartMeasure")
+    private val chartRank = savedStateHandle.get<Int>("chartRank")?.takeIf { it > 0 }
     private val indexOrigin = savedStateHandle.get<Boolean>("indexOrigin") == true
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
     private val constraints = RecordingConstraints.decode(savedStateHandle["constraints"])
@@ -335,7 +338,8 @@ class DiscoveryBookViewModel @Inject constructor(
                 title = listing?.title.orEmpty(),
                 author = listing?.author.orEmpty(),
                 externalListing = listing,
-                measureLabelRes = measureLabel,
+                measureLabelRes = measureLabelOf(chartMeasure) ?: measureLabel,
+                nativeChartRank = chartRank.takeIf { chartMeasure != null },
                 candidates = candidates,
                 offers = emptyList(),
                 missing = listing == null,

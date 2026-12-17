@@ -346,6 +346,11 @@ fun DiscoveryBookScreen(
                 }
             }
 
+            state.nativeChartRank?.let { nativeRank ->
+                item(key = "published_chart_rank") {
+                    Text(stringResource(R.string.chart_native_rank, nativeRank))
+                }
+            }
             val privateRatingKey = state.recordings.firstOrNull()?.personalRatingKey()
                 ?: state.externalListing?.let { "listing:${it.provider.name}:${it.storefront}:${it.listingId}" }
             if (privateRatingKey != null) item(key = "personal_rating") { PersonalRatingControl(privateRatingKey) }

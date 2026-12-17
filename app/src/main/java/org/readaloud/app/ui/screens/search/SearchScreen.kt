@@ -76,6 +76,7 @@ fun SearchScreen(
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onOpenCharts: (() -> Unit)? = null,
     onOpenPicks: (() -> Unit)? = null,
+    onSaveProfile: ((RecordingConstraints, String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -129,6 +130,14 @@ fun SearchScreen(
                         Text(stringResource(R.string.discover_charts))
                     }
                 }
+            }
+            if (onSaveProfile != null && !state.privateOrigin &&
+                (state.query.isNotBlank() || state.displayedRecordingConstraints != RecordingConstraints())
+            ) item(key = "save_profile") {
+                TextButton(
+                    onClick = { onSaveProfile(state.displayedRecordingConstraints, state.query) },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("discover.saveProfile"),
+                ) { Text(stringResource(R.string.profile_save_filters)) }
             }
             // Genre/section chips: the federated vocabulary union - every chip
             // is a real filter for at least one enabled source, so nothing is

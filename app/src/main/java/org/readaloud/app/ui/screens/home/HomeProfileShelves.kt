@@ -36,6 +36,7 @@ internal fun buildProfileItems(
     val chosenAuthors = (inputs.favourites + positiveAuthors).map { SeriesCrossMatcher.authorTokens(it.author) }
         .filter(Set<String>::isNotEmpty).toSet()
     val familiar = recentCreators.map(SeriesCrossMatcher::authorTokens).filter(Set<String>::isNotEmpty).toSet()
+    val activeRecordings = inputs.continueItems.mapTo(hashSetOf()) { it.book.source to it.book.id }
     val owned = candidates.map { book ->
         val tokens = SeriesCrossMatcher.authorTokens(book.author)
         val authorMatch = tokens.isNotEmpty() && tokens in chosenAuthors
@@ -56,6 +57,8 @@ internal fun buildProfileItems(
             similarity = 0.7.takeIf { authorMatch },
             knownCreator = authorMatch || historyMatch,
             recordedFeedback = inputs.feedbackWeights["author:${book.author}"] ?: 1.0,
+            started = (book.source to book.id) in activeRecordings,
+            finished = "${book.source.name}:${book.id}" in inputs.finishedKeys,
         )
     }
     return profiles.profiles.associate { profile ->

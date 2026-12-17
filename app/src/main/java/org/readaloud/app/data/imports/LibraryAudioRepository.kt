@@ -52,7 +52,19 @@ enum class LibraryAudioState { UNCHECKED, FOUND, NO_MATCH, INCOMPLETE, FAILED }
 enum class LibraryConsentState { ACTIVE, PAUSED, REVOKED }
 
 @Serializable
-data class LibraryAudioOption(val id: String, val source: BookSource, val title: String, val narrator: String?)
+data class LibraryAudioOption(
+    val id: String,
+    val source: BookSource,
+    val title: String,
+    val narrator: String?,
+    val workKey: String? = null,
+    val seriesId: String? = null,
+    val seriesName: String? = null,
+    val account: String? = null,
+) {
+    fun matchesAccount(settings: AppSettings): Boolean =
+        source != BookSource.ABS_SERVER || account?.let { it == libraryPersonalOrigin(settings) } == true
+}
 
 data class LibraryAudioEvidence(
     val options: List<LibraryAudioOption>,
@@ -112,9 +124,10 @@ class LibraryAudioRepository @Inject constructor(
         }.groupBy(LibraryAudioResult::holdingId)
         holdings.associate { holding ->
             val localOptions = downloads[WorkIdentity.normalizeTitle(holding.book.title)].orEmpty()
-                .filter { matches(holding.book, it) }.map(Book::audioOption)
+                .filter { it.source != BookSource.ABS_SERVER && matches(holding.book, it) }.map { it.audioOption() }
             val group = byHolding[holding.key.routeId].orEmpty().filter { it.basis == basis(holding.book) }
             val remoteOptions = group.flatMap { Json.decodeFromString<List<LibraryAudioOption>>(it.recordings) }
+                .filter { it.matchesAccount(prefs) }
             val options = (localOptions + remoteOptions).distinctBy { it.source to it.id }
             val state = when {
                 options.isNotEmpty() -> LibraryAudioState.FOUND
@@ -297,7 +310,7 @@ class LibraryAudioRepository @Inject constructor(
         }
         val options = response?.books.orEmpty()
             .filter { it.source == source && matches(holding.book, it) }
-            .distinctBy(Book::id).take(20).map(Book::audioOption)
+            .distinctBy(Book::id).take(20).map { it.audioOption(generation.takeIf { source == BookSource.ABS_SERVER }) }
         val state = when {
             options.isNotEmpty() -> LibraryAudioState.FOUND
             response == null -> LibraryAudioState.FAILED
@@ -334,7 +347,7 @@ class LibraryAudioRepository @Inject constructor(
         return manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
-    private fun personalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
+    private fun personalOrigin(prefs: AppSettings) = libraryPersonalOrigin(prefs)
     private fun publicSources(prefs: AppSettings) = DiscoveryScope.enabledSources(prefs).filter { it != BookSource.ABS_SERVER }
     private fun sourceNames(sources: Collection<BookSource>) = sources.sortedBy(BookSource::ordinal).joinToString(",", transform = BookSource::name)
     private fun parseSources(names: String) = BookSource.entries.filterTo(mutableSetOf()) { it.name in names.split(',') }
@@ -359,4 +372,7 @@ class LibraryAudioRepository @Inject constructor(
     }
 }
 
-private fun Book.audioOption() = LibraryAudioOption(id, source, title, narrator)
+internal fun libraryPersonalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
+
+private fun Book.audioOption(account: String? = null) =
+    LibraryAudioOption(id, source, title, narrator, workKey, seriesId, seriesName, account)

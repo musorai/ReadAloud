@@ -52,6 +52,7 @@ data class LibraryBookEdit(
     val completion: String? = null,
     val rating: Int? = null,
     val hasRatingOverride: Boolean = false,
+    val linkedRecording: String? = null,
 )
 
 data class PersonalLibraryItem(
@@ -62,4 +63,5 @@ data class PersonalLibraryItem(
     val completion: String?,
     val rating: Int?,
     val hasRatingOverride: Boolean,
+    val linkedRecording: String?,
 )

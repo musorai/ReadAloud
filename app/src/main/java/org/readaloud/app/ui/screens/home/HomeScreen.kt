@@ -367,6 +367,7 @@ private fun ShelfLane(
                         ExternalShelfCard(
                             listing = external,
                             measureLabelRes = item.reasonLabelRes,
+                            providerRank = item.providerRank,
                             onClick = { onListingClick(external) },
                             modifier = Modifier.testTag(
                                 "${HomeTags.CARD}.${shelf.type.name}.EXT." +
@@ -439,6 +440,7 @@ private fun ShelfLane(
 private fun ExternalShelfCard(
     listing: org.readaloud.app.domain.model.ExternalListing,
     measureLabelRes: Int?,
+    providerRank: Int? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -454,7 +456,7 @@ private fun ExternalShelfCard(
                 .height(200.dp),
         )
         Text(
-            text = listing.title,
+            text = providerRank?.let { stringResource(R.string.chart_position, it, listing.title) } ?: listing.title,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -480,7 +482,7 @@ private fun ExternalShelfCard(
         }
         // Published rating (card ratings contract): the provider's own
         // attributed score + vote count. Absent when none is published.
-        listing.rating?.let { rating ->
+        listing.rating?.takeIf { it.voteCount != 0 }?.let { rating ->
             Text(
                 text = buildString {
                     append(String.format("★ %.1f", rating.score))

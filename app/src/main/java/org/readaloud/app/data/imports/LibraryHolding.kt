@@ -17,6 +17,7 @@ data class LibraryHolding(
     val completionOverride: LibraryReadingStatus?,
     val ratingOverride: Int?,
     val hasRatingOverride: Boolean,
+    val linkedRecording: LibraryAudioOption? = null,
 ) {
     val rating: Int? get() = if (hasRatingOverride) ratingOverride else book.rating
 

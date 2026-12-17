@@ -71,7 +71,7 @@ import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
         OfflineCatalogueEntry::class,
         PortableRestoreJournal::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {

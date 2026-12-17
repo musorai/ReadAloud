@@ -47,6 +47,8 @@ data class DiscoveryProfile(
     val maxMinutes: Int? = null,
     val weights: ProfileWeights = ProfileWeights.BALANCED,
     val exploration: Int = 0,
+    val catalogueFilters: RecordingConstraints = RecordingConstraints(),
+    val titleFilter: String = "",
 )
 
 @Serializable
