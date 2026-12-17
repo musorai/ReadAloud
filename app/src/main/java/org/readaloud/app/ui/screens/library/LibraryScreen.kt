@@ -84,6 +84,8 @@ object LibraryTags {
 @Composable
 fun LibraryScreen(
     onBookClick: (Book) -> Unit,
+    onImportBooks: () -> Unit,
+    onMyBooks: () -> Unit,
     onFollowingClick: () -> Unit = {},
     onSavedSearchesClick: () -> Unit = {},
     onUpdatesClick: () -> Unit = {},
@@ -101,6 +103,17 @@ fun LibraryScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = onImportBooks, modifier = Modifier.testTag("library.importBooks")) {
+                Text(stringResource(R.string.library_import_books))
+            }
+            TextButton(onClick = onMyBooks, modifier = Modifier.testTag("library.myBooks")) {
+                Text(stringResource(R.string.library_my_books))
+            }
+        }
         // Tabs get the full width: sharing one row with the entry buttons
         // squeezed "Downloaded" into multiple lines.
         TabRow(selectedTabIndex = selectedTab) {

@@ -548,4 +548,50 @@
     <string name="genre_humor">Humor &amp; Satire</string>
     <string name="genre_religion">Religion</string>
     <string name="genre_business">Business</string>
+    <string name="library_my_books">My books</string>
+    <string name="library_import_books">Import books</string>
+    <string name="import_choose">Choose an existing export</string>
+    <string name="import_choose_another">Choose another file</string>
+    <string name="import_csv_guide">Choose a UTF-8 CSV spreadsheet with a header row. Include a title and either an author or a stable ID. Ratings use a 1–5 scale. Use YYYY-MM-DD for dates.</string>
+    <string name="import_save_template">Save example CSV</string>
+    <string name="import_mapping">Edit column mapping</string>
+    <string name="import_hide_mapping">Hide column mapping</string>
+    <string name="import_unmapped">Ignore</string>
+    <string name="import_ignored">Ignored columns: %1$s</string>
+    <string name="import_preview">Preview import</string>
+    <string name="import_counts">New: %1$d · Updated: %2$d · Duplicates: %3$d · Conflicts: %4$d · Rejected: %5$d</string>
+    <string name="import_conflicts_skipped">Choose which version to import for each conflict. Conflicts left unresolved are skipped.</string>
+    <string name="import_skip_conflict">Skip this conflict</string>
+    <string name="import_use_conflict">Use %1$s</string>
+    <string name="import_missing_columns">Map Title and at least one of Author or ID.</string>
+    <string name="import_missing_identity">Title and an author or ID are required.</string>
+    <string name="import_invalid_fields">Check the column count, rating and date fields.</string>
+    <string name="import_invalid_csv">This file is not a readable CSV spreadsheet.</string>
+    <string name="import_too_large">This file exceeds the CSV import limit.</string>
+    <string name="import_row_issue">Row %1$d: %2$s</string>
+    <string name="import_read_failed">Could not read the file. Choose it again or try a different copy.</string>
+    <string name="import_write_failed">Could not save the change. Try again.</string>
+    <string name="import_preview_changed">Your library changed. Review the updated preview before importing.</string>
+    <string name="import_confirm_count">Import %1$d</string>
+    <string name="my_books_search">Search My books</string>
+    <string name="my_books_empty">Imported books appear here.</string>
+    <string name="my_books_no_match">No matching books.</string>
+    <string name="my_books_undo_import">Undo latest import</string>
+    <string name="my_books_undo_explain">Remove the changes from this import. Earlier imports stay in your library.</string>
+    <string name="my_books_audio_unchecked">Audio availability unchecked</string>
+    <string-array name="import_book_columns">
+        <item>Title</item>
+        <item>Author</item>
+        <item>ID</item>
+        <item>Library</item>
+        <item>Format</item>
+        <item>Language</item>
+        <item>Series</item>
+        <item>Position in series</item>
+        <item>ISBN</item>
+        <item>Status</item>
+        <item>Finished date</item>
+        <item>Updated date</item>
+        <item>Rating</item>
+    </string-array>
 </resources>

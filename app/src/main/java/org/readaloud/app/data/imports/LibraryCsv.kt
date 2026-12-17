@@ -1,0 +1,183 @@
+package org.readaloud.app.data.imports
+
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.CodingErrorAction
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ImportedBook(
+    val title: String,
+    val author: String = "",
+    val externalId: String = "",
+    val library: String = "",
+    val format: String = "",
+    val language: String = "",
+    val series: String = "",
+    val seriesPosition: String = "",
+    val isbn: String = "",
+    val status: String = "",
+    val finishedOn: String = "",
+    val updatedOn: String = "",
+    val rating: Int? = null,
+) {
+    fun identity(): String = if (externalId.isNotEmpty()) {
+        "id:$externalId"
+    } else {
+        // Title and author are used only within this import source and library.
+        val normalized = listOf(title, author, format, language, isbn)
+            .map { it.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") }
+        normalized.joinToString(prefix = "record:", separator = "") { "${it.length}:$it" }
+    }
+}
+
+enum class ImportColumn(val token: String) {
+    TITLE("title"), AUTHOR("author"), ID("id"), LIBRARY("library"), FORMAT("format"),
+    LANGUAGE("language"), SERIES("series"), SERIES_POSITION("series_position"), ISBN("isbn"),
+    STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"),
+}
+
+enum class ImportIssue { INVALID_CSV, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
+
+class ImportReadException(val issue: ImportIssue) : Exception(issue.name)
+
+data class RejectedImportRow(val number: Int, val issue: ImportIssue)
+
+data class ParsedLibraryFile(
+    val headers: List<String>,
+    val rows: List<List<String>>,
+) {
+    val defaultMapping: Map<ImportColumn, Int> get() = ImportColumn.entries.mapNotNull { field ->
+        headers.indexOfFirst { it.lowercase(Locale.ROOT) == field.token }.takeIf { it >= 0 }?.let { field to it }
+    }.toMap()
+
+    fun read(mapping: Map<ImportColumn, Int>): Pair<List<ImportedBook>, List<RejectedImportRow>> {
+        val accepted = ArrayList<ImportedBook>()
+        val rejected = ArrayList<RejectedImportRow>()
+        rows.forEachIndexed { index, row ->
+            fun field(column: ImportColumn): String = mapping[column]?.let(row::getOrNull).orEmpty().trim()
+            val title = field(ImportColumn.TITLE)
+            val author = field(ImportColumn.AUTHOR)
+            val id = field(ImportColumn.ID)
+            val rating = field(ImportColumn.RATING)
+            val finished = field(ImportColumn.FINISHED_ON)
+            val updated = field(ImportColumn.UPDATED_ON)
+            val issue = when {
+                row.size != headers.size -> ImportIssue.INVALID_FIELDS
+                title.isEmpty() || (author.isEmpty() && id.isEmpty()) -> ImportIssue.MISSING_IDENTITY
+                rating.isNotEmpty() && rating.toIntOrNull() !in 1..5 -> ImportIssue.INVALID_FIELDS
+                !validDate(finished) || !validDate(updated) -> ImportIssue.INVALID_FIELDS
+                else -> null
+            }
+            if (issue != null) {
+                rejected += RejectedImportRow(index + 2, issue)
+            } else {
+                accepted += ImportedBook(
+                    title = title, author = author, externalId = id, library = field(ImportColumn.LIBRARY),
+                    format = field(ImportColumn.FORMAT), language = field(ImportColumn.LANGUAGE),
+                    series = field(ImportColumn.SERIES), seriesPosition = field(ImportColumn.SERIES_POSITION),
+                    isbn = field(ImportColumn.ISBN), status = field(ImportColumn.STATUS),
+                    finishedOn = finished, updatedOn = updated, rating = rating.toIntOrNull(),
+                )
+            }
+        }
+        return accepted to rejected
+    }
+
+    private fun validDate(value: String): Boolean = value.isEmpty() || value.length == 10 && try {
+        LocalDate.parse(value)
+        true
+    } catch (_: DateTimeParseException) {
+        false
+    }
+}
+
+object LibraryCsv {
+    const val TEMPLATE = "title,author,id,library,format,language,series,series_position,isbn,status,finished_on,updated_on,rating\n" +
+        "The Glass Observatory,Mira Vale,example-1,Personal,ebook,en,Observatory,1,,finished,2025-03-01,2025-03-02,5\n"
+
+    private enum class FieldState { START, TEXT, QUOTED, CLOSED }
+
+    suspend fun parse(input: InputStream): ParsedLibraryFile {
+        val context = currentCoroutineContext()
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        val reader = BufferedReader(InputStreamReader(input, decoder))
+        val records = ArrayList<List<String>>()
+        val record = ArrayList<String>()
+        val field = StringBuilder()
+        var state = FieldState.START
+        var total = 0
+        var afterCr = false
+        fun endField() {
+            if (record.size >= 128) throw ImportReadException(ImportIssue.TOO_LARGE)
+            record += field.toString()
+            field.setLength(0)
+            state = FieldState.START
+        }
+        fun endRecord() {
+            endField()
+            if (record.any { it.isNotBlank() }) {
+                if (records.size >= 10_001) throw ImportReadException(ImportIssue.TOO_LARGE)
+                records += record.toList()
+            }
+            record.clear()
+        }
+
+        while (true) {
+            if (total % 4096 == 0) context.ensureActive()
+            val value = reader.read()
+            if (value < 0) break
+            if (++total > 4 * 1024 * 1024 || field.length > 32_768) {
+                throw ImportReadException(ImportIssue.TOO_LARGE)
+            }
+            val char = value.toChar()
+            if (char == '\u0000') throw ImportReadException(ImportIssue.INVALID_CSV)
+            if (total == 1 && char == '\uFEFF') continue
+            if (afterCr && char == '\n') {
+                afterCr = false
+                continue
+            }
+            afterCr = false
+            if (state == FieldState.QUOTED) {
+                if (char == '"') state = FieldState.CLOSED else field.append(char)
+                continue
+            }
+            when (char) {
+                ',' -> endField()
+                '\r', '\n' -> {
+                    endRecord()
+                    afterCr = char == '\r'
+                }
+                '"' -> when (state) {
+                    FieldState.START -> state = FieldState.QUOTED
+                    FieldState.CLOSED -> {
+                        field.append('"')
+                        state = FieldState.QUOTED
+                    }
+                    else -> throw ImportReadException(ImportIssue.INVALID_CSV)
+                }
+                else -> {
+                    if (state == FieldState.CLOSED || char == '\u0000') throw ImportReadException(ImportIssue.INVALID_CSV)
+                    field.append(char)
+                    state = FieldState.TEXT
+                }
+            }
+        }
+        if (state == FieldState.QUOTED) throw ImportReadException(ImportIssue.INVALID_CSV)
+        if (record.isNotEmpty() || field.isNotEmpty() || state == FieldState.CLOSED) endRecord()
+        val headers = records.firstOrNull()?.map(String::trim)
+            ?: throw ImportReadException(ImportIssue.MISSING_COLUMNS)
+        if (headers.size < 2 || headers.any(String::isBlank) ||
+            headers.map { it.lowercase(Locale.ROOT) }.toSet().size != headers.size
+        ) throw ImportReadException(ImportIssue.MISSING_COLUMNS)
+        return ParsedLibraryFile(headers, records.drop(1))
+    }
+}

@@ -143,6 +143,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_11_12,
         DatabaseModule.MIGRATION_12_13,
         DatabaseModule.MIGRATION_13_14,
+        DatabaseModule.MIGRATION_14_15,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -156,11 +157,11 @@ class MigrationChainTest {
     private fun migrateFrom(start: Int): ReadAloudDatabase {
         val name = "migration-chain-from-$start"
         val db = helper.createDatabase(name, start)
-        seedCoreTables(db)
+        seedCoreTables(db, from = start)
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 14, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 15, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -373,7 +374,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 14, true, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14)
+        helper.runMigrationsAndValidate(name, 15, true, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14)
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -424,6 +425,17 @@ class MigrationChainTest {
     }
 
     @Test
+    fun fromVersion14KeepsExistingRowsAndStartsWithAnEmptyImportLibrary() = runBlocking {
+        val database = migrateFrom(14)
+        try {
+            assertCoreDataSurvived(database)
+            assertTrue(database.libraryImportDao().activeItems().isEmpty())
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun fromVersion13GainsTheDiscoveryTables() = runBlocking {
         // The 13 -> 14 step (discovery design sections 2/8): two ADDITIVE
         // tables. Migrated installs start with both empty, and the DAOs
@@ -433,7 +445,7 @@ class MigrationChainTest {
         seedCoreTables(db, from = 13)
         seedVersionedTables(db, 13)
         db.close()
-        helper.runMigrationsAndValidate(name, 14, true, DatabaseModule.MIGRATION_13_14)
+        helper.runMigrationsAndValidate(name, 15, true, *migrationsFrom(13))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())

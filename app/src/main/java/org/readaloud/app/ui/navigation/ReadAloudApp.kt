@@ -90,11 +90,24 @@ import org.readaloud.app.util.catching
 fun ReadAloudApp(
     searchViewModel: SearchViewModel,
     miniPlayerViewModel: MiniPlayerViewModel,
+    sharedImport: android.net.Uri? = null,
+    onSharedImportOpened: () -> Unit = {},
+    onSharedImportCancelled: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val isSharedImport = currentRoute == Screen.ImportBooks.route &&
+        backStackEntry?.arguments?.getString("sharedImport") != null
+
+    androidx.compose.runtime.LaunchedEffect(sharedImport, currentRoute) {
+        if (sharedImport != null && currentRoute != null) {
+            if (isSharedImport) navController.popBackStack()
+            navController.navigate(Screen.ImportBooks.createRoute(sharedImport))
+            onSharedImportOpened()
+        }
+    }
 
     // The last visited tabs, most recent last (public API mirror; see the
     // class KDoc). Tapping a tab that is not on the stack pops to this.
@@ -121,6 +134,13 @@ fun ReadAloudApp(
     }
 
     val isPlayer = currentRoute == Screen.Player.route
+    val isMyBooks = currentRoute == Screen.MyBooks.route
+    val isImportBooks = currentRoute == Screen.ImportBooks.route
+    fun cancelImport() {
+        navController.popBackStack()
+        if (isSharedImport) onSharedImportCancelled()
+    }
+    androidx.activity.compose.BackHandler(enabled = isSharedImport, onBack = ::cancelImport)
     val isSettings = currentRoute == Screen.Settings.route
     val isSourcePriority = currentRoute == Screen.SourcePriority.route
     val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
@@ -134,7 +154,7 @@ fun ReadAloudApp(
     // Updates): excluded from the bottom bar. Discovery sources (D02) is a
     // pushed Settings destination with the same treatment.
     val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
-        !isSavedSearches && !isUpdates && !isTrash
+        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -200,6 +220,8 @@ fun ReadAloudApp(
                                 when (currentRoute) {
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
+                                    Screen.MyBooks.route -> stringResource(R.string.library_my_books)
+                                    Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.DiscoverySources.route ->
                                         stringResource(R.string.settings_discovery_sources)
@@ -217,13 +239,13 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
-                            isSavedSearches || isUpdates ||
+                            isSavedSearches || isUpdates || isMyBooks || isImportBooks ||
                             isTrash ||
                             currentRoute == Screen.Entity.route ||
                             currentRoute == Screen.ShelfList.route
                         ) {
                             IconButton(
-                                onClick = { navController.popBackStack() },
+                                onClick = { if (isImportBooks) cancelImport() else navController.popBackStack() },
                                 modifier = Modifier.testTag("nav.back"),
                             ) {
                                 Icon(
@@ -380,11 +402,36 @@ fun ReadAloudApp(
             }
             composable(Screen.Library.route) {
                 LibraryScreen(
+                    onImportBooks = { navController.navigate(Screen.ImportBooks.createRoute()) },
+                    onMyBooks = { navController.navigate(Screen.MyBooks.route) },
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFollowingClick = { navController.navigate(Screen.Following.route) },
                     onSavedSearchesClick = { navController.navigate(Screen.SavedSearches.route) },
                     onUpdatesClick = { navController.navigate(Screen.Updates.route) },
                     onTrashClick = { navController.navigate(Screen.Trash.route) },
+                )
+            }
+            composable(Screen.MyBooks.route) {
+                org.readaloud.app.ui.screens.mybooks.MyBooksScreen(
+                    onImport = { navController.navigate(Screen.ImportBooks.createRoute()) },
+                )
+            }
+            composable(
+                route = Screen.ImportBooks.route,
+                arguments = listOf(navArgument("sharedImport") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+            ) {
+                org.readaloud.app.ui.screens.mybooks.ImportBooksScreen(
+                    onComplete = {
+                        navController.popBackStack()
+                        if (navController.currentDestination?.route != Screen.MyBooks.route) {
+                            navController.navigate(Screen.MyBooks.route)
+                        }
+                    },
+                    onCancel = ::cancelImport,
                 )
             }
             composable(Screen.Settings.route) {

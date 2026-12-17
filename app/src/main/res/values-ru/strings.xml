@@ -544,4 +544,50 @@
     <string name="genre_humor">Юмор и сатира</string>
     <string name="genre_religion">Религия</string>
     <string name="genre_business">Бизнес</string>
+    <string name="library_my_books">Мои книги</string>
+    <string name="library_import_books">Импорт книг</string>
+    <string name="import_choose">Выбрать файл экспорта</string>
+    <string name="import_choose_another">Выбрать другой файл</string>
+    <string name="import_csv_guide">Выберите таблицу CSV в кодировке UTF-8 со строкой заголовков. Укажите название и автора или постоянный идентификатор. Оценки ставятся по шкале от 1 до 5. Формат дат: ГГГГ-ММ-ДД.</string>
+    <string name="import_save_template">Сохранить пример CSV</string>
+    <string name="import_mapping">Настроить соответствие столбцов</string>
+    <string name="import_hide_mapping">Скрыть соответствие столбцов</string>
+    <string name="import_unmapped">Пропустить</string>
+    <string name="import_ignored">Пропущенные столбцы: %1$s</string>
+    <string name="import_preview">Предпросмотр импорта</string>
+    <string name="import_counts">Новые: %1$d · Обновления: %2$d · Повторы: %3$d · Конфликты: %4$d · Отклонено: %5$d</string>
+    <string name="import_conflicts_skipped">Выберите версию для каждого конфликта. Неразрешённые конфликты пропускаются.</string>
+    <string name="import_skip_conflict">Пропустить конфликт</string>
+    <string name="import_use_conflict">Использовать %1$s</string>
+    <string name="import_missing_columns">Сопоставьте название и хотя бы одно из полей: автор или идентификатор.</string>
+    <string name="import_missing_identity">Требуются название и автор или идентификатор.</string>
+    <string name="import_invalid_fields">Проверьте количество столбцов, оценку и даты.</string>
+    <string name="import_invalid_csv">Не удалось прочитать файл как таблицу CSV.</string>
+    <string name="import_too_large">Размер файла превышает ограничение импорта CSV.</string>
+    <string name="import_row_issue">Строка %1$d: %2$s</string>
+    <string name="import_read_failed">Не удалось прочитать файл. Выберите его ещё раз или попробуйте другую копию.</string>
+    <string name="import_write_failed">Не удалось сохранить изменение. Повторите попытку.</string>
+    <string name="import_preview_changed">Ваша библиотека изменилась. Проверьте обновлённый предпросмотр перед импортом.</string>
+    <string name="import_confirm_count">Импортировать: %1$d</string>
+    <string name="my_books_search">Поиск по моим книгам</string>
+    <string name="my_books_empty">Здесь будут импортированные книги.</string>
+    <string name="my_books_no_match">Книги не найдены.</string>
+    <string name="my_books_undo_import">Отменить последний импорт</string>
+    <string name="my_books_undo_explain">Удалить изменения из этого импорта. Ранее импортированные книги останутся в библиотеке.</string>
+    <string name="my_books_audio_unchecked">Наличие аудиокниги не проверено</string>
+    <string-array name="import_book_columns">
+        <item>Название</item>
+        <item>Автор</item>
+        <item>Идентификатор</item>
+        <item>Библиотека</item>
+        <item>Формат</item>
+        <item>Язык</item>
+        <item>Серия</item>
+        <item>Номер в серии</item>
+        <item>ISBN</item>
+        <item>Статус</item>
+        <item>Дата завершения</item>
+        <item>Дата обновления</item>
+        <item>Оценка</item>
+    </string-array>
 </resources>
