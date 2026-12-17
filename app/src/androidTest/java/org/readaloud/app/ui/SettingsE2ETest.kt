@@ -149,7 +149,7 @@ class SettingsE2ETest {
         // The destination says so (the presentation half of the policy row).
         composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_NONE).assertExists()
         composeRule.onNodeWithTag("nav.back").performClick()
-        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.onNodeWithTag("nav.back").performClick()
         composeRule.awaitTag(SearchTags.NO_SOURCES)
         composeRule.onNodeWithTag(previousResult).assertDoesNotExist()
         composeRule.onNodeWithTag(SearchTags.MANAGE_SOURCES).performClick()
