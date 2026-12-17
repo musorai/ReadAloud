@@ -1471,6 +1471,33 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun approvedPrivateLookupHasOnePageAndRetryReturnsToPrivateScope() = runTest {
+        viewModel = createViewModel()
+        viewModel.openWith(query = "Private title", privateOrigin = true)
+        testScheduler.advanceUntilIdle()
+
+        viewModel.approvePrivateLookup("Old title", setOf(BookSource.LIBRIVOX))
+        viewModel.approvePrivateLookup("Private title", emptySet())
+        testScheduler.advanceUntilIdle()
+        assertTrue(discoveryRepository.searchCalls.none { it.sources == listOf(BookSource.LIBRIVOX) })
+
+        discoveryRepository.textPages.addLast(DiscoveryResults(books = listOf(book("found")), hasMore = true))
+        viewModel.approvePrivateLookup("Private title", setOf(BookSource.LIBRIVOX))
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("found"), viewModel.uiState.value.books.map { it.id })
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        viewModel.loadMore()
+        viewModel.retry()
+        testScheduler.advanceUntilIdle()
+
+        val approved = discoveryRepository.searchCalls.filter { it.sources == listOf(BookSource.LIBRIVOX) }
+        assertEquals(1, approved.size)
+        assertEquals("Private title", approved.single().text)
+        assertFalse(approved.single().includeEntities)
+        assertEquals(listOf(BookSource.ABS_SERVER), discoveryRepository.searchCalls.last().sources)
+    }
+
+    @Test
     fun openWithGenreSelectsInsteadOfToggling() = runTest {
         viewModel = createViewModel()
         viewModel.openWith(genre = "Drama")

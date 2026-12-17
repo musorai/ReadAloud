@@ -476,6 +476,10 @@
     <string name="search_external_unavailable">Внешние сервисы недоступны</string>
     <string name="search_external_retry">Повторить</string>
     <string name="external_listing_open">Открыть в магазине</string>
+    <string name="private_lookup_open">Поиск в открытых каталогах</string>
+    <string name="private_lookup_explain">Отправить поисковый запрос «%1$s» выбранным источникам, чтобы найти запись. Разрешение действует только на этот поиск.</string>
+    <string name="private_lookup_approve">Искать в выбранных источниках</string>
+    <string name="private_lookup_stop">Остановить поиск в каталогах</string>
     <string name="source_priority_title">Приоритет источников</string>
     <string name="source_priority_downloads">Мои загрузки</string>
     <string name="source_priority_library">Моя библиотека</string>

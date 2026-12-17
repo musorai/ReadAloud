@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +76,23 @@ fun SearchScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    var privateLookupDialog by remember(state.privateOrigin, state.query) { mutableStateOf(false) }
+    if (privateLookupDialog) {
+        val title = state.query.trim()
+        PrivateLookupDialog(
+            title = title,
+            available = state.enabledSources.filter { it != BookSource.ABS_SERVER },
+            onDismiss = { privateLookupDialog = false },
+            onManageSources = {
+                privateLookupDialog = false
+                onManageSources()
+            },
+            onApprove = { recipients ->
+                privateLookupDialog = false
+                viewModel.approvePrivateLookup(title, recipients)
+            },
+        )
+    }
 
     // F7.8 (M36): load-more observes (last visible index, total item count)
     // together; the ViewModel continues pages in the BOOKS focus - there is
@@ -227,6 +247,24 @@ fun SearchScreen(
                                 Text(stringResource(R.string.discover_mode_expanded), maxLines = 1)
                             },
                             modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
+                        )
+                    }
+                }
+            }
+
+            if (state.privateOrigin && state.query.isNotBlank()) {
+                item(key = "private_lookup") {
+                    TextButton(
+                        onClick = {
+                            if (state.publicLookupInProgress) viewModel.retry() else privateLookupDialog = true
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp).testTag(SearchTags.PRIVATE_LOOKUP),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (state.publicLookupInProgress) R.string.private_lookup_stop
+                                else R.string.private_lookup_open,
+                            ),
                         )
                     }
                 }

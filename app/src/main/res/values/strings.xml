@@ -480,6 +480,10 @@
     <string name="search_external_unavailable">External services are unavailable</string>
     <string name="search_external_retry">Retry</string>
     <string name="external_listing_open">Open listing</string>
+    <string name="private_lookup_open">Search public providers</string>
+    <string name="private_lookup_explain">Send the search text “%1$s” to the providers you select to look for a copy. Your approval applies to this lookup only.</string>
+    <string name="private_lookup_approve">Search selected providers</string>
+    <string name="private_lookup_stop">Stop public search</string>
     <string name="source_priority_title">Source priority</string>
     <string name="source_priority_downloads">My downloads</string>
     <string name="source_priority_library">My library</string>

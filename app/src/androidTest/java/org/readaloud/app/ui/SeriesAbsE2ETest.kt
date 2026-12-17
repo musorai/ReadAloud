@@ -223,12 +223,12 @@ class SeriesAbsE2ETest {
     }
 
     @Test
-    fun findPrivateSeriesVolumeNeverFallsBackToPublicProviders() {
+    fun findPrivateSeriesVolumeRequiresFreshApprovalForPublicProviders() {
         openSeriesPageFromBookDetail()
         composeRule.awaitTag("${SeriesDetailTags.FIND_BOOK}.2")
         val settings = FakeHolder.settingsRepository
         settings.state.value = settings.state.value.copy(
-            enabledSources = listOf(BookSource.LIBRIVOX.name),
+            enabledSources = listOf(BookSource.LIBRIVOX.name, BookSource.INTERNET_ARCHIVE.name),
             searchExternalServices = true,
         )
         val publicBefore = FakeHolder.bookRepository.searchQueries.size
@@ -243,6 +243,23 @@ class SeriesAbsE2ETest {
         assertEquals(publicBefore, FakeHolder.bookRepository.searchQueries.size)
         assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
         composeRule.onNodeWithTag(SearchTags.EXTERNAL_DISCLOSURE).assertDoesNotExist()
+
+        val lookup = composeRule.onNodeWithTag(SearchTags.PRIVATE_LOOKUP)
+        lookup.performClick()
+        composeRule.onNodeWithTag(SearchTags.PRIVATE_LOOKUP_APPROVE).assertIsNotEnabled()
+        composeRule.onNodeWithTag(SearchTags.PRIVATE_LOOKUP_CANCEL).performClick()
+        assertEquals(publicBefore, FakeHolder.bookRepository.searchQueries.size)
+
+        lookup.performClick()
+        composeRule.onNodeWithTag("${SearchTags.PRIVATE_LOOKUP_RECIPIENT}.LIBRIVOX").performClick()
+        composeRule.onNodeWithTag(SearchTags.PRIVATE_LOOKUP_APPROVE).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { FakeHolder.bookRepository.searchQueries.size > publicBefore }
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
+        composeRule.awaitTag(SearchTags.SCOPE_NOTE)
+
+        val approved = FakeHolder.bookRepository.searchQueries.drop(publicBefore)
+        assertEquals(listOf(BookSource.LIBRIVOX to "Test Series 2"), approved.map { it.source to it.query })
+        assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
     }
 
     @Test

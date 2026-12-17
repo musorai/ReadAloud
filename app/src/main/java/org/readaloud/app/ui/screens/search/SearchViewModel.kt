@@ -362,6 +362,41 @@ class SearchViewModel @Inject constructor(
         }
     }
 
+    /** Dispatches only the one query and recipients confirmed in the consent dialog. */
+    fun approvePrivateLookup(text: String, recipients: Set<BookSource>) {
+        val state = _uiState.value
+        if (!state.privateOrigin || state.query.trim() != text || text.isBlank() ||
+            recipients.isEmpty() || BookSource.ABS_SERVER in recipients ||
+            !state.enabledSources.containsAll(recipients)
+        ) return
+
+        retirePagination()
+        searchJob?.cancel()
+        expansionJob?.cancel()
+        expandedText = null
+        _uiState.update {
+            it.copy(publicLookupInProgress = true, discoveryMode = DiscoveryMode.AVAILABLE)
+        }
+        val generation = discoveryGeneration
+        searchJob = viewModelScope.launch {
+            try {
+                val query = session.baseQuery(state, text = text).copy(
+                    sources = recipients.toList(),
+                    focus = DiscoveryFocus.BOOKS,
+                    mode = DiscoveryMode.AVAILABLE,
+                    includeEntities = false,
+                )
+                if (generation == discoveryGeneration) {
+                    runDiscovery(query, page = 0, append = false, allowPagination = false)
+                }
+            } finally {
+                if (generation == discoveryGeneration) {
+                    _uiState.update { it.copy(publicLookupInProgress = false) }
+                }
+            }
+        }
+    }
+
     fun onGenreToggled(genre: String) {
         retirePagination()
         searchJob?.cancel()
@@ -598,6 +633,7 @@ class SearchViewModel @Inject constructor(
             // footer disappear with the pagination offer it belonged to.
             it.copy(
                 canLoadMore = false,
+                publicLookupInProgress = false,
                 isLoadingMore = false,
                 loadMoreBlocked = false,
                 appendError = null,
@@ -770,6 +806,7 @@ class SearchViewModel @Inject constructor(
         query: DiscoveryQuery,
         page: Int,
         append: Boolean,
+        allowPagination: Boolean = true,
     ) {
         if (append) {
             _uiState.update { it.copy(isLoadingMore = true) }
@@ -893,13 +930,13 @@ class SearchViewModel @Inject constructor(
                         // footer retry (round 5, MAJOR 2 + B3).
                         canLoadMore = when {
                             appendAllFailed -> true
-                            final -> results.hasMore
+                            final -> allowPagination && results.hasMore
                             else -> s.canLoadMore
                         },
                         isLoadingMore = if (final) false else append,
                     )
                 }
-                if (final) {
+                if (final && allowPagination) {
                     // Review round 4, item 3 + B3: cursors merge ONLY from the
                     // final emission; a fresh page-0 run resets the map.
                     sourceCursors = if (append) {
