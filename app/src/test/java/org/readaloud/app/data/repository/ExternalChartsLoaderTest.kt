@@ -101,6 +101,10 @@ class ExternalChartsLoaderTest {
         val observations = RecordingObservations()
         val loader = DefaultExternalChartsLoader(setOf(audible), clock, observations, json)
 
+        val native = loader.loadNative("US")
+        assertEquals(listOf("a1", "a2", "a1", "a3"), native.map { it.listing.listingId })
+        assertEquals(listOf(0, 1, 0, 1), native.map { it.feedPosition })
+
         val entries = loader.load("US")
 
         assertEquals(listOf("Bestseller", "Second", "Top rated"), entries.map { it.listing.title })

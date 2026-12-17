@@ -21,6 +21,7 @@ import org.readaloud.app.domain.model.ListeningCategory
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Search : Screen("search")
+    data object Charts : Screen("discover/charts")
     data object Library : Screen("library")
     data object MyBooks : Screen("my-books")
     data object SeriesSearch : Screen("series-search/{source}/{lookup}") {

@@ -74,6 +74,7 @@ fun SearchScreen(
     onWorkClick: (MetadataWork) -> Unit = {},
     onManageSources: () -> Unit = {},
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
+    onOpenCharts: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -118,6 +119,11 @@ fun SearchScreen(
                 .fillMaxSize()
                 .testTag(SEARCH_LIST_TAG),
         ) {
+            if (onOpenCharts != null && !state.privateOrigin && state.query.isBlank()) item(key = "open_charts") {
+                TextButton(onClick = onOpenCharts, modifier = Modifier.padding(horizontal = 16.dp).testTag("discover.charts")) {
+                    Text(stringResource(R.string.discover_charts))
+                }
+            }
             // Genre/section chips: the federated vocabulary union - every chip
             // is a real filter for at least one enabled source, so nothing is
             // offered that no catalogue can honour (unified catalogue design

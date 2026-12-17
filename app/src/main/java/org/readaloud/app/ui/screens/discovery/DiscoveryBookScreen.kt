@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.personalRatingKey
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ExternalListing
@@ -345,11 +346,15 @@ fun DiscoveryBookScreen(
                 }
             }
 
+            val privateRatingKey = state.recordings.firstOrNull()?.personalRatingKey()
+                ?: state.externalListing?.let { "listing:${it.provider.name}:${it.storefront}:${it.listingId}" }
+            if (privateRatingKey != null) item(key = "personal_rating") { PersonalRatingControl(privateRatingKey) }
+
             // Ratings and charts (discovery design section 5): each
             // recording's own published rating with its vote count, labeled
             // by the contributing provider. Missing ratings render nothing —
             // never a fabricated or composite score.
-            val rated = state.recordings.filter { it.rating != null }
+            val rated = state.recordings.filter { it.rating != null && it.ratingCount != 0 }
             if (rated.isNotEmpty()) {
                 item(key = "ratings_header") {
                     Text(
@@ -372,7 +377,7 @@ fun DiscoveryBookScreen(
                         )
                         Text(
                             text = buildString {
-                                append(String.format("★ %.1f", book.rating))
+                                append(String.format("★ %.1f / 5", book.rating))
                                 book.ratingCount?.let { append(" · %,d".format(it)) }
                             },
                             style = MaterialTheme.typography.bodySmall,

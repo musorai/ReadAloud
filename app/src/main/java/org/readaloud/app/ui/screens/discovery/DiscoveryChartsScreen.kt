@@ -1,0 +1,149 @@
+package org.readaloud.app.ui.screens.discovery
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.readaloud.app.R
+import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.repository.ExternalChartsLoader
+import org.readaloud.app.ui.screens.mybooks.libraryDate
+import org.readaloud.app.util.catching
+
+data class ChartsUiState(
+    val enabled: Boolean = true,
+    val loading: Boolean = true,
+    val market: String = "GB",
+    val rows: List<PopularRanking.Ranked.ChartRanked> = emptyList(),
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class DiscoveryChartsViewModel @Inject constructor(
+    private val store: DiscoveryProfileStore,
+    private val charts: ExternalChartsLoader,
+) : ViewModel() {
+    private val market = MutableStateFlow("GB")
+    private val refresh = MutableStateFlow(0)
+    val state = combine(store.chartsEnabled, market, refresh) { enabled, selected, _ -> enabled to selected }
+        .flatMapLatest { (enabled, selected) ->
+            flow {
+                emit(ChartsUiState(enabled, enabled, selected))
+                if (enabled) {
+                    val rows = catching { charts.loadNative(selected) }.getOrDefault(emptyList())
+                    emit(ChartsUiState(true, false, selected, rows))
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChartsUiState())
+
+    fun select(market: String) { this.market.value = market }
+    fun refresh() { refresh.value++ }
+    fun toggle(enabled: Boolean) {
+        viewModelScope.launch { store.setChartsEnabled(enabled) }
+    }
+}
+
+@Composable
+fun DiscoveryChartsScreen(
+    onListing: (ExternalListing) -> Unit,
+    viewModel: DiscoveryChartsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var showBest by rememberSaveable { mutableIntStateOf(10) }
+    var showRated by rememberSaveable { mutableIntStateOf(10) }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item(key = "chartsControls") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("GB" to R.string.chart_market_gb, "US" to R.string.chart_market_us).forEach { (market, label) ->
+                    FilterChip(selected = state.market == market, onClick = {
+                        showBest = 10
+                        showRated = 10
+                        viewModel.select(market)
+                    }, label = { Text(stringResource(label)) })
+                }
+                TextButton(onClick = { viewModel.toggle(!state.enabled) }, modifier = Modifier.testTag("charts.audible")) {
+                    Text(stringResource(if (state.enabled) R.string.chart_disable_audible else R.string.chart_enable_audible))
+                }
+            }
+        }
+        if (state.loading) item { CircularProgressIndicator() }
+        if (!state.enabled) item { Text(stringResource(R.string.chart_disabled)) }
+        if (state.enabled && !state.loading && state.rows.isEmpty()) item {
+            Text(stringResource(R.string.chart_unavailable))
+            TextButton(onClick = viewModel::refresh) { Text(stringResource(R.string.common_retry)) }
+        }
+        if (state.enabled && !state.loading) {
+            for ((measure, limit) in listOf(
+                PopularRanking.Measure.AUDIBLE_BESTSELLERS to showBest,
+                PopularRanking.Measure.AUDIBLE_TOP_RATED to showRated,
+            )) {
+                val rows = state.rows.filter { it.measure == measure }.sortedBy { it.feedPosition }
+                if (rows.isEmpty()) continue
+                item(key = measure.name) {
+                    Text(stringResource(chartTitle(measure)), style = MaterialTheme.typography.titleLarge)
+                    rows.first().observedAt?.let { Text(stringResource(R.string.chart_checked, libraryDate(it))) }
+                }
+                items(rows.take(limit), key = { "${measure.name}:${it.listing.provider.name}:${it.listing.listingId}" }) { row ->
+                    Column(Modifier.fillMaxWidth().clickable { onListing(row.listing) }.padding(vertical = 8.dp)) {
+                        Text(stringResource(R.string.chart_position, row.feedPosition + 1, row.listing.title))
+                        row.listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        row.listing.rating?.takeIf { it.voteCount != 0 }?.let { rating ->
+                            Text(stringResource(
+                                R.string.chart_score, rating.score, rating.scale, rating.provider,
+                            ))
+                            rating.voteCount?.let { Text(stringResource(R.string.chart_votes, it)) }
+                        }
+                    }
+                }
+                if (limit < rows.size) item(key = "${measure.name}.more") {
+                    TextButton(onClick = {
+                        if (measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS) showBest += 10 else showRated += 10
+                    }) { Text(stringResource(R.string.chart_more)) }
+                }
+            }
+        }
+    }
+}
+
+internal fun chartTitle(measure: PopularRanking.Measure) = when (measure) {
+    PopularRanking.Measure.AUDIBLE_BESTSELLERS -> R.string.popular_measure_audible_best
+    PopularRanking.Measure.AUDIBLE_TOP_RATED -> R.string.popular_measure_audible_top
+    PopularRanking.Measure.FEED_POPULARITY -> R.string.popular_measure_litres
+    PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
+    PopularRanking.Measure.RATING -> R.string.popular_measure_rating
+}

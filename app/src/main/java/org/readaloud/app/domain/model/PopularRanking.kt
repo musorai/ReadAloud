@@ -55,6 +55,7 @@ object PopularRanking {
             override val measure: Measure,
             /** Position within the composed chart entries: the provider's order. */
             override val feedPosition: Int,
+            val observedAt: Long? = null,
         ) : Ranked {
             override val publishedValue: Double? = null
             override fun displayTitle(): String = listing.title

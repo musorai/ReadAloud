@@ -45,6 +45,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.personalRatingKey
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.ui.components.YandexAuthDialog
@@ -672,6 +673,9 @@ fun BookDetailScreen(
                             onDownloadBook = viewModel::onDownloadBook,
                         )
                     }
+                }
+                item(key = "personal_rating") {
+                    org.readaloud.app.ui.screens.discovery.PersonalRatingControl(book.personalRatingKey())
                 }
             }
             if (state.showDestinationSheet) {

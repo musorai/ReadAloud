@@ -11,4 +11,7 @@ import org.readaloud.app.domain.model.PopularRanking
  */
 interface ExternalChartsLoader {
     suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked>
+
+    /** A listing may appear in several native charts, at a different position in each. */
+    suspend fun loadNative(storefront: String): List<PopularRanking.Ranked.ChartRanked> = load(storefront)
 }

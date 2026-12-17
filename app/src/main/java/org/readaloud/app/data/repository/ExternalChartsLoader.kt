@@ -44,7 +44,11 @@ class DefaultExternalChartsLoader @Inject constructor(
 
     private val cache = HashMap<String, Cached>()
 
-    override suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
+    override suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked> =
+        loadNative(storefront).distinctBy { it.listing.provider to it.listing.listingId }
+            .mapIndexed { index, entry -> entry.copy(feedPosition = index) }
+
+    override suspend fun loadNative(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
         synchronized(cache) {
             cache[storefront]?.takeIf { clock.nowEpochMs() - it.fetchedAtEpochMs < TTL_MS }
                 ?.let { return it.entries }
@@ -76,13 +80,14 @@ class DefaultExternalChartsLoader @Inject constructor(
                 null
             } ?: continue
             for (chart in charts) {
-                for (listing: ExternalListing in chart.listings) {
-                    val key = "${repo.provider.name}:${listing.listingId}"
+                for ((index, listing) in chart.listings.withIndex()) {
+                    val key = "${repo.provider.name}:${chart.measure.name}:${listing.listingId}"
                     if (seen.add(key)) {
                         entries += PopularRanking.Ranked.ChartRanked(
                             listing = listing,
                             measure = chart.measure,
-                            feedPosition = entries.size,
+                            feedPosition = index,
+                            observedAt = clock.nowEpochMs(),
                         )
                     }
                 }
@@ -90,7 +95,7 @@ class DefaultExternalChartsLoader @Inject constructor(
         }
         // Retain the fresh composition for the shared book view (the chart
         // kind, 24h TTL). Only fresh fetches retain; cache hits skip.
-        for (entry in entries) {
+        for (entry in entries.distinctBy { it.listing.provider to it.listing.listingId }) {
             retain(entry.listing, entry.measure)
         }
         return entries

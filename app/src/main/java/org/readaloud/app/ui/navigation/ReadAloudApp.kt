@@ -135,6 +135,7 @@ fun ReadAloudApp(
 
     val isPlayer = currentRoute == Screen.Player.route
     val isSeriesSearch = currentRoute == Screen.SeriesSearch.route
+    val isCharts = currentRoute == Screen.Charts.route
     val seriesSearchViewModel: SearchViewModel? = if (isSeriesSearch) {
         backStackEntry?.let { androidx.hilt.navigation.compose.hiltViewModel(it) }
     } else null
@@ -159,7 +160,7 @@ fun ReadAloudApp(
     // Updates): excluded from the bottom bar. Discovery sources (D02) is a
     // pushed Settings destination with the same treatment.
     val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
-        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch
+        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch && !isCharts
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -194,6 +195,7 @@ fun ReadAloudApp(
     val searchContent: @Composable (SearchViewModel) -> Unit = { model ->
         SearchScreen(
             viewModel = model,
+            onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.route) } },
             onBookClick = { book, constraints -> openBook(book.id, book.source.name, constraints) },
             onExternalListingClick = { listing ->
                 navController.navigate(
@@ -262,6 +264,7 @@ fun ReadAloudApp(
                             Text(
                                 when (currentRoute) {
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
+                                    Screen.Charts.route -> stringResource(R.string.discover_charts)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.MyBooks.route, Screen.LibraryHolding.route -> stringResource(R.string.library_my_books)
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
@@ -282,7 +285,7 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
-                            isSavedSearches || isUpdates || isMyBooks || isImportBooks ||
+                            isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts ||
                             isTrash ||
                             currentRoute == Screen.Entity.route || currentRoute == Screen.SeriesDetail.route ||
                             currentRoute == Screen.ShelfList.route
@@ -416,6 +419,13 @@ fun ReadAloudApp(
             }
             composable(Screen.Search.route) {
                 searchContent(searchViewModel)
+            }
+            composable(Screen.Charts.route) {
+                org.readaloud.app.ui.screens.discovery.DiscoveryChartsScreen(onListing = { listing ->
+                    navController.navigate(Screen.DiscoveryBook.createRoute(
+                        "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                    ))
+                })
             }
             composable(
                 route = Screen.SeriesSearch.route,
