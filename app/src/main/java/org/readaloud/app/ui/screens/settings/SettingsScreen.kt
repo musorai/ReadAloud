@@ -122,6 +122,7 @@ fun SettingsScreen(
     onOpenDiscoverySources: () -> Unit = {},
     onOpenSourcePriority: () -> Unit,
     onOpenProfiles: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -335,6 +336,9 @@ fun SettingsScreen(
         // Discovery (discovery design "Settings and migration"): the switches
         // and marketplace that govern external search and the For-you
         // composition. The interests editor shares the Home sheet.
+        TextButton(onClick = onOpenBackup, modifier = Modifier.testTag("settings.backup")) {
+            Text(stringResource(R.string.backup_title))
+        }
         TextButton(onClick = onOpenProfiles, modifier = Modifier.testTag("settings.discovery.profiles")) {
             Text(stringResource(R.string.profiles_manage))
         }

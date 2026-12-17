@@ -24,6 +24,9 @@ interface PlaybackPositionDao {
     @Query("SELECT * FROM playback_positions")
     fun observeAll(): kotlinx.coroutines.flow.Flow<List<PlaybackPositionEntity>>
 
+    @Query("DELETE FROM playback_positions WHERE book_id = :bookId AND book_source = :source")
+    suspend fun deletePortable(bookId: String, source: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(position: PlaybackPositionEntity)
 

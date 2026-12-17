@@ -15,7 +15,7 @@ private const val ACTIVE_IMPORTS = """
 SELECT item.batchId, batch.source, item.library, item.identity, item.payload
 FROM library_import_items AS item
 JOIN library_import_batches AS batch ON batch.id = item.batchId
-WHERE batch.undone = 0 AND NOT EXISTS (
+WHERE batch.undone = 0 AND item.deleted = 0 AND NOT EXISTS (
     SELECT 1 FROM library_import_items AS newer
     JOIN library_import_batches AS newerBatch ON newerBatch.id = newer.batchId
     WHERE newerBatch.undone = 0 AND newerBatch.source = batch.source
@@ -46,6 +46,9 @@ interface LibraryImportDao {
 
     @Query("SELECT * FROM library_book_edits WHERE source = :source AND library = :library AND identity = :identity")
     suspend fun getEdit(source: String, library: String, identity: String): LibraryBookEdit?
+
+    @Query("SELECT * FROM library_book_edits")
+    suspend fun allEdits(): List<LibraryBookEdit>
 
     @Upsert
     suspend fun saveEdit(edit: LibraryBookEdit)

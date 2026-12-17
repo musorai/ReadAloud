@@ -38,6 +38,7 @@ fun MyBooksScreen(
     onImport: () -> Unit,
     onBook: (String) -> Unit,
     onManageSources: () -> Unit,
+    onBackup: () -> Unit,
     viewModel: MyBooksViewModel = hiltViewModel(),
 ) {
     val holdingState by viewModel.holdings.collectAsStateWithLifecycle()
@@ -67,9 +68,16 @@ fun MyBooksScreen(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Button(onClick = onImport, modifier = Modifier.testTag("myBooks.import")) {
-            Text(stringResource(R.string.library_import_books))
-        } }
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onImport, modifier = Modifier.testTag("myBooks.import")) {
+                    Text(stringResource(R.string.library_import_books))
+                }
+                TextButton(onClick = onBackup, modifier = Modifier.testTag("myBooks.backup")) {
+                    Text(stringResource(R.string.backup_title))
+                }
+            }
+        }
         item {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,

@@ -15,6 +15,7 @@ import androidx.room.PrimaryKey
     tableName = "follows",
     indices = [Index(value = ["type", "source", "external_id"], unique = true)],
 )
+@kotlinx.serialization.Serializable
 data class FollowEntity(
     @PrimaryKey val id: String,
     val type: String,

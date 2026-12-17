@@ -149,7 +149,7 @@ fun ReadAloudApp(
         if (isSharedImport) onSharedImportCancelled()
     }
     androidx.activity.compose.BackHandler(enabled = isSharedImport, onBack = ::cancelImport)
-    val isSettings = currentRoute == Screen.Settings.route
+    val isSettings = currentRoute == Screen.Settings.route || currentRoute == Screen.Backup.route
     val isSourcePriority = currentRoute == Screen.SourcePriority.route
     val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
     val isDetail = currentRoute == Screen.BookDetail.route
@@ -279,6 +279,7 @@ fun ReadAloudApp(
                                     Screen.MyBooks.route, Screen.LibraryHolding.route -> stringResource(R.string.library_my_books)
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
+                                    Screen.Backup.route -> stringResource(R.string.backup_title)
                                     Screen.DiscoverySources.route ->
                                         stringResource(R.string.settings_discovery_sources)
                                     Screen.DiscoveryBook.route ->
@@ -512,6 +513,7 @@ fun ReadAloudApp(
                     onImport = { navController.navigate(Screen.ImportBooks.createRoute()) },
                     onBook = { navController.navigate(Screen.LibraryHolding.createRoute(it)) },
                     onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
+                    onBackup = { navController.navigate(Screen.Backup.route) },
                 )
             }
             composable(
@@ -549,10 +551,14 @@ fun ReadAloudApp(
                         navController.navigate(Screen.DiscoverySources.route)
                     },
                     onOpenProfiles = { navController.navigate(Screen.Profiles.route) },
+                    onOpenBackup = { navController.navigate(Screen.Backup.route) },
                     onOpenSourcePriority = {
                         navController.navigate(Screen.SourcePriority.createRoute())
                     },
                 )
+            }
+            composable(Screen.Backup.route) {
+                org.readaloud.app.ui.screens.portability.BackupScreen()
             }
             // D02: the Discovery sources destination (provider participation
             // controls). The push/pop return path is the shell back arrow and

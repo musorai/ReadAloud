@@ -6,6 +6,8 @@ import org.readaloud.app.data.local.db.dao.OfflineCatalogueDao
 import org.readaloud.app.data.local.db.entity.OfflineCatalogueEntry
 import org.readaloud.app.data.local.db.dao.LibraryAudioDao
 import org.readaloud.app.data.local.db.dao.LibraryImportDao
+import org.readaloud.app.data.local.db.dao.PortableRestoreDao
+import org.readaloud.app.data.local.db.entity.PortableRestoreJournal
 import org.readaloud.app.data.local.db.entity.LibraryAudioResult
 import org.readaloud.app.data.local.db.entity.LibraryScanPolicy
 import org.readaloud.app.data.local.db.entity.LibraryBookEdit
@@ -67,14 +69,16 @@ import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
         LibraryAudioResult::class,
         LibraryScanPolicy::class,
         OfflineCatalogueEntry::class,
+        PortableRestoreJournal::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {
     abstract fun libraryImportDao(): LibraryImportDao
     abstract fun libraryAudioDao(): LibraryAudioDao
     abstract fun offlineCatalogueDao(): OfflineCatalogueDao
+    abstract fun portableRestoreDao(): PortableRestoreDao
     abstract fun bookDao(): BookDao
     abstract fun chapterDao(): ChapterDao
     abstract fun playbackPositionDao(): PlaybackPositionDao

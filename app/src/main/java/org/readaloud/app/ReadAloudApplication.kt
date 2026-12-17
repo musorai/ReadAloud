@@ -9,6 +9,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.imports.LibraryAudioRepository
+import org.readaloud.app.data.portability.PortableDiscoveryRepository
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.util.catching
@@ -21,6 +22,9 @@ class ReadAloudApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var libraryAudio: LibraryAudioRepository
+
+    @Inject
+    lateinit var portableDiscovery: PortableDiscoveryRepository
 
     @Inject
     lateinit var digestScheduler: org.readaloud.app.data.notifications.UpdateDigestScheduler
@@ -93,6 +97,7 @@ class ReadAloudApplication : Application(), Configuration.Provider {
         // re-enqueues the waiting copies even when no library screen exists.
         copyWifiSettingWatcher.watch(appScope)
         appScope.launch { catching { libraryAudio.maintainSchedule() } }
+        appScope.launch { catching { portableDiscovery.recoverPendingRestore() } }
     }
 
     /**

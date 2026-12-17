@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 
 @Entity(tableName = "playback_positions", primaryKeys = ["book_id", "book_source"])
+@kotlinx.serialization.Serializable
 data class PlaybackPositionEntity(
     @ColumnInfo(name = "book_id") val bookId: String,
     @ColumnInfo(name = "book_source") val bookSource: String,

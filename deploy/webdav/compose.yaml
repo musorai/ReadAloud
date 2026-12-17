@@ -1,0 +1,11 @@
+services:
+  webdav:
+    build: .
+    ports:
+      - "127.0.0.1:8686:80"
+    volumes:
+      - data:/var/readaloud-webdav
+      - ${READALOUD_WEBDAV_USERS:?set READALOUD_WEBDAV_USERS}:/run/readaloud/users:ro
+    restart: unless-stopped
+volumes:
+  data:

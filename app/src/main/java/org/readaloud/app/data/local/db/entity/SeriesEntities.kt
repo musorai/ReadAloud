@@ -44,6 +44,7 @@ data class SeriesBookEntity(
  * never playback progress. Keyed by the stable work identity (workKey).
  */
 @Entity(tableName = "work_states")
+@kotlinx.serialization.Serializable
 data class WorkStateEntity(
     @PrimaryKey @ColumnInfo(name = "work_key") val workKey: String,
     @ColumnInfo(name = "read_elsewhere") val readElsewhere: Boolean,

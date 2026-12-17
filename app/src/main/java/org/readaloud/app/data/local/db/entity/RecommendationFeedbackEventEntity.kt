@@ -17,6 +17,7 @@ import androidx.room.PrimaryKey
  *   penalty). Import is idempotent per [targetKey].
  */
 @Entity(tableName = "recommendation_feedback_events")
+@kotlinx.serialization.Serializable
 data class RecommendationFeedbackEventEntity(
     @PrimaryKey val id: String,
     val targetKind: String,

@@ -1,5 +1,6 @@
 package org.readaloud.app.data.local.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -31,6 +32,7 @@ data class LibraryImportItem(
     val library: String,
     val identity: String,
     val payload: String,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 )
 
 data class ActiveLibraryImportItem(
@@ -42,6 +44,7 @@ data class ActiveLibraryImportItem(
 )
 
 @Entity(tableName = "library_book_edits", primaryKeys = ["source", "library", "identity"])
+@kotlinx.serialization.Serializable
 data class LibraryBookEdit(
     val source: String,
     val library: String,
