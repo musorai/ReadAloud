@@ -77,6 +77,7 @@ class PlayerViewModel @Inject constructor(
     private val routeChapterId: String? =
         savedStateHandle.get<String>("chapterId")?.takeIf { it.isNotBlank() }
     private val routePositionMs: Long = savedStateHandle.get<Long>("positionMs") ?: -1L
+    private val resumeRecording: Boolean = savedStateHandle["resumeRecording"] ?: false
     private val routeHasRequest: Boolean = savedStateHandle.get<Boolean>("play") ?: false
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -114,11 +115,16 @@ class PlayerViewModel @Inject constructor(
                 savedStateHandle[KEY_REQUEST_CONSUMED] = true
                 when {
                     routeHasRequest -> catching {
+                        val savedPosition = if (resumeRecording) {
+                            playbackRepository.getPosition(routeBookId, routeSource)
+                        } else {
+                            null
+                        }
                         c.sendPlayBook(
                             bookId = routeBookId,
                             source = routeSource,
-                            chapterId = routeChapterId,
-                            positionMs = routePositionMs,
+                            chapterId = savedPosition?.chapterId ?: routeChapterId,
+                            positionMs = savedPosition?.positionMs ?: routePositionMs,
                         )
                     }
 

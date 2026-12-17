@@ -474,11 +474,13 @@ fun ReadAloudApp(
                 route = Screen.DiscoveryBook.route,
                 arguments = listOf(navArgument("key") { type = NavType.StringType }),
             ) {
-                // The shared book view (discovery design section 5): restores
-                // the typed identity from local metadata; playback hands off
-                // to the existing recording detail route.
                 org.readaloud.app.ui.screens.discovery.DiscoveryBookScreen(
-                    onPlayRecording = { book -> openBook(book.id, book.source.name) },
+                    onPlayRecording = { book ->
+                        navController.navigate(
+                            Screen.Player.createRoute(book.id, book.source.name, play = true, resumeRecording = true),
+                        )
+                    },
+                    onOpenRecording = { book -> openBook(book.id, book.source.name) },
                 )
             }
             composable(Screen.SavedSearches.route) {
@@ -499,6 +501,11 @@ fun ReadAloudApp(
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
                 BookDetailScreen(
+                    onWhereToListen = { book ->
+                        navController.navigate(
+                            Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}"),
+                        )
+                    },
                     onRecordingClick = { book -> openBook(book.id, book.source.name) },
                     onSeriesClick = { book ->
                         val seriesId = book.seriesId
@@ -541,6 +548,10 @@ fun ReadAloudApp(
                         defaultValue = -1L
                     },
                     navArgument("play") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
+                    navArgument("resumeRecording") {
                         type = NavType.BoolType
                         defaultValue = false
                     },

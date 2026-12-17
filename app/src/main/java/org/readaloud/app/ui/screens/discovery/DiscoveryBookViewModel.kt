@@ -21,6 +21,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryAccess
 import org.readaloud.app.domain.model.DiscoveryItemKey
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.Offer
@@ -32,6 +33,9 @@ import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.repository.ObservationKind
 
+/** A listening option keeps its recording identity even when providers repeat. */
+data class RecordingOffer(val recording: Book, val offer: Offer)
+
 /** The resolved content of the shared book view (discovery design section 5). */
 data class DiscoveryBookUiState(
     val key: DiscoveryItemKey? = null,
@@ -40,7 +44,7 @@ data class DiscoveryBookUiState(
     /** Recordings of the verified work (raw rows; empty for external-only). */
     val recordings: List<Book> = emptyList(),
     /** Sorted offers: in-progress/local first, then full, then step-required. */
-    val offers: List<Offer> = emptyList(),
+    val offers: List<RecordingOffer> = emptyList(),
     /** Unverified local candidates for an external listing (never grouped). */
     val candidates: List<Book> = emptyList(),
     /** The external listing itself (when the key is external). */
@@ -135,8 +139,14 @@ class DiscoveryBookViewModel @Inject constructor(
             return
         }
         val book = entity.toDomain()
-        val workRecordings = book.workKey?.let { bookDao.getByWorkKey(it).map { e -> e.toDomain() } }
-            .orEmpty().ifEmpty { listOf(book) }
+        val enabled = DiscoveryScope.enabledSources(settingsRepository.settings.first())
+        val alternatives = book.workKey?.let { bookDao.getByWorkKey(it).map(BookEntity::toDomain) }
+            .orEmpty()
+            .filter { candidate ->
+                candidate.source in enabled &&
+                    (book.source != BookSource.ABS_SERVER || candidate.source == book.source)
+            }
+        val workRecordings = (listOf(book) + alternatives).distinctBy { it.source to it.id }
         _state.update {
             it.copy(
                 key = key,
@@ -267,7 +277,7 @@ class DiscoveryBookViewModel @Inject constructor(
      * recording first, then verified owned/included/full, then offers that
      * need another step.
      */
-    internal suspend fun buildOffers(recordings: List<Book>): List<Offer> {
+    internal suspend fun buildOffers(recordings: List<Book>): List<RecordingOffer> {
         val settings: AppSettings = settingsRepository.settings.first()
         return recordings.map { book ->
             val inputs = DiscoveryAccess.Inputs(
@@ -276,11 +286,11 @@ class DiscoveryBookViewModel @Inject constructor(
                     book.source == BookSource.ABS_SERVER && settings.absUrl.isNotBlank(),
             )
             val access = DiscoveryAccess.classify(book, inputs)
-            offerFor(book, access)
+            RecordingOffer(book, offerFor(book, access))
         }.sortedWith(
             compareBy(
-                { offerRank(it.access) },
-                { it.provider },
+                { offerRank(it.offer.access) },
+                { it.offer.provider },
             ),
         )
     }
@@ -288,7 +298,12 @@ class DiscoveryBookViewModel @Inject constructor(
     private suspend fun hasCompleteLocalCopy(book: Book): Boolean {
         val chapters = chapterDao.getChapters(book.id, book.source.name)
         if (chapters.isEmpty()) return false
-        return chapters.all { !it.localPath.isNullOrBlank() }
+        return chapters.all { chapter ->
+            chapter.localPath?.takeIf { it.isNotBlank() }?.let { path ->
+                val file = java.io.File(path)
+                file.isFile && file.length() > 0
+            } == true
+        }
     }
 
     private fun offerFor(book: Book, access: AccessEvidence): Offer {

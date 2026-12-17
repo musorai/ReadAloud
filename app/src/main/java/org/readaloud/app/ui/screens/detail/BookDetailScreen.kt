@@ -72,6 +72,7 @@ object BookDetailTags {
     const val FOLLOW_NARRATOR = "detail.followNarrator"
     const val SERIES = "detail.series"
     const val ENRICHMENT = "detail.enrichment"
+    const val WHERE_TO_LISTEN = "detail.whereToListen"
     const val AVAILABLE_RECORDINGS = "detail.availableRecordings"
     const val YANDEX_PAYWALL = "detail.yandexPaywall"
     const val SOURCE_ATTRIBUTION = "detail.sourceAttribution"
@@ -84,6 +85,7 @@ object BookDetailTags {
 @Composable
 fun BookDetailScreen(
     onPlayClick: (chapterId: String?, positionMs: Long?) -> Unit,
+    onWhereToListen: (Book) -> Unit,
     onSeriesClick: (org.readaloud.app.domain.model.Book) -> Unit = {},
     onRecordingClick: (org.readaloud.app.domain.model.Book) -> Unit = {},
     viewModel: BookDetailViewModel = hiltViewModel(),
@@ -472,6 +474,15 @@ fun BookDetailScreen(
                                     .padding(top = 8.dp)
                                     .testTag(BookDetailTags.ENRICHMENT),
                             )
+                        }
+
+                        if (state.hasCachedListeningOptions) {
+                            TextButton(
+                                onClick = { onWhereToListen(book) },
+                                modifier = Modifier.testTag(BookDetailTags.WHERE_TO_LISTEN),
+                            ) {
+                                Text(stringResource(R.string.detail_where_to_listen))
+                            }
                         }
 
                         // U6 (design 6): verified same-work recordings across

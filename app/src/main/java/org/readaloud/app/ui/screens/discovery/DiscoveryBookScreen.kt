@@ -26,9 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.readaloud.app.R
-import org.readaloud.app.domain.model.AccessKind
 import org.readaloud.app.domain.model.Book
-import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.Offer
 import org.readaloud.app.domain.model.OfferAction
@@ -39,6 +37,7 @@ object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
     const val OFFER_ROW = "discoveryBook.offerRow"
+    const val OFFER_ACTION = "discoveryBook.offerAction"
     const val CANDIDATE_ROW = "discoveryBook.candidateRow"
     const val EXTERNAL_LINK = "discoveryBook.externalLink"
     const val EXTERNAL_DETAILS = "discoveryBook.externalDetails"
@@ -55,6 +54,7 @@ object DiscoveryBookTags {
 fun DiscoveryBookScreen(
     viewModel: DiscoveryBookViewModel = hiltViewModel(),
     onPlayRecording: (Book) -> Unit,
+    onOpenRecording: (Book) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -173,11 +173,16 @@ fun DiscoveryBookScreen(
                 }
             }
 
-            items(state.offers, key = { "offer:${it.providerId}" }) { offer ->
-                OfferRow(offer = offer, onPlay = {
-                    state.recordings.firstOrNull { sourceLabel(it.source) == offer.provider }
-                        ?.let(onPlayRecording)
-                })
+            items(state.offers, key = { "offer:${it.recording.source.name}:${it.recording.id}" }) { option ->
+                val canPlay = option.offer.action == OfferAction.PLAY
+                OfferRow(
+                    offer = option.offer,
+                    actionTag = "${DiscoveryBookTags.OFFER_ACTION}.${option.recording.source.name}.${option.recording.id}",
+                    actionLabel = if (canPlay) R.string.discovery_book_play else R.string.discovery_book_open_recording,
+                    onAction = {
+                        if (canPlay) onPlayRecording(option.recording) else onOpenRecording(option.recording)
+                    },
+                )
             }
 
             if (state.candidates.isNotEmpty()) {
@@ -203,7 +208,7 @@ fun DiscoveryBookScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { onPlayRecording(book) }) {
+                        TextButton(onClick = { onOpenRecording(book) }) {
                             Text(stringResource(R.string.discovery_book_open_recording))
                         }
                     }
@@ -257,7 +262,7 @@ fun DiscoveryBookScreen(
 }
 
 @Composable
-private fun OfferRow(offer: Offer, onPlay: () -> Unit) {
+private fun OfferRow(offer: Offer, actionTag: String, actionLabel: Int, onAction: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -286,22 +291,15 @@ private fun OfferRow(offer: Offer, onPlay: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        val labelRes = when (offer.access.kind) {
-            AccessKind.FULL -> R.string.discovery_book_play
-            AccessKind.PREVIEW -> R.string.discovery_book_preview
-            else -> R.string.external_listing_open
-        }
-        if (offer.action == OfferAction.PLAY || offer.action == OfferAction.PREVIEW) {
-            Button(onClick = onPlay) {
-                Text(stringResource(labelRes))
+            if (offer.action == OfferAction.PREVIEW) {
+                Text(
+                    text = stringResource(R.string.discovery_book_preview),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
-        } else {
-            Text(
-                text = stringResource(labelRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        }
+        Button(onClick = onAction, modifier = Modifier.testTag(actionTag)) {
+            Text(stringResource(actionLabel))
         }
     }
 }

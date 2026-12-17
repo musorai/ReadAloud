@@ -32,6 +32,7 @@ enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UN
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
     val details: BookDetails? = null,
+    val hasCachedListeningOptions: Boolean = false,
     val isBookmarked: Boolean = false,
     val resumePosition: PlaybackPosition? = null,
     val downloadedChapterIds: Set<String> = emptySet(),
@@ -570,10 +571,14 @@ class BookDetailViewModel @Inject constructor(
                     // book (the play-start choke point), so resume info keeps
                     // seeing removed books. The resume position itself rides
                     // in the observePosition collector above (F2.6).
+                    val hasCachedListeningOptions = catching {
+                        !bookDao.getById(bookId, source.name)?.workKey.isNullOrBlank()
+                    }.getOrDefault(false)
                     _uiState.update {
                         it.copy(
                             status = DetailStatus.Success,
                             details = details,
+                            hasCachedListeningOptions = hasCachedListeningOptions,
                         )
                     }
                     lookupEnrichment(details.book)
@@ -675,10 +680,13 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val results = catching {
                 discoveryRepository.search(
-                    org.readaloud.app.domain.model.DiscoveryQuery(text = book.title),
+                    org.readaloud.app.domain.model.DiscoveryQuery(
+                        text = book.title,
+                        sources = if (book.source == BookSource.ABS_SERVER) listOf(book.source) else emptyList(),
+                    ),
                 )
             }.getOrNull() ?: return@launch
-            val others = results.books
+            val others = results.rawRecordings.ifEmpty { results.books }
                 .filter { it.source != book.source || it.id != book.id }
                 .filter { candidate ->
                     candidate.workKey == workKey ||

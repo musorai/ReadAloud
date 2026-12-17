@@ -13,6 +13,7 @@ import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.domain.model.AccessKind
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.ExternalProviderId
@@ -65,7 +66,12 @@ class DiscoveryBookViewModelTest {
         override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
     }
 
-    private fun viewModel(routeKey: String, books: List<BookEntity>, payload: String? = null): DiscoveryBookViewModel {
+    private fun viewModel(
+        routeKey: String,
+        books: List<BookEntity>,
+        payload: String? = null,
+        settings: AppSettings = AppSettings(),
+    ): DiscoveryBookViewModel {
         val dao = FakeBookDao()
         books.forEach { runBlocking { dao.insertOrIgnore(it) } }
         val observations = ScriptedObservationRepo().apply { this.payload = payload }
@@ -73,7 +79,7 @@ class DiscoveryBookViewModelTest {
             bookDao = dao,
             chapterDao = FakeChapterDao(),
             observations = observations,
-            settingsRepository = TestSettingsRepository(),
+            settingsRepository = TestSettingsRepository(settings),
             savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey)),
         )
     }
@@ -113,9 +119,45 @@ class DiscoveryBookViewModelTest {
         assertEquals("Dune", state.title)
         assertEquals(2, state.recordings.size)
         // Full access (LibriVox structural) sorts before the Yandex preview.
-        assertTrue("first=${state.offers.firstOrNull()}", state.offers.first().access.kind == AccessKind.FULL)
-        assertTrue(state.offers.last().access.kind == AccessKind.PREVIEW)
+        assertTrue("first=${state.offers.firstOrNull()}", state.offers.first().offer.access.kind == AccessKind.FULL)
+        assertTrue(state.offers.last().offer.access.kind == AccessKind.PREVIEW)
         assertFalse(state.missing)
+    }
+
+    @Test
+    fun offersKeepSeparateRecordingIdsForNarratorsOnTheSameProvider() = runTest {
+        val vm = viewModel(
+            "work:ol:OL123W",
+            listOf(
+                entity("first", BookSource.LIBRIVOX.name, "OL123W").copy(narrator = "First reader"),
+                entity("second", BookSource.LIBRIVOX.name, "OL123W").copy(narrator = "Second reader"),
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            mapOf("First reader" to "first", "Second reader" to "second"),
+            vm.state.value.offers.associate { it.offer.narrator to it.recording.id },
+        )
+    }
+
+    @Test
+    fun privateRecordingKeepsListeningOptionsInTheServerLibrary() = runTest {
+        val viewModel = viewModel(
+            "rec:ABS_SERVER:mine",
+            listOf(
+                entity("mine", BookSource.ABS_SERVER.name, "OL123W"),
+                entity("another-server-copy", BookSource.ABS_SERVER.name, "OL123W"),
+                entity("public-recording", BookSource.LIBRIVOX.name, "OL123W"),
+            ),
+            settings = AppSettings(absUrl = "https://library.example"),
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(
+            setOf("mine", "another-server-copy"),
+            viewModel.state.value.offers.map { it.recording.id }.toSet(),
+        )
     }
 
     @Test

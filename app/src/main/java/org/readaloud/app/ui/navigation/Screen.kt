@@ -38,20 +38,21 @@ sealed class Screen(val route: String) {
      * chapter id with spaces would miss and Resume would play chapter 1 at
      * chapter N's position (F2 review finding 1).
      */
-    data object Player : Screen("player/{bookId}/{source}?chapterId={chapterId}&positionMs={positionMs}&play={play}") {
+    data object Player : Screen("player/{bookId}/{source}?chapterId={chapterId}&positionMs={positionMs}&play={play}&resumeRecording={resumeRecording}") {
         fun createRoute(
             bookId: String,
             source: String,
             chapterId: String? = null,
             positionMs: Long = -1L,
             play: Boolean = false,
+            resumeRecording: Boolean = false,
         ): String {
-            val base = "player/$bookId/$source"
+            val base = "player/${Uri.encode(bookId)}/$source"
             if (!play && chapterId == null && positionMs < 0) return base
             val encodedChapterId = chapterId
                 ?.let { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
                 .orEmpty()
-            return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play"
+            return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play&resumeRecording=$resumeRecording"
         }
     }
 

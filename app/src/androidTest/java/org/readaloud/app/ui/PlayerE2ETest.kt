@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,14 +22,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import org.readaloud.app.MainActivity
+import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
+import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
+import org.readaloud.app.ui.screens.discovery.DiscoveryBookTags
 import org.readaloud.app.ui.screens.player.PlayerTags
 import org.readaloud.app.ui.screens.search.SearchTags
 
@@ -197,6 +202,54 @@ class PlayerE2ETest {
         }
         check(done.await(15, java.util.concurrent.TimeUnit.SECONDS)) { "controller read timed out" }
         return result!!.getOrThrow()
+    }
+
+    @Test
+    fun whereToListenPlaysTheSelectedNarrationAtItsSavedChapter() {
+        val repository = FakeHolder.bookRepository
+        val details = checkNotNull(repository.detailsToReturn)
+        val first = details.book.copy(workKey = "OL123W", narrator = "First reader")
+        val second = first.copy(id = "another-narration", narrator = "Second reader")
+        val secondChapters = details.chapters.map { chapter ->
+            chapter.copy(id = "${second.id}-ch${chapter.position}", bookId = second.id)
+        }
+        repository.detailsDelegate = object : BookRepository by repository {
+            override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
+                when (bookId to source) {
+                    first.id to first.source -> details.copy(book = first)
+                    second.id to second.source -> BookDetails(second, secondChapters)
+                    else -> error("Unexpected recording $source:$bookId")
+                }
+        }
+        runBlocking {
+            val dao = FakeHolder.database.bookDao()
+            dao.insertOrIgnore(first.toEntity())
+            dao.insertOrIgnore(second.toEntity())
+        }
+        FakeHolder.playbackRepository.seedPosition(
+            PlaybackPosition(second.id, second.source, secondChapters[1].id, 1_200, System.currentTimeMillis()),
+        )
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        val result = "${SearchTags.RESULT_ROW}.LIBRIVOX.${first.id}"
+        composeRule.awaitTag(result)
+        composeRule.onNodeWithTag(result).performClick()
+        composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
+        composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
+        val action = "${DiscoveryBookTags.OFFER_ACTION}.LIBRIVOX.${second.id}"
+        composeRule.awaitTag(action)
+        composeRule.onNodeWithTag(action).performClick()
+
+        val controller = connectController()
+        try {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                readOnController(controller) {
+                    it.currentMediaItem?.mediaId == secondChapters[1].id && it.currentPosition >= 1_200
+                }
+            }
+        } finally {
+            readOnController(controller) { it.release() }
+        }
     }
 
     @Test
