@@ -192,6 +192,7 @@ class HomeViewModel @Inject constructor(
     /** The plan's inputs, re-derived without network on every change. */
     private data class SeriesPlanInputs(
         val finishedKeys: Set<String>,
+        val finishedWorkKeys: Set<String>,
         val currentUnfinishedKey: String?,
         val readElsewhereKeys: Set<String>,
         val skippedSeriesIds: Set<String>,
@@ -671,7 +672,7 @@ class HomeViewModel @Inject constructor(
         if (partnerPage?.incomplete == true) return null
         val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerPage?.books.orEmpty())
         if (merged.isEmpty()) return null
-        return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged)
+        return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged, ownBooks + partnerPage?.books.orEmpty())
     }
 
     /** Plans the lane from the given candidates and the freshly read inputs. */
@@ -696,12 +697,16 @@ class HomeViewModel @Inject constructor(
                 books = candidate.books.filter { book ->
                     book.source == candidate.source || book.source.name in enabled
                 },
+                recordings = candidate.recordings.filter { book ->
+                    book.source == candidate.source || book.source.name in enabled
+                },
             )
         }
         val planned = ContinueSeriesPlanner.plan(
             candidates = plannable,
             finishedKeys = inputs.finishedKeys,
             readElsewhereKeys = inputs.readElsewhereKeys,
+            finishedWorkKeys = inputs.finishedWorkKeys,
             currentBookKey = inputs.currentUnfinishedKey,
             skippedSeriesIds = inputs.skippedSeriesIds,
         )
@@ -731,17 +736,19 @@ class HomeViewModel @Inject constructor(
         workStates: List<WorkState>,
         settings: AppSettings,
     ): SeriesPlanInputs {
-        val finished = items.filter { it.isFinished }
-            .map { "${it.book.source.name}:${it.book.id}" }
-            .toSet()
+        val finishedItems = items.filter { it.isFinished }
+        val finished = finishedItems.map { "${it.book.source.name}:${it.book.id}" }.toSet()
+        val markedRead = workStates.filter { it.readElsewhere }.map { it.workKey }
         return SeriesPlanInputs(
             finishedKeys = finished,
+            finishedWorkKeys = finishedItems.mapNotNull { it.book.workKey?.takeIf(String::isNotBlank) }.toSet() +
+                markedRead.filterNot { it.startsWith("rec:") },
             currentUnfinishedKey = positions.maxByOrNull { it.updatedAt }
                 ?.let { "${it.bookSource.name}:${it.bookId}" }
                 ?.takeUnless { key -> key in finished },
-            readElsewhereKeys = workStates
-                .mapNotNull { state ->
-                    state.workKey
+            readElsewhereKeys = markedRead
+                .mapNotNull { key ->
+                    key
                         .takeIf { it.startsWith("rec:") }
                         ?.removePrefix("rec:")
                 }

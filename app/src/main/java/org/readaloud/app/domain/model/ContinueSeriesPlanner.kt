@@ -35,6 +35,8 @@ object ContinueSeriesPlanner {
         /** The FOLLOWED source; every other source in [books] is a partner's. */
         val source: BookSource,
         val books: List<Book>,
+        /** Raw rows can prove work completion even when a duplicate was merged out. */
+        val recordings: List<Book> = books,
     )
 
     data class Planned(
@@ -59,70 +61,41 @@ object ContinueSeriesPlanner {
         readElsewhereKeys: Set<String>,
         currentBookKey: String?,
         skippedSeriesIds: Set<String>,
-    ): List<Planned> = candidates
-        .filter { it.seriesId !in skippedSeriesIds }
-        .filter { candidate ->
-            // The current book suppresses its series only while UNFINISHED:
-            // a finished current book still plans the next instalment.
-            currentBookKey == null ||
-                candidate.books.none { book ->
-                    bookKey(book) == currentBookKey && bookKey(book) !in finishedKeys
-                }
-        }
-        .mapNotNull { candidate -> nextInstalment(candidate, finishedKeys, readElsewhereKeys) }
-        .distinctBy { bookKey(it.book) }
+        finishedWorkKeys: Set<String> = emptySet(),
+    ): List<Planned> {
+        val completedRecordings = finishedKeys + readElsewhereKeys
+        val completedWorks = finishedWorkKeys + candidates.asSequence().flatMap { it.recordings.asSequence() }
+            .filter { bookKey(it) in completedRecordings }.mapNotNull { it.workKey?.takeIf(String::isNotBlank) }.toSet()
+        fun completed(book: Book) = bookKey(book) in completedRecordings ||
+            book.workKey?.let { it in completedWorks } == true
 
-    /**
-     * The next eligible instalment of one series, honoring the merge's
-     * ordering evidence (K3.5): cross-source only when both sides labelled
-     * the listing (interleaved); otherwise the own section alone - and when
-     * the own section is exhausted under ambiguous ordering, no guess.
-     */
-    private fun nextInstalment(
-        candidate: Candidate,
-        finishedKeys: Set<String>,
-        readElsewhereKeys: Set<String>,
-    ): Planned? {
+        return candidates.asSequence()
+            .filter { it.seriesId !in skippedSeriesIds }
+            .filter { candidate ->
+                currentBookKey == null || candidate.recordings.none { book ->
+                    bookKey(book) == currentBookKey && !completed(book)
+                }
+            }
+            .mapNotNull { candidate -> nextInstalment(candidate, ::completed) }
+            .distinctBy { it.book.workKey?.takeIf(String::isNotBlank)?.let { key -> "work:$key" } ?: bookKey(it.book) }
+            .toList()
+    }
+
+    private fun nextInstalment(candidate: Candidate, completed: (Book) -> Boolean): Planned? {
         val own = candidate.books.filter { it.source == candidate.source }
         val partner = candidate.books.filter { it.source != candidate.source }
-        // B6/K3.5: a partner volume whose position label equals a FINISHED
-        // own volume's label is the already-read story - suppressed before
-        // any ordering decision (labels only; an unlabelled side never
-        // participates).
-        val finishedOwnLabels = own
-            .filter { bookKey(it) in finishedKeys }
-            .mapNotNull { SeriesCrossMatcher.parsePosition(it.seriesPosition) }
-            .toSet()
-        val partnerKept = partner.filterNot { book ->
-            val label = SeriesCrossMatcher.parsePosition(book.seriesPosition)
-            label != null && label in finishedOwnLabels
-        }
-        fun unread(book: Book): Boolean =
-            bookKey(book) !in finishedKeys && bookKey(book) !in readElsewhereKeys
-
-        val eligible: List<Book> = when {
-            partnerKept.isEmpty() && partner.isEmpty() -> candidate.books
-            partnerKept.isEmpty() -> own
-            own.any { it.seriesPosition != null } && partnerKept.any { it.seriesPosition != null } -> {
-                // Both sides labelled: the MERGED listing is the evidenced
-                // interleave - keep its order, minus the suppressed books
-                // (F8.5 review round, major 1: the interleave must survive).
-                candidate.books.filter { it.source == candidate.source || it in partnerKept }
-            }
+        fun unread(book: Book) = !completed(book)
+        val eligible = when {
+            partner.isEmpty() -> own
+            own.any { it.seriesPosition != null } && partner.any { it.seriesPosition != null } -> candidate.books
             else -> {
-                // Provider-grouped merge: the own section's order is the only
-                // evidenced one. When it is exhausted, K3.5's "offered per
-                // provider" applies: the partner's next volume is offered
-                // only when the listener is demonstrably progressing in that
-                // provider (an earlier partner volume finished or read
-                // elsewhere) - never a cold volume 1 (minor 9).
+                // Unlabelled partner orders cannot tell us where to start. A
+                // known completed work helps only when the partner's listing
+                // itself gives a usable order and the listener progressed there.
                 val ownNext = own.firstOrNull { unread(it) }
-                if (ownNext != null) {
-                    listOf(ownNext)
-                } else {
-                    val progressing = partner.any { !unread(it) }
-                    if (progressing) partnerKept.filter { unread(it) } else emptyList()
-                }
+                if (ownNext != null) listOf(ownNext)
+                else if (partner.any { completed(it) }) partner
+                else emptyList()
             }
         }
         val next = eligible.firstOrNull { unread(it) } ?: return null

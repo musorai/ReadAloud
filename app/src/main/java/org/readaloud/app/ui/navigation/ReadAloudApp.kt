@@ -134,6 +134,11 @@ fun ReadAloudApp(
     }
 
     val isPlayer = currentRoute == Screen.Player.route
+    val isSeriesSearch = currentRoute == Screen.SeriesSearch.route
+    val seriesSearchViewModel: SearchViewModel? = if (isSeriesSearch) {
+        backStackEntry?.let { androidx.hilt.navigation.compose.hiltViewModel(it) }
+    } else null
+    val activeSearchViewModel = seriesSearchViewModel ?: searchViewModel
     val isMyBooks = currentRoute == Screen.MyBooks.route || currentRoute == Screen.LibraryHolding.route
     val isImportBooks = currentRoute == Screen.ImportBooks.route
     fun cancelImport() {
@@ -154,7 +159,7 @@ fun ReadAloudApp(
     // Updates): excluded from the bottom bar. Discovery sources (D02) is a
     // pushed Settings destination with the same treatment.
     val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
-        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks
+        !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -186,25 +191,63 @@ fun ReadAloudApp(
         }
     }
 
+    val searchContent: @Composable (SearchViewModel) -> Unit = { model ->
+        SearchScreen(
+            viewModel = model,
+            onBookClick = { book, constraints -> openBook(book.id, book.source.name, constraints) },
+            onExternalListingClick = { listing ->
+                navController.navigate(
+                    Screen.DiscoveryBook.createRoute(
+                        "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                    ),
+                )
+            },
+            onWorkClick = { work ->
+                navController.navigate(
+                    Screen.Work.createRoute(
+                        work.workKey,
+                        work.title,
+                        work.author,
+                        work.firstPublishYear,
+                        work.provider,
+                    ),
+                )
+            },
+            onManageSources = {
+                // D02: the manage-sources CTA opens the Discovery
+                // sources destination directly (the provider controls'
+                // real home); back returns to Discover.
+                navController.navigate(Screen.DiscoverySources.route)
+            },
+            onEntityClick = { ref ->
+                navController.navigate(
+                    Screen.Entity.createRoute(ref.kind.name, ref.source.name, ref.id, ref.name),
+                )
+            },
+        )
+    }
+
     Scaffold(
         topBar = {
             when {
                 isPlayer -> Unit
-                currentRoute == Screen.Search.route -> {
-                    val searchState by searchViewModel.uiState.collectAsStateWithLifecycle()
+                currentRoute == Screen.Search.route || isSeriesSearch -> {
+                    val searchState by activeSearchViewModel.uiState.collectAsStateWithLifecycle()
                     SearchTopBar(
                         state = searchState,
-                        onQueryChanged = searchViewModel::onQueryChanged,
-                        onSearchOpened = searchViewModel::onSearchOpened,
-                        onSearchClosed = searchViewModel::closeSearch,
-                        onConsumeSearchFocus = searchViewModel::consumeSearchFocus,
+                        onQueryChanged = activeSearchViewModel::onQueryChanged,
+                        onSearchOpened = activeSearchViewModel::onSearchOpened,
+                        onSearchClosed = {
+                            if (isSeriesSearch) navController.popBackStack() else activeSearchViewModel.closeSearch()
+                        },
+                        onConsumeSearchFocus = activeSearchViewModel::consumeSearchFocus,
                         onOpenSettings = {
                             navController.navigate(Screen.Settings.route) {
                                 popUpTo(Screen.Settings.route) { inclusive = false }
                             }
                         },
-                        onSaveSearch = searchViewModel::saveCurrentSearch,
-                        onSearchSubmitted = searchViewModel::onSearchSubmitted,
+                        onSaveSearch = activeSearchViewModel::saveCurrentSearch,
+                        onSearchSubmitted = activeSearchViewModel::onSearchSubmitted,
                     )
                 }
                 else -> TopAppBar(
@@ -241,7 +284,7 @@ fun ReadAloudApp(
                         if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
                             isSavedSearches || isUpdates || isMyBooks || isImportBooks ||
                             isTrash ||
-                            currentRoute == Screen.Entity.route ||
+                            currentRoute == Screen.Entity.route || currentRoute == Screen.SeriesDetail.route ||
                             currentRoute == Screen.ShelfList.route
                         ) {
                             IconButton(
@@ -366,39 +409,22 @@ fun ReadAloudApp(
                 )
             }
             composable(Screen.Search.route) {
-                SearchScreen(
-                    viewModel = searchViewModel,
-                    onBookClick = { book, constraints -> openBook(book.id, book.source.name, constraints) },
-                    onExternalListingClick = { listing ->
-                        navController.navigate(
-                            Screen.DiscoveryBook.createRoute(
-                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
-                            ),
-                        )
-                    },
-                    onWorkClick = { work ->
-                        navController.navigate(
-                            Screen.Work.createRoute(
-                                work.workKey,
-                                work.title,
-                                work.author,
-                                work.firstPublishYear,
-                                work.provider,
-                            ),
-                        )
-                    },
-                    onManageSources = {
-                        // D02: the manage-sources CTA opens the Discovery
-                        // sources destination directly (the provider controls'
-                        // real home); back returns to Discover.
-                        navController.navigate(Screen.DiscoverySources.route)
-                    },
-                    onEntityClick = { ref ->
-                        navController.navigate(
-                            Screen.Entity.createRoute(ref.kind.name, ref.source.name, ref.id, ref.name),
-                        )
-                    },
-                )
+                searchContent(searchViewModel)
+            }
+            composable(
+                route = Screen.SeriesSearch.route,
+                arguments = listOf(
+                    navArgument("source") { type = NavType.StringType },
+                    navArgument("lookup") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val model: SearchViewModel = androidx.hilt.navigation.compose.hiltViewModel(entry)
+                androidx.compose.runtime.LaunchedEffect(model) {
+                    val source = BookSource.entries.firstOrNull { it.name == entry.arguments?.getString("source") }
+                        ?: return@LaunchedEffect
+                    model.openSeriesLookup(entry.arguments?.getString("lookup").orEmpty(), source)
+                }
+                searchContent(model)
             }
             composable(Screen.Library.route) {
                 LibraryScreen(
@@ -511,14 +537,7 @@ fun ReadAloudApp(
                 SeriesDetailScreen(
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFindBook = { volume ->
-                        // Explicit, labelled unified search for the missing
-                        // instalment (F7.10 entry point: resets the transient
-                        // session and opens the field).
-                        searchViewModel.openWith(
-                            query = "$seriesName $volume",
-                            privateOrigin = sourceName == BookSource.ABS_SERVER.name,
-                        )
-                        onTabSelected(Screen.Search.route)
+                        navController.navigate(Screen.SeriesSearch.createRoute(sourceName, "$seriesName $volume"))
                     },
                 )
             }

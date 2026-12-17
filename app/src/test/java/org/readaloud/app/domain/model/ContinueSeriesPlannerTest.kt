@@ -309,9 +309,7 @@ class ContinueSeriesPlannerTest {
     }
 
     @Test
-    fun anUnlabelledPartnerBookIsSuppressedWhenItsLabelMatchesAFinishedOwnVolume() {
-        // B6: a partner volume carrying the SAME position label as a finished
-        // own volume is the already-read story - suppressed before planning.
+    fun aDifferentWorkAtTheSamePositionIsStillUnread() {
         val own = listOf(
             labelled("kv1", BookSource.KNIGAVUHE, "1."),
             labelled("kv2", BookSource.KNIGAVUHE, "2."),
@@ -325,8 +323,20 @@ class ContinueSeriesPlannerTest {
             currentBookKey = null,
             skippedSeriesIds = emptySet(),
         )
-        // ak2 carries finished volume 2's label: suppressed; nothing else is
-        // known - no row at all.
-        assertTrue(planned.isEmpty())
+        assertEquals("ak2", planned.single().book.id)
+    }
+
+    @Test
+    fun finishedPartnerRecordingCompletesOnlyTheVerifiedWorkAfterMerge() {
+        val first = labelled("owned-one", BookSource.KNIGAVUHE, "1").copy(workKey = "/works/OL123W")
+        val finishedPartner = labelled("partner-one", BookSource.AKNINGA, "0.1").copy(workKey = first.workKey)
+        val other = labelled("owned-two", BookSource.KNIGAVUHE, "2").copy(workKey = "/works/OL456W")
+        val merged = SeriesMerge.merge(listOf(first, other), listOf(finishedPartner))
+        val tracked = candidate("series", source = BookSource.KNIGAVUHE, books = merged)
+            .copy(recordings = listOf(first, other, finishedPartner))
+        val picks = ContinueSeriesPlanner.plan(
+            listOf(tracked), setOf("AKNINGA:partner-one"), emptySet(), null, emptySet(),
+        )
+        assertEquals("owned-two", picks.single().book.id)
     }
 }

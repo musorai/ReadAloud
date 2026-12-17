@@ -122,6 +122,7 @@ class SearchViewModel @Inject constructor(
     private var expandedText: String? = null
 
     private var sourceInitialized = false
+    private var seriesLookupOpened = false
     /**
      * Discovery signature: the enabled list plus the server URL. A reconfigured
      * server changes what the same enabled list resolves to, so the feed must
@@ -326,7 +327,12 @@ class SearchViewModel @Inject constructor(
      * genre. A genre SELECTS (never toggles): a Home chip handed off twice
      * must not switch itself off.
      */
-    fun openWith(query: String? = null, genre: String? = null, privateOrigin: Boolean = false) {
+    fun openWith(
+        query: String? = null,
+        genre: String? = null,
+        privateOrigin: Boolean = false,
+        scopedSources: List<BookSource> = emptyList(),
+    ) {
         retirePagination()
         sourceInitialized = true
         searchJob?.cancel()
@@ -339,7 +345,7 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 searchVisible = true,
-                sourceScope = if (privateOrigin) listOf(BookSource.ABS_SERVER) else emptyList(),
+                sourceScope = if (privateOrigin) listOf(BookSource.ABS_SERVER) else scopedSources,
                 privateOrigin = privateOrigin,
                 showPrivateScopeConfirm = false,
                 languageMode = LanguageFacetMode.PREFERRED,
@@ -361,6 +367,12 @@ class SearchViewModel @Inject constructor(
                 else -> loadNewReleases()
             }
         }
+    }
+
+    fun openSeriesLookup(query: String, source: BookSource) {
+        if (seriesLookupOpened || query.isBlank()) return
+        seriesLookupOpened = true
+        openWith(query = query, privateOrigin = source == BookSource.ABS_SERVER, scopedSources = listOf(source))
     }
 
     /** Dispatches only the one query and recipients confirmed in the consent dialog. */

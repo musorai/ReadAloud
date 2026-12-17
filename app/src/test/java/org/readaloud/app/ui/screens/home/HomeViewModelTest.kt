@@ -554,9 +554,8 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun aPartnerVolumeMatchingAFinishedOwnLabelIsSuppressed() = runTest {
-        // B6/K3.5: the partner's "1." is the already-read story of own
-        // "1." - suppressed before planning; the plan goes to kv2.
+    fun aDifferentPartnerWorkWithTheSameNumberCanBeNext() = runTest {
+        // The position alone does not identify the story.
         entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
         entitySearchRepository.seriesBooks = mapOf(
             BookSource.KNIGAVUHE to listOf(
@@ -584,7 +583,7 @@ class HomeViewModelTest {
 
         val planned = viewModel.uiState.value.continueSeries
         assertEquals(1, planned.size)
-        assertEquals("kv2", planned.single().book.id)
+        assertEquals("ak1", planned.single().book.id)
     }
 
     @Test

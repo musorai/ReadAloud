@@ -23,6 +23,10 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Library : Screen("library")
     data object MyBooks : Screen("my-books")
+    data object SeriesSearch : Screen("series-search/{source}/{lookup}") {
+        fun createRoute(source: String, lookup: String): String = "series-search/$source/${encodeRouteArg(lookup)}"
+    }
+
     data object LibraryHolding : Screen("my-books/{holdingId}") {
         fun createRoute(holdingId: String): String = "my-books/${encodeRouteArg(holdingId)}"
     }

@@ -227,7 +227,7 @@ class SeriesDetailViewModel @Inject constructor(
      */
     fun toggleReadElsewhere(book: Book) {
         val key = workKeyFor(book)
-        val read = _uiState.value.rows.firstOrNull { it.book.id == book.id }?.readElsewhere == true
+        val read = _uiState.value.rows.firstOrNull { workKeyFor(it.book) == key }?.readElsewhere == true
         viewModelScope.launch { seriesRepository.setWorkRead(key, !read) }
     }
 

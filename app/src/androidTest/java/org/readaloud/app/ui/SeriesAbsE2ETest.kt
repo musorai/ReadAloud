@@ -260,6 +260,9 @@ class SeriesAbsE2ETest {
         val approved = FakeHolder.bookRepository.searchQueries.drop(publicBefore)
         assertEquals(listOf(BookSource.LIBRIVOX to "Test Series 2"), approved.map { it.source to it.query })
         assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+        composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
+        composeRule.awaitTag(SeriesDetailTags.TITLE)
+        composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").assertExists()
     }
 
     @Test
