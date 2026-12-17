@@ -16,6 +16,12 @@ import org.readaloud.app.domain.model.AccessKind
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryItemKey
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.DiscoveryResults
+import org.readaloud.app.domain.model.SourceOutcome
+import org.readaloud.app.domain.model.SourceStatus
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.ListeningCategory
 import org.readaloud.app.domain.model.ListeningFacet
@@ -72,6 +78,19 @@ class DiscoveryBookViewModelTest {
         override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
     }
 
+    private class ScriptedDiscovery : DiscoveryRepository {
+        val queries = mutableListOf<DiscoveryQuery>()
+        var sources = listOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE, BookSource.ABS_SERVER)
+        var result = DiscoveryResults()
+
+        override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
+            queries += query
+            return result
+        }
+
+        override suspend fun enabledSources(): List<BookSource> = sources
+    }
+
     private fun viewModel(
         routeKey: String,
         books: List<BookEntity>,
@@ -79,6 +98,7 @@ class DiscoveryBookViewModelTest {
         settings: TestSettingsRepository = TestSettingsRepository(),
         constraints: RecordingConstraints = RecordingConstraints(),
         playback: StubPlaybackRepository = StubPlaybackRepository(),
+        discovery: ScriptedDiscovery = ScriptedDiscovery(),
     ): DiscoveryBookViewModel {
         val dao = FakeBookDao()
         books.forEach { runBlocking { dao.insertOrIgnore(it) } }
@@ -87,6 +107,7 @@ class DiscoveryBookViewModelTest {
             bookDao = dao,
             chapterDao = FakeChapterDao(),
             playbackRepository = playback,
+            discoveryRepository = discovery,
             observations = observations,
             settingsRepository = settings,
             savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey, "constraints" to constraints.encode())),
@@ -283,6 +304,62 @@ class DiscoveryBookViewModelTest {
         // ungrouped and unverified — never presented as the same work.
         assertEquals(listOf("lv1"), state.candidates.map { it.id })
         assertTrue(state.offers.isEmpty())
+    }
+
+    @Test
+    fun copyLookupKeepsUnverifiedMatchesSeparateAndRetriesOnlyTheFailedProvider() = runTest {
+        val verified = entity("verified", BookSource.LIBRIVOX.name, "OL123W").toDomain()
+        val unverified = entity("unverified", BookSource.LIBRIVOX.name, null).toDomain()
+        val discovery = ScriptedDiscovery().apply {
+            sources = listOf(BookSource.LIBRIVOX, BookSource.INTERNET_ARCHIVE)
+            result = DiscoveryResults(
+                books = listOf(verified, unverified),
+                outcomes = listOf(
+                    SourceOutcome(BookSource.LIBRIVOX, SourceStatus.OK),
+                    SourceOutcome(BookSource.INTERNET_ARCHIVE, SourceStatus.TIMED_OUT),
+                ),
+            )
+        }
+        val vm = viewModel(
+            "rec:LIBRIVOX:first",
+            listOf(entity("first", BookSource.LIBRIVOX.name, "OL123W")),
+            discovery = discovery,
+        )
+        testScheduler.advanceUntilIdle()
+        assertTrue(discovery.queries.isEmpty())
+        vm.findCopies()
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("first", "verified"), vm.state.value.offers.map { it.recording.id }.toSet())
+        assertEquals(listOf("unverified"), vm.state.value.candidates.map { it.id })
+
+        discovery.result = DiscoveryResults(
+            outcomes = listOf(SourceOutcome(BookSource.INTERNET_ARCHIVE, SourceStatus.OK)),
+        )
+        vm.findCopies(retryFailed = true)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(BookSource.INTERNET_ARCHIVE), discovery.queries.last().sources)
+        assertTrue(vm.state.value.lookupFailures.isEmpty())
+    }
+
+    @Test
+    fun copyLookupFromAConnectedPrivateBookNeverChecksPublicSources() = runTest {
+        val discovery = ScriptedDiscovery()
+        val vm = viewModel(
+            "rec:ABS_SERVER:mine",
+            listOf(entity("mine", BookSource.ABS_SERVER.name, "OL123W")),
+            settings = TestSettingsRepository(AppSettings(absUrl = "https://library.example")),
+            discovery = discovery,
+        )
+        testScheduler.advanceUntilIdle()
+
+        vm.findCopies()
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(BookSource.ABS_SERVER), discovery.queries.single().sources)
+        discovery.sources = listOf(BookSource.LIBRIVOX)
+        vm.findCopies()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, discovery.queries.size)
+        assertTrue(vm.state.value.lookupNeedsSources)
     }
 
     @Test

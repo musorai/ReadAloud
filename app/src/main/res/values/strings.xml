@@ -496,6 +496,9 @@
     <string name="detail_where_to_listen">Where to listen</string>
     <string name="discovery_book_duration">%1$d h %2$d min</string>
     <string name="discovery_book_outside_filters">Outside your search filters</string>
+    <string name="discovery_book_find_copy">Find a copy</string>
+    <string name="discovery_book_no_more_copies">No additional matches in the searched catalogues.</string>
+    <string name="discovery_book_sources_unavailable">Could not search %1$s</string>
     <string name="discovery_book_missing">This book’s details aren’t on the device yet.</string>
     <string name="discovery_book_open_listing">Open listing on %1$s</string>
     <string name="discovery_book_candidates">Possible matches in your catalogues (unverified)</string>

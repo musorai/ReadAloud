@@ -18,6 +18,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
 import org.readaloud.app.domain.repository.ObservationKind
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
@@ -95,4 +97,25 @@ class DiscoveryBookE2ETest {
             FakeHolder.scriptedExternalCatalog.requests.size,
         )
     }
+    @Test
+    fun findACopyRunsCatalogueSearchAndShowsAnUnverifiedRecording() {
+        seedObservation()
+        val storefrontBefore = navigateToExternalBookView()
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                Book(id = "public-copy", source = BookSource.LIBRIVOX, title = "Dune", author = "Frank Herbert"),
+            ),
+        )
+        val before = FakeHolder.bookRepository.searchQueries.size
+        composeRule.awaitTag(DiscoveryBookTags.FIND_COPY)
+        composeRule.onNodeWithTag(DiscoveryBookTags.FIND_COPY).performClick()
+        composeRule.awaitTag(DiscoveryBookTags.CANDIDATE_ROW)
+
+        assertTrue(FakeHolder.bookRepository.searchQueries.drop(before).any {
+            it.query == "Dune" && it.source == BookSource.LIBRIVOX
+        })
+        assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+        composeRule.onNodeWithTag(DiscoveryBookTags.OFFER_ROW).assertDoesNotExist()
+    }
+
 }

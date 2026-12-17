@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -26,6 +27,8 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryAccess
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.DiscoveryQuery
+import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
@@ -35,6 +38,8 @@ import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.domain.model.WorkIdentity
 import org.readaloud.app.domain.repository.ProviderObservationRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.util.catching
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
@@ -65,6 +70,10 @@ data class DiscoveryBookUiState(
     /** The chart measure's localized placement label (chart rows only). */
     val measureLabelRes: Int? = null,
     val missing: Boolean = false,
+    val findingCopies: Boolean = false,
+    val lookupFailures: Set<BookSource> = emptySet(),
+    val noMoreCopies: Boolean = false,
+    val lookupNeedsSources: Boolean = false,
 )
 
 /**
@@ -78,6 +87,7 @@ class DiscoveryBookViewModel @Inject constructor(
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     playbackRepository: PlaybackRepository,
+    private val discoveryRepository: DiscoveryRepository,
     private val observations: ProviderObservationRepository,
     private val settingsRepository: SettingsRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
@@ -86,6 +96,8 @@ class DiscoveryBookViewModel @Inject constructor(
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
     private val constraints = RecordingConstraints.decode(savedStateHandle["constraints"])
     private val _state = MutableStateFlow(DiscoveryBookUiState())
+    private var lookupJob: Job? = null
+    private var lookupSources: Set<BookSource> = emptySet()
     private val startedRecordings = playbackRepository.observeAllPositions()
         .map { positions -> positions.map { it.bookSource to it.bookId }.toSet() }
         .distinctUntilChanged()
@@ -114,6 +126,7 @@ class DiscoveryBookViewModel @Inject constructor(
             state.copy(
                 recordings = state.recordings.filter { it.isEligible() },
                 candidates = state.candidates.filter { it.source in enabled },
+                lookupFailures = state.lookupFailures.intersect(enabled.toSet()),
                 offers = offers.sortedWith(
                     compareBy(
                         { !it.matchesConstraints },
@@ -128,6 +141,71 @@ class DiscoveryBookViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { load(parseKey(routeKey)) }
+        viewModelScope.launch {
+            settingsRepository.settings.map(DiscoveryScope::enabledSources).distinctUntilChanged().collect { enabled ->
+                if (!enabled.containsAll(lookupSources)) lookupJob?.cancel()
+            }
+        }
+    }
+
+    fun findCopies(retryFailed: Boolean = false) {
+        val before = _state.value
+        if (before.findingCopies || before.title.isBlank() || before.missing) return
+        _state.update { it.copy(findingCopies = true, noMoreCopies = false, lookupNeedsSources = false) }
+        lookupJob = viewModelScope.launch {
+            val origin = (before.key as? DiscoveryItemKey.ConnectedRecording)?.source
+                ?: before.recordings.firstOrNull()?.source
+            val privateCopy = origin == BookSource.ABS_SERVER
+            try {
+                val sources = discoveryRepository.enabledSources().filter { source ->
+                    (!privateCopy || source == BookSource.ABS_SERVER) &&
+                        (constraints.sources.isEmpty() || source in constraints.sources) &&
+                        (!retryFailed || source in before.lookupFailures)
+                }
+                if (sources.isEmpty()) {
+                    _state.update { it.copy(lookupNeedsSources = true) }
+                    return@launch
+                }
+                lookupSources = sources.toSet()
+                val results = catching {
+                    discoveryRepository.search(
+                        DiscoveryQuery(text = before.title, sources = sources, includeEntities = false),
+                    )
+                }.getOrNull()
+                val rows = results?.let { it.rawRecordings.ifEmpty { it.books } }.orEmpty()
+                val workKey = (before.key as? DiscoveryItemKey.VerifiedWork)?.workId
+                    ?: before.recordings.firstOrNull()?.workKey
+                val known = before.recordings.map { it.source to it.id }.toSet()
+                val newRows = rows.distinctBy { it.source to it.id }
+                    .filter { it.source in sources && (it.source to it.id) !in known }
+                val verified = newRows.filter { workKey != null && it.workKey == workKey }
+                val verifiedIds = verified.map { it.source to it.id }.toSet()
+                val candidates = newRows.filter {
+                    (it.source to it.id) !in verifiedIds &&
+                        WorkIdentity.matches(before.title, before.author, it.title, it.author)
+                }
+                val failed = results?.outcomes?.filter {
+                    it.status == SourceStatus.FAILED || it.status == SourceStatus.RATE_LIMITED ||
+                        it.status == SourceStatus.TIMED_OUT || it.status == SourceStatus.OFFLINE
+                }?.map { it.source }?.toSet() ?: lookupSources
+                val offers = buildOffers(verified)
+                _state.update {
+                    it.copy(
+                        recordings = it.recordings + verified,
+                        offers = it.offers + offers,
+                        candidates = (it.candidates + candidates).distinctBy { book -> book.source to book.id }
+                            .filter { book -> (book.source to book.id) !in verifiedIds },
+                        lookupFailures = (it.lookupFailures - lookupSources) + failed,
+                        lookupNeedsSources = results?.scopeNote != null,
+                        noMoreCopies = failed.isEmpty() && results?.scopeNote == null &&
+                            verified.isEmpty() && candidates.isEmpty(),
+                    )
+                }
+            } finally {
+                lookupSources = emptySet()
+                _state.update { it.copy(findingCopies = false) }
+            }
+        }
     }
 
     /** Retryable miss recovery (design section 5: a lookup miss is retryable). */

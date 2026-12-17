@@ -35,6 +35,8 @@ import org.readaloud.app.ui.components.BookCover
 object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
+    const val FIND_COPY = "discoveryBook.findCopy"
+    const val RETRY_COPY = "discoveryBook.retryCopy"
     const val MANAGE_SOURCES = "discoveryBook.manageSources"
     const val SOURCE_PRIORITY = "discoveryBook.sourcePriority"
     const val OFFER_ROW = "discoveryBook.offerRow"
@@ -226,6 +228,43 @@ fun DiscoveryBookScreen(
                         if (canPlay) onPlayRecording(option.recording) else onOpenRecording(option.recording)
                     },
                 )
+            }
+
+            if (state.title.isNotBlank()) {
+                item(key = "find_copy") {
+                    Column {
+                        TextButton(
+                            enabled = !state.findingCopies,
+                            onClick = { viewModel.findCopies() },
+                            modifier = Modifier.testTag(DiscoveryBookTags.FIND_COPY),
+                        ) {
+                            Text(stringResource(R.string.discovery_book_find_copy))
+                        }
+                        if (state.findingCopies) {
+                            Text(stringResource(R.string.search_still_searching))
+                        }
+                        if (state.lookupFailures.isNotEmpty()) {
+                            val names = state.lookupFailures.map { stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(it)) }
+                            Text(stringResource(R.string.discovery_book_sources_unavailable, names.joinToString(", ")))
+                            TextButton(
+                                enabled = !state.findingCopies,
+                                onClick = { viewModel.findCopies(retryFailed = true) },
+                                modifier = Modifier.testTag(DiscoveryBookTags.RETRY_COPY),
+                            ) {
+                                Text(stringResource(R.string.search_retry))
+                            }
+                        } else if (state.lookupNeedsSources) {
+                            Text(stringResource(R.string.discover_scope_note))
+                            if (state.offers.isEmpty()) {
+                                TextButton(onClick = onManageSources) {
+                                    Text(stringResource(R.string.discover_manage_sources))
+                                }
+                            }
+                        } else if (state.noMoreCopies) {
+                            Text(stringResource(R.string.discovery_book_no_more_copies))
+                        }
+                    }
+                }
             }
 
             if (state.candidates.isNotEmpty()) {
