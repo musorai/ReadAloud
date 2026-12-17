@@ -149,6 +149,7 @@ class ImportBooksViewModel @Inject constructor(
                         val template = when (format) {
                             LibraryFileFormat.CSV -> LibraryCsv.TEMPLATE
                             LibraryFileFormat.JSON -> LibraryFiles.JSON_TEMPLATE
+                            LibraryFileFormat.GOODREADS -> error("Goodreads provides its own export")
                         }
                         output.write(template.toByteArray(Charsets.UTF_8))
                     }

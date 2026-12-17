@@ -58,6 +58,12 @@ class LibraryImportE2ETest {
     fun sharedJsonUsesTheSamePreviewCommitAndUndoJourney() =
         importSharedFile("application/json", LibraryFiles.JSON_TEMPLATE)
 
+    @Test
+    fun sharedGoodreadsUsesTheSamePreviewCommitAndUndoJourney() = importSharedFile(
+        "text/csv",
+        "Book Id,Title,Author,My Rating,Exclusive Shelf,Date Read\n42,The Glass Observatory,Mira Vale,5,read,2025/03/01",
+    )
+
     private fun importSharedFile(mimeType: String, text: String) {
         val activity = composeRule.activity
         val resolver = activity.contentResolver

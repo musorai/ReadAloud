@@ -28,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ fun ImportBooksScreen(
         if (state.savedBatch != null) onComplete()
     }
 
+    val browser = LocalUriHandler.current
     val columns = stringArrayResource(R.array.import_book_columns)
     var showMapping by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
@@ -83,16 +85,25 @@ fun ImportBooksScreen(
                 ))
             }
         }
-        item {
+        if (state.headers.isEmpty()) item {
             Text(stringResource(R.string.import_csv_guide))
             OutlinedButton(onClick = { create.launch("readaloud-library.csv") }, enabled = !state.committing) {
                 Text(stringResource(R.string.import_save_template))
             }
         }
-        item {
+        if (state.headers.isEmpty()) item {
             Text(stringResource(R.string.import_json_guide))
             OutlinedButton(onClick = { createJson.launch("readaloud-library.json") }, enabled = !state.committing) {
                 Text(stringResource(R.string.import_save_json_template))
+            }
+        }
+        if (state.headers.isEmpty()) item {
+            Text(stringResource(R.string.import_goodreads_guide))
+            TextButton(onClick = { browser.openUri("https://www.goodreads.com/review/import") }) {
+                Text(stringResource(R.string.import_goodreads_open))
+            }
+            TextButton(onClick = { browser.openUri("https://help.goodreads.com/s/article/How-do-I-import-or-export-my-books-1553870934590") }) {
+                Text(stringResource(R.string.import_goodreads_help))
             }
         }
         if (state.reading || state.committing) {
@@ -129,7 +140,10 @@ fun ImportBooksScreen(
             item {
                 Column(Modifier.testTag(ImportBooksTags.PREVIEW)) {
                     Text(stringResource(R.string.import_preview), style = MaterialTheme.typography.titleMedium)
-                    state.format?.let { Text(stringResource(R.string.import_format, it.name)) }
+                    state.format?.let {
+                        val format = if (it == LibraryFileFormat.GOODREADS) "Goodreads" else it.name
+                        Text(stringResource(R.string.import_format, format))
+                    }
                     Text(stringResource(R.string.import_counts, preview.additions.size, preview.updates.size,
                         preview.duplicates, preview.conflicts.count { it.selected == null }, preview.rejected.size))
                     (preview.additions + preview.updates).take(5).forEach { Text(it.title) }

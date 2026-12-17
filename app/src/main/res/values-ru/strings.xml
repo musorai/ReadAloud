@@ -579,6 +579,9 @@
     <string name="my_books_undo_import">Отменить последний импорт</string>
     <string name="my_books_undo_explain">Удалить изменения из этого импорта. Ранее импортированные книги останутся в библиотеке.</string>
     <string name="my_books_audio_unchecked">Наличие аудиокниги не проверено</string>
+    <string name="import_goodreads_guide">На сайте Goodreads откройте My Books, затем Import and export в разделе Tools. Выберите Export Library и скачайте готовый CSV. На небольшом экране включите в браузере полную версию сайта.</string>
+    <string name="import_goodreads_open">Открыть экспорт Goodreads</string>
+    <string name="import_goodreads_help">Справка по экспорту Goodreads</string>
     <string-array name="import_book_columns">
         <item>Название</item>
         <item>Автор</item>
@@ -593,5 +596,6 @@
         <item>Дата завершения</item>
         <item>Дата обновления</item>
         <item>Оценка</item>
+        <item>Дата добавления</item>
     </string-array>
 </resources>

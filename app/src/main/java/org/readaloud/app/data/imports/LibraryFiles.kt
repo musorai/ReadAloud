@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-enum class LibraryFileFormat { CSV, JSON }
+enum class LibraryFileFormat { CSV, JSON, GOODREADS }
 
 object LibraryFiles {
     const val JSON_TEMPLATE = """[
@@ -29,6 +29,7 @@ object LibraryFiles {
     "series_position": "1",
     "status": "finished",
     "finished_on": "2025-03-01",
+    "added_on": "2025-01-01",
     "updated_on": "2025-03-02",
     "rating": 5
   }
@@ -49,7 +50,12 @@ object LibraryFiles {
             first = stream.read()
         }
         stream.reset()
-        return if (first == '['.code || first == '{'.code) parseJson(stream) else LibraryCsv.parse(stream)
+        if (first == '['.code || first == '{'.code) return parseJson(stream)
+        val csv = LibraryCsv.parse(stream)
+        val goodreadsSignature = setOf("book id", "title", "author", "my rating", "exclusive shelf", "date read")
+        return if (csv.headers.map { it.lowercase(java.util.Locale.ROOT) }.containsAll(goodreadsSignature)) {
+            csv.copy(format = LibraryFileFormat.GOODREADS)
+        } else csv
     }
 
     private suspend fun parseJson(input: InputStream): ParsedLibraryFile {

@@ -24,6 +24,7 @@ data class ImportedBook(
     val isbn: String = "",
     val status: String = "",
     val finishedOn: String = "",
+    val addedOn: String = "",
     val updatedOn: String = "",
     val rating: Int? = null,
 ) {
@@ -40,7 +41,7 @@ data class ImportedBook(
 enum class ImportColumn(val token: String) {
     TITLE("title"), AUTHOR("author"), ID("id"), LIBRARY("library"), FORMAT("format"),
     LANGUAGE("language"), SERIES("series"), SERIES_POSITION("series_position"), ISBN("isbn"),
-    STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"),
+    STATUS("status"), FINISHED_ON("finished_on"), UPDATED_ON("updated_on"), RATING("rating"), ADDED_ON("added_on"),
 }
 
 enum class ImportIssue { INVALID_CSV, INVALID_JSON, TOO_LARGE, MISSING_COLUMNS, MISSING_IDENTITY, INVALID_FIELDS }
@@ -55,7 +56,8 @@ data class ParsedLibraryFile(
     val format: LibraryFileFormat = LibraryFileFormat.CSV,
 ) {
     val defaultMapping: Map<ImportColumn, Int> get() = ImportColumn.entries.mapNotNull { field ->
-        headers.indexOfFirst { it.lowercase(Locale.ROOT) == field.token }.takeIf { it >= 0 }?.let { field to it }
+        val heading = if (format == LibraryFileFormat.GOODREADS) goodreadsHeadings[field] else field.token
+        headers.indexOfFirst { it.lowercase(Locale.ROOT) == heading }.takeIf { it >= 0 }?.let { field to it }
     }.toMap()
 
     fun read(mapping: Map<ImportColumn, Int>): Pair<List<ImportedBook>, List<RejectedImportRow>> {
@@ -66,14 +68,17 @@ data class ParsedLibraryFile(
             val title = field(ImportColumn.TITLE)
             val author = field(ImportColumn.AUTHOR)
             val id = field(ImportColumn.ID)
-            val rating = field(ImportColumn.RATING)
-            val finished = field(ImportColumn.FINISHED_ON)
-            val updated = field(ImportColumn.UPDATED_ON)
+            val goodreads = format == LibraryFileFormat.GOODREADS
+            val rating = field(ImportColumn.RATING).let { if (goodreads && it == "0") "" else it }
+            fun date(column: ImportColumn): String = field(column).let { if (goodreads) it.replace('/', '-') else it }
+            val finished = date(ImportColumn.FINISHED_ON)
+            val added = date(ImportColumn.ADDED_ON)
+            val updated = date(ImportColumn.UPDATED_ON)
             val issue = when {
                 row.size != headers.size -> ImportIssue.INVALID_FIELDS
                 title.isEmpty() || (author.isEmpty() && id.isEmpty()) -> ImportIssue.MISSING_IDENTITY
                 rating.isNotEmpty() && rating.toIntOrNull() !in 1..5 -> ImportIssue.INVALID_FIELDS
-                !validDate(finished) || !validDate(updated) -> ImportIssue.INVALID_FIELDS
+                !validDate(finished) || !validDate(added) || !validDate(updated) -> ImportIssue.INVALID_FIELDS
                 else -> null
             }
             if (issue != null) {
@@ -83,8 +88,11 @@ data class ParsedLibraryFile(
                     title = title, author = author, externalId = id, library = field(ImportColumn.LIBRARY),
                     format = field(ImportColumn.FORMAT), language = field(ImportColumn.LANGUAGE),
                     series = field(ImportColumn.SERIES), seriesPosition = field(ImportColumn.SERIES_POSITION),
-                    isbn = field(ImportColumn.ISBN), status = field(ImportColumn.STATUS),
-                    finishedOn = finished, updatedOn = updated, rating = rating.toIntOrNull(),
+                    isbn = field(ImportColumn.ISBN).let {
+                        if (goodreads && it.length >= 3 && it.startsWith("=\"") && it.endsWith('"')) it.substring(2, it.length - 1) else it
+                    },
+                    status = field(ImportColumn.STATUS),
+                    finishedOn = finished, addedOn = added, updatedOn = updated, rating = rating.toIntOrNull(),
                 )
             }
         }
@@ -99,9 +107,16 @@ data class ParsedLibraryFile(
     }
 }
 
+private val goodreadsHeadings = mapOf(
+    ImportColumn.TITLE to "title", ImportColumn.AUTHOR to "author", ImportColumn.ID to "book id",
+    ImportColumn.FORMAT to "binding", ImportColumn.ISBN to "isbn13", ImportColumn.STATUS to "exclusive shelf",
+    ImportColumn.RATING to "my rating", ImportColumn.FINISHED_ON to "date read", ImportColumn.ADDED_ON to "date added",
+)
+
+
 object LibraryCsv {
-    const val TEMPLATE = "title,author,id,library,format,language,series,series_position,isbn,status,finished_on,updated_on,rating\n" +
-        "The Glass Observatory,Mira Vale,example-1,Personal,ebook,en,Observatory,1,,finished,2025-03-01,2025-03-02,5\n"
+    const val TEMPLATE = "title,author,id,library,format,language,series,series_position,isbn,status,finished_on,updated_on,rating,added_on\n" +
+        "The Glass Observatory,Mira Vale,example-1,Personal,ebook,en,Observatory,1,,finished,2025-03-01,2025-03-02,5,2025-01-01\n"
 
     private enum class FieldState { START, TEXT, QUOTED, CLOSED }
 

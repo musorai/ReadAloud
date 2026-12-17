@@ -583,6 +583,9 @@
     <string name="my_books_undo_import">Undo latest import</string>
     <string name="my_books_undo_explain">Remove the changes from this import. Earlier imports stay in your library.</string>
     <string name="my_books_audio_unchecked">Audio availability unchecked</string>
+    <string name="import_goodreads_guide">In the Goodreads website, open My Books, then Import and export under Tools. Choose Export Library and download the CSV when it is ready. On a narrow screen, try the browser’s desktop site option.</string>
+    <string name="import_goodreads_open">Open Goodreads export</string>
+    <string name="import_goodreads_help">Goodreads export help</string>
     <string-array name="import_book_columns">
         <item>Title</item>
         <item>Author</item>
@@ -597,5 +600,6 @@
         <item>Finished date</item>
         <item>Updated date</item>
         <item>Rating</item>
+        <item>Added date</item>
     </string-array>
 </resources>
