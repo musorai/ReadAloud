@@ -134,7 +134,7 @@ fun ReadAloudApp(
     }
 
     val isPlayer = currentRoute == Screen.Player.route
-    val isMyBooks = currentRoute == Screen.MyBooks.route
+    val isMyBooks = currentRoute == Screen.MyBooks.route || currentRoute == Screen.LibraryHolding.route
     val isImportBooks = currentRoute == Screen.ImportBooks.route
     fun cancelImport() {
         navController.popBackStack()
@@ -220,7 +220,7 @@ fun ReadAloudApp(
                                 when (currentRoute) {
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
-                                    Screen.MyBooks.route -> stringResource(R.string.library_my_books)
+                                    Screen.MyBooks.route, Screen.LibraryHolding.route -> stringResource(R.string.library_my_books)
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.DiscoverySources.route ->
@@ -414,6 +414,15 @@ fun ReadAloudApp(
             composable(Screen.MyBooks.route) {
                 org.readaloud.app.ui.screens.mybooks.MyBooksScreen(
                     onImport = { navController.navigate(Screen.ImportBooks.createRoute()) },
+                    onBook = { navController.navigate(Screen.LibraryHolding.createRoute(it)) },
+                )
+            }
+            composable(
+                route = Screen.LibraryHolding.route,
+                arguments = listOf(navArgument("holdingId") { type = NavType.StringType }),
+            ) { entry ->
+                org.readaloud.app.ui.screens.mybooks.LibraryHoldingScreen(
+                    holdingId = entry.arguments?.getString("holdingId").orEmpty(),
                 )
             }
             composable(

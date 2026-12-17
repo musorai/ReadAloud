@@ -1,6 +1,8 @@
 package org.readaloud.app.ui.screens.mybooks
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,21 +27,33 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
+import org.readaloud.app.data.imports.LibraryFileFormat
+import org.readaloud.app.data.imports.LibraryFormatGroup
+import org.readaloud.app.data.imports.LibraryReadingStatus
 
 @Composable
 fun MyBooksScreen(
     onImport: () -> Unit,
+    onBook: (String) -> Unit,
     viewModel: MyBooksViewModel = hiltViewModel(),
 ) {
-    val books by viewModel.books.collectAsStateWithLifecycle()
+    val holdingState by viewModel.holdings.collectAsStateWithLifecycle()
+    val holdings = holdingState.orEmpty()
     val latest by viewModel.latestImport.collectAsStateWithLifecycle()
-    val failed by viewModel.undoFailed.collectAsStateWithLifecycle()
+    val failed by viewModel.writeFailed.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     var undoBatch by rememberSaveable { mutableStateOf<Long?>(null) }
-    val rows = books.filter { book ->
-        book.title.contains(search.trim(), ignoreCase = true) ||
-            book.author.contains(search.trim(), ignoreCase = true)
-    }.sortedBy { it.title.lowercase() }
+    var source by rememberSaveable { mutableStateOf<LibraryFileFormat?>(null) }
+    var format by rememberSaveable { mutableStateOf<LibraryFormatGroup?>(null) }
+    var status by rememberSaveable { mutableStateOf<LibraryReadingStatus?>(null) }
+    var stars by rememberSaveable { mutableStateOf<Int?>(null) }
+    val rows = holdings.filter { holding ->
+        (source == null || holding.key.source == source) &&
+            (format == null || holding.format == format) &&
+            (status == null || holding.status == status) &&
+            (stars == null || (holding.rating ?: 0) == stars) &&
+            holding.matches(search)
+    }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.book.title })
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -54,21 +68,66 @@ fun MyBooksScreen(
                 modifier = Modifier.fillMaxWidth().testTag("myBooks.search"),
             )
         }
+        if (holdings.isNotEmpty() || source != null || format != null || status != null || stars != null) item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CollectionMenu(
+                    source?.let { stringResource(it.label()) } ?: stringResource(R.string.my_books_source),
+                    "myBooks.filter.source",
+                ) {
+                    item(stringResource(R.string.my_books_any)) { source = null }
+                    LibraryFileFormat.entries.forEach { value -> item(stringResource(value.label())) { source = value } }
+                }
+                CollectionMenu(
+                    format?.let { stringResource(it.label()) } ?: stringResource(R.string.my_books_format),
+                    "myBooks.filter.format",
+                ) {
+                    item(stringResource(R.string.my_books_any)) { format = null }
+                    LibraryFormatGroup.entries.forEach { value -> item(stringResource(value.label())) { format = value } }
+                }
+                CollectionMenu(
+                    status?.let { stringResource(it.label()) } ?: stringResource(R.string.my_books_status),
+                    "myBooks.filter.status",
+                ) {
+                    item(stringResource(R.string.my_books_any)) { status = null }
+                    LibraryReadingStatus.entries.forEach { value -> item(stringResource(value.label())) { status = value } }
+                }
+                CollectionMenu(
+                    stars?.let { starsLabel(it) } ?: stringResource(R.string.my_books_stars),
+                    "myBooks.filter.stars",
+                ) {
+                    item(stringResource(R.string.my_books_any)) { stars = null }
+                    for (value in 0..5) item(starsLabel(value)) { stars = value }
+                }
+                if (search.isNotBlank() || source != null || format != null || status != null || stars != null) {
+                    TextButton(onClick = {
+                        search = ""
+                        source = null
+                        format = null
+                        status = null
+                        stars = null
+                    }) { Text(stringResource(R.string.my_books_clear_filters)) }
+                }
+            }
+        }
         latest?.let { batch -> item {
             TextButton(onClick = { undoBatch = batch.id }, modifier = Modifier.testTag("myBooks.undo")) {
                 Text(stringResource(R.string.my_books_undo_import))
             }
         } }
         if (failed) item { Text(stringResource(R.string.import_write_failed)) }
-        if (rows.isEmpty()) item {
-            Text(stringResource(if (books.isEmpty()) R.string.my_books_empty else R.string.my_books_no_match))
+        if (holdingState != null && rows.isEmpty()) item {
+            Text(stringResource(if (holdings.isEmpty()) R.string.my_books_empty else R.string.my_books_no_match))
         }
-        items(rows) { book ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("myBooks.row")) {
-                Text(book.title, style = MaterialTheme.typography.titleMedium)
-                if (book.author.isNotEmpty()) Text(book.author)
-                val details = listOf(book.format, book.language, book.status).filter(String::isNotBlank)
-                if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+        items(rows, key = { it.key.routeId }) { holding ->
+            Column(Modifier.fillMaxWidth().clickable { onBook(holding.key.routeId) }
+                .padding(vertical = 8.dp).testTag("myBooks.row")) {
+                Text(holding.book.title, style = MaterialTheme.typography.titleMedium)
+                if (holding.book.author.isNotEmpty()) Text(holding.book.author)
+                Text(
+                    listOf(stringResource(holding.key.source.label()), stringResource(holding.format.label()),
+                        stringResource(holding.status.label())).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text(stringResource(R.string.my_books_audio_unchecked), style = MaterialTheme.typography.bodySmall)
             }
         }

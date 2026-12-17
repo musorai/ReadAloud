@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -78,9 +79,37 @@ class LibraryImportE2ETest {
         importSharedFile("application/zip", archive.toByteArray())
     }
 
-    private fun importSharedFile(mimeType: String, text: String) = importSharedFile(mimeType, text.toByteArray())
+    @Test
+    fun collectionFiltersCombineAndEditsSurviveReturningFromBook() = importSharedFile(
+        "text/csv",
+        "title,author,id,format,status\nThe Glass Observatory,Mira Vale,one,ebook,unread",
+        afterImport = {
+            composeRule.onNodeWithTag("myBooks.row").performClick()
+            composeRule.awaitTag("myBooks.detail")
+            composeRule.onNodeWithTag("myBooks.detail.status").performClick()
+            composeRule.onNodeWithText("Finished").performClick()
+            composeRule.onNodeWithTag("myBooks.detail.rating").performClick()
+            composeRule.onNodeWithText("4 stars").performClick()
+            composeRule.onNodeWithTag("nav.back").performClick()
+            composeRule.awaitTag("myBooks.row")
+            composeRule.onNodeWithTag("myBooks.search").performTextInput("Vale Observatory")
+            composeRule.onNodeWithTag("myBooks.filter.format").performClick()
+            composeRule.onNodeWithText("Audiobook").performClick()
+            composeRule.onNodeWithText("No matching books.").assertExists()
+            composeRule.onNodeWithTag("myBooks.filter.format").performClick()
+            composeRule.onNodeWithText("Ebook").performClick()
+            composeRule.awaitTag("myBooks.row")
+            composeRule.onNodeWithTag("myBooks.filter.stars").performClick()
+            composeRule.onNodeWithText("4 stars").performClick()
+            composeRule.awaitTag("myBooks.row")
+            composeRule.onNodeWithText("Clear filters").performClick()
+        },
+    )
 
-    private fun importSharedFile(mimeType: String, content: ByteArray) {
+    private fun importSharedFile(mimeType: String, text: String, afterImport: () -> Unit = {}) =
+        importSharedFile(mimeType, text.toByteArray(), afterImport)
+
+    private fun importSharedFile(mimeType: String, content: ByteArray, afterImport: () -> Unit = {}) {
         val activity = composeRule.activity
         val resolver = activity.contentResolver
         val uri = checkNotNull(resolver.insert(
@@ -108,6 +137,7 @@ class LibraryImportE2ETest {
 
             composeRule.awaitTag("myBooks.row")
             composeRule.onNodeWithText("The Glass Observatory").assertExists()
+            afterImport()
             composeRule.onNodeWithTag("myBooks.undo").performClick()
             composeRule.onNodeWithTag("myBooks.confirmUndo").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {

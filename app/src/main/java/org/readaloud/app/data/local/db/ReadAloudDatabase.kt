@@ -3,6 +3,7 @@ package org.readaloud.app.data.local.db
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import org.readaloud.app.data.local.db.dao.LibraryImportDao
+import org.readaloud.app.data.local.db.entity.LibraryBookEdit
 import org.readaloud.app.data.local.db.entity.LibraryImportBatch
 import org.readaloud.app.data.local.db.entity.LibraryImportItem
 import org.readaloud.app.data.local.db.dao.BookDao
@@ -57,8 +58,9 @@ import org.readaloud.app.data.local.db.entity.ProviderObservationEntity
         ProviderObservationEntity::class,
         LibraryImportBatch::class,
         LibraryImportItem::class,
+        LibraryBookEdit::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class ReadAloudDatabase : RoomDatabase() {

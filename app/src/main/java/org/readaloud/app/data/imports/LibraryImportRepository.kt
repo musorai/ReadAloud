@@ -5,6 +5,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import org.readaloud.app.data.local.db.ReadAloudDatabase
+import org.readaloud.app.data.local.db.entity.LibraryBookEdit
 import org.readaloud.app.data.local.db.entity.LibraryImportBatch
 import org.readaloud.app.data.local.db.entity.LibraryImportItem
 
@@ -33,8 +34,44 @@ sealed interface LibraryImportResult {
 class LibraryImportRepository @Inject constructor(private val database: ReadAloudDatabase) {
     private val dao = database.libraryImportDao()
 
-    val books = dao.observeActiveItems().map { rows ->
-        rows.map { Json.decodeFromString<ImportedBook>(it.payload) }
+    val holdings = dao.observeCollection().map { rows ->
+        rows.map { row ->
+            LibraryHolding(
+                key = LibraryHoldingKey(LibraryFileFormat.valueOf(row.source), row.library, row.identity),
+                book = Json.decodeFromString<ImportedBook>(row.payload),
+                completionOverride = row.completion?.let(LibraryReadingStatus::valueOf),
+                ratingOverride = row.rating,
+                hasRatingOverride = row.hasRatingOverride,
+            )
+        }
+    }
+    val books = holdings.map { rows -> rows.map(LibraryHolding::book) }
+
+    suspend fun setCompletion(key: LibraryHoldingKey, status: LibraryReadingStatus?) = edit(key) {
+        it.copy(completion = status?.name)
+    }
+
+    suspend fun setRating(key: LibraryHoldingKey, stars: Int?) = edit(key) {
+        require(stars == null || stars in 1..5)
+        it.copy(rating = stars, hasRatingOverride = true)
+    }
+
+    suspend fun restoreImportedRating(key: LibraryHoldingKey) = edit(key) {
+        it.copy(rating = null, hasRatingOverride = false)
+    }
+
+    private suspend fun edit(key: LibraryHoldingKey, update: (LibraryBookEdit) -> LibraryBookEdit) {
+        database.withTransaction {
+            val source = key.source.name
+            val previous = dao.getEdit(source, key.library, key.identity)
+                ?: LibraryBookEdit(source, key.library, key.identity)
+            val next = update(previous)
+            if (next.completion == null && !next.hasRatingOverride) {
+                dao.deleteEdit(source, key.library, key.identity)
+            } else {
+                dao.saveEdit(next)
+            }
+        }
     }
     val latestBatch = dao.observeLatestBatch()
 

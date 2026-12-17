@@ -40,3 +40,23 @@ data class ActiveLibraryImportItem(
     val identity: String,
     val payload: String,
 )
+
+@Entity(tableName = "library_book_edits", primaryKeys = ["source", "library", "identity"])
+data class LibraryBookEdit(
+    val source: String,
+    val library: String,
+    val identity: String,
+    val completion: String? = null,
+    val rating: Int? = null,
+    val hasRatingOverride: Boolean = false,
+)
+
+data class PersonalLibraryItem(
+    val source: String,
+    val library: String,
+    val identity: String,
+    val payload: String,
+    val completion: String?,
+    val rating: Int?,
+    val hasRatingOverride: Boolean,
+)

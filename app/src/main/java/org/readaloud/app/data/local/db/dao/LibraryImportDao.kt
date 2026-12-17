@@ -3,10 +3,13 @@ package org.readaloud.app.data.local.db.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import org.readaloud.app.data.local.db.entity.ActiveLibraryImportItem
 import org.readaloud.app.data.local.db.entity.LibraryImportBatch
 import org.readaloud.app.data.local.db.entity.LibraryImportItem
+import org.readaloud.app.data.local.db.entity.LibraryBookEdit
+import org.readaloud.app.data.local.db.entity.PersonalLibraryItem
 
 private const val ACTIVE_IMPORTS = """
 SELECT item.batchId, batch.source, item.library, item.identity, item.payload
@@ -32,8 +35,23 @@ interface LibraryImportDao {
     @Query(ACTIVE_IMPORTS)
     suspend fun activeItems(): List<ActiveLibraryImportItem>
 
-    @Query(ACTIVE_IMPORTS)
-    fun observeActiveItems(): Flow<List<ActiveLibraryImportItem>>
+    @Query("""
+        SELECT active.source, active.library, active.identity, active.payload,
+            edits.completion, edits.rating, COALESCE(edits.hasRatingOverride, 0) AS hasRatingOverride
+        FROM ($ACTIVE_IMPORTS) AS active
+        LEFT JOIN library_book_edits AS edits
+          ON edits.source = active.source AND edits.library = active.library AND edits.identity = active.identity
+    """)
+    fun observeCollection(): Flow<List<PersonalLibraryItem>>
+
+    @Query("SELECT * FROM library_book_edits WHERE source = :source AND library = :library AND identity = :identity")
+    suspend fun getEdit(source: String, library: String, identity: String): LibraryBookEdit?
+
+    @Upsert
+    suspend fun saveEdit(edit: LibraryBookEdit)
+
+    @Query("DELETE FROM library_book_edits WHERE source = :source AND library = :library AND identity = :identity")
+    suspend fun deleteEdit(source: String, library: String, identity: String)
 
     @Query("SELECT * FROM library_import_batches WHERE undone = 0 ORDER BY id DESC LIMIT 1")
     fun observeLatestBatch(): Flow<LibraryImportBatch?>

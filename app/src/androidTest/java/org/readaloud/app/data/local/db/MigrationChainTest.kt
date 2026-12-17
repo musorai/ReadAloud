@@ -5,6 +5,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -44,13 +45,13 @@ class MigrationChainTest {
     // --- Seeding: explicit column lists valid at every version that has the table ---
 
     private fun seedCoreTables(db: androidx.sqlite.db.SupportSQLiteDatabase, from: Int = 1) {
-        // v11 adds is_stale (NOT NULL DEFAULT 0); v12 adds locked (NOT NULL)
+        // v12 adds is_stale (NOT NULL DEFAULT 0); v13 adds locked (NOT NULL)
         // and full_duration_ms. The seeded chapter insert carries the
         // version's NOT NULL columns explicitly.
-        val staleColumn = if (from >= 11) ", is_stale" else ""
-        val staleValue = if (from >= 11) ", 0" else ""
-        val lockedColumns = if (from >= 12) ", locked, full_duration_ms" else ""
-        val lockedValues = if (from >= 12) ", 0, NULL" else ""
+        val staleColumn = if (from >= 12) ", is_stale" else ""
+        val staleValue = if (from >= 12) ", 0" else ""
+        val lockedColumns = if (from >= 13) ", locked, full_duration_ms" else ""
+        val lockedValues = if (from >= 13) ", 0, NULL" else ""
         db.execSQL(
             "INSERT INTO books (id, source, title, author, genre, description, cover_url, " +
                 "duration_ms, source_url, is_bookmarked, is_pinned, last_played_at, cached_at) " +
@@ -144,6 +145,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_12_13,
         DatabaseModule.MIGRATION_13_14,
         DatabaseModule.MIGRATION_14_15,
+        DatabaseModule.MIGRATION_15_16,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -151,7 +153,7 @@ class MigrationChainTest {
 
     /**
      * Creates a v[start] database, seeds every table that exists there,
-     * migrates to 13 (validated against the exported schema) and opens it
+     * migrates to the current schema (validated against the exported schema) and opens it
      * through Room. Returns the opened database; the caller asserts and closes.
      */
     private fun migrateFrom(start: Int): ReadAloudDatabase {
@@ -161,7 +163,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 15, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -374,7 +376,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 15, true, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14)
+        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(12))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -409,16 +411,36 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 11)
         db.close()
-        helper.runMigrationsAndValidate(
-            name, 14, true,
-            DatabaseModule.MIGRATION_11_12, DatabaseModule.MIGRATION_12_13, DatabaseModule.MIGRATION_13_14,
-        )
+        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(11))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
         try {
             val chapters = room.chapterDao().getVisibleChapters("b1", "LIBRIVOX")
             assertEquals("the seeded chapter is visible after the migration", 1, chapters.size)
             assertTrue("unmarked rows are never stale", !chapters.first().isStale)
+        } finally {
+            room.close()
+        }
+    }
+
+    @Test
+    fun fromVersion15KeepsImportedHoldingsWithNoOverrides() = runBlocking {
+        val name = "migration-library-15-16"
+        helper.createDatabase(name, 15).use { db ->
+            db.execSQL("INSERT INTO library_import_batches VALUES (1, 'CSV', 0, 0)")
+            db.execSQL(
+                "INSERT INTO library_import_items VALUES (1, 'Personal', 'id:test', ?)",
+                arrayOf<Any?>("""{"title":"A local book","status":"read","rating":4}"""),
+            )
+        }
+        helper.runMigrationsAndValidate(name, 16, true, DatabaseModule.MIGRATION_15_16).close()
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
+        try {
+            val book = org.readaloud.app.data.imports.LibraryImportRepository(room).holdings.first().single()
+            assertEquals("A local book", book.book.title)
+            assertEquals(4, book.rating)
+            assertEquals(org.readaloud.app.data.imports.LibraryReadingStatus.FINISHED, book.status)
+            assertTrue(!book.hasRatingOverride)
         } finally {
             room.close()
         }
@@ -445,7 +467,7 @@ class MigrationChainTest {
         seedCoreTables(db, from = 13)
         seedVersionedTables(db, 13)
         db.close()
-        helper.runMigrationsAndValidate(name, 15, true, *migrationsFrom(13))
+        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(13))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())

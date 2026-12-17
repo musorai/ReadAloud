@@ -23,6 +23,9 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Library : Screen("library")
     data object MyBooks : Screen("my-books")
+    data object LibraryHolding : Screen("my-books/{holdingId}") {
+        fun createRoute(holdingId: String): String = "my-books/${encodeRouteArg(holdingId)}"
+    }
     data object ImportBooks : Screen("import-books?sharedImport={sharedImport}") {
         fun createRoute(sharedImport: Uri? = null): String =
             if (sharedImport == null) "import-books"

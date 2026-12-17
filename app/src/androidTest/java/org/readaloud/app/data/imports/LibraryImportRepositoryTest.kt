@@ -33,6 +33,10 @@ class LibraryImportRepositoryTest {
             save(first)
             assertEquals(2, repository.preview(first, first.defaultMapping).duplicates)
 
+            val original = repository.holdings.first().single { it.book.title == "Original" }
+            repository.setCompletion(original.key, LibraryReadingStatus.FINISHED)
+            repository.setRating(original.key, 5)
+
             val next = parse("Corrected,Author,one,Home,2025-03-02")
             val updated = save(next)
             assertEquals(setOf("Corrected", "Other"), repository.books.first().map { it.title }.toSet())
@@ -40,8 +44,24 @@ class LibraryImportRepositoryTest {
             assertTrue(repository.commit(next, next.defaultMapping, repository.preview(next, next.defaultMapping))
                 is LibraryImportResult.Changed)
 
+            val corrected = repository.holdings.first().single { it.key == original.key }
+            assertEquals(LibraryReadingStatus.FINISHED, corrected.status)
+            assertEquals(5, corrected.rating)
+            repository.setRating(original.key, null)
             repository.undo(updated)
-            assertEquals(setOf("Original", "Other"), repository.books.first().map { it.title }.toSet())
+            val restored = repository.holdings.first().single { it.key == original.key }
+            assertEquals("Original", restored.book.title)
+            assertEquals(LibraryReadingStatus.FINISHED, restored.status)
+            assertEquals(null, restored.rating)
+            assertTrue(restored.hasRatingOverride)
+            val other = repository.holdings.first().single { it.book.title == "Other" }
+            assertEquals(LibraryReadingStatus.UNKNOWN, other.status)
+            assertTrue(!other.hasRatingOverride)
+            repository.restoreImportedRating(original.key)
+            repository.setCompletion(original.key, null)
+            val imported = repository.holdings.first().single { it.key == original.key }
+            assertEquals(LibraryReadingStatus.UNKNOWN, imported.status)
+            assertTrue(!imported.hasRatingOverride)
         } finally {
             database.close()
         }
