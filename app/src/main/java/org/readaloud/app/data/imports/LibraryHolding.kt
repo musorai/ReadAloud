@@ -5,10 +5,7 @@ import java.util.Locale
 
 data class LibraryHoldingKey(val source: LibraryFileFormat, val library: String, val identity: String) {
     // Navigation state carries an opaque identifier rather than imported names or titles.
-    val routeId: String by lazy {
-        val key = listOf(source.name, library, identity).joinToString("") { "${it.length}:$it" }
-        MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
-    }
+    val routeId: String by lazy { libraryDigest(source.name, library, identity) }
 }
 
 enum class LibraryReadingStatus { UNKNOWN, UNREAD, READING, FINISHED }
@@ -43,4 +40,11 @@ data class LibraryHolding(
     fun matches(search: String): Boolean = search.trim().split(Regex("\\s+")).all { part ->
         listOf(book.title, book.author, book.narrator, book.series).any { it.contains(part, ignoreCase = true) }
     }
+}
+
+
+internal fun libraryDigest(vararg fields: String): String {
+    val payload = fields.joinToString("") { "${it.length}:$it" }
+    val bytes = MessageDigest.getInstance("SHA-256").digest(payload.toByteArray())
+    return bytes.joinToString("") { byte -> "%02x".format(byte) }
 }

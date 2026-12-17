@@ -3,6 +3,7 @@ package org.readaloud.app.ui
 import android.content.ContentValues
 import android.content.Intent
 import android.provider.MediaStore
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +104,20 @@ class LibraryImportE2ETest {
             composeRule.onNodeWithText("4 stars").performClick()
             composeRule.awaitTag("myBooks.row")
             composeRule.onNodeWithText("Clear filters").performClick()
+        },
+    )
+
+    @Test
+    fun changingTheConsentDraftAndCancellingLeavesPrivateTitlesUnsubmitted() = importSharedFile(
+        "text/csv",
+        LibraryCsv.TEMPLATE,
+        afterImport = {
+            composeRule.onNodeWithTag("myBooks.scan.open").performClick()
+            composeRule.onNodeWithTag("myBooks.scan.allow").assertIsNotEnabled()
+            composeRule.onNodeWithTag("myBooks.scan.source.LIBRIVOX").performClick()
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.onNodeWithText("Public catalogue scan is off").assertExists()
+            assertTrue(runBlocking { FakeHolder.database.libraryAudioDao().policy() == null })
         },
     )
 

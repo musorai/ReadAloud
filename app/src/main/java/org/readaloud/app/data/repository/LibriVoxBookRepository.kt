@@ -99,7 +99,7 @@ class LibriVoxBookRepository internal constructor(
         }
 
         val cacheKey = cacheKey(query)
-        val cached = searchCacheDao.getAny(cacheKey)
+        val cached = if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope carries the page's continuation
             // flags, so a cache hit keeps load-more working.
@@ -203,7 +203,7 @@ class LibriVoxBookRepository internal constructor(
         // Review A2: a PARTIAL page (the author enrichment was dropped) is
         // never cached - the envelope would serve the incomplete page as a
         // complete cache hit for the TTL. The next search re-fetches.
-        if (!partial) {
+        if (query.useQueryCache && !partial) {
             searchCacheDao.upsert(
                 SearchCacheEntity(
                     key = cacheKey,

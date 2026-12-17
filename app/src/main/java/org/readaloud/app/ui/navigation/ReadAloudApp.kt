@@ -415,6 +415,7 @@ fun ReadAloudApp(
                 org.readaloud.app.ui.screens.mybooks.MyBooksScreen(
                     onImport = { navController.navigate(Screen.ImportBooks.createRoute()) },
                     onBook = { navController.navigate(Screen.LibraryHolding.createRoute(it)) },
+                    onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
                 )
             }
             composable(
@@ -423,6 +424,9 @@ fun ReadAloudApp(
             ) { entry ->
                 org.readaloud.app.ui.screens.mybooks.LibraryHoldingScreen(
                     holdingId = entry.arguments?.getString("holdingId").orEmpty(),
+                    onRecording = { option ->
+                        navController.navigate(Screen.BookDetail.createRoute(option.id, option.source.name, checkAccess = true))
+                    },
                 )
             }
             composable(

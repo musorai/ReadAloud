@@ -129,7 +129,7 @@ class InternetArchiveBookRepository internal constructor(
                 if (term != null) {
                     searchAudiobooksFirst(
                         collections, term, langClause, query.page, query.pageSize,
-                        audioType = query.audioType,
+                        audioType = query.audioType, useQueryCache = query.useQueryCache,
                     )
                 } else {
                     // Browse (no term) keeps publicdate desc: the feed IS a
@@ -158,7 +158,7 @@ class InternetArchiveBookRepository internal constructor(
             IaAudioType.AUDIOBOOKS ->
                 searchAudiobooksFirst(
                     collections, term, langClause, query.page, query.pageSize,
-                    audioType = query.audioType,
+                    audioType = query.audioType, useQueryCache = query.useQueryCache,
                 )
         }
     }
@@ -205,6 +205,7 @@ class InternetArchiveBookRepository internal constructor(
         page: Int,
         pageSize: Int,
         audioType: org.readaloud.app.domain.model.IaAudioType,
+        useQueryCache: Boolean,
     ): SourcePage {
         val offset = page * pageSize
         // Review A6: the modes' REST indices differ (AUDIOBOOKS also excludes
@@ -220,7 +221,7 @@ class InternetArchiveBookRepository internal constructor(
         // miss the TAGGED PAGE is fetched first and its numFound IS the
         // tagged total - one request instead of two. On a hit only the
         // window is fetched.
-        val cachedTotal = taggedCountCache?.takeIf { it.first == cacheKey }?.second
+        val cachedTotal = taggedCountCache?.takeIf { useQueryCache && it.first == cacheKey }?.second
         var taggedTotal = cachedTotal ?: 0
         var taggedDocs: List<org.readaloud.app.data.remote.internetarchive.dto.IADoc> = emptyList()
         if (cachedTotal == null) {
@@ -230,7 +231,7 @@ class InternetArchiveBookRepository internal constructor(
                 onSuccess = { (docs, total) ->
                     taggedDocs = docs
                     taggedTotal = total
-                    taggedCountCache = cacheKey to total
+                    if (useQueryCache) taggedCountCache = cacheKey to total
                 },
                 onFailure = { taggedCountFailed = true },
             )

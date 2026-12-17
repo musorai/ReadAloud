@@ -87,7 +87,7 @@ class LibroFmBookRepository @Inject constructor(
         }
         val apiPage = query.page + 1
         val cacheKey = cacheKey(query)
-        searchCacheDao.getAny(cacheKey)?.let { cached ->
+        (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
                 val envelope = CachedPageEnvelope.decode(json, cached.resultsJson)
                 return SourcePage(
@@ -115,7 +115,7 @@ class LibroFmBookRepository @Inject constructor(
         val fullPage = rawCount > 0 && rawCount >= PAGE_SIZE
         val hasNext = apiPage < totalPages
         val nextCursor = if (hasNext) (query.page + 1).toString() else null
-        searchCacheDao.upsert(
+        if (query.useQueryCache) searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = BookSource.LIBRO_FM.name,

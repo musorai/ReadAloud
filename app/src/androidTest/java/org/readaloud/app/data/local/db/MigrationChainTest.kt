@@ -146,6 +146,7 @@ class MigrationChainTest {
         DatabaseModule.MIGRATION_13_14,
         DatabaseModule.MIGRATION_14_15,
         DatabaseModule.MIGRATION_15_16,
+        DatabaseModule.MIGRATION_16_17,
     )
 
     private fun migrationsFrom(start: Int): Array<Migration> =
@@ -163,7 +164,7 @@ class MigrationChainTest {
         seedVersionedTables(db, start)
         db.close()
 
-        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(start))
+        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(start))
 
         return Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -376,7 +377,7 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 12)
         db.close()
-        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(12))
+        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(12))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())
@@ -411,9 +412,10 @@ class MigrationChainTest {
         seedCoreTables(db)
         seedVersionedTables(db, 11)
         db.close()
-        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(11))
+        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(11))
 
-        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
+            .addMigrations(*allMigrations().toTypedArray()).build()
         try {
             val chapters = room.chapterDao().getVisibleChapters("b1", "LIBRIVOX")
             assertEquals("the seeded chapter is visible after the migration", 1, chapters.size)
@@ -434,7 +436,8 @@ class MigrationChainTest {
             )
         }
         helper.runMigrationsAndValidate(name, 16, true, DatabaseModule.MIGRATION_15_16).close()
-        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
+            .addMigrations(*allMigrations().toTypedArray()).build()
         try {
             val book = org.readaloud.app.data.imports.LibraryImportRepository(room).holdings.first().single()
             assertEquals("A local book", book.book.title)
@@ -467,7 +470,7 @@ class MigrationChainTest {
         seedCoreTables(db, from = 13)
         seedVersionedTables(db, 13)
         db.close()
-        helper.runMigrationsAndValidate(name, 16, true, *migrationsFrom(13))
+        helper.runMigrationsAndValidate(name, 17, true, *migrationsFrom(13))
 
         val room = Room.databaseBuilder(context, ReadAloudDatabase::class.java, name)
             .addMigrations(*allMigrations().toTypedArray())

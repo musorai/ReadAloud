@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
+import org.readaloud.app.data.imports.LibraryAudioState
 import org.readaloud.app.data.imports.LibraryFileFormat
 import org.readaloud.app.data.imports.LibraryFormatGroup
 import org.readaloud.app.data.imports.LibraryReadingStatus
@@ -35,10 +37,13 @@ import org.readaloud.app.data.imports.LibraryReadingStatus
 fun MyBooksScreen(
     onImport: () -> Unit,
     onBook: (String) -> Unit,
+    onManageSources: () -> Unit,
     viewModel: MyBooksViewModel = hiltViewModel(),
 ) {
     val holdingState by viewModel.holdings.collectAsStateWithLifecycle()
     val holdings = holdingState.orEmpty()
+    val evidence by viewModel.audioEvidence.collectAsStateWithLifecycle()
+    val scan by viewModel.scanInfo.collectAsStateWithLifecycle()
     val latest by viewModel.latestImport.collectAsStateWithLifecycle()
     val failed by viewModel.writeFailed.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
@@ -47,11 +52,15 @@ fun MyBooksScreen(
     var format by rememberSaveable { mutableStateOf<LibraryFormatGroup?>(null) }
     var status by rememberSaveable { mutableStateOf<LibraryReadingStatus?>(null) }
     var stars by rememberSaveable { mutableStateOf<Int?>(null) }
+    var audio by rememberSaveable { mutableStateOf<LibraryAudioState?>(null) }
+    var listenAgain by rememberSaveable { mutableStateOf(false) }
     val rows = holdings.filter { holding ->
         (source == null || holding.key.source == source) &&
             (format == null || holding.format == format) &&
             (status == null || holding.status == status) &&
             (stars == null || (holding.rating ?: 0) == stars) &&
+            (audio == null || (evidence[holding.key.routeId]?.state ?: LibraryAudioState.UNCHECKED) == audio) &&
+            (!listenAgain || holding.status == LibraryReadingStatus.FINISHED && evidence[holding.key.routeId]?.state == LibraryAudioState.FOUND) &&
             holding.matches(search)
     }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.book.title })
     LazyColumn(
@@ -98,13 +107,24 @@ fun MyBooksScreen(
                     item(stringResource(R.string.my_books_any)) { stars = null }
                     for (value in 0..5) item(starsLabel(value)) { stars = value }
                 }
-                if (search.isNotBlank() || source != null || format != null || status != null || stars != null) {
+                CollectionMenu(audio?.let { stringResource(it.label()) } ?: stringResource(R.string.my_books_audio),
+                    "myBooks.filter.audio") {
+                    item(stringResource(R.string.my_books_any)) { audio = null }
+                    LibraryAudioState.entries.forEach { value -> item(stringResource(value.label())) { audio = value } }
+                }
+                FilterChip(selected = listenAgain, onClick = { listenAgain = !listenAgain },
+                    label = { Text(stringResource(R.string.my_books_listen_again)) })
+                if (search.isNotBlank() || source != null || format != null || status != null || stars != null ||
+                    audio != null || listenAgain
+                ) {
                     TextButton(onClick = {
                         search = ""
                         source = null
                         format = null
                         status = null
                         stars = null
+                        audio = null
+                        listenAgain = false
                     }) { Text(stringResource(R.string.my_books_clear_filters)) }
                 }
             }
@@ -114,6 +134,9 @@ fun MyBooksScreen(
                 Text(stringResource(R.string.my_books_undo_import))
             }
         } }
+        if (holdings.isNotEmpty()) item {
+            LibraryScanControls(scan, onManageSources, viewModel)
+        }
         if (failed) item { Text(stringResource(R.string.import_write_failed)) }
         if (holdingState != null && rows.isEmpty()) item {
             Text(stringResource(if (holdings.isEmpty()) R.string.my_books_empty else R.string.my_books_no_match))
@@ -128,7 +151,10 @@ fun MyBooksScreen(
                         stringResource(holding.status.label())).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text(stringResource(R.string.my_books_audio_unchecked), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource((evidence[holding.key.routeId]?.state ?: LibraryAudioState.UNCHECKED).label()),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }

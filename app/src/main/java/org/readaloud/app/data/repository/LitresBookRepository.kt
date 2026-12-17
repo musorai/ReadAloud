@@ -90,7 +90,7 @@ class LitresBookRepository @Inject constructor(
             "LitresBookRepository cannot search ${query.source}"
         }
         val cacheKey = cacheKey(query)
-        searchCacheDao.getAny(cacheKey)?.let { cached ->
+        (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
                 val envelope = CachedPageEnvelope.decode(json, cached.resultsJson)
                 return SourcePage(
@@ -130,7 +130,7 @@ class LitresBookRepository @Inject constructor(
         // short (the honest end).
         val nextCursor = if (lastRawFull && rawPages > 0) offset.toString() else null
         val fullPage = lastRawFull && nextCursor != null
-        searchCacheDao.upsert(
+        if (query.useQueryCache) searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = BookSource.LITRES.name,

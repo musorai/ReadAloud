@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,16 +28,23 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
+import org.readaloud.app.data.imports.LibraryAudioOption
+import org.readaloud.app.data.imports.LibraryAudioState
 import org.readaloud.app.data.imports.LibraryFileFormat
 import org.readaloud.app.data.imports.LibraryFormatGroup
 import org.readaloud.app.data.imports.LibraryReadingStatus
+import org.readaloud.app.ui.screens.search.sourceLabelRes
 
 @Composable
 fun LibraryHoldingScreen(
     holdingId: String,
+    onRecording: (LibraryAudioOption) -> Unit,
     viewModel: MyBooksViewModel = hiltViewModel(),
 ) {
     val holdings by viewModel.holdings.collectAsStateWithLifecycle()
+    val audioEvidence by viewModel.audioEvidence.collectAsStateWithLifecycle()
+    val scanInfo by viewModel.scanInfo.collectAsStateWithLifecycle()
+    val checking by viewModel.checkingPersonal.collectAsStateWithLifecycle()
     val writeFailed by viewModel.writeFailed.collectAsStateWithLifecycle()
     val current = holdings
     if (current == null) {
@@ -61,7 +69,21 @@ fun LibraryHoldingScreen(
         }
         Text(listOf(stringResource(holding.key.source.label()), holding.book.library).filter(String::isNotBlank).joinToString(" · "))
         Text(stringResource(holding.format.label()))
-        Text(stringResource(R.string.my_books_audio_unchecked))
+        val evidence = audioEvidence[holdingId]
+        Text(stringResource((evidence?.state ?: LibraryAudioState.UNCHECKED).label()))
+        evidence?.checkedAt?.let { Text(stringResource(R.string.my_books_audio_checked, libraryDate(it))) }
+        if (scanInfo.personalSourceEnabled) {
+            OutlinedButton(onClick = { viewModel.checkPersonal(holding) }, enabled = !checking,
+                modifier = Modifier.testTag("myBooks.checkPersonal")) {
+                Text(stringResource(if (checking) R.string.my_books_checking else R.string.my_books_check_personal))
+            }
+        }
+        evidence?.options.orEmpty().forEach { recording ->
+            TextButton(onClick = { onRecording(recording) }) {
+                Text(listOf(recording.title, stringResource(sourceLabelRes(recording.source)), recording.narrator)
+                    .filterNotNull().filter(String::isNotBlank).joinToString(" · "))
+            }
+        }
 
         CollectionMenu(stringResource(holding.status.label()), "myBooks.detail.status") {
             LibraryReadingStatus.entries.forEach { status ->
@@ -126,3 +148,16 @@ internal fun LibraryReadingStatus.label() = when (this) {
     LibraryReadingStatus.READING -> R.string.my_books_status_reading
     LibraryReadingStatus.FINISHED -> R.string.my_books_status_finished
 }
+
+
+internal fun LibraryAudioState.label() = when (this) {
+    LibraryAudioState.UNCHECKED -> R.string.my_books_audio_unchecked
+    LibraryAudioState.FOUND -> R.string.my_books_audio_found
+    LibraryAudioState.NO_MATCH -> R.string.my_books_audio_no_match
+    LibraryAudioState.INCOMPLETE -> R.string.my_books_audio_incomplete
+    LibraryAudioState.FAILED -> R.string.my_books_audio_failed
+}
+
+internal fun libraryDate(time: Long): String =
+    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        .format(java.util.Date(time))

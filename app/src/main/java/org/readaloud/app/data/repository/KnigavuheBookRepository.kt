@@ -120,7 +120,7 @@ class KnigavuheBookRepository @Inject constructor(
             "KnigavuheBookRepository cannot search ${query.source}"
         }
         val cacheKey = cacheKey(query)
-        searchCacheDao.getAny(cacheKey)?.let { cached ->
+        (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
                 // F5 review fix 3: the cached envelope carries fullPage and the
                 // cursor, so a cache hit keeps load-more working.
@@ -138,7 +138,7 @@ class KnigavuheBookRepository @Inject constructor(
         val fetched = fetchPlayable(query, deadline)
         // Review remediation F5.4: ANY validation failure leaves the cache
         // untouched - a partial page must not outlive the problem.
-        if (!fetched.partial) {
+        if (query.useQueryCache && !fetched.partial) {
             searchCacheDao.upsert(
                 SearchCacheEntity(
                     key = cacheKey,
@@ -193,7 +193,7 @@ class KnigavuheBookRepository @Inject constructor(
                     query.query.isBlank() -> scraper.recentReleases().map { it.toCard() }
                     else -> scraper.search(query.query, page).also {
                         // M13: entity search reuses the parsed first search page.
-                        if (page == 0) searchPageMemo.put(query.query, it)
+                        if (query.useQueryCache && page == 0) searchPageMemo.put(query.query, it)
                     }
                 }
             }.fold(

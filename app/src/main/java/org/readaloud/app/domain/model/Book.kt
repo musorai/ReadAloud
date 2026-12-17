@@ -298,4 +298,6 @@ data class SearchQuery(
      * = the source applies its own per-call budget. Other sources ignore it.
      */
     val deadlineAt: Long? = null,
+    /** Private lookups never share a query cache with normal Discover searches. */
+    val useQueryCache: Boolean = true,
 )

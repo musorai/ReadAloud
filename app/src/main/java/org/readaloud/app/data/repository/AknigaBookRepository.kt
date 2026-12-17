@@ -67,7 +67,7 @@ class AknigaBookRepository @Inject constructor(
         }
 
         val cacheKey = cacheKey(query)
-        val cached = searchCacheDao.getAny(cacheKey)
+        val cached = if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope carries the page's continuation
             // flags, so a cache hit keeps load-more working.
@@ -106,7 +106,7 @@ class AknigaBookRepository @Inject constructor(
         )
 
         val books = listing.results.map { it.toBook() }
-        searchCacheDao.upsert(
+        if (query.useQueryCache) searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = query.source.name,

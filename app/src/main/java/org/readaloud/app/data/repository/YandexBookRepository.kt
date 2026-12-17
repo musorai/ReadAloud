@@ -116,7 +116,7 @@ class YandexBookRepository @Inject constructor(
         // page, and no result is truncated away to fake that signal.
         if (query.page > 0) return SourcePage(books = emptyList())
         val cacheKey = cacheKey(query)
-        searchCacheDao.getAny(cacheKey)?.let { cached ->
+        (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
                 val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
                 return SourcePage(books = envelope.books, fromCache = true)
@@ -130,7 +130,7 @@ class YandexBookRepository @Inject constructor(
         val books = result.page
             .filter { it.typeName == "AudioBook" && it.book?.uuid != null }
             .map { it.toBook() }
-        searchCacheDao.upsert(
+        if (query.useQueryCache) searchCacheDao.upsert(
             SearchCacheEntity(
                 key = cacheKey,
                 source = BookSource.YANDEX_BOOKS.name,
