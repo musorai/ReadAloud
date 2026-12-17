@@ -120,6 +120,10 @@ class SearchViewModelTest {
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) =
             error("unused")
         override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) = error("unused")
+        override suspend fun saveDiscoveryInterests(
+            ids: List<String>,
+            favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>,
+        ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) = error("unused")
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) = error("unused")
         override suspend fun setSearchExternalServices(enabled: Boolean) = error("unused")

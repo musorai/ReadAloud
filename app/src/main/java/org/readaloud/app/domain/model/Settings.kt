@@ -141,6 +141,7 @@ data class AppSettings(
      * predate the feature.
      */
     val discoveryInterestGenreIds: List<String> = emptyList(),
+    val discoveryFavourites: List<DiscoveryFavourite> = emptyList(),
     val discoveryInterestSetupDone: Boolean = false,
     val includeExternalInRecommendations: Boolean = false,
     val searchExternalServices: Boolean = true,

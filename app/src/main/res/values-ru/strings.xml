@@ -516,6 +516,13 @@
     <string name="rec_reason_interest">Потому что вы выбрали жанр</string>
     <string name="interests_invitation">Выберите интересы, чтобы получать лучшие рекомендации</string>
     <string name="interests_open">Выбрать интересы</string>
+    <string name="interests_favourites">Любимые книги</string>
+    <string name="interests_remove_favourite">Убрать «%1$s»</string>
+    <string name="interests_favourite_title">Название любимой книги</string>
+    <string name="interests_favourite_author">Автор</string>
+    <string name="interests_add_favourite">Добавить любимую книгу</string>
+    <string name="interests_choose_library">Выбрать из моих книг</string>
+    <string name="rec_reason_favourite_author">От любимого автора</string>
     <string name="interests_title">Выберите интересы</string>
     <string name="interests_save">Сохранить интересы</string>
     <string name="interests_skip">Пропустить</string>

@@ -221,6 +221,7 @@ fun HomeScreen(
             if (state.showInterestSheet) {
                 org.readaloud.app.ui.components.InterestSheet(
                     selected = state.interestGenres,
+                    favourites = state.favourites,
                     onSave = viewModel::saveInterests,
                     onSkip = viewModel::skipInterestSetup,
                     onDismiss = viewModel::dismissInterestSheet,

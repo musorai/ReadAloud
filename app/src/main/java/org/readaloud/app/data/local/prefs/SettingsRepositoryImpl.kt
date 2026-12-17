@@ -1,6 +1,8 @@
 package org.readaloud.app.data.local.prefs
 
 import androidx.datastore.core.DataStore
+import kotlinx.serialization.json.Json
+import org.readaloud.app.domain.model.DiscoveryFavourite
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -112,6 +114,9 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
+            discoveryFavourites = prefs[KEY_DISCOVERY_FAVOURITES]?.let { encoded ->
+                org.readaloud.app.util.catching { Json.decodeFromString<List<DiscoveryFavourite>>(encoded) }.getOrNull()
+            }.orEmpty(),
             discoveryInterestSetupDone = prefs[KEY_DISCOVERY_INTEREST_SETUP] ?: false,
             includeExternalInRecommendations = prefs[KEY_DISCOVERY_EXTERNAL_IN_RECS] ?: false,
             searchExternalServices = prefs[KEY_DISCOVERY_SEARCH_EXTERNAL] ?: true,
@@ -388,6 +393,16 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_DISCOVERY_INTEREST_GENRES] = ids.joinToString(",") }
     }
 
+    override suspend fun saveDiscoveryInterests(ids: List<String>, favourites: List<DiscoveryFavourite>) {
+        val chosen = favourites.take(30).map { it.copy(title = it.title.trim().take(300), author = it.author.trim().take(300)) }
+            .filter { it.title.isNotEmpty() }.distinctBy(DiscoveryFavourite::identity)
+        dataStore.edit {
+            it[KEY_DISCOVERY_INTEREST_GENRES] = ids.distinct().joinToString(",")
+            it[KEY_DISCOVERY_FAVOURITES] = Json.encodeToString(chosen)
+            it[KEY_DISCOVERY_INTEREST_SETUP] = true
+        }
+    }
+
     override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {
         dataStore.edit { it[KEY_DISCOVERY_INTEREST_SETUP] = done }
     }
@@ -437,6 +452,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_UPDATE_DIGEST = stringPreferencesKey("update_digest")
         val KEY_LAST_DIGEST_AT = longPreferencesKey("last_digest_at")
         val KEY_DISCOVERY_INTEREST_GENRES = stringPreferencesKey("discovery_interest_genre_ids")
+        val KEY_DISCOVERY_FAVOURITES = stringPreferencesKey("discovery_favourites")
         val KEY_DISCOVERY_INTEREST_SETUP = booleanPreferencesKey("discovery_interest_setup_done")
         val KEY_DISCOVERY_EXTERNAL_IN_RECS = booleanPreferencesKey("include_external_in_recommendations")
         val KEY_DISCOVERY_SEARCH_EXTERNAL = booleanPreferencesKey("search_external_services")

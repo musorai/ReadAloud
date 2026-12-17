@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryFavourite
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 import javax.inject.Inject
@@ -119,10 +120,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setDiscoveryStorefront(storefront) }
     }
 
-    fun onSaveInterests(ids: List<String>) {
+    fun onSaveInterests(ids: List<String>, favourites: List<DiscoveryFavourite>) {
         viewModelScope.launch {
-            settingsRepository.setDiscoveryInterestGenreIds(ids)
-            settingsRepository.setDiscoveryInterestSetupDone(true)
+            settingsRepository.saveDiscoveryInterests(ids, favourites)
         }
     }
 

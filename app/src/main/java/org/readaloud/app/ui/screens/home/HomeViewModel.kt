@@ -23,6 +23,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryGenres
+import org.readaloud.app.domain.model.DiscoveryFavourite
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.FeedbackWeights
 import org.readaloud.app.domain.model.ContinueItem
@@ -85,6 +86,7 @@ class HomeViewModel @Inject constructor(
         // --- Discovery personalization (discovery design section 1) ---
         /** Selected canonical interest genre IDs. */
         val interestGenres: List<String> = emptyList(),
+        val favourites: List<DiscoveryFavourite> = emptyList(),
         /** The interests invitation was completed (Save or explicit Skip). */
         val interestSetupDone: Boolean = false,
         /** The first-setup invitation sheet is open (never auto-shown twice). */
@@ -388,6 +390,7 @@ class HomeViewModel @Inject constructor(
                     it.copy(
                         hiddenShelves = settings.hiddenShelves,
                         interestGenres = settings.discoveryInterestGenreIds,
+                        favourites = settings.discoveryFavourites,
                         interestSetupDone = settings.discoveryInterestSetupDone,
                         includeExternalInRecommendations = settings.includeExternalInRecommendations,
                     )
@@ -954,6 +957,7 @@ class HomeViewModel @Inject constructor(
                     hiddenShelves = hiddenShelves,
                     shelfOrder = shelfOrder,
                     interestGenres = interestGenres,
+                    favourites = s.favourites,
                     feedbackWeights = feedbackWeights,
                     interestCandidates = interestCandidates,
                     includeExternalInRecommendations = includeExternalInRecommendations,
@@ -1071,6 +1075,7 @@ class HomeViewModel @Inject constructor(
     /** Localized reason label for the recommendation card, as a res id. */
     private fun reasonLabelFor(reason: RecommendationReason): Int =
         when (reason) {
+            is RecommendationReason.FavouriteAuthor -> R.string.rec_reason_favourite_author
             is RecommendationReason.FollowedAuthor -> R.string.rec_reason_author
             is RecommendationReason.FollowedNarrator -> R.string.rec_reason_narrator
             is RecommendationReason.FollowedGenre -> R.string.rec_reason_genre
@@ -1130,10 +1135,9 @@ class HomeViewModel @Inject constructor(
     }
 
     /** Save interests: persists the canonical IDs and completes the invitation. */
-    fun saveInterests(ids: List<String>) {
+    fun saveInterests(ids: List<String>, favourites: List<DiscoveryFavourite>) {
         viewModelScope.launch {
-            settingsRepository.setDiscoveryInterestGenreIds(ids)
-            settingsRepository.setDiscoveryInterestSetupDone(true)
+            settingsRepository.saveDiscoveryInterests(ids, favourites)
             _uiState.update { it.copy(showInterestSheet = false) }
         }
     }

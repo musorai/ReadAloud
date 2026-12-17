@@ -194,6 +194,12 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
         state.update { it.copy(discoveryInterestGenreIds = ids) }
     }
 
+    override suspend fun saveDiscoveryInterests(ids: List<String>, favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>) {
+        state.value = state.value.copy(
+            discoveryInterestGenreIds = ids, discoveryFavourites = favourites, discoveryInterestSetupDone = true,
+        )
+    }
+
     override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {
         state.update { it.copy(discoveryInterestSetupDone = done) }
     }

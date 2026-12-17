@@ -1,5 +1,13 @@
 package org.readaloud.app.domain.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class DiscoveryFavourite(val title: String, val author: String = "") {
+    internal val identity: Pair<String, Set<String>>
+        get() = WorkIdentity.normalizeTitle(title) to SeriesCrossMatcher.authorTokens(author)
+}
+
 /**
  * Why a book is recommended (plan Task 15.1). Every reason is grounded in a
  * real signal the listener produced or chose: a follow, a preferred language.
@@ -8,6 +16,8 @@ package org.readaloud.app.domain.model
 sealed interface RecommendationReason {
     /** Key identifying the signal group, used for per-group diversity caps. */
     val groupKey: String
+
+    data class FavouriteAuthor(val name: String, override val groupKey: String = "favourite-author:$name") : RecommendationReason
 
     data class FollowedAuthor(val name: String, override val groupKey: String = "author:$name") : RecommendationReason
     data class FollowedSeries(val name: String, override val groupKey: String = "series:$name") : RecommendationReason
@@ -44,6 +54,7 @@ data class RecommendationSignals(
      * ([DiscoveryGenres.action]) or its published genre list names it.
      */
     val interestGenres: Set<String> = emptySet(),
+    val favourites: List<DiscoveryFavourite> = emptyList(),
     /**
      * Feedback group weights from the stored dismissal events
      * ([FeedbackWeights.compute]): a dismissed group ranks below unaffected
@@ -83,7 +94,8 @@ object RecommendationEngine {
 
     fun key(book: Book): String = "${book.source.name}:${book.id}"
 
-    fun plan(candidates: List<Book>, signals: RecommendationSignals): List<Recommendation> {        val authors = signals.follows
+    fun plan(candidates: List<Book>, signals: RecommendationSignals): List<Recommendation> {
+        val authors = signals.follows
             .filter { it.type == FollowEntityType.AUTHOR }
             .groupBy({ it.source }, { it.displayName })
         val narrators = signals.follows
@@ -105,6 +117,8 @@ object RecommendationEngine {
         // as a taste signal — a language-only match is the weakest reason and
         // must not fill the For-you lane once the listener picked genres
         // (language filtering itself stays as an eligibility rule).
+        val favouriteWorks = signals.favourites.groupBy { SeriesCrossMatcher.authorTokens(it.author) }
+            .filterKeys(Set<String>::isNotEmpty)
         val reasonLanguages = if (signals.interestGenres.isEmpty()) signals.preferredLanguages else emptyList()
 
         for (book in candidates) {
@@ -127,7 +141,11 @@ object RecommendationEngine {
             val dedupeKey = book.workKey ?: bookKey
             if (!seen.add(dedupeKey)) continue
 
-            val reason = reasonFor(book, authors, narrators, series, genres, reasonLanguages)
+            val booksByAuthor = favouriteWorks[SeriesCrossMatcher.authorTokens(book.author)].orEmpty()
+            val favouriteReason = booksByAuthor.firstOrNull {
+                WorkIdentity.normalizeTitle(it.title) != WorkIdentity.normalizeTitle(book.title)
+            }?.let { RecommendationReason.FavouriteAuthor(it.author) }
+            val reason = favouriteReason ?: reasonFor(book, authors, narrators, series, genres, reasonLanguages)
                 ?: interestReasonFor(book, signals.interestGenres)
                 ?: continue
             val count = perGroup[reason.groupKey] ?: 0

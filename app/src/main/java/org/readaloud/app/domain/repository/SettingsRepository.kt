@@ -95,6 +95,8 @@ interface SettingsRepository {
     /** Persists the selected canonical genre IDs ([DiscoveryGenres]). */
     suspend fun setDiscoveryInterestGenreIds(ids: List<String>)
 
+    suspend fun saveDiscoveryInterests(ids: List<String>, favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>)
+
     /** Save OR explicit Skip completes the interests invitation (design 1). */
     suspend fun setDiscoveryInterestSetupDone(done: Boolean)
 

@@ -50,6 +50,16 @@ class RecommendationEngineTest {
     private val emptySignals = RecommendationSignals()
 
     @Test
+    fun favouriteAuthorUsesOnlyMatchingKnownAuthorAmongExistingCandidates() {
+        val same = Book("match", BookSource.LIBRIVOX, "Another story", "Vale, Mira")
+        val unrelated = Book("different", BookSource.LIBRIVOX, "Glass Observatory", "John Fox")
+        val signals = RecommendationSignals(favourites = listOf(DiscoveryFavourite("Glass Observatory", "Mira Vale")))
+        val result = RecommendationEngine.plan(listOf(unrelated, same), signals).single()
+        assertEquals(same, result.book)
+        assertEquals(RecommendationReason.FavouriteAuthor("Mira Vale"), result.reason)
+    }
+
+    @Test
     fun followedAuthorIsAReason() {
         val candidate = book("b1", author = "Jane Doe")
         val results = RecommendationEngine.plan(

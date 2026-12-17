@@ -414,8 +414,9 @@ fun SettingsScreen(
         if (showInterestSheet) {
             org.readaloud.app.ui.components.InterestSheet(
                 selected = settings.discoveryInterestGenreIds,
-                onSave = { ids ->
-                    viewModel.onSaveInterests(ids)
+                favourites = settings.discoveryFavourites,
+                onSave = { ids, favourites ->
+                    viewModel.onSaveInterests(ids, favourites)
                     showInterestSheet = false
                 },
                 onDismiss = { showInterestSheet = false },

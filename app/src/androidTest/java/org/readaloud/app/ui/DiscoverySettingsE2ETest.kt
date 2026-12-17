@@ -3,9 +3,10 @@ package org.readaloud.app.ui
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -112,10 +113,16 @@ class DiscoverySettingsE2ETest {
         composeRule.onNodeWithTag(
             org.readaloud.app.ui.components.InterestSheetTags.CHIP + ".history",
         ).performClick()
-        composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE).performClick()
+        composeRule.onNodeWithTag("interests.favourites").performScrollTo().performClick()
+        composeRule.onNodeWithTag("interests.favourite.title").performScrollTo().performTextInput("Private Favourite")
+        composeRule.onNodeWithText("Add favourite").performScrollTo().performClick()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds == listOf("history")
+            val settings = FakeHolder.settingsRepository.state.value
+            settings.discoveryInterestGenreIds == listOf("history") &&
+                settings.discoveryFavourites.singleOrNull()?.title == "Private Favourite"
         }
+        assertTrue(FakeHolder.bookRepository.searchQueries.none { it.query.contains("Private Favourite") })
         assertTrue(FakeHolder.settingsRepository.state.value.discoveryInterestSetupDone)
     }
 

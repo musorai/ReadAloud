@@ -104,6 +104,10 @@ class ExpandedDiscoveryTest {
         override suspend fun setUpdateDigest(digest: org.readaloud.app.domain.model.UpdateDigest) {}
         override suspend fun setNarrationPreference(preference: org.readaloud.app.domain.model.NarrationPreference) {}
         override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) {}
+        override suspend fun saveDiscoveryInterests(
+            ids: List<String>,
+            favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>,
+        ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {}
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) {}
         override suspend fun setSearchExternalServices(enabled: Boolean) {}

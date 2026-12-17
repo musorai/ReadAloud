@@ -520,6 +520,13 @@
     <string name="rec_reason_interest">Because you picked a genre</string>
     <string name="interests_invitation">Choose your interests to get better recommendations</string>
     <string name="interests_open">Choose your interests</string>
+    <string name="interests_favourites">Favourite books</string>
+    <string name="interests_remove_favourite">Remove %1$s</string>
+    <string name="interests_favourite_title">Favourite title</string>
+    <string name="interests_favourite_author">Author</string>
+    <string name="interests_add_favourite">Add favourite</string>
+    <string name="interests_choose_library">Choose from My books</string>
+    <string name="rec_reason_favourite_author">From a favourite author</string>
     <string name="interests_title">Choose your interests</string>
     <string name="interests_save">Save interests</string>
     <string name="interests_skip">Skip</string>

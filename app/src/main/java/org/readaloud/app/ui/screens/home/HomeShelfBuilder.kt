@@ -56,6 +56,7 @@ internal data class HomeShelfInputs(
     val shelfOrder: List<String>,
     /** Selected canonical interest genre IDs (discovery design section 1). */
     val interestGenres: Set<String> = emptySet(),
+    val favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite> = emptyList(),
     /** Dismissal group weights (discovery design section 2). */
     val feedbackWeights: Map<String, Double> = emptyMap(),
     /**
@@ -127,6 +128,7 @@ internal fun buildHomeShelves(
                 currentBookKey = inputs.currentBookKey,
                 dismissedKeys = inputs.dismissedKeys,
                 interestGenres = inputs.interestGenres,
+                favourites = inputs.favourites,
                 feedbackWeights = inputs.feedbackWeights,
                 ratingEvidence = ratingEvidence,
             ),

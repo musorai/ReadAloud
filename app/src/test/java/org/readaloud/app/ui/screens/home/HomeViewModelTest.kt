@@ -162,6 +162,10 @@ class HomeViewModelTest {
         }
         override suspend fun setNarrationPreference(preference: NarrationPreference) = Unit
         override suspend fun setDiscoveryInterestGenreIds(ids: List<String>) = Unit
+        override suspend fun saveDiscoveryInterests(
+            ids: List<String>,
+            favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>,
+        ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) = Unit
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) = Unit
         override suspend fun setSearchExternalServices(enabled: Boolean) = Unit
