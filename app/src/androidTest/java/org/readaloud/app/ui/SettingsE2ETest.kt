@@ -23,6 +23,8 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.settings.SettingsTags
 
 /**
@@ -63,28 +65,48 @@ class SettingsE2ETest {
         composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
     }
 
+    /** D02: the provider controls live in the Discovery sources destination. */
+    private fun openDiscoverySources() {
+        goToSettings()
+        openDiscoverySourcesFromSettings()
+    }
+
+    private fun openDiscoverySourcesFromSettings() {
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
+    }
+
     @Test
     fun allControlsRender() {
         goToSettings()
-        // Source management (unified catalogue design 4.1): one toggle per
-        // implemented source; the ABS toggle exists but needs a configured server.
+        // D02: Settings carries the Discovery sources ENTRY (acceptance
+        // D02.2: an exact destination with a return path), plus its own
+        // remaining controls.
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
+        composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
+        composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).assertExists()
+        // The destination hosts one toggle per implemented source; the ABS
+        // toggle exists but needs a configured server.
+        openDiscoverySourcesFromSettings()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.INTERNET_ARCHIVE").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.ABS_SERVER").assertExists()
         // Knigavuhe (provider design 2): the opt-in source has its own row.
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").assertExists()
-        composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.1.0").assertExists()
-        composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.30").assertExists()
-        composeRule.onNodeWithTag("${SettingsTags.CACHE_OPTION}.2").assertExists()
-        composeRule.onNodeWithTag(SettingsTags.AUTO_CLEANUP).assertExists()
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).assertExists()
     }
 
     @Test
     fun sourceTogglePersists() {
         // Default: every source enabled (empty stored list = all).
         assertTrue(FakeHolder.settingsRepository.state.value.enabledSources.isEmpty())
-        goToSettings()
+        openDiscoverySources()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -103,6 +125,49 @@ class SettingsE2ETest {
     }
 
     @Test
+    fun explicitEmptyAndReEnableRestoresOne() {
+        // D02 policy row "Final provider switched off": switching off the
+        // last provider persists EXPLICIT empty, the Discover screen keeps an
+        // empty scope, and re-enabling ONE provider restores only that one.
+        composeRule.onNodeWithTag("nav.search").performClick()
+        val previousResult = "${SearchTags.RESULT_ROW}.LIBRIVOX.book1"
+        composeRule.awaitTag(previousResult)
+        openDiscoverySources()
+        // The three default (non-opt-in) sources off - AKNINGA last.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX").performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.INTERNET_ARCHIVE").performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performScrollTo()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AKNINGA").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            val state = FakeHolder.settingsRepository.state.value
+            state.enabledSources.isEmpty() &&
+                state.discoverySourceMode ==
+                org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT &&
+                org.readaloud.app.domain.model.DiscoveryScope
+                    .enabledSources(state).isEmpty()
+        }
+        // The destination says so (the presentation half of the policy row).
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_NONE).assertExists()
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.NO_SOURCES)
+        composeRule.onNodeWithTag(previousResult).assertDoesNotExist()
+        composeRule.onNodeWithTag(SearchTags.MANAGE_SOURCES).performClick()
+        // Re-enabling ONE provider restores exactly that provider - the empty
+        // state never falls back to the all-enabled default.
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.INTERNET_ARCHIVE").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            val state = FakeHolder.settingsRepository.state.value
+            state.enabledSources == listOf("INTERNET_ARCHIVE") &&
+                org.readaloud.app.domain.model.DiscoveryScope
+                    .enabledSources(state) == listOf(
+                    org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE,
+                )
+        }
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_NONE).assertDoesNotExist()
+    }
+
+    @Test
     fun knigavuheOptInRoundTrip() {
         // Provider design 2: off by default. Enabling persists an explicit
         // list that survives the collapse check (review finding 5: collapsing
@@ -116,7 +181,7 @@ class SettingsE2ETest {
                 FakeHolder.settingsRepository.state.value,
             ),
         )
-        goToSettings()
+        openDiscoverySources()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.KNIGAVUHE").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -154,7 +219,7 @@ class SettingsE2ETest {
                 FakeHolder.settingsRepository.state.value,
             ),
         )
-        goToSettings()
+        openDiscoverySources()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.YANDEX_BOOKS").performClick()
@@ -190,7 +255,7 @@ class SettingsE2ETest {
                 FakeHolder.settingsRepository.state.value,
             ),
         )
-        goToSettings()
+        openDiscoverySources()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").assertExists()
         composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRO_FM").performClick()
@@ -243,8 +308,7 @@ class SettingsE2ETest {
     @Test
     fun narrationPreferencePersists() {
         goToSettings()
-        // The source rows + accordions grew the column; scroll into view
-        // first (the Yandex speedSelectionPersists precedent).
+        // Scroll into view first (the Yandex speedSelectionPersists precedent).
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.NARRATION_OPTION}.HUMAN_ONLY").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -260,7 +324,7 @@ class SettingsE2ETest {
     @Test
     fun speedSelectionPersists() {
         goToSettings()
-        // The Yandex Books rows grew the column; scroll into view first.
+        // Scroll into view first.
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.2.0").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SPEED_OPTION}.2.0").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -271,7 +335,7 @@ class SettingsE2ETest {
     @Test
     fun skipIntervalPersists() {
         goToSettings()
-        // The source-management rows grew the column; scroll into view first.
+        // Scroll into view first.
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.10").performScrollTo()
         composeRule.onNodeWithTag("${SettingsTags.SKIP_OPTION}.10").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {

@@ -41,6 +41,21 @@ enum class BrowseSort {
     AUTHOR,
 }
 
+/**
+ * How [AppSettings.enabledSources] decodes (D02 discovery policy, plan
+ * "Discovery policy and provider evidence"). DEFAULT is the legacy meaning:
+ * the key is absent (or pre-dates the mode) and an empty list means "every
+ * default-enabled source" - existing installs migrate without a write.
+ * EXPLICIT means the stored list is the whole truth, INCLUDING the empty
+ * list: "final provider switched off" persists EXPLICIT empty across
+ * restart and migration, and only an explicit re-enable (or re-enabling the
+ * exact default set) changes it.
+ */
+enum class DiscoverySourceMode {
+    DEFAULT,
+    EXPLICIT,
+}
+
 data class AppSettings(
     val preferredSource: SourcePreference = SourcePreference.AUTO,
     val browseSort: BrowseSort = BrowseSort.NEWEST,
@@ -111,8 +126,11 @@ data class AppSettings(
      * for search, browse, Home discovery and update scans. Empty = every
      * implemented source enabled (lenient default for installs predating the
      * setting). Audiobookshelf additionally requires a configured server.
+     * [discoverySourceMode] qualifies the empty list: EXPLICIT empty is the
+     * persisted "all sources off" state, not the lenient default.
      */
     val enabledSources: List<String> = emptyList(),
+    val discoverySourceMode: DiscoverySourceMode = DiscoverySourceMode.DEFAULT,
     /**
      * Discovery personalization (discovery design "Settings and migration").
      * Canonical genre IDs from [DiscoveryGenres], the interests-setup marker,

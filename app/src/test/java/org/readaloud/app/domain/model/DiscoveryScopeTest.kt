@@ -147,4 +147,65 @@ class DiscoveryScopeTest {
         assertFalse(BookSource.ABS_SERVER.name in defaultsNoAbs)
         assertFalse(BookSource.KNIGAVUHE.name in defaultsNoAbs)
     }
+
+    // --- D02 policy (plan "Discovery policy and provider evidence"): DEFAULT
+    // and EXPLICIT decode separately, including EXPLICIT with zero members. ---
+
+    @Test
+    fun explicitEmptyMeansZeroSources() {
+        // "Final provider switched off": EXPLICIT empty persists as the
+        // all-off state - zero eligible sources, nothing enabled anywhere.
+        val off = settings().copy(discoverySourceMode = DiscoverySourceMode.EXPLICIT)
+        assertTrue(DiscoveryScope.enabledSources(off).isEmpty())
+        assertNull(DiscoveryScope.firstEnabled(off))
+        BookSource.entries.forEach { source ->
+            assertFalse(DiscoveryScope.isEnabled(source, off))
+        }
+    }
+
+    @Test
+    fun legacyEmptyListWithoutModeKeepsTheLenientDefault() {
+        // The absent legacy key decodes as DEFAULT: an empty list keeps the
+        // historical "all default-enabled" meaning (D02 policy rows "Legacy
+        // empty list with no mode" / "Fresh install").
+        assertEquals(
+            DiscoveryScope.enabledSources(settings().copy(discoverySourceMode = DiscoverySourceMode.DEFAULT)),
+            DiscoveryScope.enabledSources(settings()),
+        )
+        assertTrue(DiscoveryScope.enabledSources(settings()).isNotEmpty())
+    }
+
+    @Test
+    fun explicitNonEmptyListIsTheWholeTruth() {
+        // A non-empty explicit list decodes identically under both modes -
+        // the list itself decides, the opt-in/ABS gates still apply.
+        for (mode in DiscoverySourceMode.entries) {
+            val s = settings(enabled = listOf("LIBRIVOX")).copy(discoverySourceMode = mode)
+            assertEquals(listOf(BookSource.LIBRIVOX), DiscoveryScope.enabledSources(s))
+            val optIn = settings(enabled = listOf("KNIGAVUHE")).copy(discoverySourceMode = mode)
+            assertEquals(listOf(BookSource.KNIGAVUHE), DiscoveryScope.enabledSources(optIn))
+        }
+    }
+
+    @Test
+    fun reEnablingOneProviderFromExplicitEmptyRestoresOnlyThatOne() {
+        // "Only explicit re-enable ... changes this": re-enabling one provider
+        // from the all-off state brings back exactly that provider.
+        val off = settings().copy(discoverySourceMode = DiscoverySourceMode.EXPLICIT)
+        val one = off.copy(enabledSources = listOf(BookSource.INTERNET_ARCHIVE.name))
+        assertEquals(listOf(BookSource.INTERNET_ARCHIVE), DiscoveryScope.enabledSources(one))
+    }
+
+    @Test
+    fun defaultEnabledNamesNeverInheritExplicitEmpty() {
+        // The collapse rule reads the default set even from an EXPLICIT-empty
+        // settings object: the forced-DEFAULT copy must not resolve to the
+        // empty set (otherwise the first re-enable would collapse again).
+        val off = settings().copy(discoverySourceMode = DiscoverySourceMode.EXPLICIT)
+        assertEquals(
+            DiscoveryScope.defaultEnabledNames(settings()),
+            DiscoveryScope.defaultEnabledNames(off),
+        )
+        assertTrue(DiscoveryScope.defaultEnabledNames(off).isNotEmpty())
+    }
 }

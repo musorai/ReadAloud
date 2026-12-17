@@ -63,7 +63,8 @@ class OpenLibraryDiscoveryRepository @Inject constructor(
         val settings = settingsRepository.settings.first()
         val enabled = DiscoveryScope.enabledSources(settings)
         val scope = if (query.sources.isEmpty()) enabled else enabled.filter { it in query.sources }
-        val personalOnly = scope.isNotEmpty() && scope.all { it == BookSource.ABS_SERVER }
+        if (scope.isEmpty()) return ExpandedDiscoveryResults()
+        val personalOnly = scope.all { it == BookSource.ABS_SERVER }
         if (personalOnly && !confirmedPrivateScope) {
             // Design 5.4: a personal-only query never silently becomes a
             // public bibliographic search; the UI must confirm the scope

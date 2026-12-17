@@ -747,7 +747,6 @@ class SearchViewModel @Inject constructor(
     }
 
     private suspend fun loadNewReleases() {
-        if (_uiState.value.zeroSourcesEnabled) return // notice instead of a query
         runDiscovery(session.baseQuery(_uiState.value), page = 0, append = false)
     }
 
@@ -798,6 +797,10 @@ class SearchViewModel @Inject constructor(
                     loadMoreBlocked = false,
                 )
             }
+        }
+        if (_uiState.value.zeroSourcesEnabled) {
+            _uiState.update { it.copy(status = SearchStatus.Success, isLoadingMore = false, pageComplete = true) }
+            return
         }
         try {
             val booksBefore = if (append) _uiState.value.books else emptyList()

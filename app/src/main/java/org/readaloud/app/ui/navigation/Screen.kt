@@ -57,6 +57,15 @@ sealed class Screen(val route: String) {
 
     data object Settings : Screen("settings")
 
+    /**
+     * D02 (plan "Admissible change order"): the Discovery sources
+     * destination - the first working Settings sub-screen. Pushed from
+     * Settings (and from the Discover manage-sources CTA); it hosts the
+     * existing per-provider discovery controls with a return path, so its
+     * push/pop never touches the tab stack.
+     */
+    data object DiscoverySources : Screen("settings/discovery-sources")
+
     /** Phase 12: follow management, pushed from Library. */
     data object Following : Screen("following")
 

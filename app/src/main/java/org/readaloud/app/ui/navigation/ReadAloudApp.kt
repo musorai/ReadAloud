@@ -120,15 +120,17 @@ fun ReadAloudApp(
 
     val isPlayer = currentRoute == Screen.Player.route
     val isSettings = currentRoute == Screen.Settings.route
+    val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
     val isDetail = currentRoute == Screen.BookDetail.route
     val isFollowing = currentRoute == Screen.Following.route
     val isSavedSearches = currentRoute == Screen.SavedSearches.route
     val isUpdates = currentRoute == Screen.Updates.route
     val isTrash = currentRoute == Screen.Trash.route
     // The trash is a pushed management screen (like Following/SavedSearches/
-    // Updates): excluded from the bottom bar.
-    val showBottomBar = !isPlayer && !isSettings && !isFollowing && !isSavedSearches && !isUpdates &&
-        !isTrash
+    // Updates): excluded from the bottom bar. Discovery sources (D02) is a
+    // pushed Settings destination with the same treatment.
+    val showBottomBar = !isPlayer && !isSettings && !isDiscoverySources && !isFollowing &&
+        !isSavedSearches && !isUpdates && !isTrash
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -195,6 +197,8 @@ fun ReadAloudApp(
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
+                                    Screen.DiscoverySources.route ->
+                                        stringResource(R.string.settings_discovery_sources)
                                     Screen.Following.route -> stringResource(R.string.following_title)
                                     Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
                                     Screen.Updates.route -> stringResource(R.string.updates_title)
@@ -205,7 +209,8 @@ fun ReadAloudApp(
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings || isFollowing || isSavedSearches || isUpdates ||
+                        if (isDetail || isSettings || isDiscoverySources || isFollowing ||
+                            isSavedSearches || isUpdates ||
                             isTrash ||
                             currentRoute == Screen.Entity.route ||
                             currentRoute == Screen.ShelfList.route
@@ -354,9 +359,10 @@ fun ReadAloudApp(
                         )
                     },
                     onManageSources = {
-                        navController.navigate(Screen.Settings.route) {
-                            popUpTo(Screen.Settings.route) { inclusive = false }
-                        }
+                        // D02: the manage-sources CTA opens the Discovery
+                        // sources destination directly (the provider controls'
+                        // real home); back returns to Discover.
+                        navController.navigate(Screen.DiscoverySources.route)
                     },
                     onEntityClick = { ref ->
                         navController.navigate(
@@ -375,7 +381,17 @@ fun ReadAloudApp(
                 )
             }
             composable(Screen.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(
+                    onOpenDiscoverySources = {
+                        navController.navigate(Screen.DiscoverySources.route)
+                    },
+                )
+            }
+            // D02: the Discovery sources destination (provider participation
+            // controls). The push/pop return path is the shell back arrow and
+            // the system back - never a tab reselection.
+            composable(Screen.DiscoverySources.route) {
+                org.readaloud.app.ui.screens.settings.DiscoverySourcesScreen()
             }
             composable(Screen.Following.route) {
                 FollowingScreen(onBack = { navController.popBackStack() })

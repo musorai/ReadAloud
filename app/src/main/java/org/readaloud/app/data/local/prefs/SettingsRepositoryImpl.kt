@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.map
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.DiscoverySourceMode
 import org.readaloud.app.domain.model.DownloadDestination
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.PopularShelfMigration
@@ -43,6 +44,9 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     .orEmpty(),
+                discoverySourceMode = prefs[KEY_DISCOVERY_SOURCE_MODE]
+                    ?.let { catching { DiscoverySourceMode.valueOf(it) }.getOrNull() }
+                    ?: DiscoverySourceMode.DEFAULT,
                 browseSort = prefs[KEY_BROWSE_SORT]
                     ?.let { catching { BrowseSort.valueOf(it) }.getOrNull() }
                     ?: BrowseSort.NEWEST,
@@ -118,29 +122,33 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
     /**
      * M29 (F3.10): read-modify-write of the enabled-source list inside ONE
      * edit. Carries the collapse rule from the settings screen (design 4.1):
-     * an explicit list collapses to the empty "all enabled" default ONLY when
-     * it equals the default set and holds no opt-in source. The list being
-     * modified is the EFFECTIVE one (an empty stored list means every
-     * non-opt-in source), exactly like the original screen logic.
+     * an explicit list collapses to the empty "all enabled" DEFAULT only when
+     * it equals the default set and holds no opt-in source. EVERYTHING ELSE -
+     * including the now-empty list of a final provider switched off - is
+     * EXPLICIT (D02 policy): the empty list alone keeps its legacy DEFAULT
+     * meaning for installs that never toggled, so the mode marker is what
+     * makes "all sources off" survive restart and migration. The list being
+     * modified is the EFFECTIVE one, exactly like the original screen logic.
      */
     override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
         dataStore.edit { prefs ->
             val settings = decodeSettings(prefs)
-            val current = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableList()
+            val current = DiscoveryScope.selectedSourceNames(settings).toMutableList()
             if (enabled) {
                 if (sourceName !in current) current.add(sourceName)
             } else {
                 current.remove(sourceName)
             }
-            val next =
-                if (current.toSet() == DiscoveryScope.defaultEnabledNames(settings) &&
+            val collapsesToDefault =
+                current.toSet() == DiscoveryScope.defaultEnabledNames(settings) &&
                     current.none { it in DiscoveryScope.optInNames }
-                ) {
-                    emptyList()
-                } else {
-                    current
-                }
-            prefs[KEY_ENABLED_SOURCES] = next.joinToString(",")
+            if (collapsesToDefault) {
+                prefs[KEY_ENABLED_SOURCES] = ""
+                prefs[KEY_DISCOVERY_SOURCE_MODE] = DiscoverySourceMode.DEFAULT.name
+            } else {
+                prefs[KEY_ENABLED_SOURCES] = current.joinToString(",")
+                prefs[KEY_DISCOVERY_SOURCE_MODE] = DiscoverySourceMode.EXPLICIT.name
+            }
         }
     }
 
@@ -372,6 +380,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
     private companion object {
         val KEY_PREFERRED_SOURCE = stringPreferencesKey("preferred_source") // legacy, decoded but unused
         val KEY_ENABLED_SOURCES = stringPreferencesKey("enabled_sources")
+        val KEY_DISCOVERY_SOURCE_MODE = stringPreferencesKey("discovery_source_mode")
         val KEY_BROWSE_SORT = stringPreferencesKey("browse_sort")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val KEY_SKIP_INTERVAL = intPreferencesKey("skip_interval_seconds")

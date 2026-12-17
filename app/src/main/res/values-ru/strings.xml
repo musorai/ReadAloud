@@ -381,6 +381,8 @@
     <string name="search_audio_type_podcasts">Подкасты</string>
     <string name="settings_sources_title">Источники аудиокниг</string>
     <string name="settings_sources_summary">Поиск и чтение по включённым каталогам.</string>
+    <string name="settings_discovery_sources">Источники обнаружения</string>
+    <string name="settings_discovery_sources_none">Источники аудиокниг выключены. Поиск по магазинам настраивается отдельно.</string>
     <string name="settings_source_connected">Моя библиотека · Подключено</string>
     <string name="settings_source_not_configured">Не настроен - укажите URL сервера ниже</string>
     <string name="search_no_sources">Не включено ни одного источника</string>

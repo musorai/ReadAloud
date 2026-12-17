@@ -26,24 +26,31 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
     override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
         state.update { settings ->
             // Mirror the REAL repository (M29, re-check MINOR-5): the toggle
-            // modifies the EFFECTIVE source list and carries the collapse rule.
+            // modifies the EFFECTIVE source list and carries the collapse
+            // rule; everything else - including the final provider switched
+            // off - persists EXPLICIT (D02 policy).
             val current = org.readaloud.app.domain.model.DiscoveryScope
-                .enabledSources(settings).map { it.name }.toMutableList()
+                .selectedSourceNames(settings).toMutableList()
             if (enabled) {
                 if (sourceName !in current) current.add(sourceName)
             } else {
                 current.remove(sourceName)
             }
-            val next =
-                if (current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
-                        .defaultEnabledNames(settings) &&
+            val collapsesToDefault =
+                current.toSet() == org.readaloud.app.domain.model.DiscoveryScope
+                    .defaultEnabledNames(settings) &&
                     current.none { it in org.readaloud.app.domain.model.DiscoveryScope.optInNames }
-                ) {
-                    emptyList()
-                } else {
-                    current
-                }
-            settings.copy(enabledSources = next)
+            if (collapsesToDefault) {
+                settings.copy(
+                    enabledSources = emptyList(),
+                    discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.DEFAULT,
+                )
+            } else {
+                settings.copy(
+                    enabledSources = current,
+                    discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+                )
+            }
         }
     }
 

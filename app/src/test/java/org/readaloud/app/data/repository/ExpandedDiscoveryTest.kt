@@ -124,6 +124,25 @@ class ExpandedDiscoveryTest {
     }
 
     @Test
+    fun emptyEffectiveScopeBlocksCachedAndUncachedExpansion() = runTest {
+        val api = FakeOlApi()
+        api.response = OlSearchResponse(docs = listOf(OlDoc(key = "/works/OL1W", title = "Dune")))
+        val (repository, settings) = repo(api)
+        val publicQuery = DiscoveryQuery(text = "dune")
+        assertEquals(1, repository.expand(publicQuery, DiscoveryResults()).works.size)
+        settings.state.value = AppSettings(
+            discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+        )
+        assertTrue(repository.expand(publicQuery, DiscoveryResults()).works.isEmpty())
+        assertTrue(repository.expand(
+            DiscoveryQuery(text = "another", sources = listOf(BookSource.ABS_SERVER)),
+            DiscoveryResults(),
+            confirmedPrivateScope = true,
+        ).works.isEmpty())
+        assertEquals(1, api.capturedUrls.size)
+    }
+
+    @Test
     fun personalOnlyScopeIsNotSentWithoutExplicitConfirmation() = runTest {
         val (repository, _) = repo(settings = AppSettings(absUrl = "http://abs.example"))
         val query = DiscoveryQuery(text = "dune", sources = listOf(BookSource.ABS_SERVER))

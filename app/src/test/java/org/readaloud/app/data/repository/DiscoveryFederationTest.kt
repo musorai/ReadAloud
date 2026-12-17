@@ -245,6 +245,10 @@ class DiscoveryFederationTest {
             androidx.datastore.preferences.core.stringPreferencesKey("preferred_languages") to
                 settings.preferredLanguages.joinToString(","),
         )
+        if (settings.discoverySourceMode != org.readaloud.app.domain.model.DiscoverySourceMode.DEFAULT) {
+            prefs[androidx.datastore.preferences.core.stringPreferencesKey("discovery_source_mode")] =
+                settings.discoverySourceMode.name
+        }
         return prefs
     }
 
@@ -978,5 +982,71 @@ class DiscoveryFederationTest {
         // both are preserved for grouping; the deduped list shows one.
         assertEquals(1, results.books.size)
         assertEquals(2, results.rawRecordings.size)
+    }
+
+    // --- D02 (plan policy "Final provider switched off" / design review 1:
+    // "Empty discovery scope currently means all enabled sources. An empty
+    // authorised set must short-circuit."): with EXPLICIT empty persisted, no
+    // query reaches any source - scoped or unscoped, the scope resolves to
+    // nothing and the search short-circuits before the fan-out. ---
+
+    @Test
+    fun explicitEmptyScopeRunsNoSourceQueries() = runTest {
+        val (discovery, books) = newRepo(
+            settings = AppSettings(
+                enabledSources = emptyList(),
+                discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+            ),
+        )
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+
+        val results = discovery.search(DiscoveryQuery(text = "title"))
+
+        // Zero eligible requests: no source was contacted, the result is an
+        // honest empty (complete, no books, no outcomes).
+        assertTrue(books.searchCalls.isEmpty())
+        assertTrue(books.browseCalls.isEmpty())
+        assertTrue(results.books.isEmpty())
+        assertTrue(results.outcomes.isEmpty())
+        assertTrue(results.complete)
+    }
+
+    @Test
+    fun explicitEmptyScopeExplainsAScopedQueryWithoutFanOut() = runTest {
+        val (discovery, books) = newRepo(
+            settings = AppSettings(
+                enabledSources = emptyList(),
+                discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+            ),
+        )
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+
+        // A saved-search scope naming specific sources: explained, never
+        // broadened, and still zero requests (design 7.1).
+        val results = discovery.search(
+            DiscoveryQuery(text = "title", sources = listOf(BookSource.LIBRIVOX, BookSource.AKNINGA)),
+        )
+
+        assertTrue(books.searchCalls.isEmpty())
+        assertTrue(books.browseCalls.isEmpty())
+        assertTrue(results.books.isEmpty())
+        assertEquals("disabled-or-unconfigured", results.scopeNote)
+        assertTrue(results.complete)
+    }
+
+    @Test
+    fun legacyEmptyListStillRunsTheDefaultFanOut() = runTest {
+        // Guard for the OTHER policy rows: without the EXPLICIT mode the
+        // legacy empty list must keep its lenient all-enabled meaning - the
+        // short-circuit never silently swallows pre-D02 installs.
+        val (discovery, books) = newRepo(
+            settings = AppSettings(enabledSources = emptyList()),
+        )
+        books.searchResults = mapOf(BookSource.LIBRIVOX to listOf(book("a", BookSource.LIBRIVOX)))
+
+        val results = discovery.search(DiscoveryQuery(text = "title"))
+
+        assertTrue(books.searchCalls.isNotEmpty())
+        assertEquals(listOf("a"), results.books.map { it.id })
     }
 }

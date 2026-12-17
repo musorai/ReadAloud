@@ -73,6 +73,11 @@ class SettingsAbsE2ETest {
     private fun goToSettings() {
         composeRule.onNodeWithTag("nav.settings").performClick()
         composeRule.onNodeWithTag(SettingsTags.VERSION).assertExists()
+        // D02: the Audiobookshelf connection controls live in the Discovery
+        // sources destination (they moved there with the provider controls).
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performScrollTo()
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
     }
 
     @Test

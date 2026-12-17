@@ -29,7 +29,7 @@ internal fun FederatedBanner(
     onRetry: () -> Unit,
     onManageSources: () -> Unit,
 ) {
-    if (state.scopeNote != null) {
+    if (state.scopeNote != null || state.zeroSourcesEnabled) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -37,12 +37,14 @@ internal fun FederatedBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.discover_scope_note),
+                text = stringResource(
+                    if (state.zeroSourcesEnabled) R.string.search_no_sources else R.string.discover_scope_note,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag(SearchTags.SCOPE_NOTE),
+                    .testTag(if (state.zeroSourcesEnabled) SearchTags.NO_SOURCES else SearchTags.SCOPE_NOTE),
             )
             TextButton(
                 onClick = onManageSources,

@@ -200,7 +200,7 @@ fun SearchScreen(
                 // Discovery mode header (design 5.4): availability-first by
                 // default; expanded discovery is an explicit choice, never
                 // automatic.
-                item(key = "mode_bar") {
+                if (!state.zeroSourcesEnabled) item(key = "mode_bar") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -537,14 +537,8 @@ fun SearchScreen(
 
             else -> {
                 if (state.zeroSourcesEnabled) {
-                    // Design 4.3: a clear manage-sources state, not a spinner.
-                    Text(
-                        text = stringResource(R.string.search_no_sources),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .testTag(SearchTags.NO_SOURCES),
-                    )
+                    // The banner renders the notice and the management action.
+                    Unit
                 } else if (state.books.isEmpty() && !state.pageComplete) {
                     // Review B4 remainder: an INCOMPLETE page keeps a spinner
                     // (with the "Still searching" banner line) - even when
