@@ -102,6 +102,7 @@ data class SearchUiState(
     val coverageNote: String? = null,
     /** Transient source facet; empty = all enabled sources. */
     val sourceScope: List<BookSource> = emptyList(),
+    val privateOrigin: Boolean = false,
     /** Transient language facet (design 5.3); PREFERRED is the default. */
     val languageMode: LanguageFacetMode = LanguageFacetMode.PREFERRED,
     val languageSelected: List<String> = emptyList(),

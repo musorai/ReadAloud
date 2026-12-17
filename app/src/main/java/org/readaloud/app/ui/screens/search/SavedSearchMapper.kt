@@ -1,6 +1,7 @@
 package org.readaloud.app.ui.screens.search
 
 import org.readaloud.app.domain.model.BrowseSort
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoverySort
@@ -71,7 +72,8 @@ internal object SavedSearchMapper {
                 query = if (genres.isEmpty()) query.text else "",
                 activeGenres = genres,
                 // An explicit saved scope stays scoped (design 8).
-                sourceScope = query.source?.let { s -> listOf(s) } ?: emptyList(),
+                sourceScope = listOfNotNull(query.source),
+                privateOrigin = query.source == BookSource.ABS_SERVER,
                 // Design 8 + B10: text and mode are restored together.
                 discoveryMode = query.discoveryMode,
                 expandedWorks = emptyList(),

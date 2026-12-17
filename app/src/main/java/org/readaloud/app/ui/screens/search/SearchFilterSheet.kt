@@ -48,6 +48,7 @@ internal fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
     ) {
         FilterChip(
             selected = state.sourceScope.isNotEmpty(),
+            enabled = !state.privateOrigin,
             onClick = { showSources = true },
             label = {
                 Text(

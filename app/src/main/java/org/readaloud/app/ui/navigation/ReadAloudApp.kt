@@ -456,7 +456,10 @@ fun ReadAloudApp(
                         // Explicit, labelled unified search for the missing
                         // instalment (F7.10 entry point: resets the transient
                         // session and opens the field).
-                        searchViewModel.openWith(query = "$seriesName $volume")
+                        searchViewModel.openWith(
+                            query = "$seriesName $volume",
+                            privateOrigin = sourceName == BookSource.ABS_SERVER.name,
+                        )
                         onTabSelected(Screen.Search.route)
                     },
                 )

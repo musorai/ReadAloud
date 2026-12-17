@@ -61,7 +61,7 @@ internal class SearchSession(
             } else {
                 state.focus
             },
-            sources = state.sourceScope,
+            sources = if (state.privateOrigin) listOf(BookSource.ABS_SERVER) else state.sourceScope,
             languages = languages,
             languagesAll = state.languageMode == LanguageFacetMode.ALL,
             genres = genres,

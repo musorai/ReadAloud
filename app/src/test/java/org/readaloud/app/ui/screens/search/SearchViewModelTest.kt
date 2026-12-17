@@ -1427,6 +1427,27 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun privateFindStaysScopedWhenFiltersClearAndASeparatePublicFindCanSearchAll() = runTest {
+        viewModel = createViewModel()
+        viewModel.openWith(query = "Private title", privateOrigin = true)
+        viewModel.onClearFacets()
+        viewModel.onSourceScopeReset()
+        viewModel.onSourceSelected(BookSource.LIBRIVOX)
+        viewModel.onSearchSubmitted()
+        testScheduler.advanceUntilIdle()
+
+        val privateQueries = discoveryRepository.searchCalls.filter { it.text == "Private title" }
+        assertTrue(privateQueries.isNotEmpty())
+        assertTrue(privateQueries.all { it.sources == listOf(BookSource.ABS_SERVER) })
+        assertFalse("private text must not be suggested to a public search", "Private title" in viewModel.uiState.value.recentQueries)
+
+        viewModel.openWith(query = "Public title")
+        testScheduler.advanceUntilIdle()
+        assertEquals("Public title", discoveryRepository.searchCalls.last().text)
+        assertTrue(discoveryRepository.searchCalls.last().sources.isEmpty())
+    }
+
+    @Test
     fun openWithGenreSelectsInsteadOfToggling() = runTest {
         viewModel = createViewModel()
         viewModel.openWith(genre = "Drama")

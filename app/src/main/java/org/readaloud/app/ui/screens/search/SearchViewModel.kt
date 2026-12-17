@@ -222,6 +222,8 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 searchVisible = false,
+                privateOrigin = false,
+                sourceScope = if (it.privateOrigin) emptyList() else it.sourceScope,
                 query = "",
                 activeGenres = emptySet(),
                 entityResults = null,
@@ -283,7 +285,8 @@ class SearchViewModel @Inject constructor(
         retirePagination()
         searchJob?.cancel()
         expansionJob?.cancel()
-        val query = _uiState.value.query.trim()
+        val state = _uiState.value
+        val query = state.query.trim()
         recordRecentQuery(query)
         // Tracked like every other search launch (F7.10 review).
         searchJob = viewModelScope.launch {
@@ -296,7 +299,7 @@ class SearchViewModel @Inject constructor(
         // External submitted-search stream (discovery design section 3):
         // ONLY this explicit submission constructs the token. The disclosure
         // (first eligible submission) holds the external call until answered.
-        if (query.isNotBlank()) {
+        if (query.isNotBlank() && !state.privateOrigin) {
             viewModelScope.launch {
                 val settings = settingsRepository.settings.first()
                 externalSearch.onSubmitted(
@@ -324,7 +327,7 @@ class SearchViewModel @Inject constructor(
      * genre. A genre SELECTS (never toggles): a Home chip handed off twice
      * must not switch itself off.
      */
-    fun openWith(query: String? = null, genre: String? = null) {
+    fun openWith(query: String? = null, genre: String? = null, privateOrigin: Boolean = false) {
         retirePagination()
         sourceInitialized = true
         searchJob?.cancel()
@@ -337,7 +340,9 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 searchVisible = true,
-                sourceScope = emptyList(),
+                sourceScope = if (privateOrigin) listOf(BookSource.ABS_SERVER) else emptyList(),
+                privateOrigin = privateOrigin,
+                showPrivateScopeConfirm = false,
                 languageMode = LanguageFacetMode.PREFERRED,
                 languageSelected = emptyList(),
                 sortFacet = DiscoverySort.RELEVANCE,
@@ -419,6 +424,7 @@ class SearchViewModel @Inject constructor(
     fun onRerunSavedQuery(query: SavedSearchQuery) {
         retirePagination()
         sourceInitialized = true
+        externalSearch.retire()
         _uiState.update(SavedSearchMapper.stateUpdate(query))
         searchJob?.cancel()
         expansionJob?.cancel()
@@ -440,6 +446,7 @@ class SearchViewModel @Inject constructor(
      * reset returns to all enabled sources.
      */
     fun onSourceSelected(source: BookSource) {
+        if (_uiState.value.privateOrigin) return
         sourceInitialized = true
         _uiState.update { it.copy(sourceScope = listOf(source), activeGenres = emptySet()) }
         retry()
@@ -447,6 +454,7 @@ class SearchViewModel @Inject constructor(
 
     /** Filter-sheet source facet: include/exclude one enabled source. */
     fun onSourceScopeToggled(source: BookSource, included: Boolean) {
+        if (_uiState.value.privateOrigin) return
         val enabled = _uiState.value.enabledSources
         val current =
             if (_uiState.value.sourceScope.isEmpty()) enabled else _uiState.value.sourceScope
@@ -460,7 +468,7 @@ class SearchViewModel @Inject constructor(
     }
 
     fun onSourceScopeReset() {
-        if (_uiState.value.sourceScope.isEmpty()) return
+        if (_uiState.value.privateOrigin || _uiState.value.sourceScope.isEmpty()) return
         _uiState.update { it.copy(sourceScope = emptyList()) }
         retry()
     }
@@ -508,7 +516,7 @@ class SearchViewModel @Inject constructor(
             it.copy(
                 languageMode = LanguageFacetMode.PREFERRED,
                 languageSelected = emptyList(),
-                sourceScope = emptyList(),
+                sourceScope = if (it.privateOrigin) it.sourceScope else emptyList(),
                 durationFacet = DurationFacet.ANY,
                 listeningFacet = ListeningFacet.ANY,
                 narrationFacet = null,
@@ -521,6 +529,7 @@ class SearchViewModel @Inject constructor(
     // --- Recent queries (autocomplete v1: local, bounded, clearable) ---
 
     private fun recordRecentQuery(text: String) {
+        if (_uiState.value.privateOrigin) return
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         _uiState.update { s ->

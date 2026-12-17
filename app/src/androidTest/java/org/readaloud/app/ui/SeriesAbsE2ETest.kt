@@ -1,11 +1,13 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -218,6 +220,29 @@ class SeriesAbsE2ETest {
         // Whole-number gap 1..3: volume 2 is missing, and Find Book is offered.
         composeRule.onNodeWithTag(SeriesDetailTags.MISSING_SECTION).assertExists()
         composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").assertExists()
+    }
+
+    @Test
+    fun findPrivateSeriesVolumeNeverFallsBackToPublicProviders() {
+        openSeriesPageFromBookDetail()
+        composeRule.awaitTag("${SeriesDetailTags.FIND_BOOK}.2")
+        val settings = FakeHolder.settingsRepository
+        settings.state.value = settings.state.value.copy(
+            enabledSources = listOf(BookSource.LIBRIVOX.name),
+            searchExternalServices = true,
+        )
+        val publicBefore = FakeHolder.bookRepository.searchQueries.size
+        val storefrontBefore = FakeHolder.scriptedExternalCatalog.requests.size
+
+        composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").performClick()
+        composeRule.awaitTag(SearchTags.SCOPE_NOTE)
+        composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).assertIsNotEnabled()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
+        composeRule.awaitTag(SearchTags.SCOPE_NOTE)
+
+        assertEquals(publicBefore, FakeHolder.bookRepository.searchQueries.size)
+        assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+        composeRule.onNodeWithTag(SearchTags.EXTERNAL_DISCLOSURE).assertDoesNotExist()
     }
 
     @Test
