@@ -166,7 +166,12 @@ fun SeriesDetailScreen(
                                     Text(stringResource(R.string.series_start_first))
                                 }
                                 next != null -> Button(onClick = { onBookClick(next) }) {
-                                    Text(stringResource(R.string.series_up_next, next.title))
+                                    Text(
+                                        stringResource(
+                                            if (state.nextBookFillsGap) R.string.series_fill_known_gap else R.string.series_up_next,
+                                            next.title,
+                                        ),
+                                    )
                                 }
                                 finished == state.rows.size -> Text(stringResource(R.string.series_all_known_finished))
                             }

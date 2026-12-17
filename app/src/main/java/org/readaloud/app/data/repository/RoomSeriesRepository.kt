@@ -94,14 +94,9 @@ class RoomSeriesRepository @Inject constructor(
         workStateDao.get(workKey)?.toDomain()
 
     override suspend fun setWorkRead(workKey: String, read: Boolean) {
-        if (read) {
-            workStateDao.upsert(
-                WorkStateEntity(workKey = workKey, readElsewhere = true, updatedAt = System.currentTimeMillis()),
-            )
-        } else {
-            // Un-marking removes the row entirely: reversible, no residue.
-            workStateDao.delete(workKey)
-        }
+        workStateDao.upsert(
+            WorkStateEntity(workKey = workKey, readElsewhere = read, updatedAt = System.currentTimeMillis()),
+        )
     }
 
     private fun SeriesEntity.toDomain(): TrackedSeries? {

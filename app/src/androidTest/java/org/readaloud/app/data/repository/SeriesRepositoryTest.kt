@@ -119,7 +119,7 @@ class SeriesRepositoryTest {
         val state = repository.getWorkState("work-1")
         assertTrue(state?.readElsewhere == true)
         repository.setWorkRead("work-1", read = false)
-        assertNull(repository.getWorkState("work-1"))
-        assertTrue(repository.observeWorkStates().first { it.isEmpty() }.isEmpty())
+        assertEquals(false, repository.getWorkState("work-1")?.readElsewhere)
+        assertEquals(false, repository.observeWorkStates().first().single().readElsewhere)
     }
 }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.readaloud.app.data.imports.LibraryHolding
-import org.readaloud.app.data.imports.LibraryReadingStatus
+import org.readaloud.app.data.imports.completedRecordingLinks
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -793,8 +793,7 @@ class HomeViewModel @Inject constructor(
         settings: AppSettings,
         holdings: List<LibraryHolding>,
     ): SeriesPlanInputs {
-        val linked = holdings.asSequence().filter { it.status == LibraryReadingStatus.FINISHED }
-            .mapNotNull { it.linkedRecording }.filter { it.matchesAccount(settings) }.toList()
+        val linked = holdings.completedRecordingLinks(settings, workStates)
         val finishedItems = items.filter { it.isFinished }
         val finished = finishedItems.map { "${it.book.source.name}:${it.book.id}" }.toSet() +
             linked.map { "${it.source.name}:${it.id}" }

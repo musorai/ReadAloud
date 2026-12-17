@@ -316,6 +316,7 @@
     <string name="entity_incomplete_note">Some entries are not verified yet, so this list may be incomplete.</string>
     <string name="series_load_failed">The series listing could not be loaded. Check your connection and try again.</string>
     <string name="series_fill_gap">Fill a gap</string>
+    <string name="series_fill_known_gap">Fill a gap: %1$s</string>
     <string name="series_fill_specific_gap">Find missing book %1$d</string>
     <string name="series_known_progress">%1$d finished · %2$d known</string>
     <string name="series_restore_home">Restore on Home</string>

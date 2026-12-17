@@ -34,6 +34,7 @@ import org.readaloud.app.domain.model.EntitySearchResults
 import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.SeriesPartner
+import org.readaloud.app.domain.model.WorkState
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -135,6 +136,7 @@ class SeriesDetailViewModelTest {
     }
 
     private class StubSeriesRepository : SeriesRepository {
+        val workStates = MutableStateFlow<List<WorkState>>(emptyList())
         override fun observeSeries(): Flow<List<org.readaloud.app.domain.model.TrackedSeries>> =
             flowOf(emptyList())
         override suspend fun get(id: String) = null
@@ -146,14 +148,14 @@ class SeriesDetailViewModelTest {
             Unit
         override suspend fun upsertBook(entry: org.readaloud.app.domain.model.SeriesBookEntry) = Unit
         override suspend fun bookEntry(seriesId: String, bookId: String, bookSource: String) = null
-        override fun observeWorkStates(): Flow<List<org.readaloud.app.domain.model.WorkState>> =
-            flowOf(emptyList())
+        override fun observeWorkStates(): Flow<List<WorkState>> = workStates
         override suspend fun getWorkState(workKey: String) = null
         override suspend fun setWorkRead(workKey: String, read: Boolean) = Unit
     }
 
     private val entitySearchRepository = StubEntitySearchRepository()
     private val followRepository = StubFollowRepository()
+    private val seriesRepository = StubSeriesRepository()
     private val settingsRepository = TestSettingsRepository()
 
     @Before
@@ -199,7 +201,7 @@ class SeriesDetailViewModelTest {
             entitySearchRepository = entitySearchRepository,
             followRepository = followRepository,
             playbackRepository = StubPlaybackRepository(),
-            seriesRepository = StubSeriesRepository(),
+            seriesRepository = seriesRepository,
             settingsRepository = settingsRepository,
             seriesCrossResolver = resolver,
             savedStateHandle = SavedStateHandle(
@@ -302,5 +304,26 @@ class SeriesDetailViewModelTest {
         entitySearchRepository.ownPage = entitySearchRepository.ownPage.copy(incomplete = true)
         val viewModel = createViewModel()
         assertTrue(viewModel.uiState.value.incomplete)
+    }
+
+    @Test
+    fun nextActionFillsAnUnreadVolumeBeforeACompletedLaterBook() {
+        entitySearchRepository.ownPage = EntityBooksPage(
+            books = (1..3).map { volume ->
+                Book(
+                    id = "volume-$volume",
+                    source = BookSource.KNIGAVUHE,
+                    title = "Volume $volume",
+                    author = "A",
+                    seriesPosition = volume.toString(),
+                    workKey = "work-$volume",
+                )
+            },
+            incomplete = false,
+        )
+        seriesRepository.workStates.value = listOf(WorkState("work-1", true, 1), WorkState("work-3", true, 1))
+        val result = createViewModel().uiState.value
+        assertEquals("volume-2", result.nextBook?.id)
+        assertTrue(result.nextBookFillsGap)
     }
 }

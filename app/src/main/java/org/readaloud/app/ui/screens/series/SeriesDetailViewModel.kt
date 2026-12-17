@@ -9,8 +9,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.readaloud.app.data.imports.LibraryImportRepository
+import org.readaloud.app.data.imports.completedRecordingLinks
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EntityPageKind
@@ -40,6 +43,7 @@ data class SeriesDetailUiState(
     val activeBook: Book? = null,
     val firstKnownMainBook: Book? = null,
     val nextBook: Book? = null,
+    val nextBookFillsGap: Boolean = false,
     val nextGap: Int? = null,
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
@@ -66,6 +70,7 @@ class SeriesDetailViewModel @Inject constructor(
     private val settingsRepository: org.readaloud.app.domain.repository.SettingsRepository,
     private val seriesCrossResolver: org.readaloud.app.data.repository.SeriesCrossResolver,
     savedStateHandle: SavedStateHandle,
+    private val libraryImports: LibraryImportRepository? = null,
 ) : ViewModel() {
 
     // F7.10 (M38): Navigation decoded the route arguments once; no second
@@ -107,22 +112,27 @@ class SeriesDetailViewModel @Inject constructor(
                 playbackRepository.observeContinueListening(includeFinished = true),
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),
-                settingsRepository.settings,
-            ) { books, continueItems, workStates, follows, settings ->
+                combine(settingsRepository.settings, libraryImports?.holdings ?: flowOf(emptyList()), ::Pair),
+            ) { books, continueItems, workStates, follows, (settings, holdings) ->
                 if (books == null) {
                     // F8.8 (M48): nothing fetched yet - keep the loading
                     // state, never read as an empty series.
                     return@combine
                 }
                 val byKey = continueItems.associateBy { "${it.book.source.name}:${it.book.id}" }
-                val workKeys = workStates.filter { it.readElsewhere }.map { it.workKey }.toSet()
+                val overrides = workStates.associate { it.workKey to it.readElsewhere }
+                val linked = holdings.completedRecordingLinks(settings, workStates)
+                val importedRecordings = linked.map { it.source to it.id }.toSet()
+                val importedWorks = linked.mapNotNull { it.workKey }.toSet()
                 val completed = continueItems.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
                 val rows = books.map { book ->
                     val item = byKey["${book.source.name}:${book.id}"]
+                    val importedCompletion = (book.source to book.id) in importedRecordings ||
+                        book.workKey in importedWorks
                     SeriesRow(
                         book = book, positionLabel = book.seriesPosition, progressFraction = item?.progressFraction,
                         isFinished = item?.isFinished == true || book.workKey?.let { it in completed } == true,
-                        readElsewhere = workKeyFor(book) in workKeys,
+                        readElsewhere = overrides[workKeyFor(book)] ?: importedCompletion,
                     )
                 }
                 val primary = rows.filter { it.book.source == source }
@@ -131,9 +141,10 @@ class SeriesDetailViewModel @Inject constructor(
                 val first = mainRows.firstOrNull { SeriesGaps.wholePosition(it.positionLabel) == 1 }
                 val next = mainRows.firstOrNull { !it.isFinished && !it.readElsewhere }
                 val progressed = primary.any { it.isFinished || it.readElsewhere }
-                val firstMissingBeforeNext = missing.firstOrNull {
-                    next == null || it < (SeriesGaps.wholePosition(next.positionLabel) ?: 0)
-                }
+                val nextVolume = next?.let { SeriesGaps.wholePosition(it.positionLabel) }
+                val lastFinished = mainRows.filter { it.isFinished || it.readElsewhere }
+                    .mapNotNull { SeriesGaps.wholePosition(it.positionLabel) }.maxOrNull()
+                val firstMissingBeforeNext = missing.firstOrNull { nextVolume == null || it < nextVolume }
                 _uiState.update { state ->
                     state.copy(
                         loading = false,
@@ -144,6 +155,7 @@ class SeriesDetailViewModel @Inject constructor(
                             it.progressFraction?.let { progress -> progress > 0f && progress < 1f } == true }?.book,
                         firstKnownMainBook = first?.book.takeUnless { progressed },
                         nextBook = next?.book.takeIf { progressed && !state.incomplete && firstMissingBeforeNext == null },
+                        nextBookFillsGap = nextVolume != null && lastFinished != null && nextVolume < lastFinished,
                         nextGap = firstMissingBeforeNext.takeIf { progressed },
                         // (rows/positions above are per-recording state; the
                         // work-level mark stays in its own column)

@@ -2,6 +2,8 @@ package org.readaloud.app.data.imports
 
 import java.security.MessageDigest
 import java.util.Locale
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.WorkState
 
 data class LibraryHoldingKey(val source: LibraryFileFormat, val library: String, val identity: String) {
     // Navigation state carries an opaque identifier rather than imported names or titles.
@@ -43,6 +45,21 @@ data class LibraryHolding(
     }
 }
 
+/** Import status applies to a catalogue work only after the listener confirms its identity. */
+internal fun List<LibraryHolding>.completedRecordingLinks(
+    settings: AppSettings,
+    workStates: List<WorkState>,
+): List<LibraryAudioOption> {
+    val markedUnread = workStates.filterNot(WorkState::readElsewhere).map(WorkState::workKey).toSet()
+    return asSequence()
+        .filter { it.status == LibraryReadingStatus.FINISHED }
+        .mapNotNull(LibraryHolding::linkedRecording)
+        .filter { link ->
+            link.matchesAccount(settings) &&
+                link.workKey !in markedUnread && "rec:${link.source.name}:${link.id}" !in markedUnread
+        }
+        .toList()
+}
 
 internal fun libraryDigest(vararg fields: String): String {
     val payload = fields.joinToString("") { "${it.length}:$it" }

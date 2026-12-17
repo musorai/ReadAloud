@@ -35,9 +35,8 @@ data class SeriesBookEntry(
 )
 
 /**
- * Work-level completion state from "mark as read elsewhere" (plan Task 13.3):
- * the listener says they finished the story through another channel. This is
- * never playback progress and never fabricates positions; it is reversible.
+ * A listener's explicit work-level reading status. A false value overrides an
+ * imported completion. Neither value changes the playback history.
  */
 data class WorkState(
     val workKey: String,

@@ -4,6 +4,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.WorkState
 
 class LibraryFilesTest {
     @Test
@@ -43,5 +46,25 @@ class LibraryFilesTest {
             }
             assertEquals(ImportIssue.INVALID_JSON, issue)
         }
+    }
+
+    @Test
+    fun explicitUnreadOverridesACompletedImportWhileOtherLinksStayEligible() {
+        val finished = LibraryHolding(
+            key = LibraryHoldingKey(LibraryFileFormat.KINDLE, "library", "volume-1"),
+            book = ImportedBook("Volume 1", status = "finished"),
+            completionOverride = null,
+            ratingOverride = null,
+            hasRatingOverride = false,
+            linkedRecording = LibraryAudioOption("audio-1", BookSource.LIBRIVOX, "Volume 1", null, "work-1"),
+        )
+        val foreignAccount = finished.copy(
+            linkedRecording = LibraryAudioOption("audio-2", BookSource.ABS_SERVER, "Volume 2", null, account = "other"),
+        )
+        val noLink = finished.copy(linkedRecording = null)
+        val holdings = listOf(finished, foreignAccount, noLink)
+        assertEquals(listOf(finished.linkedRecording), holdings.completedRecordingLinks(AppSettings(), emptyList()))
+        assertTrue(holdings.completedRecordingLinks(AppSettings(), listOf(WorkState("work-1", false, 1))).isEmpty())
+        assertTrue(holdings.completedRecordingLinks(AppSettings(), listOf(WorkState("rec:LIBRIVOX:audio-1", false, 1))).isEmpty())
     }
 }
