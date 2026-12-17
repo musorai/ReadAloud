@@ -25,7 +25,7 @@ sealed class Screen(val route: String) {
 
     data object BookDetail : Screen("book/{bookId}/{source}?duration={duration}") {
         fun createRoute(bookId: String, source: String, duration: DurationFacet = DurationFacet.ANY): String {
-            val base = "book/${Uri.encode(bookId)}/$source"
+            val base = "book/${encodeRouteArg(bookId)}/$source"
             return if (duration == DurationFacet.ANY) base else "$base?duration=${duration.name}"
         }
     }
@@ -52,12 +52,11 @@ sealed class Screen(val route: String) {
             play: Boolean = false,
             resumeRecording: Boolean = false,
         ): String {
-            val base = "player/${Uri.encode(bookId)}/$source"
+            val base = "player/${encodeRouteArg(bookId)}/$source"
             if (!play && chapterId == null && positionMs < 0) return base
-            val encodedChapterId = chapterId
-                ?.let { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
-                .orEmpty()
-            return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play&resumeRecording=$resumeRecording"
+            val encodedChapterId = chapterId?.let(::encodeRouteArg).orEmpty()
+            val resumeArg = if (resumeRecording) "&resumeRecording=true" else ""
+            return "$base?chapterId=$encodedChapterId&positionMs=$positionMs&play=$play$resumeArg"
         }
     }
 
@@ -146,6 +145,9 @@ sealed class Screen(val route: String) {
     }
 
     companion object {
+        private fun encodeRouteArg(value: String): String =
+            java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
         /**
          * Bottom-bar tabs, in display order. Lazy by construction: the
          * companion must never read the tab instances while one of their own

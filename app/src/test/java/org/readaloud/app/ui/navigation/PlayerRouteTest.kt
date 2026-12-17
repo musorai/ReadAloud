@@ -43,6 +43,17 @@ class PlayerRouteTest {
     }
 
     @Test
+    fun recordingIdRoundTripsInAResumeRoute() {
+        val id = "Тест+50% / Часть 1"
+        val route = Screen.Player.createRoute(id, "LIBRIVOX", play = true, resumeRecording = true)
+        val path = route.substringBefore("?").split("/")
+        assertEquals(3, path.size)
+        assertFalse(path[1].contains("+"))
+        assertEquals(id, URLDecoder.decode(path[1], "UTF-8"))
+        assertTrue(route.endsWith("&play=true&resumeRecording=true"))
+    }
+
+    @Test
     fun plainRouteOmitsTheQueryWhenThereIsNoRequest() {
         val route = Screen.Player.createRoute("b", "LIBRIVOX")
         assertFalse(route.contains("?"))
