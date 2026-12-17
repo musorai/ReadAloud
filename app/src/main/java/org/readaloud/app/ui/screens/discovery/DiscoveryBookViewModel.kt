@@ -22,6 +22,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryAccess
 import org.readaloud.app.domain.model.DiscoveryItemKey
 import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.Offer
@@ -34,7 +35,11 @@ import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.repository.ObservationKind
 
 /** A listening option keeps its recording identity even when providers repeat. */
-data class RecordingOffer(val recording: Book, val offer: Offer)
+data class RecordingOffer(
+    val recording: Book,
+    val offer: Offer,
+    val matchesDuration: Boolean,
+)
 
 /** The resolved content of the shared book view (discovery design section 5). */
 data class DiscoveryBookUiState(
@@ -73,6 +78,7 @@ class DiscoveryBookViewModel @Inject constructor(
     val state: StateFlow<DiscoveryBookUiState> = _state.asStateFlow()
 
     private val routeKey: String = savedStateHandle.get<String>("key").orEmpty()
+    private val duration = DurationFacet.fromStored(savedStateHandle["duration"])
 
     init {
         viewModelScope.launch { load(parseKey(routeKey)) }
@@ -286,9 +292,10 @@ class DiscoveryBookViewModel @Inject constructor(
                     book.source == BookSource.ABS_SERVER && settings.absUrl.isNotBlank(),
             )
             val access = DiscoveryAccess.classify(book, inputs)
-            RecordingOffer(book, offerFor(book, access))
+            RecordingOffer(book, offerFor(book, access), duration.matches(book.durationMs))
         }.sortedWith(
             compareBy(
+                { !it.matchesDuration },
                 { offerRank(it.offer.access) },
                 { it.offer.provider },
             ),

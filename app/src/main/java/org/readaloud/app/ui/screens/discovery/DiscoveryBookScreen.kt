@@ -28,7 +28,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.ExternalListing
-import org.readaloud.app.domain.model.Offer
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.ui.components.BookCover
 
@@ -37,6 +36,7 @@ object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
     const val OFFER_ROW = "discoveryBook.offerRow"
+    const val OUTSIDE_DURATION = "discoveryBook.outsideDuration"
     const val OFFER_ACTION = "discoveryBook.offerAction"
     const val CANDIDATE_ROW = "discoveryBook.candidateRow"
     const val EXTERNAL_LINK = "discoveryBook.externalLink"
@@ -176,7 +176,7 @@ fun DiscoveryBookScreen(
             items(state.offers, key = { "offer:${it.recording.source.name}:${it.recording.id}" }) { option ->
                 val canPlay = option.offer.action == OfferAction.PLAY
                 OfferRow(
-                    offer = option.offer,
+                    option = option,
                     actionTag = "${DiscoveryBookTags.OFFER_ACTION}.${option.recording.source.name}.${option.recording.id}",
                     actionLabel = if (canPlay) R.string.discovery_book_play else R.string.discovery_book_open_recording,
                     onAction = {
@@ -262,7 +262,8 @@ fun DiscoveryBookScreen(
 }
 
 @Composable
-private fun OfferRow(offer: Offer, actionTag: String, actionLabel: Int, onAction: () -> Unit) {
+private fun OfferRow(option: RecordingOffer, actionTag: String, actionLabel: Int, onAction: () -> Unit) {
+    val offer = option.offer
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -289,6 +290,20 @@ private fun OfferRow(offer: Offer, actionTag: String, actionLabel: Int, onAction
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            option.recording.durationMs?.let { milliseconds ->
+                val minutes = milliseconds / 60_000
+                Text(
+                    text = stringResource(R.string.discovery_book_duration, minutes / 60, minutes % 60),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (!option.matchesDuration) {
+                Text(
+                    text = stringResource(R.string.discovery_book_outside_duration),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag(DiscoveryBookTags.OUTSIDE_DURATION),
                 )
             }
             if (offer.action == OfferAction.PREVIEW) {

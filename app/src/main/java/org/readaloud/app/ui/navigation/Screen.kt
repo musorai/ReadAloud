@@ -1,6 +1,7 @@
 package org.readaloud.app.ui.navigation
 
 import android.net.Uri
+import org.readaloud.app.domain.model.DurationFacet
 
 /**
  * Navigation routes (Phase 8 redesign).
@@ -21,8 +22,11 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Library : Screen("library")
 
-    data object BookDetail : Screen("book/{bookId}/{source}") {
-        fun createRoute(bookId: String, source: String): String = "book/$bookId/$source"
+    data object BookDetail : Screen("book/{bookId}/{source}?duration={duration}") {
+        fun createRoute(bookId: String, source: String, duration: DurationFacet = DurationFacet.ANY): String {
+            val base = "book/${Uri.encode(bookId)}/$source"
+            return if (duration == DurationFacet.ANY) base else "$base?duration=${duration.name}"
+        }
     }
 
     /**
@@ -127,8 +131,11 @@ sealed class Screen(val route: String) {
      * metadata or a bounded refresh; existing recording links keep going to
      * the recording detail route.
      */
-    data object DiscoveryBook : Screen("discovery-book/{key}") {
-        fun createRoute(key: String): String = "discovery-book/" + Uri.encode(key)
+    data object DiscoveryBook : Screen("discovery-book/{key}?duration={duration}") {
+        fun createRoute(key: String, duration: DurationFacet = DurationFacet.ANY): String {
+            val base = "discovery-book/${Uri.encode(key)}"
+            return if (duration == DurationFacet.ANY) base else "$base?duration=${duration.name}"
+        }
     }
 
     companion object {

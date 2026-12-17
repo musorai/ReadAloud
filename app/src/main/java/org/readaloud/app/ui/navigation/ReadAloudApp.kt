@@ -43,6 +43,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.ui.screens.detail.BookDetailScreen
 import org.readaloud.app.ui.screens.entity.EntityScreen
 import org.readaloud.app.ui.screens.following.FollowingScreen
@@ -122,6 +123,7 @@ fun ReadAloudApp(
     val isSettings = currentRoute == Screen.Settings.route
     val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
     val isDetail = currentRoute == Screen.BookDetail.route
+    val isDiscoveryBook = currentRoute == Screen.DiscoveryBook.route
     val isFollowing = currentRoute == Screen.Following.route
     val isSavedSearches = currentRoute == Screen.SavedSearches.route
     val isUpdates = currentRoute == Screen.Updates.route
@@ -137,8 +139,8 @@ fun ReadAloudApp(
     // card is gone), so it shows on Home too, not just other tabs.
     val showMiniPlayer = showBottomBar && miniPlayerState.hasBook
 
-    fun openBook(bookId: String, source: String) {
-        navController.navigate(Screen.BookDetail.createRoute(bookId, source))
+    fun openBook(bookId: String, source: String, duration: DurationFacet = DurationFacet.ANY) {
+        navController.navigate(Screen.BookDetail.createRoute(bookId, source, duration))
     }
 
     fun onTabSelected(tabRoute: String) {
@@ -199,6 +201,8 @@ fun ReadAloudApp(
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.DiscoverySources.route ->
                                         stringResource(R.string.settings_discovery_sources)
+                                    Screen.DiscoveryBook.route ->
+                                        stringResource(R.string.detail_where_to_listen)
                                     Screen.Following.route -> stringResource(R.string.following_title)
                                     Screen.SavedSearches.route -> stringResource(R.string.saved_searches_title)
                                     Screen.Updates.route -> stringResource(R.string.updates_title)
@@ -209,7 +213,7 @@ fun ReadAloudApp(
                         }
                     },
                     navigationIcon = {
-                        if (isDetail || isSettings || isDiscoverySources || isFollowing ||
+                        if (isDetail || isDiscoveryBook || isSettings || isDiscoverySources || isFollowing ||
                             isSavedSearches || isUpdates ||
                             isTrash ||
                             currentRoute == Screen.Entity.route ||
@@ -339,7 +343,9 @@ fun ReadAloudApp(
             composable(Screen.Search.route) {
                 SearchScreen(
                     viewModel = searchViewModel,
-                    onBookClick = { book -> openBook(book.id, book.source.name) },
+                    onBookClick = { book ->
+                        openBook(book.id, book.source.name, searchViewModel.uiState.value.durationFacet)
+                    },
                     onExternalListingClick = { listing ->
                         navController.navigate(
                             Screen.DiscoveryBook.createRoute(
@@ -472,15 +478,22 @@ fun ReadAloudApp(
             }
             composable(
                 route = Screen.DiscoveryBook.route,
-                arguments = listOf(navArgument("key") { type = NavType.StringType }),
-            ) {
+                arguments = listOf(
+                    navArgument("key") { type = NavType.StringType },
+                    navArgument("duration") {
+                        type = NavType.StringType
+                        defaultValue = DurationFacet.ANY.name
+                    },
+                ),
+            ) { entry ->
+                val duration = DurationFacet.fromStored(entry.arguments?.getString("duration"))
                 org.readaloud.app.ui.screens.discovery.DiscoveryBookScreen(
                     onPlayRecording = { book ->
                         navController.navigate(
                             Screen.Player.createRoute(book.id, book.source.name, play = true, resumeRecording = true),
                         )
                     },
-                    onOpenRecording = { book -> openBook(book.id, book.source.name) },
+                    onOpenRecording = { book -> openBook(book.id, book.source.name, duration) },
                 )
             }
             composable(Screen.SavedSearches.route) {
@@ -496,17 +509,22 @@ fun ReadAloudApp(
                 arguments = listOf(
                     navArgument("bookId") { type = NavType.StringType },
                     navArgument("source") { type = NavType.StringType },
+                    navArgument("duration") {
+                        type = NavType.StringType
+                        defaultValue = DurationFacet.ANY.name
+                    },
                 ),
             ) { entry ->
                 val bookId = entry.arguments?.getString("bookId").orEmpty()
                 val sourceName = entry.arguments?.getString("source") ?: BookSource.LIBRIVOX.name
+                val duration = DurationFacet.fromStored(entry.arguments?.getString("duration"))
                 BookDetailScreen(
                     onWhereToListen = { book ->
                         navController.navigate(
-                            Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}"),
+                            Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}", duration),
                         )
                     },
-                    onRecordingClick = { book -> openBook(book.id, book.source.name) },
+                    onRecordingClick = { book -> openBook(book.id, book.source.name, duration) },
                     onSeriesClick = { book ->
                         val seriesId = book.seriesId
                         val seriesName = book.seriesName

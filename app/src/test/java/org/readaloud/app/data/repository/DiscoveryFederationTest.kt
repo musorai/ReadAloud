@@ -984,6 +984,24 @@ class DiscoveryFederationTest {
         assertEquals(2, results.rawRecordings.size)
     }
 
+    @Test
+    fun eligibleRecordingRepresentsItsWorkWhenTheFirstEditionIsTooLong() = runTest {
+        val (discovery, books) = newRepo()
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(
+                book("longer", BookSource.LIBRIVOX, workKey = "OL123W").copy(durationMs = 612 * 60_000L),
+                book("matching", BookSource.LIBRIVOX, workKey = "OL123W").copy(durationMs = 564 * 60_000L),
+            ),
+        )
+
+        val results = discovery.search(
+            DiscoveryQuery(text = "title", duration = org.readaloud.app.domain.model.DurationFacet.MEDIUM),
+        )
+
+        assertEquals(listOf("matching"), results.books.map { it.id })
+        assertEquals(listOf("matching"), results.rawRecordings.map { it.id })
+    }
+
     // --- D02 (plan policy "Final provider switched off" / design review 1:
     // "Empty discovery scope currently means all enabled sources. An empty
     // authorised set must short-circuit."): with EXPLICIT empty persisted, no

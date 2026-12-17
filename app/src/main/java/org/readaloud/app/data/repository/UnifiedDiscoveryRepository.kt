@@ -210,25 +210,20 @@ class UnifiedDiscoveryRepository @Inject constructor(
         localActive: Boolean,
         complete: Boolean,
     ): DiscoveryResults {
-        // Round-robin interleave keeps every source's page visible early and
-        // starves none; dedupe preserves the first (highest-ranked) copy.
-        val merged = mutableListOf<Book>()
-        val seen = mutableSetOf<String>()
-        val maxLength = bookFetches.maxOfOrNull { it.books.size } ?: 0
-        for (i in 0 until maxLength) {
-            for (fetch in bookFetches) {
-                val book = fetch.books.getOrNull(i) ?: continue
-                val dedupeKey = book.workKey?.takeIf { it.isNotBlank() }
-                    ?: "${book.source.name}:${book.id}"
-                if (seen.add(dedupeKey)) merged.add(book)
+        // Interleave providers before grouping. A recording outside the
+        // query filters must never hide another eligible edition of its work.
+        val interleaved = buildList {
+            val maxLength = bookFetches.maxOfOrNull { it.books.size } ?: 0
+            for (index in 0 until maxLength) {
+                for (fetch in bookFetches) {
+                    fetch.books.getOrNull(index)?.let(::add)
+                }
             }
         }
-        val filteredAll = applyLocalFacets(merged, query)
-        // Raw per-recording preservation (discovery design section 4): the
-        // full row set through federation and append, facet-filtered per
-        // recording. A valid alternate survives filters even when the deduped
-        // representative did not match; grouping runs on this list later.
-        val rawRecordings = applyLocalFacets(bookFetches.flatMap { it.books }, query)
+        val rawRecordings = applyLocalFacets(interleaved, query)
+        val filteredAll = rawRecordings.distinctBy { book ->
+            book.workKey?.takeIf { it.isNotBlank() } ?: "${book.source.name}:${book.id}"
+        }
         val filtered = when (query.sort) {
             DiscoverySort.TITLE -> filteredAll.sortedBy { it.title.lowercase() }
             DiscoverySort.AUTHOR -> filteredAll.sortedBy { it.author.lowercase() }
@@ -290,17 +285,8 @@ class UnifiedDiscoveryRepository @Inject constructor(
         if (query.narration == NarrationType.HUMAN) {
             result = result.filter { it.narrationType != NarrationType.SYNTHETIC }
         }
-        when (query.duration) {
-            DurationFacet.SHORT ->
-                result = result.filter { it.durationMs != null && it.durationMs!! < SHORT_MS }
-            DurationFacet.MEDIUM ->
-                result = result.filter {
-                    it.durationMs != null && it.durationMs!! in MEDIUM_RANGE
-                }
-            DurationFacet.LONG ->
-                result = result.filter { it.durationMs != null && it.durationMs!! > LONG_MS }
-            DurationFacet.UNKNOWN -> result = result.filter { it.durationMs == null }
-            DurationFacet.ANY -> Unit
+        if (query.duration != DurationFacet.ANY) {
+            result = result.filter { query.duration.matches(it.durationMs) }
         }
         if (query.listening != ListeningFacet.ANY) {
             // Design 4.2 (UNCHANGED by contract): the listening facet reflects
@@ -644,8 +630,5 @@ class UnifiedDiscoveryRepository @Inject constructor(
         /** The entity fan-out's own deadline (F7.4); books never wait on it. */
         const val ENTITY_TIMEOUT_MS = 5_000L
         const val ENTITY_GROUP_CAP = 20
-        const val SHORT_MS = 2L * 60 * 60 * 1000
-        const val LONG_MS = 10L * 60 * 60 * 1000
-        val MEDIUM_RANGE = SHORT_MS..LONG_MS
     }
 }

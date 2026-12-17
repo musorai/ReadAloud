@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -208,8 +209,13 @@ class PlayerE2ETest {
     fun whereToListenPlaysTheSelectedNarrationAtItsSavedChapter() {
         val repository = FakeHolder.bookRepository
         val details = checkNotNull(repository.detailsToReturn)
-        val first = details.book.copy(workKey = "OL123W", narrator = "First reader")
-        val second = first.copy(id = "another-narration", narrator = "Second reader")
+        val first = details.book.copy(
+            workKey = "OL123W", narrator = "First reader", durationMs = 564 * 60_000L,
+        )
+        val second = first.copy(
+            id = "another-narration", narrator = "Second reader", durationMs = 612 * 60_000L,
+        )
+        repository.perSourceSearch = mapOf(BookSource.LIBRIVOX to listOf(second, first))
         val secondChapters = details.chapters.map { chapter ->
             chapter.copy(id = "${second.id}-ch${chapter.position}", bookId = second.id)
         }
@@ -231,14 +237,33 @@ class PlayerE2ETest {
         )
 
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.OPEN)
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        val durationFilter = "${SearchTags.DURATION_CHIP}.MEDIUM"
+        composeRule.onNodeWithTag(durationFilter).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+
         val result = "${SearchTags.RESULT_ROW}.LIBRIVOX.${first.id}"
-        composeRule.awaitTag(result)
-        composeRule.onNodeWithTag(result).performClick()
-        composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
-        composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
-        val action = "${DiscoveryBookTags.OFFER_ACTION}.LIBRIVOX.${second.id}"
-        composeRule.awaitTag(action)
-        composeRule.onNodeWithTag(action).performClick()
+        val firstAction = "${DiscoveryBookTags.OFFER_ACTION}.LIBRIVOX.${first.id}"
+        val secondAction = "${DiscoveryBookTags.OFFER_ACTION}.LIBRIVOX.${second.id}"
+        repeat(2) { visit ->
+            composeRule.awaitTag(result)
+            composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.${second.id}").assertDoesNotExist()
+            composeRule.onNodeWithTag(result).performClick()
+            composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
+            composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
+            composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_DURATION)
+            val firstY = composeRule.onNodeWithTag(firstAction).fetchSemanticsNode().boundsInRoot.top
+            val secondY = composeRule.onNodeWithTag(secondAction).fetchSemanticsNode().boundsInRoot.top
+            assertTrue(firstY < secondY)
+            if (visit == 0) {
+                composeRule.onNodeWithTag("nav.back").performClick()
+                composeRule.onNodeWithTag("nav.back").performClick()
+            }
+        }
+        composeRule.onNodeWithTag(secondAction).performClick()
 
         val controller = connectController()
         try {

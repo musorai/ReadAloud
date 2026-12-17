@@ -52,7 +52,18 @@ enum class DurationFacet {
     UNKNOWN, // duration not stated by the source
     ;
 
+    fun matches(durationMs: Long?): Boolean = when (this) {
+        ANY -> true
+        SHORT -> durationMs != null && durationMs < TWO_HOURS_MS
+        MEDIUM -> durationMs != null && durationMs in TWO_HOURS_MS..TEN_HOURS_MS
+        LONG -> durationMs != null && durationMs > TEN_HOURS_MS
+        UNKNOWN -> durationMs == null
+    }
+
     companion object {
+        private const val TWO_HOURS_MS = 2L * 60 * 60 * 1000
+        private const val TEN_HOURS_MS = 10L * 60 * 60 * 1000
+
         fun fromStored(value: String?): DurationFacet =
             entries.firstOrNull { it.name == value } ?: ANY
     }

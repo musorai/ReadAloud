@@ -477,6 +477,8 @@
     <string name="search_external_retry">Повторить</string>
     <string name="external_listing_open">Открыть в магазине</string>
     <string name="detail_where_to_listen">Где слушать</string>
+    <string name="discovery_book_duration">%1$d ч %2$d мин</string>
+    <string name="discovery_book_outside_duration">Вне выбранного диапазона длительности</string>
     <string name="discovery_book_missing">Подробностей об этой книге пока нет на устройстве.</string>
     <string name="discovery_book_open_listing">Открыть в %1$s</string>
     <string name="discovery_book_candidates">Возможные совпадения в ваших каталогах (не подтверждены)</string>
