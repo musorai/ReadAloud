@@ -117,7 +117,16 @@ class DiscoveryBookViewModel @Inject constructor(
                 val key = option.recording.source to option.recording.id
                 val hasStarted = key in started
                 val hasFinished = key in finished
+                val offer = if (
+                    option.recording.source == BookSource.ABS_SERVER && option.category != ListeningCategory.DOWNLOADS
+                ) {
+                    offerFor(option.recording, DiscoveryAccess.classify(
+                        option.recording,
+                        DiscoveryAccess.Inputs(reachableServerLibrary = settings.absUrl.isNotBlank()),
+                    ))
+                } else option.offer
                 option.copy(
+                    offer = offer,
                     matchesConstraints = option.matchesConstraints &&
                         constraints.listening.matches(hasStarted, hasFinished),
                     canResume = hasStarted && !hasFinished,

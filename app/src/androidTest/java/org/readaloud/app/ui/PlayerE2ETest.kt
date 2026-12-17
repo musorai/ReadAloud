@@ -208,6 +208,43 @@ class PlayerE2ETest {
     }
 
     @Test
+    fun connectAndCheckWaitsForConsentAndKeepsTheSelectedProvider() {
+        val repository = FakeHolder.bookRepository
+        val details = checkNotNull(repository.detailsToReturn)
+        val first = details.book.copy(workKey = "OL123W")
+        val other = first.copy(id = "shop-edition", source = BookSource.LITRES)
+        repository.detailsToReturn = details.copy(book = first)
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.LIBRIVOX.name, BookSource.LITRES.name),
+        )
+        runBlocking {
+            val dao = FakeHolder.database.bookDao()
+            dao.insertOrIgnore(first.toEntity())
+            dao.insertOrIgnore(other.toEntity())
+        }
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        val result = "${SearchTags.RESULT_ROW}.LIBRIVOX.${first.id}"
+        composeRule.awaitTag(result)
+        composeRule.onNodeWithTag(result).performClick()
+        composeRule.awaitTag(BookDetailTags.WHERE_TO_LISTEN)
+        composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
+        val connect = "${DiscoveryBookTags.CONNECT}.LITRES.${other.id}"
+        composeRule.awaitTag(connect)
+        composeRule.onNodeWithTag(connect).performClick()
+        composeRule.onNodeWithTag(SettingsTags.LITRES_SIGN_IN).assertDoesNotExist()
+        composeRule.onNodeWithTag(DiscoveryBookTags.CONNECT_CANCEL).performClick()
+        composeRule.onNodeWithTag(DiscoveryBookTags.TITLE).assertExists()
+        assertTrue(repository.detailsCalls.none { it == "LITRES:shop-edition" })
+
+        composeRule.onNodeWithTag(connect).performClick()
+        composeRule.onNodeWithTag(DiscoveryBookTags.CONNECT_CONTINUE).performClick()
+        composeRule.awaitTag(SettingsTags.LITRES_SIGN_IN)
+        composeRule.onNodeWithTag(SettingsTags.YANDEX_SIGN_IN).assertDoesNotExist()
+        assertTrue(repository.detailsCalls.none { it == "LITRES:shop-edition" })
+    }
+
+    @Test
     fun whereToListenPlaysTheSelectedNarrationAtItsSavedChapter() {
         val repository = FakeHolder.bookRepository
         val details = checkNotNull(repository.detailsToReturn)

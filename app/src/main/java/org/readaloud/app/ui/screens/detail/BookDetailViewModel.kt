@@ -97,6 +97,8 @@ class BookDetailViewModel @Inject constructor(
     val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
         .getOrDefault(BookSource.LIBRIVOX)
 
+    private val checkAccessOnly: Boolean = savedStateHandle["checkAccess"] ?: false
+
     private val _uiState = MutableStateFlow(BookDetailUiState())
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
 
@@ -580,8 +582,10 @@ class BookDetailViewModel @Inject constructor(
                             hasCachedListeningOptions = hasCachedListeningOptions,
                         )
                     }
-                    lookupEnrichment(details.book)
-                    loadAvailableRecordings(details.book, details.book.workKey)
+                    if (!checkAccessOnly) {
+                        lookupEnrichment(details.book)
+                        loadAvailableRecordings(details.book, details.book.workKey)
+                    }
                 }
                 .onFailure { e ->
                     // akniga failure ladder: offer the browser fallback when the

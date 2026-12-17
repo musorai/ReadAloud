@@ -353,7 +353,7 @@ private fun LitresSourceBlock(
                     else -> Unit
                 }
                 if (!signedIn) {
-                    Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth().testTag(SettingsTags.LITRES_SIGN_IN)) {
                         Text(stringResource(R.string.settings_litres_sign_in))
                     }
                     Text(
@@ -986,4 +986,76 @@ private fun org.readaloud.app.domain.model.DownloadDestination.labelRes(): Int =
     org.readaloud.app.domain.model.DownloadDestination.DEVICE -> R.string.settings_dest_device
     org.readaloud.app.domain.model.DownloadDestination.SERVER -> R.string.settings_dest_server
     org.readaloud.app.domain.model.DownloadDestination.BOTH -> R.string.settings_dest_both
+}
+
+/** The same account controls as Settings, restricted to the selected recording's provider. */
+@Composable
+internal fun RecordingAccountDialog(
+    source: BookSource,
+    onDismiss: () -> Unit,
+    onCheckAccess: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val yandex by viewModel.yandexState.collectAsStateWithLifecycle()
+    val libro by viewModel.libroFmState.collectAsStateWithLifecycle()
+    val litres by viewModel.litresState.collectAsStateWithLifecycle()
+    val abs by viewModel.connection.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var litresSignIn by remember { mutableStateOf(false) }
+    var expanded by remember(source) { mutableStateOf(true) }
+    val toggle = { expanded = !expanded }
+    val connected = when (source) {
+        BookSource.YANDEX_BOOKS -> yandex == org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn
+        BookSource.LIBRO_FM -> libro == org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn
+        BookSource.LITRES -> litres == org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+        BookSource.ABS_SERVER -> abs.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTED
+        else -> return
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(source))) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when (source) {
+                    BookSource.YANDEX_BOOKS -> YandexSourceBlock(viewModel, yandex, expanded, toggle)
+                    BookSource.LIBRO_FM -> {
+                        val outcome by viewModel.libroFmLoginOutcome.collectAsStateWithLifecycle()
+                        LibroFmSourceBlock(viewModel, libro, outcome, expanded, toggle)
+                    }
+                    BookSource.LITRES -> LitresSourceBlock(
+                        state = litres,
+                        expanded = expanded,
+                        onToggleExpand = toggle,
+                        onSignIn = {
+                            litresSignIn = true
+                            viewModel.onLitresSignIn()
+                        },
+                        onSignOut = viewModel::onLitresSignOut,
+                    )
+                    BookSource.ABS_SERVER -> AbsSourceBlock(viewModel, settings, expanded, toggle)
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onCheckAccess,
+                enabled = connected,
+                modifier = Modifier.testTag("discoveryBook.checkAccess"),
+            ) {
+                Text(stringResource(R.string.discovery_book_check_access))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+    )
+    if (litresSignIn) {
+        LitresAuthDialog(
+            authState = litres,
+            onAuthenticated = { litresSignIn = false },
+            onDismiss = {
+                litresSignIn = false
+                viewModel.onLitresSignInCancelled()
+            },
+        )
+    }
 }

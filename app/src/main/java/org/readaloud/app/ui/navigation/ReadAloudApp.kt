@@ -518,6 +518,11 @@ fun ReadAloudApp(
                         )
                     },
                     onOpenRecording = { book -> openBook(book.id, book.source.name, constraints) },
+                    onCheckRecording = { book ->
+                        navController.navigate(
+                            Screen.BookDetail.createRoute(book.id, book.source.name, constraints, checkAccess = true),
+                        )
+                    },
                     onOpenSourcePriority = { navController.navigate(Screen.SourcePriority.createRoute()) },
                     onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
                 )
@@ -535,6 +540,10 @@ fun ReadAloudApp(
                 arguments = listOf(
                     navArgument("bookId") { type = NavType.StringType },
                     navArgument("source") { type = NavType.StringType },
+                    navArgument("checkAccess") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    },
                     navArgument("constraints") {
                         type = NavType.StringType
                         nullable = true

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +18,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,14 +31,19 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.ui.components.BookCover
+import org.readaloud.app.ui.screens.settings.RecordingAccountDialog
 
 /** Test tags for the shared book view (screen.control convention). */
 object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
+    const val CONNECT = "discoveryBook.connect"
+    const val CONNECT_CONTINUE = "discoveryBook.connectContinue"
+    const val CONNECT_CANCEL = "discoveryBook.connectCancel"
     const val FIND_COPY = "discoveryBook.findCopy"
     const val RETRY_COPY = "discoveryBook.retryCopy"
     const val MANAGE_SOURCES = "discoveryBook.manageSources"
@@ -59,11 +68,47 @@ fun DiscoveryBookScreen(
     viewModel: DiscoveryBookViewModel = hiltViewModel(),
     onPlayRecording: (Book) -> Unit,
     onOpenRecording: (Book) -> Unit,
+    onCheckRecording: (Book) -> Unit,
     onOpenSourcePriority: () -> Unit,
     onManageSources: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+
+    var pendingConnection by remember { mutableStateOf<Book?>(null) }
+    var confirmedConnection by remember { mutableStateOf<Book?>(null) }
+    pendingConnection?.let { book ->
+        AlertDialog(
+            onDismissRequest = { pendingConnection = null },
+            title = { Text(stringResource(R.string.discovery_book_connect)) },
+            text = { Text(stringResource(R.string.discovery_book_connect_explain, book.title, sourceLabel(book.source))) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingConnection = null
+                        confirmedConnection = book
+                    },
+                    modifier = Modifier.testTag(DiscoveryBookTags.CONNECT_CONTINUE),
+                ) { Text(stringResource(R.string.discovery_book_connect_continue)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingConnection = null },
+                    modifier = Modifier.testTag(DiscoveryBookTags.CONNECT_CANCEL),
+                ) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+    }
+    confirmedConnection?.let { book ->
+        RecordingAccountDialog(
+            source = book.source,
+            onDismiss = { confirmedConnection = null },
+            onCheckAccess = {
+                confirmedConnection = null
+                onCheckRecording(book)
+            },
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -227,6 +272,9 @@ fun DiscoveryBookScreen(
                     onAction = {
                         if (canPlay) onPlayRecording(option.recording) else onOpenRecording(option.recording)
                     },
+                    onConnect = if (!canPlay && option.recording.source in accountSources) {
+                        { pendingConnection = option.recording }
+                    } else null,
                 )
             }
 
@@ -344,7 +392,13 @@ fun DiscoveryBookScreen(
 }
 
 @Composable
-private fun OfferRow(option: RecordingOffer, actionTag: String, actionLabel: Int, onAction: () -> Unit) {
+private fun OfferRow(
+    option: RecordingOffer,
+    actionTag: String,
+    actionLabel: Int,
+    onAction: () -> Unit,
+    onConnect: (() -> Unit)?,
+) {
     val offer = option.offer
     Row(
         modifier = Modifier
@@ -395,8 +449,18 @@ private fun OfferRow(option: RecordingOffer, actionTag: String, actionLabel: Int
                 )
             }
         }
-        Button(onClick = onAction, modifier = Modifier.testTag(actionTag)) {
-            Text(stringResource(actionLabel))
+        Column(horizontalAlignment = Alignment.End) {
+            Button(onClick = onAction, modifier = Modifier.testTag(actionTag)) {
+                Text(stringResource(actionLabel))
+            }
+            if (onConnect != null) {
+                TextButton(
+                    onClick = onConnect,
+                    modifier = Modifier.testTag("${DiscoveryBookTags.CONNECT}.${option.recording.source.name}.${option.recording.id}"),
+                ) {
+                    Text(stringResource(R.string.discovery_book_connect))
+                }
+            }
         }
     }
 }
@@ -417,3 +481,5 @@ internal fun sourceLabel(source: org.readaloud.app.domain.model.BookSource): Str
         org.readaloud.app.domain.model.BookSource.LITRES -> "Литрес"
         org.readaloud.app.domain.model.BookSource.ABS_SERVER -> "Audiobookshelf"
     }
+
+private val accountSources = setOf(BookSource.ABS_SERVER, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM, BookSource.LITRES)

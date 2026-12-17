@@ -23,9 +23,18 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Library : Screen("library")
 
-    data object BookDetail : Screen("book/{bookId}/{source}?constraints={constraints}") {
-        fun createRoute(bookId: String, source: String, constraints: RecordingConstraints = RecordingConstraints()): String =
-            withRecordingConstraints("book/${encodeRouteArg(bookId)}/$source", constraints)
+    data object BookDetail : Screen("book/{bookId}/{source}?constraints={constraints}&checkAccess={checkAccess}") {
+        fun createRoute(
+            bookId: String,
+            source: String,
+            constraints: RecordingConstraints = RecordingConstraints(),
+            checkAccess: Boolean = false,
+        ): String {
+            val route = withRecordingConstraints("book/${encodeRouteArg(bookId)}/$source", constraints)
+            if (!checkAccess) return route
+            val separator = if ('?' in route) '&' else '?'
+            return "$route${separator}checkAccess=true"
+        }
     }
 
     /**

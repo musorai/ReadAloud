@@ -68,6 +68,7 @@ object SettingsTags {
     const val YANDEX_SIGN_IN = "settings.yandexSignIn"
     const val YANDEX_SIGN_OUT = "settings.yandexSignOut"
     const val LIBROFM_ACCOUNT_STATE = "settings.librofmAccountState"
+    const val LITRES_SIGN_IN = "settings.litresSignIn"
     const val LIBROFM_SIGN_IN = "settings.librofmSignIn"
     const val LIBROFM_SIGN_OUT = "settings.librofmSignOut"
     const val ABS_USER = "settings.absUser"

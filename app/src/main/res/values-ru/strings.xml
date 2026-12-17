@@ -492,6 +492,10 @@
     <string name="detail_where_to_listen">Где слушать</string>
     <string name="discovery_book_duration">%1$d ч %2$d мин</string>
     <string name="discovery_book_outside_filters">Не соответствует фильтрам поиска</string>
+    <string name="discovery_book_connect">Подключить и проверить</string>
+    <string name="discovery_book_connect_explain">Подключитесь к %2$s, чтобы проверить доступ к книге «%1$s».</string>
+    <string name="discovery_book_connect_continue">Продолжить</string>
+    <string name="discovery_book_check_access">Проверить доступ</string>
     <string name="discovery_book_find_copy">Найти запись</string>
     <string name="discovery_book_no_more_copies">В проверенных каталогах больше ничего не найдено.</string>
     <string name="discovery_book_sources_unavailable">Не удалось выполнить поиск в следующих источниках: %1$s</string>
