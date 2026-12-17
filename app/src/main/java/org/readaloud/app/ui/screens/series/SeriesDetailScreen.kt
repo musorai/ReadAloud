@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -143,6 +144,34 @@ fun SeriesDetailScreen(
 
             else -> {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    if (state.rows.isNotEmpty()) item(key = "progress") {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            val finished = state.rows.count { it.isFinished || it.readElsewhere }
+                            Text(stringResource(R.string.series_known_progress, finished, state.rows.size))
+                            TextButton(onClick = viewModel::toggleHomeVisibility) {
+                                Text(stringResource(if (state.hiddenOnHome) R.string.series_restore_home else R.string.series_hide_home))
+                            }
+                            val active = state.activeBook
+                            val gap = state.nextGap
+                            val first = state.firstKnownMainBook
+                            val next = state.nextBook
+                            when {
+                                active != null -> Button(onClick = { onBookClick(active) }) {
+                                    Text(stringResource(R.string.series_view_current))
+                                }
+                                gap != null -> Button(onClick = { onFindBook(gap) }) {
+                                    Text(stringResource(R.string.series_fill_specific_gap, gap))
+                                }
+                                first != null -> Button(onClick = { onBookClick(first) }) {
+                                    Text(stringResource(R.string.series_start_first))
+                                }
+                                next != null -> Button(onClick = { onBookClick(next) }) {
+                                    Text(stringResource(R.string.series_up_next, next.title))
+                                }
+                                finished == state.rows.size -> Text(stringResource(R.string.series_all_known_finished))
+                            }
+                        }
+                    }
                     if (state.incomplete) {
                         // Review round 4, item 8: the listing omitted
                         // unvalidated candidates - the series page says so.

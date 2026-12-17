@@ -43,6 +43,7 @@ object ContinueSeriesPlanner {
         val seriesId: String,
         val seriesName: String,
         val book: Book,
+        val missingVolume: Int? = null,
     )
 
     fun bookKey(book: Book): String = "${book.source.name}:${book.id}"
@@ -99,6 +100,6 @@ object ContinueSeriesPlanner {
             }
         }
         val next = eligible.firstOrNull { unread(it) } ?: return null
-        return Planned(candidate.seriesId, candidate.seriesName, next)
+        return Planned(candidate.seriesId, candidate.seriesName, next, SeriesGaps.firstGapBefore(candidate.books, next))
     }
 }

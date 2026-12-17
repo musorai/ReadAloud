@@ -309,6 +309,18 @@ class ContinueSeriesPlannerTest {
     }
 
     @Test
+    fun aKnownGapRoutesTheNextCardToTheMissingVolume() {
+        val first = labelled("one", BookSource.ABS_SERVER, "1")
+        val later = labelled("three", BookSource.ABS_SERVER, "3")
+        val series = candidate("SERIES:ABS_SERVER:one", books = listOf(first, later))
+        val plan = ContinueSeriesPlanner.plan(
+            listOf(series), setOf("ABS_SERVER:one"), emptySet(), null, emptySet(),
+        ).single()
+        assertEquals("three", plan.book.id)
+        assertEquals(2, plan.missingVolume)
+    }
+
+    @Test
     fun aDifferentWorkAtTheSamePositionIsStillUnread() {
         val own = listOf(
             labelled("kv1", BookSource.KNIGAVUHE, "1."),

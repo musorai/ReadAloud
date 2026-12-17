@@ -307,6 +307,15 @@
     <string name="entity_load_failed">Не удалось загрузить страницу. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="entity_incomplete_note">Некоторые записи ещё не проверены, поэтому список может быть неполным.</string>
     <string name="series_load_failed">Не удалось загрузить список серии. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="series_fill_gap">Восполнить пропуск</string>
+    <string name="series_fill_specific_gap">Найти пропущенную книгу %1$d</string>
+    <string name="series_known_progress">Завершено — %1$d · Известно — %2$d</string>
+    <string name="series_restore_home">Вернуть на главный экран</string>
+    <string name="series_hide_home">Скрыть с главного экрана</string>
+    <string name="series_view_current">Открыть текущую книгу</string>
+    <string name="series_start_first">Начать с первой книги</string>
+    <string name="series_up_next">Следующая · %1$s</string>
+    <string name="series_all_known_finished">Все известные книги завершены</string>
     <string name="series_missing_header">Пропущенные части</string>
     <string name="series_missing_volume">Часть %1$d отсутствует в каталоге</string>
     <string name="series_find_book">Найти книгу</string>

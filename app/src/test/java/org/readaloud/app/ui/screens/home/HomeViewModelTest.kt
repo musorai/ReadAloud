@@ -509,6 +509,27 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun aFinishedRecordingActivatesItsOwnSeriesWithoutCreatingAFollow() = runTest {
+        val first = Book("one", BookSource.LIBRIVOX, "One", "Author", seriesName = "Series",
+            seriesId = "series-one", seriesPosition = "1")
+        val second = first.copy(id = "two", title = "Two", seriesPosition = "2")
+        entitySearchRepository.supported = setOf(BookSource.LIBRIVOX)
+        entitySearchRepository.seriesBooks = mapOf(BookSource.LIBRIVOX to listOf(first, second))
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.continueSeries.isEmpty())
+        playbackRepository.continueItemsState.value = listOf(
+            org.readaloud.app.domain.model.ContinueItem(
+                first, PlaybackPosition(first.id, first.source, "chapter", 60_000, 1L),
+                chapterIndex = 0, chapterCount = 1, progressFraction = 1f, isFinished = true,
+            ),
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals("two", viewModel.uiState.value.continueSeries.single().book.id)
+        assertTrue(followRepository.follows.value.isEmpty())
+    }
+
+    @Test
     fun positionSavesReplanWithoutRefetchingTheListings() = runTest {
         // F8.5 (B5): a position save re-plans from the CACHED candidates -
         // no listing refetch - and an unfinished current book hides its

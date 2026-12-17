@@ -175,7 +175,9 @@ class HomeViewModel @Inject constructor(
     private var pinnedJob: Job? = null
 
     /** Follows of the SERIES kind on sources with entity listings. */
-    private var lastSeriesFollows: List<Follow> = emptyList()
+    private var explicitSeriesFollows: List<Follow> = emptyList()
+    private var inferredSeries: List<Follow> = emptyList()
+    private val lastSeriesFollows get() = (explicitSeriesFollows + inferredSeries).distinctBy(Follow::id)
 
     // --- Continue Your Series (F8.5/H25, B5): cached listings, no fetch per save ---
 
@@ -193,6 +195,7 @@ class HomeViewModel @Inject constructor(
     private data class SeriesPlanInputs(
         val finishedKeys: Set<String>,
         val finishedWorkKeys: Set<String>,
+        val inferredSeries: List<Follow>,
         val currentUnfinishedKey: String?,
         val readElsewhereKeys: Set<String>,
         val skippedSeriesIds: Set<String>,
@@ -257,7 +260,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             followRepository.observeFollows().collect { follows ->
                 lastFollows = follows
-                lastSeriesFollows = follows.filter {
+                explicitSeriesFollows = follows.filter {
                     it.type == FollowEntityType.SERIES && (
                         entitySearchRepository.supports(it.source) ||
                             // K3: akniga series listings are gated separately
@@ -284,7 +287,13 @@ class HomeViewModel @Inject constructor(
                 ::deriveSeriesPlanInputs,
             )
                 .distinctUntilChanged()
-                .collect {
+                .collect { inputs ->
+                    val previous = lastSeriesFollows.map(Follow::id)
+                    inferredSeries = inputs.inferredSeries
+                    if (previous != lastSeriesFollows.map(Follow::id)) {
+                        refreshSeriesLane(forceFetch = false)
+                        return@collect
+                    }
                     seriesCandidates?.let { cached ->
                         // F8.5 review round (minor 5 + follow-up minor 2): the
                         // collector path honors the cache TTL too - a lapsed
@@ -650,7 +659,7 @@ class HomeViewModel @Inject constructor(
         // validation never verified. No suggestion from it.
         if (ownPage.incomplete) return null
         val ownBooks = ownPage.books
-        val partner = catching {
+        val partner = if (explicitSeriesFollows.none { it.id == follow.id }) null else catching {
             seriesCrossResolver.resolvePartner(follow)
         }.getOrNull()
             ?.takeIf { partner ->
@@ -739,8 +748,22 @@ class HomeViewModel @Inject constructor(
         val finishedItems = items.filter { it.isFinished }
         val finished = finishedItems.map { "${it.book.source.name}:${it.book.id}" }.toSet()
         val markedRead = workStates.filter { it.readElsewhere }.map { it.workKey }
+        val enabled = DiscoveryScope.enabledSources(settings)
+        val inferred = items.asSequence()
+            .filter { it.isFinished || it.book.workKey?.let(markedRead::contains) == true || "rec:${ContinueSeriesPlanner.bookKey(it.book)}" in markedRead }
+            .sortedByDescending { it.position.updatedAt }
+            .mapNotNull { item ->
+                val book = item.book
+                if (book.source !in enabled || (!entitySearchRepository.supports(book.source) && book.source != BookSource.AKNINGA)) {
+                    return@mapNotNull null
+                }
+                val id = book.seriesId?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val name = book.seriesName?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                Follow("SERIES:${book.source.name}:$id", FollowEntityType.SERIES, book.source, id, name, 0L)
+            }.distinctBy(Follow::id).take(12).toList()
         return SeriesPlanInputs(
             finishedKeys = finished,
+            inferredSeries = inferred,
             finishedWorkKeys = finishedItems.mapNotNull { it.book.workKey?.takeIf(String::isNotBlank) }.toSet() +
                 markedRead.filterNot { it.startsWith("rec:") },
             currentUnfinishedKey = positions.maxByOrNull { it.updatedAt }

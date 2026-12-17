@@ -395,6 +395,12 @@ fun ReadAloudApp(
                         navController.navigate(Screen.Player.createRoute(bookId, source))
                     },
                     onBrowseClick = { onTabSelected(Screen.Search.route) },
+                    onSeriesGap = { seriesId, name, volume ->
+                        val source = seriesId.substringAfter(':', "").substringBefore(':')
+                        if (BookSource.entries.any { it.name == source }) {
+                            navController.navigate(Screen.SeriesSearch.createRoute(source, "$name $volume"))
+                        }
+                    },
                     onSeeAll = { shelfType ->
                         navController.navigate(Screen.ShelfList.createRoute(shelfType.name))
                     },

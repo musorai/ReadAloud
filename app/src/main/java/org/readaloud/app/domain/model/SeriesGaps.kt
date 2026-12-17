@@ -1,28 +1,25 @@
 package org.readaloud.app.domain.model
 
 /**
- * Derives missing instalments of a series from the membership's own sequence
- * labels (plan Task 13.3). Only whole-number labels can evidence a gap:
- * fractional ("1.5") and unknown (null) labels never produce one, and a gap
- * is reported strictly between the lowest and highest known integers - an
- * absent first/last instalment is unknown, never invented.
+ * A missing instalment is a whole number between labels from the same
+ * catalogue. An absent first or last volume has no such evidence. A large
+ * jump may be an edition or numbering-system change, so it is inconclusive.
  */
 object SeriesGaps {
+    fun wholePosition(position: String?): Int? =
+        position?.trim()?.removeSuffix(".")?.toIntOrNull()?.takeIf { it > 0 }
 
-    fun missingVolumes(positions: List<String?>): List<Int> {
-        // Knigavuhe labels end with a dot ("1.", M47); trim it before the
-        // integer parse. "1.5" keeps its dot in the middle and stays unknown.
-        val known = positions.mapNotNull { it?.trim()?.removeSuffix(".")?.toIntOrNull() }.toSortedSet()
-        if (known.size < 2) return emptyList()
-        val gaps = mutableListOf<Int>()
-        var previous = known.first()
-        for (value in known) {
-            while (previous < value - 1) {
-                gaps.add(previous + 1)
-                previous++
+    fun missingVolumes(positions: List<String?>): List<Int> =
+        positions.mapNotNull(::wholePosition).distinct().sorted()
+            .zipWithNext().flatMap { (before, after) ->
+                if (after - before in 2..MAX_KNOWN_INTERVAL) (before + 1 until after).toList() else emptyList()
             }
-            previous = value
-        }
-        return gaps
+
+    internal fun firstGapBefore(known: List<Book>, candidate: Book): Int? {
+        val next = wholePosition(candidate.seriesPosition) ?: return null
+        return missingVolumes(known.filter { it.source == candidate.source }.map { it.seriesPosition })
+            .firstOrNull { it < next }
     }
+
+    private const val MAX_KNOWN_INTERVAL = 100
 }

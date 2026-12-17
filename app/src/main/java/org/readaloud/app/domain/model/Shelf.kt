@@ -41,6 +41,7 @@ data class ShelfItem(
     val seriesLabel: String? = null,
     /** Provider-scoped series identity for lanes that act per series (skip). */
     val seriesId: String? = null,
+    val missingSeriesVolume: Int? = null,
     /**
      * A verified external offer (discovery design section 1, mixed mode):
      * exactly one of [book] / [externalListing] is set. External cards NEVER

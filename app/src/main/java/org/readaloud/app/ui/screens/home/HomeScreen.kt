@@ -87,6 +87,7 @@ fun HomeScreen(
     onOpenPlayer: (bookId: String, source: String) -> Unit,
     onBrowseClick: () -> Unit,
     onGenreClick: (genre: String) -> Unit = {},
+    onSeriesGap: (String, String, Int) -> Unit = { _, _, _ -> },
     onSeeAll: (shelfType: ShelfType) -> Unit = {},
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
@@ -131,6 +132,7 @@ fun HomeScreen(
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
                             onListingClick = onExternalListingClick,
+                            onSeriesGap = onSeriesGap,
                             // Continue-listing removal (design 2.1): the X
                             // overlay and the long-press menu are wired ONLY
                             // for the Continue Listening lane (the lane wires
@@ -276,6 +278,7 @@ private fun ShelfLane(
     onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onSeeAll: (ShelfType) -> Unit = {},
     onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
+    onSeriesGap: (String, String, Int) -> Unit,
 ) {
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
@@ -364,7 +367,16 @@ private fun ShelfLane(
                                 "${book.source.name}.${book.id}"
                         BookCard(
                             item = item,
-                            onClick = { onBookClick(book) },
+                            onClick = {
+                                val missing = item.missingSeriesVolume
+                                val seriesId = item.seriesId
+                                val seriesName = item.seriesLabel
+                                if (missing != null && seriesId != null && seriesName != null) {
+                                    onSeriesGap(seriesId, seriesName, missing)
+                                } else {
+                                    onBookClick(book)
+                                }
+                            },
                             onResume = if (item.isResume) {
                                 {
                                     // Resume needs the saved position, which lives on the

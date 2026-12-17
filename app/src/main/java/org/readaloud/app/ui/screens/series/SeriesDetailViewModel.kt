@@ -36,6 +36,11 @@ data class SeriesDetailUiState(
     val loading: Boolean = true,
     val rows: List<SeriesRow> = emptyList(),
     val isFollowed: Boolean = false,
+    val hiddenOnHome: Boolean = false,
+    val activeBook: Book? = null,
+    val firstKnownMainBook: Book? = null,
+    val nextBook: Book? = null,
+    val nextGap: Int? = null,
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
@@ -102,7 +107,8 @@ class SeriesDetailViewModel @Inject constructor(
                 playbackRepository.observeContinueListening(includeFinished = true),
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),
-            ) { books, continueItems, workStates, follows ->
+                settingsRepository.settings,
+            ) { books, continueItems, workStates, follows, settings ->
                 if (books == null) {
                     // F8.8 (M48): nothing fetched yet - keep the loading
                     // state, never read as an empty series.
@@ -110,20 +116,35 @@ class SeriesDetailViewModel @Inject constructor(
                 }
                 val byKey = continueItems.associateBy { "${it.book.source.name}:${it.book.id}" }
                 val workKeys = workStates.filter { it.readElsewhere }.map { it.workKey }.toSet()
+                val completed = continueItems.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
+                val rows = books.map { book ->
+                    val item = byKey["${book.source.name}:${book.id}"]
+                    SeriesRow(
+                        book = book, positionLabel = book.seriesPosition, progressFraction = item?.progressFraction,
+                        isFinished = item?.isFinished == true || book.workKey?.let { it in completed } == true,
+                        readElsewhere = workKeyFor(book) in workKeys,
+                    )
+                }
+                val primary = rows.filter { it.book.source == source }
+                val mainRows = primary.filter { SeriesGaps.wholePosition(it.positionLabel) != null }
+                val missing = SeriesGaps.missingVolumes(primary.map { it.positionLabel })
+                val first = mainRows.firstOrNull { SeriesGaps.wholePosition(it.positionLabel) == 1 }
+                val next = mainRows.firstOrNull { !it.isFinished && !it.readElsewhere }
+                val progressed = primary.any { it.isFinished || it.readElsewhere }
+                val firstMissingBeforeNext = missing.firstOrNull {
+                    next == null || it < (SeriesGaps.wholePosition(next.positionLabel) ?: 0)
+                }
                 _uiState.update { state ->
                     state.copy(
                         loading = false,
-                        rows = books.map { book ->
-                            val item = byKey["${book.source.name}:${book.id}"]
-                            SeriesRow(
-                                book = book,
-                                positionLabel = book.seriesPosition,
-                                progressFraction = item?.progressFraction,
-                                isFinished = item?.isFinished == true,
-                                readElsewhere = workKeyFor(book) in workKeys,
-                            )
-                        },
-                        missingVolumes = SeriesGaps.missingVolumes(books.map { it.seriesPosition }),
+                        rows = rows,
+                        missingVolumes = missing,
+                        hiddenOnHome = homeSeriesId in settings.skippedSeriesIds,
+                        activeBook = rows.firstOrNull { !it.isFinished && !it.readElsewhere &&
+                            it.progressFraction?.let { progress -> progress > 0f && progress < 1f } == true }?.book,
+                        firstKnownMainBook = first?.book.takeUnless { progressed },
+                        nextBook = next?.book.takeIf { progressed && !state.incomplete && firstMissingBeforeNext == null },
+                        nextGap = firstMissingBeforeNext.takeIf { progressed },
                         // (rows/positions above are per-recording state; the
                         // work-level mark stays in its own column)
                         isFollowed = follows.any {
@@ -198,6 +219,18 @@ class SeriesDetailViewModel @Inject constructor(
         if (partnerPage.incomplete) incomplete = true
         _uiState.update { it.copy(incomplete = incomplete) }
         booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)
+    }
+
+    private val homeSeriesId get() = "SERIES:${source.name}:$seriesId"
+
+    fun toggleHomeVisibility() {
+        viewModelScope.launch {
+            if (homeSeriesId in settingsRepository.settings.first().skippedSeriesIds) {
+                settingsRepository.removeSkippedSeriesId(homeSeriesId)
+            } else {
+                settingsRepository.addSkippedSeriesId(homeSeriesId)
+            }
+        }
     }
 
     fun toggleFollow() {

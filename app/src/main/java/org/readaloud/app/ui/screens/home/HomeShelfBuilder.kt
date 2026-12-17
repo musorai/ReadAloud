@@ -239,6 +239,8 @@ internal fun buildHomeShelves(
                             book = planned.book,
                             seriesLabel = planned.seriesName,
                             seriesId = planned.seriesId,
+                            missingSeriesVolume = planned.missingVolume,
+                            reasonLabelRes = R.string.series_fill_gap.takeIf { planned.missingVolume != null },
                         )
                     },
                     state = when {

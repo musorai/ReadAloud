@@ -315,6 +315,15 @@
     <string name="entity_load_failed">This page could not be loaded. Check your connection and try again.</string>
     <string name="entity_incomplete_note">Some entries are not verified yet, so this list may be incomplete.</string>
     <string name="series_load_failed">The series listing could not be loaded. Check your connection and try again.</string>
+    <string name="series_fill_gap">Fill a gap</string>
+    <string name="series_fill_specific_gap">Find missing book %1$d</string>
+    <string name="series_known_progress">%1$d finished · %2$d known</string>
+    <string name="series_restore_home">Restore on Home</string>
+    <string name="series_hide_home">Hide from Home</string>
+    <string name="series_view_current">Open current book</string>
+    <string name="series_start_first">Start with book 1</string>
+    <string name="series_up_next">Up next · %1$s</string>
+    <string name="series_all_known_finished">All known books finished</string>
     <string name="series_missing_header">Missing instalments</string>
     <string name="series_missing_volume">Volume %1$d is not in the catalogue</string>
     <string name="series_find_book">Find book</string>
