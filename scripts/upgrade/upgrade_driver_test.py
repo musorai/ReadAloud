@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Host tests for the D01.4 signed in-place upgrade driver (revision 16).
+"""Host tests for the D01.4 signed in-place upgrade driver (revision 22).
 
 Everything runs on the host with fixture stand-ins: a stateful fake `adb`
 simulating MULTIPLE serials with per-device install/UI state, paginated
 settings screens (sources on top, About at the bottom, like the real screen),
 the Library › Saved searches route (Library tab, Saved tab, the Saved
 searches page, the Discover search overlay and the "Save this search"
-dialog — all at the REAL API-29 capture geometry), stdin-streamed installs
+dialog — all at the REAL API-29 capture geometry), the Settings ›
+Audiobookshelf credential lane (the REAL measured nested-label sign-in form,
+the connected card, ONE loopback listener serving BOTH origins through a
+modeled reverse tuple, and the fake app performing the REAL loopback HTTP
+exchanges against the driver's own listener), stdin-streamed installs
 keyed by received-bytes digest, and fake `aapt`/`apksigner`. No emulator, no
-device, no signing, no real APKs.
+device, no signing, no real APKs, no real accounts.
 
 Revision 14 regressions (D01.1 saved_searches through Library › Saved
 searches; the row was open with a catalogue-fixture prerequisite):
@@ -77,6 +81,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -124,7 +129,7 @@ HOME_XML = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
   <node index="0" text="" resource-id="" class="android.hierarchy" package="%s">
     <node index="1" text="" content-desc="Settings" class="android.widget.ImageView" bounds="[980,84][1052,156]"/>
-    <node index="2" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[0,1928][368,2148]"><node index="0" text="Home" class="android.widget.TextView" clickable="false" enabled="true" bounds="[126,2060][220,2104]"/></node>
+    <node index="2" text="" content-desc="" class="android.view.View" package="%s" clickable="false" enabled="true" focusable="false" bounds="[0,1928][368,2148]"><node index="0" text="Home" class="android.widget.TextView" clickable="false" enabled="true" bounds="[126,2060][220,2104]"/></node>
     <node index="3" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[368,1928][713,2148]"><node index="0" text="Discover" class="android.widget.TextView" clickable="false" enabled="true" bounds="[471,2060][609,2104]"/></node>
     <node index="4" text="" content-desc="" class="android.view.View" package="%s" clickable="true" enabled="true" focusable="true" bounds="[735,1928][1080,2148]"><node index="0" text="Library" class="android.widget.TextView" clickable="false" enabled="true" bounds="[852,2060][963,2104]"/></node>
   </node>
@@ -397,17 +402,22 @@ SEARCH_BAR_BLANK_XML = RAW_SAVED_SEARCH_TOOLBAR_BLANK
 def _saved_node(text="", desc="", cls="android.view.View", clickable="false",
                 enabled="true", focusable="false", checkable="false",
                 checked="false", bounds="[0,0][0,0]", children=None,
-                index="0"):
+                index="0", focused="false", password="false",
+                scrollable="false"):
     """Host-side node formatter for the COMPOSED screens (Library, Discover,
     search shell, results) at the measured capture geometry. The saved page
-    and the dialog are NOT composed — they are the real capture bytes."""
+    and the dialog are NOT composed — they are the real capture bytes.
+    `focused`/`password` are overridable for the account form (the credential
+    journey requires OBSERVED focus; only the password field carries
+    password="true")."""
     attrs = ('<node index="' + index + '" text="' + text + '" resource-id="" '
              'class="' + cls + '" package="' + PACKAGE + '" content-desc="' +
              desc + '" checkable="' + checkable + '" checked="' + checked +
              '" clickable="' + clickable + '" enabled="' + enabled +
-             '" focusable="' + focusable + '" focused="false" '
-             'scrollable="false" long-clickable="false" password="false" '
-             'selected="false" bounds="' + bounds + '"')
+             '" focusable="' + focusable + '" focused="' + focused + '" '
+             'scrollable="' + scrollable + '" long-clickable="false" '
+             'password="' + password + '" selected="false" bounds="' +
+             bounds + '"')
     if children is None:
         return attrs + " />"
     return attrs + ">" + children + "</node>"
@@ -515,6 +525,140 @@ SEARCH_RESULTS_TYPED_XML = (
                   bounds="[391,1100][689,1155]"))
 
 
+# --- Settings › Audiobookshelf account pages (the credential lane) ---------
+# Composed at the MEASURED geometry of the signed API-29 diagnostic captures
+# (002-predecessor-form.xml / 013 / 015-candidate-connected.xml): the field
+# labels are TEXT CHILDREN of their own EditText, only the password field
+# carries password="true", the focused attribute is per-field (the journey
+# requires OBSERVED focus), the connected card carries the "Connected to
+# <endpoint>" label and NO editable credential fields.
+ABS_FORM_LABELS = ("Server URL", "Username", "Password")
+ABS_CONNECTED_ROW = "My library · Connected"
+
+
+def _account_toolbar():
+    back = _saved_node(clickable="true", enabled="true", focusable="true",
+                       bounds="[11,105][143,237]",
+                       children=(
+                           _saved_node(desc="Back",
+                                       bounds="[44,138][110,204]")
+                           + _saved_node(cls="android.widget.Button",
+                                         bounds="[22,116][132,226]")))
+    title = _saved_node(text="Settings", cls="android.widget.TextView",
+                        bounds="[253,132][483,209]")
+    return _saved_node(bounds="[0,83][1080,259]", children=back + title)
+
+
+def _account_shell(content):
+    """The measured Settings screen shape: ONE shared ScrollView carries the
+    account section as a run of sibling controls (the real Compose screen —
+    never a test-only standalone panel), with the toolbar outside it."""
+    return ('<?xml version=\'1.0\' encoding=\'UTF-8\' standalone=\'yes\' ?>'
+            '<hierarchy rotation="0">'
+            + _saved_node(cls="android.widget.FrameLayout",
+                          bounds="[0,0][1080,2148]",
+                          children=
+                          _saved_node(cls="android.widget.ScrollView",
+                                      scrollable="true",
+                                      bounds="[0,259][1080,2148]",
+                                      children=content)
+                          + _account_toolbar())
+            + '</hierarchy>')
+
+
+def _account_field(label, y1, focused_token):
+    y2 = y1 + 176
+    inner1, inner2, label_y1 = y1 + 22, y2, y1 + 66
+    text_token = "@TEXT_" + label.upper().replace(" ", "_") + "@"
+    return _saved_node(
+        text=text_token,
+        cls="android.widget.EditText", clickable="true", enabled="true",
+        focusable="true", focused=focused_token,
+        password="true" if label == "Password" else "false",
+        bounds=f"[121,{y1}][1003,{y2}]",
+        children=(
+            _saved_node(bounds=f"[121,{inner1}][1003,{inner2}]")
+            + _saved_node(text=label, cls="android.widget.TextView",
+                          bounds=f"[165,{label_y1}][390,{label_y1 + 66}]")
+            + _saved_node(bounds=f"[165,{y1 + 33}][959,{y2 - 11}]")))
+
+
+ACCOUNT_FORM_PAGE_XML = _account_shell(
+    _saved_node(text="Audiobookshelf", cls="android.widget.TextView",
+                bounds="[44,300][366,352]")
+    + _saved_node(text="Not configured - set the server URL below",
+                  cls="android.widget.TextView",
+                  bounds="[44,352][695,396]")
+    + _saved_node(checkable="true", clickable="true", enabled="true",
+                  bounds="[893,282][1036,414]")
+    + _account_field("Server URL", 440, "@FOCUS_SERVER_URL@")
+    + _account_field("Username", 638, "@FOCUS_USERNAME@")
+    + _account_field("Password", 836, "@FOCUS_PASSWORD@")
+    + "@ACCOUNT_CONNECT_RUN@"
+    + "@ACCOUNT_DECOY@")
+
+# the connected card AT THE TOP of its scroll run (the recovered viewport,
+# measured by 015-candidate-connected.xml): the Audiobookshelf row, the
+# connected status row, the endpoint label and the Disconnect control.
+ACCOUNT_CONNECTED_PAGE_XML = _account_shell(
+    _saved_node(text="Audiobookshelf", cls="android.widget.TextView",
+                bounds="[44,300][366,352]")
+    + _saved_node(text=ABS_CONNECTED_ROW, cls="android.widget.TextView",
+                  bounds="[44,352][394,396]")
+    + _saved_node(clickable="true", enabled="true", focusable="true",
+                  bounds="[121,418][253,542]",
+                  children=(
+                      _saved_node(bounds="[121,418][253,542]")
+                      + _saved_node(bounds="[87,440][219,528]")))
+    + _saved_node(text="Connected to @ENDPOINT@",
+                  cls="android.widget.TextView",
+                  bounds="[121,560][781,605]")
+    + "@ACCOUNT_ECHO@"
+    + "@ACCOUNT_DECOY_EDITABLE@"
+    + _saved_node(clickable="true", enabled="true", focusable="true",
+                  bounds="[121,660][446,792]",
+                  children=(
+                      _saved_node(text="Disconnect",
+                                  cls="android.widget.TextView",
+                                  bounds="[187,699][380,754]")
+                      + _saved_node(cls="android.widget.Button",
+                                    bounds="[132,671][435,781]"))))
+
+# the connected page RIGHT AFTER the connect: the scroll stays at the BOTTOM
+# (the MEASURED R19 blocker — sections BELOW the connected label render,
+# byte-shaped after 011-predecessor-connected.xml; the label and the
+# Audiobookshelf row are ABOVE the viewport). The bottom-decoy red shape
+# (row composed + an editable after it) is gated by its model flag.
+ACCOUNT_CONNECTED_BOTTOM_PAGE_XML = _account_shell(
+    "@ACCOUNT_ROW_BLOCK@"
+    + _saved_node(text="Upload folder", cls="android.widget.TextView",
+                  bounds="[121,372][796,424]")
+    + _saved_node(text="Upload over Wi-Fi only", cls="android.widget.TextView",
+                  bounds="[121,447][578,499]")
+    + _saved_node(text="Copy jobs wait for Wi-Fi while on mobile data.",
+                  cls="android.widget.TextView",
+                  bounds="[121,499][835,543]")
+    + _saved_node(clickable="true", enabled="true", focusable="true",
+                  bounds="[121,579][446,711]",
+                  children=(
+                      _saved_node(text="Disconnect",
+                                  cls="android.widget.TextView",
+                                  bounds="[187,622][380,677]")
+                      + _saved_node(cls="android.widget.Button",
+                                    bounds="[132,590][435,700]")))
+    + _saved_node(text="Default download destination",
+                  cls="android.widget.TextView",
+                  bounds="[121,737][700,789]")
+    + _saved_node(text="Ask every time", cls="android.widget.TextView",
+                  bounds="[165,855][416,900]")
+    + _saved_node(text="Save to device", cls="android.widget.TextView",
+                  bounds="[526,855][772,900]")
+    + _saved_node(text="Copy to server", cls="android.widget.TextView",
+                  bounds="[165,998][410,1043]")
+    + "@ACCOUNT_ECHO@"
+    + "@ACCOUNT_DECOY_EDITABLE@")
+
+
 # Measured real `am get-config` config lines (verbatim from the API 35 and
 # API 29 diagnostics) — fused, hyphen-qualified qualifier strings.
 API35_CONFIG_LINE = ("config: mcc310-mnc260-en-rUS-ldltr-sw411dp-w411dp-"
@@ -604,6 +748,23 @@ def _saved_tapmap_entries():
 
 TAPMAP = TAPMAP + _saved_tapmap_entries()
 
+
+def _account_tapmap_entries():
+    """Tap boxes for the Settings › Audiobookshelf account page at the
+    composed (measured-style) geometry. Every action is GUARDED: the fields
+    focus only while the unconfigured form is composed, and the Connect box
+    fires the loopback exchange only when the three fields were actually
+    typed."""
+    return [
+        {"box": [121, 440, 1003, 616], "action": "focus:account:Server URL"},
+        {"box": [121, 638, 1003, 814], "action": "focus:account:Username"},
+        {"box": [121, 836, 1003, 1012], "action": "focus:account:Password"},
+        {"box": [121, 1060, 446, 1192], "action": "account:connect"},
+    ]
+
+
+TAPMAP = TAPMAP + _account_tapmap_entries()
+
 FAKE_ADB = r'''#!/usr/bin/env python3
 """Fake adb: multiple serials, per-serial state, paginated settings, streamed
 digest-keyed installs (path installs are refused)."""
@@ -665,6 +826,16 @@ DEFAULT_STATE = {
     # that persistence is exactly what the journey asserts.
     "saved_items": [], "query": "", "name_field": "", "focus": None,
     "cursor": 0, "saved_lag": 0,
+    # Settings › Audiobookshelf credential lane: the PERSISTED account
+    # (connected endpoint + token) survives the upgrade by default — that
+    # persistence is exactly what the journey asserts. account_token lives
+    # ONLY in the fake's own scratch model.json (never in driver
+    # command/audit/evidence). reverse_map is the modeled `adb reverse`
+    # tuple ownership (guest port -> host port); pid models the app process
+    # for the affirmative PID exit boundary.
+    "account_connected": None, "account_form": {}, "account_focus": None,
+    "ime_shown": False, "account_token": None, "reverse_map": {},
+    "pid": None, "account_scrolled_up": False, "late_violation_fired": False,
 }
 states = model.setdefault("state_by_serial", {})
 st = states.setdefault(serial, json.loads(json.dumps(DEFAULT_STATE)))
@@ -673,6 +844,13 @@ if "shelf" not in st:
     st["shelf"] = list(STOCK_SHELF_ORDER)
 if "saved_items" not in st:
     st["saved_items"] = []
+if "reverse_map" not in st:
+    st["reverse_map"] = {}
+else:
+    # JSON object keys are strings: the modeled tuple ownership stays
+    # integer-keyed across the fake's per-command process restarts
+    st["reverse_map"] = {int(guest): host_port
+                         for guest, host_port in st["reverse_map"].items()}
 
 _SHELF_NODE = ('<node {index} text="{text}" resource-id="" class="{cls}" '
                'package="org.readaloud.app" content-desc="{desc}" '
@@ -782,12 +960,14 @@ _SAVED_ROW_PITCH = 148
 
 def _saved_node(text="", desc="", cls="android.view.View", clickable="false",
                 enabled="true", focusable="false", bounds="[0,0][0,0]",
-                children=None):
+                children=None, focused="false", password="false"):
     attrs = (f'<node index="0" text="{text}" resource-id="" class="{cls}" '
              f'package="org.readaloud.app" content-desc="{desc}" '
              f'checkable="false" checked="false" clickable="{clickable}" '
-             f'enabled="{enabled}" focusable="{focusable}" focused="false" '
-             f'scrollable="false" long-clickable="false" password="false" '
+             f'enabled="{enabled}" focusable="{focusable}" '
+             f'focused="{focused}" '
+             f'scrollable="false" long-clickable="false" '
+             f'password="{password}" '
              f'selected="false" bounds="{bounds}"')
     if children is None:
         return attrs + " />"
@@ -858,6 +1038,228 @@ def saved_content_xml(st, model, stale_saved=False):
     return "".join(parts)
 
 
+# --- Settings › Audiobookshelf loopback exchange (coherent host controls) --
+# The fake app performs REAL loopback HTTP against the driver's own
+# credential listener, dialing the listener's host port through the MODELED
+# reverse tuple and carrying the Host header the app would send on the
+# device (configured `127.0.0.1:<guest>`, redirect `localhost:<guest>`).
+# Candidate-phase mutants (model credential_candidate_mutant) are the red
+# proofs: restore_unauthenticated / leak_cross_authority / skip_redirect /
+# relogin / stale.
+ABS_FORM_LABELS_FAKE = ("Server URL", "Username", "Password")
+
+
+def account_reverse_target(st):
+    form = st.get("account_form") or {}
+    mapping = st.get("reverse_map") or {}
+    match = re.fullmatch(r"http://127\.0\.0\.1:(\d+)/?",
+                         form.get("Server URL") or "")
+    if not match:
+        return None
+    guest = int(match.group(1))
+    host_port = mapping.get(guest)
+    if host_port is None:
+        return None
+    return guest, host_port
+
+
+def account_exchange(st, model, apply_mutants=False):
+    """The connect exchange: POST /login (configured), authenticated
+    GET /api/libraries (configured), then the redirect to the OTHER loopback
+    authority followed WITHOUT the credential. `apply_mutants` is FALSE for
+    the seed-phase connect — the red-proof mutants are candidate-phase
+    only."""
+    import urllib.error
+    import urllib.request
+    target = account_reverse_target(st)
+    if target is None:
+        return False
+    guest, host_port = target
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    def dial(path, host_header, data=None, auth=False):
+        headers = {"Host": host_header}
+        if auth and st.get("account_token"):
+            headers["Authorization"] = "Bearer " + st["account_token"]
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d%s" % (host_port, path), data=data,
+            headers=headers)
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(request, timeout=10) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+
+    form = st.get("account_form") or {}
+    body = json.dumps({"username": form.get("Username"),
+                       "password": form.get("Password")}).encode()
+    status, payload, _headers = dial("/login", "127.0.0.1:%d" % guest,
+                                     data=body)
+    if status != 200:
+        return False
+    try:
+        st["account_token"] = json.loads(payload).get("user", {}).get("token")
+    except ValueError:
+        return False
+    status, _payload, headers = dial("/api/libraries", "127.0.0.1:%d" % guest,
+                                     auth=True)
+    if status != 302:
+        return False
+    location = (headers.get("Location") or "") if hasattr(headers, "get") else ""
+    match = re.fullmatch(
+        r"http://localhost:(\d+)(/library-envelope\?r=[A-Za-z0-9_-]+)",
+        location)
+    if not match:
+        return False
+    if apply_mutants and \
+            model.get("credential_candidate_mutant") == "skip_redirect":
+        return True
+    # the seed-phase leak control: the redirect is followed WITH the
+    # credential — the fixture records the 403 + presence and the journey
+    # fails with its precise widened-scope message
+    leak = model.get("credential_seed_leak") is True
+    status, _payload, _headers = dial(match.group(2),
+                                      "localhost:%d" % guest, auth=leak)
+    st["last_redirect_location"] = "http://localhost:%d%s" % (guest,
+                                                              match.group(2))
+    return status == 200
+
+
+def account_restore(st, model):
+    """The candidate-phase exchange at relaunch: the retained credential
+    authenticates WITHOUT any new sign-in. The mutants are the red proofs:
+    stale = no candidate exchange at all (attribution);
+    restore_unauthenticated = the configured call carries no Authorization;
+    relogin = a new POST /login first; leak_cross_authority = the redirect
+    carries the credential."""
+    if not model.get("credential_fixture"):
+        return
+    mutant = model.get("credential_candidate_mutant")
+    if mutant == "stale":
+        return
+    import urllib.error
+    import urllib.request
+    target = account_reverse_target(st)
+    if target is None:
+        return
+    guest, host_port = target
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    def dial(path, host_header, data=None, auth=False, method=None):
+        headers = {"Host": host_header}
+        if auth and st.get("account_token"):
+            headers["Authorization"] = "Bearer " + st["account_token"]
+        request = urllib.request.Request(
+            "http://127.0.0.1:%d%s" % (host_port, path), data=data,
+            headers=headers, method=method or ("POST" if data is not None
+                                               else "GET"))
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(request, timeout=10) as response:
+                return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+
+    if mutant == "relogin":
+        form = st.get("account_form") or {}
+        dial("/login", "127.0.0.1:%d" % guest, data=json.dumps(
+            {"username": form.get("Username"),
+             "password": form.get("Password")}).encode())
+    if mutant == "rejected_login":
+        # a /login attempt on the WRONG authority: recognized as a login
+        # event even though the request is rejected — a blocked attempt
+        # still invalidates the phase
+        dial("/login", "localhost:%d" % guest, data=b"{}")
+    if mutant == "localhost_login_known_pair":
+        # POST /login on the OTHER authority WITH the known synthetic
+        # pair: rejected OUTRIGHT by the fixture (never accepted), still
+        # recognized as a login attempt
+        form = st.get("account_form") or {}
+        dial("/login", "localhost:%d" % guest, data=json.dumps(
+            {"username": form.get("Username"),
+             "password": form.get("Password")}).encode())
+    if mutant == "put_login":
+        # an UNSUPPORTED method on the login route: 501, recorded as a
+        # login attempt with the actual method from the request line
+        dial("/login", "127.0.0.1:%d" % guest, method="PUT")
+    if mutant == "head_login":
+        # HEAD /login on the configured authority: 405, recorded as a
+        # login attempt with the actual method
+        dial("/login", "127.0.0.1:%d" % guest, method="HEAD")
+    if mutant == "cross_phase_receiver":
+        # the candidate replays the SEED redirect (a cross-phase receiver
+        # that was already consumed): the second consumption is an orphan
+        # and the candidate carries no own correlated pair
+        seed_location = st.get("seed_redirect_location") or ""
+        if seed_location:
+            path = seed_location.split("localhost:%d" % guest, 1)[-1]
+            dial(path, "localhost:%d" % guest)
+            return
+    authenticated = mutant != "restore_unauthenticated"
+    _status, _payload, headers = dial("/api/libraries",
+                                      "127.0.0.1:%d" % guest,
+                                      auth=authenticated)
+    if _status != 302:
+        return
+    location = (headers.get("Location") or "") if hasattr(headers, "get") else ""
+    match = re.fullmatch(
+        r"http://localhost:(\d+)(/library-envelope\?r=[A-Za-z0-9_-]+)",
+        location)
+    if not match:
+        return
+    if mutant == "duplicate_envelope":
+        # the SAME one-use receiver consumed twice: the second attempt is
+        # recorded as an orphan/duplicate and can never prove a restore
+        dial(match.group(2), "localhost:%d" % guest)
+        dial(match.group(2), "localhost:%d" % guest)
+        return
+    if mutant == "orphan_envelope":
+        # an envelope WITHOUT the issued one-use receiver: recorded as an
+        # orphan; the valid redirect is never followed
+        dial("/library-envelope", "localhost:%d" % guest)
+        return
+    if mutant == "skip_redirect":
+        return
+    dial(match.group(2), "localhost:%d" % guest,
+         auth=mutant == "leak_cross_authority")
+
+
+def account_late_violation(st, model):
+    """The LATE red control: a credential-carrying envelope request fired
+    during LATER navigation (after the credential journey's own reads) —
+    the fixture records it and the verdict-time final window must fail the
+    run even though the journey's in-journey reads were clean."""
+    import urllib.error
+    import urllib.request
+    target = account_reverse_target(st)
+    if target is None:
+        return
+    guest, host_port = target
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args, **_kwargs):
+            return None
+
+    headers = {"Host": "localhost:%d" % guest}
+    if st.get("account_token"):
+        headers["Authorization"] = "Bearer " + st["account_token"]
+    request = urllib.request.Request(
+        "http://127.0.0.1:%d/library-envelope?r=late" % host_port,
+        headers=headers)
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        opener.open(request, timeout=10)
+    except urllib.error.HTTPError:
+        pass   # recorded by the fixture either way
+
+
 def props(name):
     per = model.get("props_by_serial", {}).get(serial, {})
     return per.get(name, model["props"].get(name, ""))
@@ -909,13 +1311,118 @@ def render(phase, stale=False, stale_saved=False):
     if model.get("post_settings_pages") and \
             st["pkg"]["versionCode"] == str(model.get("candidate_version_code")):
         pages = model["post_settings_pages"]
+    if model.get("credential_fixture"):
+        # the credential lane adds the measured account page below the
+        # existing pages — the existing flows' swipe indices are unchanged
+        pages = pages + ["page-account.xml"]
     page = pages[min(st.get("swipes", 0), len(pages) - 1)]
+    if page == "page-account.xml":
+        if not st.get("account_connected"):
+            page = "page-account-form.xml"
+        else:
+            # the MEASURED viewport blocker: right after the connect the
+            # page scroll stays at the BOTTOM (the sections BELOW the
+            # connected label render); a bounded UP swipe reveals the card
+            page = ("page-account-connected.xml"
+                    if st.get("account_scrolled_up")
+                    else "page-account-connected-bottom.xml")
     xml = open(os.path.join(ui_dir, page), encoding="utf-8").read()
     xml = xml.replace("@VERSION@", st["pkg"]["versionName"])
     if "@SHELF_ROWS@" in xml:
         xml = xml.replace("@SHELF_ROWS@", shelf_rows_xml(st, model, stale))
     for key, val in st["checked"].items():
         xml = xml.replace("@" + key + "@", val)
+    if "@FOCUS_SERVER_URL@" in xml:
+        # the account form renders OBSERVED focus per field; the
+        # never-focus mutant keeps every field unfocused (a driver red
+        # proof: typing must be gated on observed focus)
+        for label, token in (("Server URL", "@FOCUS_SERVER_URL@"),
+                             ("Username", "@FOCUS_USERNAME@"),
+                             ("Password", "@FOCUS_PASSWORD@")):
+            focused = ("true" if st.get("account_focus") == label
+                       and not model.get("credential_never_focus")
+                       else "false")
+            xml = xml.replace(token, focused)
+        for label in ABS_FORM_LABELS_FAKE:
+            xml = xml.replace("@TEXT_" + label.upper().replace(" ", "_") + "@",
+                              (st.get("account_form") or {}).get(label, ""))
+        decoy = ""
+        if model.get("credential_form_decoy_connect"):
+            decoy = _saved_node(clickable="true", enabled="true",
+                                focusable="true",
+                                bounds="[700,1060][980,1192]",
+                                children=_saved_node(
+                                    text="Connect",
+                                    cls="android.widget.TextView",
+                                    bounds="[763,1104][906,1159]"))
+        xml = xml.replace("@ACCOUNT_DECOY@", decoy)
+    if "@ENDPOINT@" in xml:
+        xml = xml.replace("@ENDPOINT@", st.get("account_connected") or "")
+    if "@ACCOUNT_ECHO@" in xml:
+        echo = ""
+        if model.get("echo_secret_in_xml"):
+            # the redaction control: the screen ECHOES the typed raw
+            # sign-in value — the driver's archive must strip it
+            echo = _saved_node(text=(st.get("account_form") or {}).get(
+                "Password", ""), cls="android.widget.TextView",
+                bounds="[121,900][400,944]")
+        if model.get("echo_token_in_xml"):
+            # the redaction control, token channel: the screen ECHOES the
+            # RETURNED token — the archive must strip it too
+            echo += _saved_node(text="token=" + (st.get("account_token") or ""),
+                                cls="android.widget.TextView",
+                                bounds="[121,944][400,988]")
+        xml = xml.replace("@ACCOUNT_ECHO@", echo)
+    if "@ACCOUNT_CONNECT_RUN@" in xml:
+        connect_run = _saved_node(
+            clickable="true", enabled="true", focusable="true",
+            bounds="[121,1060][446,1192]",
+            children=(
+                _saved_node(text="Connect", cls="android.widget.TextView",
+                            bounds="[187,1104][330,1159]")
+                + _saved_node(cls="android.widget.Button",
+                              bounds="[132,1071][435,1181]")))
+        if model.get("credential_standalone_connect"):
+            # the reviewed red shape: the REAL in-run Connect is deleted and
+            # an unrelated clickable carrying the exact 'Connect' label
+            # stands alone ABOVE the password field (it does not follow the
+            # password owner in the measured run) — the driver must never
+            # dispatch it
+            connect_run = _saved_node(
+                clickable="true", enabled="true", focusable="true",
+                bounds="[121,300][446,432]",
+                children=(
+                    _saved_node(text="Connect", cls="android.widget.TextView",
+                                bounds="[187,344][330,399]")
+                    + _saved_node(cls="android.widget.Button",
+                                  bounds="[132,311][435,421]")))
+        xml = xml.replace("@ACCOUNT_CONNECT_RUN@", connect_run)
+    if "@ACCOUNT_DECOY_EDITABLE@" in xml:
+        decoy = ""
+        if model.get("credential_connected_decoy_editable") or \
+                model.get("credential_connected_decoy_editable_bottom"):
+            # content-desc-only editable (no nested text label) inside the
+            # connected section — the section scan must catch it even with
+            # the expected text composed (top) or NOT composed (bottom)
+            decoy = _saved_node(desc="Password", cls="android.widget.EditText",
+                                clickable="true", enabled="true",
+                                focusable="true", focused="false",
+                                bounds="[121,700][1003,876]")
+        xml = xml.replace("@ACCOUNT_DECOY_EDITABLE@", decoy)
+    if "@ACCOUNT_ROW_BLOCK@" in xml:
+        row_block = ""
+        if model.get("credential_connected_decoy_editable_bottom"):
+            # the bottom variant's red shape carries the SECTION row (a
+            # slightly different measured scroll), so the section scan can
+            # ground the violation even though the 'Connected to' text is
+            # above the viewport
+            row_block = (
+                _saved_node(text="Audiobookshelf", cls="android.widget.TextView",
+                            bounds="[44,259][366,311]")
+                + _saved_node(text="My library · Connected",
+                              cls="android.widget.TextView",
+                              bounds="[44,311][394,355]"))
+        xml = xml.replace("@ACCOUNT_ROW_BLOCK@", row_block)
     return xml
 
 if cmd[:1] == ["install"]:
@@ -926,18 +1433,81 @@ if cmd[:1] == ["install"]:
     print("fake adb: host `adb install` refused; the driver must stream verified "
           "bytes via `shell -T pm install -r -S <size> -`", file=sys.stderr)
     sys.exit(1)
+elif cmd[:1] == ["reverse"]:
+    # The modeled reverse tuple ownership (guest port -> host port), the
+    # real `--no-rebind tcp:0` assigned-port output, the real `--list`
+    # host-N row shape, and owned-tuple removal.
+    if cmd[1:2] == ["--list"]:
+        rows = [f"host-1 tcp:{guest} tcp:{host_port}"
+                for guest, host_port in sorted((st.get("reverse_map") or {}).items())]
+        if model.get("reverse_list_duplicate") and rows:
+            rows.append(rows[0])   # red shape: the same guest listed twice
+        if model.get("reverse_list_mismatch") and rows:
+            guest0, host0 = sorted((st.get("reverse_map") or {}).items())[0]
+            rows[0] = f"host-1 tcp:{guest0} tcp:{host0 + 1}"   # red shape: tuple changed
+        print("\n".join(rows) + ("\n" if rows else ""))
+    elif cmd[1:3] == ["--no-rebind", "tcp:0"] and len(cmd) > 3:
+        host_port = int(cmd[3].split(":", 1)[1])
+        guest = int(model.get("next_guest_port") or 40000)
+        model["next_guest_port"] = guest + 1
+        st.setdefault("reverse_map", {})[guest] = host_port
+        save()
+        if model.get("reverse_allocate_undecodable"):
+            sys.stdout.buffer.write(b"\xff")
+        else:
+            print(str(guest))
+    elif cmd[1:2] == ["--remove"] and len(cmd) > 2:
+        guest = int(cmd[2].split(":", 1)[1])
+        mapping = st.setdefault("reverse_map", {})
+        if guest not in mapping:
+            print(f"fake adb: no reverse matches {cmd[2]}", file=sys.stderr)
+            sys.exit(1)
+        if model.get("credential_teardown_violation"):
+            account_late_violation(st, model)
+        del mapping[guest]
+        save()
+    else:
+        fail("fake adb: unhandled reverse spec %r" % (cmd,), 102)
 elif cmd[:1] == ["shell"]:
     # Model the real pipeline: adb concatenates the remote argv with spaces,
-    # transmits it, and the device shell re-splits (quoting honored).
+    # transmits it, and the device shell re-splits (quoting honored). With
+    # NO command argument, `adb shell -T` reads the command from STDIN — the
+    # driver's secret channel: synthetic credential input never appears in
+    # host argv or the audit (the fake logs only the bare argv).
     rest = cmd[1:]
     while rest and rest[0] in ("-T", "-t"):
         rest = rest[1:]  # client-side: disable the pty (binary stdin safe)
-    command = " ".join(rest)
+    if rest:
+        command = " ".join(rest)
+    else:
+        command = sys.stdin.read().strip()
     s = shlex.split(command)
     if not s:
         fail("fake adb: empty remote command")
     if s[:1] == ["getprop"]:
         print(props(s[1]))
+    elif s[:1] == ["pidof"]:
+        pid = st.get("pid")
+        if model.get("credential_pidof_stderr") and not pid:
+            # the red-proof mutant: rc=1 with EMPTY stdout but NONEMPTY
+            # stderr — per the PID discipline that is NOT an affirmative
+            # departure and the driver must refuse
+            print("pidof: probe error (fake)", file=sys.stderr)
+            sys.exit(1)
+        if model.get("credential_pidof_whitespace") and not pid:
+            print(" ")
+            print(" ", file=sys.stderr)
+            sys.exit(1)
+        if model.get("credential_pidof_lie") and not pid:
+            # the red-proof mutant: a DIFFERENT pid reported (rc 0, output
+            # present) — the departure is NOT affirmative and the driver
+            # must refuse the boundary
+            print("9999")
+            sys.exit(0)
+        if pid:
+            print(str(pid))
+        else:
+            sys.exit(1)
     elif s[:2] == ["am", "get-config"]:
         # Real API 29 parser does not support --user for this command.
         if "--user" in s:
@@ -949,6 +1519,20 @@ elif cmd[:1] == ["shell"]:
         print(model.get("users_output", "Users:\n\tUserInfo{0, Owner:13}"))
     elif s[:2] == ["am", "get-current-user"]:
         print(str(model.get("current_user", 0)))
+    elif s[:2] == ["am", "force-stop"]:
+        # the diagnostic-proven stop boundary: the app process is stopped
+        # and affirmatively departed BEFORE the candidate install
+        if "--user" not in s or len(s) < 4:
+            fail("fake adb: am force-stop requires --user and a package", 102)
+        st["pid"] = None
+        st["phase"] = "home"
+        st["swipes"] = 0
+        st["account_focus"] = None
+        st["ime_shown"] = False
+        st["account_scrolled_up"] = False
+        st["stopped"] = True   # renders nothing until the next launch
+        save()
+        print("")
     elif s[:2] == ["bmgr", "enabled"]:
         print(model.get("bmgr_enabled_output", "Backup Manager currently disabled"))
     elif s[:2] == ["dumpsys", "backup"]:
@@ -1032,7 +1616,11 @@ elif cmd[:1] == ["shell"]:
                 st["checked"] = {"LV": "true", "IA": "true", "KV": "false", "IE": "false"}
                 st["shelf"] = list(STOCK_SHELF_ORDER)
                 # a full data reset also drops the persisted saved search
+                # AND the persisted account
                 st["saved_items"] = []
+                st["account_connected"] = None
+                st["account_form"] = {}
+                st["account_token"] = None
             if model.get("reset_shelf_on_upgrade"):
                 # targeted control: ONLY the shelf order resets to the stock
                 # default (a candidate that drops the persisted preference)
@@ -1041,6 +1629,12 @@ elif cmd[:1] == ["shell"]:
                 # targeted control: ONLY the saved searches reset (a
                 # candidate that drops the persisted saved rows)
                 st["saved_items"] = []
+            if model.get("reset_account_on_upgrade"):
+                # targeted control: ONLY the account is lost (a candidate
+                # that drops the retained credential)
+                st["account_connected"] = None
+                st["account_form"] = {}
+                st["account_token"] = None
             if model.get("rewrite_saved_query_on_upgrade") and st["saved_items"]:
                 # targeted control: the candidate REWRITES the seeded row's
                 # query summary (substituted content, never the seeded pair)
@@ -1055,26 +1649,46 @@ elif cmd[:1] == ["shell"]:
             st["phase"] = "home"   # an update kills the app process
             st["swipes"] = 0
             # ephemeral screen state dies with the process; PERSISTED
-            # saved_items do NOT (that persistence is the assertion)
+            # saved_items and the PERSISTED account do NOT (that persistence
+            # is exactly what the journeys assert)
             st["query"] = ""
             st["name_field"] = ""
             st["focus"] = None
             st["cursor"] = 0
             st["saved_lag"] = 0
+            st["pid"] = None   # the affirmative predecessor exit boundary
+            st["account_focus"] = None
+            st["ime_shown"] = False
+            st["account_scrolled_up"] = False
+            st["stopped"] = True   # an update kills the process
             save()
         print(result)
         sys.exit(0 if result == "Success" else 1)
+    elif s[:2] == ["dumpsys", "input_method"]:
+        # the driver dismisses the IME (keyevent 4) when shown, exactly like
+        # the proven diagnostic's per-field typing
+        print("  mInputShown=true" if st.get("ime_shown")
+              else "  mInputShown=false")
     elif s[:2] == ["dumpsys", "package"]:
         pkg = st["pkg"]
         out = ["Package [%s] (a):" % model["package"],
                "  firstInstallTime=%s" % pkg["firstInstallTime"],
                "  lastUpdateTime=%s" % pkg["lastUpdateTime"],
                "  versionCode=%s minSdk=29 targetSdk=36" % pkg["versionCode"],
-               "  versionName=%s" % pkg["versionName"]]
+               "  versionName=%s" % (st.get("account_token")
+                                       if model.get("echo_token_in_package_state")
+                                       and int(pkg["versionCode"]) >= 32
+                                       else pkg["versionName"])]
         print("\n".join(out))
     elif s[:1] == ["uiautomator"] and len(s) > 2 and s[1] == "dump":
         print("UI hierchary dumped to: %s" % s[2])
     elif s[:1] == ["cat"]:
+        # A STOPPED process renders NO app UI until the next launch (the
+        # fake actually stops): an early or misordered stop can never
+        # appear green through later dumps.
+        if st.get("stopped"):
+            fail("fake adb: no app UI — the process is stopped until the "
+                 "next launch", 103)
         # The delayed-dump fixture (`shelf_dump_lag`): the FIRST dump after a
         # shelf move renders the PRE-move enablement (a stale screen), the
         # next dump is fresh. Purely a render-lag model: the persisted state
@@ -1104,13 +1718,27 @@ elif cmd[:1] == ["shell"]:
             sys.exit(1)
         st["phase"] = "home"
         st["swipes"] = 0
-        # a fresh process starts with a blank search overlay
+        # a fresh process starts with a blank search overlay and no IME;
+        # the process gets a NEW PID (the affirmative exit boundary reads
+        # it via pidof)
         st["query"] = ""
         st["name_field"] = ""
         st["focus"] = None
         st["cursor"] = 0
         st["saved_lag"] = 0
+        st["account_focus"] = None
+        st["ime_shown"] = False
+        st["account_scrolled_up"] = False
+        st["pid"] = int(model.get("next_pid") or 4160)
+        model["next_pid"] = st["pid"] + 1
+        st["stopped"] = False   # a launch revives the UI
         save()
+        # the candidate's cold restore: the RETAINED credential performs the
+        # controlled exchanges at launch, without any re-login (the mutant
+        # flags are the driver's red proofs)
+        if st.get("account_connected"):
+            account_restore(st, model)
+            save()
         print("Starting: Intent { act=android.intent.action.MAIN }")
     elif s[:2] == ["input", "tap"]:
         x, y = int(s[2]), int(s[3])
@@ -1131,6 +1759,18 @@ elif cmd[:1] == ["shell"]:
                 st["phase"] = "settings"
                 st["swipes"] = 0
                 applied_action = action
+                if model.get("credential_late_violation") \
+                        and st.get("account_connected") \
+                        and st["pkg"]["versionCode"] == \
+                        str(model.get("candidate_version_code")) \
+                        and not st.get("late_violation_fired"):
+                    # fires during LATER navigation (the main verify's
+                    # Settings entry, AFTER the credential journey): a
+                    # credential-carrying envelope request on the other
+                    # authority — the verdict-time final window must fail
+                    # the run
+                    st["late_violation_fired"] = True
+                    account_late_violation(st, model)
             elif action == "phase:home":
                 st["phase"] = "home"
                 st["swipes"] = 0
@@ -1231,6 +1871,34 @@ elif cmd[:1] == ["shell"]:
                     applied_action = action
                 else:
                     continue
+            elif action.startswith("focus:account:"):
+                label = action.split(":", 2)[2]
+                if st["phase"] == "settings" and model.get("credential_fixture") \
+                        and not st.get("account_connected") \
+                        and label in ABS_FORM_LABELS_FAKE:
+                    st["account_focus"] = label
+                    st["ime_shown"] = True
+                    applied_action = action
+                else:
+                    continue
+            elif action == "account:connect":
+                # THE measured Connect action, guarded to the composed,
+                # fully-typed, unconnected form. The fake performs the REAL
+                # loopback exchange against the driver's own listener
+                # through the modeled reverse tuple.
+                form = st.get("account_form") or {}
+                if st["phase"] == "settings" and model.get("credential_fixture") \
+                        and not st.get("account_connected") \
+                        and all(form.get(label) for label in ABS_FORM_LABELS_FAKE):
+                    if account_exchange(st, model):
+                        st["account_connected"] = form["Server URL"]
+                        st["seed_redirect_location"] = \
+                            st.pop("last_redirect_location", None)
+                    st["account_focus"] = None
+                    st["ime_shown"] = False
+                    applied_action = action
+                else:
+                    continue
             elif action.startswith("toggle:"):
                 # the switch rows exist only on the Settings screen; on any
                 # other screen the box is dead space and the scan continues
@@ -1285,7 +1953,17 @@ elif cmd[:1] == ["shell"]:
     elif s[:2] == ["input", "swipe"]:
         if st["phase"] == "settings":
             y1, y2 = int(s[3]), int(s[5])
-            if y2 > y1:   # finger moves down: scroll UP
+            on_connected_account = (
+                model.get("credential_fixture") and st.get("account_connected")
+                and st.get("swipes", 0) >= 2)
+            if on_connected_account:
+                # ON the connected account page the viewport recovery is
+                # INTERNAL (the page's own scroll): a finger-DOWN swipe
+                # scrolls UP toward the connected card (the measured
+                # blocker recovery), a finger-UP swipe scrolls back DOWN;
+                # the swipe index stays pinned to the account page
+                st["account_scrolled_up"] = bool(y2 > y1)
+            elif y2 > y1:   # finger moves down: scroll UP
                 st["swipes"] = max(0, st.get("swipes", 0) - 1)
             else:         # finger moves up: scroll DOWN
                 st["swipes"] = st.get("swipes", 0) + 1
@@ -1299,15 +1977,24 @@ elif cmd[:1] == ["shell"]:
             field = "query"
         elif st["phase"] == "save-dialog" and st.get("focus") == "name":
             field = "name_field"
+        elif st["phase"] == "settings" \
+                and st.get("account_focus") in ABS_FORM_LABELS_FAKE:
+            field = "account:" + st["account_focus"]
         if field is None:
             fail("fake adb: input text with no focused editable field "
                  "(phase=%r focus=%r)" % (st["phase"], st.get("focus")), 102)
-        text = st.get(field) or ""
-        cursor = min(int(st.get("cursor") or 0), len(text))
-        token = s[2] if len(s) > 2 else ""
-        st[field] = text[:cursor] + token + text[cursor:]
-        st["cursor"] = cursor + len(token)
-        save()
+        if field.startswith("account:"):
+            label = field.split(":", 1)[1]
+            form = st.setdefault("account_form", {})
+            form[label] = (form.get(label) or "") + (s[2] if len(s) > 2 else "")
+            save()
+        else:
+            text = st.get(field) or ""
+            cursor = min(int(st.get("cursor") or 0), len(text))
+            token = s[2] if len(s) > 2 else ""
+            st[field] = text[:cursor] + token + text[cursor:]
+            st["cursor"] = cursor + len(token)
+            save()
     elif s[:2] == ["input", "keyevent"]:
         code = s[2] if len(s) > 2 else ""
         field = None
@@ -1335,6 +2022,14 @@ elif cmd[:1] == ["shell"]:
                 st[field] = text[:cursor - 1] + text[cursor:]
                 st["cursor"] = cursor - 1
                 save()
+        elif code == "4":
+            # BACK dismisses the shown IME (the measured per-field typing
+            # dismiss); with NO IME shown a BACK would navigate the app —
+            # a driver bug the fake refuses
+            if not st.get("ime_shown"):
+                fail("fake adb: keyevent 4 (BACK) with no IME shown", 102)
+            st["ime_shown"] = False
+            save()
         else:
             fail("fake adb: unhandled keyevent %r" % code, 102)
     elif s[:1] == ["input"]:
@@ -1351,6 +2046,13 @@ elif cmd[:1] == ["shell"]:
         if read_rc != 0:
             print("Error: failed to read the crash log (fake)", file=sys.stderr)
             sys.exit(read_rc)
+        if model.get("echo_token_in_crash") and \
+                st.get("account_token"):
+            # the redaction control, crash channel: the crash buffer
+            # carries the RETURNED token — the driver's archived raw text
+            # and excerpts must strip it
+            print("12-16 10:00:02.000   123   456 F DEBUG   : token="
+                  + st["account_token"])
         since = None
         output_format = "threadtime"
         i = 1
@@ -1468,6 +2170,14 @@ class Harness:
                                                       encoding="utf-8")
         (self.ui / "search-results-typed.xml").write_text(
             SEARCH_RESULTS_TYPED_XML, encoding="utf-8")
+        # Settings › Audiobookshelf account pages (the credential lane):
+        # the measured nested-label form and the connected card.
+        (self.ui / "page-account-form.xml").write_text(ACCOUNT_FORM_PAGE_XML,
+                                                       encoding="utf-8")
+        (self.ui / "page-account-connected.xml").write_text(
+            ACCOUNT_CONNECTED_PAGE_XML, encoding="utf-8")
+        (self.ui / "page-account-connected-bottom.xml").write_text(
+            ACCOUNT_CONNECTED_BOTTOM_PAGE_XML, encoding="utf-8")
         (self.ui / "tapmap.json").write_text(json.dumps(TAPMAP))
         self.digest = {}  # fixture name -> sha256 of its bytes
         self.model = {
@@ -1528,6 +2238,10 @@ class Harness:
             "shelf": list(SHELF_DOMAIN_STOCK_ORDER),
             "saved_items": [], "query": "", "name_field": "", "focus": None,
             "cursor": 0, "saved_lag": 0,
+            "account_connected": None, "account_form": {},
+            "account_focus": None, "ime_shown": False,
+            "account_token": None, "reverse_map": {}, "pid": None,
+            "account_scrolled_up": False, "late_violation_fired": False,
         })
 
     def second_device(self, serial=SERIAL_B, healthy=True):
@@ -4320,6 +5034,1015 @@ class SavedSearchJourneyTests(DriverTestCase):
         self.assertIn("measured default", record["failure"])
         self.assertIn("''", record["failure"])
         self.assertEqual(len(self.h.installs_received()), 1)
+
+
+class CredentialScopeTests(DriverTestCase):
+    """D01.1 credentials_scope controls: the Settings › Audiobookshelf
+    credential lane against the REAL loopback listener (the companion
+    credential_fixture.py module) with the fake app performing the REAL
+    loopback HTTP exchanges through the modeled reverse tuple. Green
+    control: the measured journey — verified not-configured row, the three
+    nested-label fields filled ONLY on observed focus and emptiness, ONE
+    Connect tap inside the form, exactly one accepted login, both
+    controlled exchanges, the affirmative predecessor PID exit boundary,
+    and the cold candidate readback (same endpoint, no editable credential
+    fields, zero sign-ins, matched auth + completed anonymous envelope,
+    no credential on the other authority). Red proofs: unauthenticated
+    restore, credential leakage to the other authority, missing completed
+    redirect, candidate re-login, stale traffic substituting the restore,
+    a lost account, a decoy Connect (incorrect fixture form tap), a
+    never-focused field, a pre-filled field, and a malformed manifest
+    fixture flag. The lane is opt-in: without it the register row stays
+    open (register honesty)."""
+
+    def lane_manifest(self):
+        manifest = self.h.default_manifest()
+        manifest["credential_fixture"] = {"enabled": True}
+        return manifest
+
+    def lane_green(self):
+        # the fake device carries its own lane flag (it renders the account
+        # page only when the fixture is provisioned on the device side)
+        self.h.model["credential_fixture"] = True
+        self.h.save()
+        path = self.h.write_manifest(self.lane_manifest())
+        code, out, err = self.h.run(path)
+        self.assertEqual(code, 0, f"expected green, got {code}\n{out}\n{err}")
+        self.assertIn("5/8", out)
+        return self.h.record()
+
+    def seed_obs(self, record):
+        return {obs["control"]: obs
+                for obs in record["seed"]["observations"]}["credentials_scope"]
+
+    def after_obs(self, record):
+        return {obs["control"]: obs
+                for obs in record["state_after_upgrade"]}["credentials_scope"]
+
+    def run_dir_files(self, record):
+        return Path(record["record_path"]).parent
+
+    def test_credential_scope_seeded_and_retained_through_signed_upgrade(self):
+        record = self.lane_green()
+        seed = self.seed_obs(record)
+        endpoint = seed["state_before_upgrade"]["endpoint"]
+        self.assertRegex(endpoint, r"http://127\.0\.0\.1:[1-9][0-9]{0,4}/")
+        self.assertEqual(seed["state_before_upgrade"]["login_accepted"], 1)
+        self.assertGreaterEqual(
+            seed["state_before_upgrade"]["matched_libraries"], 1)
+        self.assertGreaterEqual(
+            seed["state_before_upgrade"]["completed_envelopes"], 1)
+        self.assertTrue(seed["state_before_upgrade"]["predecessor_pid"])
+        # the cold candidate readback: the SAME endpoint, no re-login, both
+        # exchanges after the boundary, no editable credential fields
+        after = self.after_obs(record)
+        self.assertEqual(after["state_after_upgrade"]["endpoint"], endpoint)
+        self.assertEqual(
+            after["state_after_upgrade"]["login_attempts_after_boundary"], 0)
+        self.assertGreaterEqual(
+            after["state_after_upgrade"]["matched_libraries_after_boundary"],
+            1)
+        self.assertGreaterEqual(
+            after["state_after_upgrade"]["completed_envelopes_after_boundary"],
+            1)
+        self.assertEqual(
+            after["state_after_upgrade"]["editable_credential_fields"], 0)
+        self.assertEqual(
+            after["state_after_upgrade"][
+                "cross_authority_authorization_after_boundary"], 0)
+        # the affirmative PID exit boundary and the sequence cursor
+        boundary = record["credential_boundary"]
+        self.assertTrue(boundary["predecessor_pid"])
+        self.assertGreaterEqual(boundary["predecessor_last_sequence"], 3)
+        # exactly ONE Connect tap, dispatched BEFORE the candidate install
+        connects = [a for a in self.h.tap_actions()
+                    if a["action"] == "account:connect"]
+        self.assertEqual(len(connects), 1)
+        import shlex
+        log = self.h.adb_log()
+        install_idxs = [i for i, argv in enumerate(log)
+                        if len(argv) > 3 and argv[2] == "shell"
+                        and shlex.split(argv[-1])[:2] == ["pm", "install"]]
+        self.assertEqual(len(install_idxs), 2)
+        connect_idx = [i for i, argv in enumerate(log)
+                       if len(argv) > 3 and argv[2] == "shell"
+                       and shlex.split(argv[-1])[:2] == ["input", "tap"]
+                       and (int(shlex.split(argv[-1])[2]),
+                            int(shlex.split(argv[-1])[3]))
+                       == (connects[0]["x"], connects[0]["y"])]
+        self.assertEqual(len(connect_idx), 1)
+        self.assertLess(connect_idx[0], install_idxs[1],
+                        "the seed connect must precede the candidate install")
+        # the redacted evidence files, exactly like the diagnostic receipts
+        record_dir = self.run_dir_files(record)
+        request_ev = json.loads(
+            (record_dir / "request-evidence.json").read_text(encoding="utf-8"))
+        self.assertTrue(request_ev)
+        logins = [e for e in request_ev if e["route"] == "login"]
+        self.assertEqual(len(logins), 1,
+                         "exactly one sign-in across the whole run")
+        self.assertTrue(all(e["authority"] == "configured" for e in logins))
+        for event in request_ev:
+            if event["authority"] != "configured":
+                self.assertFalse(event["authorization_present"])
+        phase_ev = json.loads(
+            (record_dir / "phase-evidence.json").read_text(encoding="utf-8"))
+        self.assertEqual(phase_ev["version_code_before"], 31)
+        self.assertEqual(phase_ev["version_code_after"], 32)
+        self.assertEqual(phase_ev["result"], "observed")
+        self.assertEqual(phase_ev["predecessor_last_sequence"],
+                         boundary["predecessor_last_sequence"])
+        # REDACTION: the synthetic secret and password never reach the
+        # driver audit, the evidence files, or the record
+        model = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        state = model["state_by_serial"][SERIAL]
+        secrets_seen = (state["account_token"],
+                        state["account_form"]["Password"])
+        audited = (self.h.inv() / "adb-audit.jsonl").read_text(encoding="utf-8")
+        record_json = json.dumps(record)
+        evidence_text = (record_dir / "request-evidence.json").read_text(
+            encoding="utf-8")
+        for artifact in (audited, record_json, evidence_text):
+            for secret in secrets_seen:
+                self.assertNotIn(secret, artifact)
+        self.assertIn("redacted", audited,
+                      "the secret typing channel must be visible as "
+                      "redacted in the audit")
+        # conservative cleanup: the owned reverse tuple is gone
+        self.assertEqual(state["reverse_map"], {})
+        # the final window (verdict-time, sealed) carries BOTH phases'
+        # correlated pairs and the closed login discipline
+        window = record["credential_final_window"]
+        self.assertEqual(window["seed_correlated_receivers"],
+                         window["candidate_correlated_receivers"] and
+                         window["seed_correlated_receivers"])
+        self.assertGreaterEqual(len(window["seed_correlated_receivers"]), 1)
+        self.assertGreaterEqual(
+            len(window["candidate_correlated_receivers"]), 1)
+        self.assertEqual(window["login_attempts_after_seed_login"], 0)
+        self.assertEqual(window["cross_authority_authorization"], 0)
+        self.assertEqual(window["orphan_envelopes"], 0)
+        # the credential routes dispatched ONLY their Settings Back: the
+        # tap IMMEDIATELY following the connect dispatch is the Settings
+        # Back (the selected nonclickable Home tab is never tapped), and
+        # the LAST navigation tap of the whole run is the verify route's
+        # Settings Back
+        import shlex
+        log = self.h.adb_log()
+
+        def remote(argv):
+            return shlex.split(argv[-1]) if len(argv) > 3 and argv[2] == "shell" \
+                else []
+
+        def tap_of(argv):
+            tokens = shlex.split(argv[-1]) if len(argv) > 3 \
+                and argv[2] == "shell" else []
+            if tokens[:2] != ["input", "tap"]:
+                return None
+            return (i_holder[0], int(tokens[2]), int(tokens[3]))
+
+        i_holder = [0]
+        taps = []
+        for i, argv in enumerate(log):
+            i_holder[0] = i
+            tap = tap_of(argv)
+            if tap:
+                taps.append(tap)
+        connect_idx = next(i for i, argv in enumerate(log)
+                           if remote(argv)[:2] == ["input", "tap"]
+                           and (int(remote(argv)[2]), int(remote(argv)[3]))
+                           == (connects[0]["x"], connects[0]["y"]))
+        after_connect = next((x, y) for i, x, y in taps if i > connect_idx)
+        self.assertTrue(11 <= after_connect[0] <= 143
+                        and 105 <= after_connect[1] <= 237,
+                        "the first tap after the connect dispatch is the "
+                        "Settings Back, not a tab")
+        # the verify credential route's Settings Back is the LAST
+        # navigation tap before the shelf verify's Settings gear (which
+        # needs no further taps)
+        final_two = [a["action"] for a in self.h.tap_actions()][-2:]
+        self.assertEqual(final_two, ["phase:back", "phase:settings"],
+                         f"the run ends Back(credential close) -> "
+                         f"Settings gear; got {final_two}")
+        last_tap = taps[-2]
+        self.assertTrue(11 <= last_tap[1] <= 143
+                        and 105 <= last_tap[2] <= 237
+                        and last_tap[0] > install_idxs[1],
+                        "the verify credential route closes with its "
+                        "Settings Back AFTER the candidate install")
+        # the register asserts the row with its own evidence
+        rows = {row["id"]: row for row in record["retention_requirements"]}
+        self.assertEqual(rows["credentials_scope"]["status"], "asserted")
+        self.assertEqual(rows["credentials_scope"]["evidence_controls"],
+                         ["credentials_scope"])
+        self.assertEqual(record["retention_asserted"], 5)
+        self.assertEqual(record["retention_total"], 8)
+
+    def test_lane_absent_keeps_the_row_open(self):
+        code, out, _err = self.run_green()
+        self.assertEqual(code, 0)
+        self.assertIn("4/8", out)
+        record = self.h.record()
+        controls = [obs["control"] for obs in record["seed"]["observations"]]
+        self.assertNotIn("credentials_scope", controls)
+        rows = {row["id"]: row for row in record["retention_requirements"]}
+        self.assertEqual(rows["credentials_scope"]["status"], "open")
+        self.assertTrue(rows["credentials_scope"]["prerequisite"].strip())
+        model = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            model["state_by_serial"][SERIAL].get("reverse_map"), {})
+
+    def _lane_failure(self, mutant=None, **model_flags):
+        self.h.model["credential_fixture"] = True
+        if mutant:
+            self.h.model["credential_candidate_mutant"] = mutant
+        for key, value in model_flags.items():
+            self.h.model[key] = value
+        self.h.save()
+        path = self.h.write_manifest(self.lane_manifest())
+        code, _out, _err = self.h.run(path)
+        record = self.h.record()
+        self.assertEqual(code, 1, record.get("failure"))
+        self.assertEqual(record["result"], "fail")
+        return record
+
+    def test_unauthenticated_restore_fails(self):
+        record = self._lane_failure("restore_unauthenticated")
+        self.assertIn("carries no correlated complete pair", record["failure"])
+        self.assertIn("issued=0, consumed=0", record["failure"],
+                      "the unauthenticated issuer never matched, so no "
+                      "receiver was issued")
+
+    def test_credential_leak_to_the_other_authority_fails(self):
+        record = self._lane_failure("leak_cross_authority")
+        self.assertIn("Authorization header", record["failure"])
+        self.assertIn("widened", record["failure"])
+
+    def test_missing_completed_redirect_fails(self):
+        record = self._lane_failure("skip_redirect")
+        self.assertIn("carries no correlated complete pair", record["failure"])
+        self.assertIn("issued=1, consumed=0", record["failure"],
+                      "the matched issuer is complete but its paired "
+                      "anonymous envelope is missing")
+
+    def test_candidate_relogin_fails(self):
+        record = self._lane_failure("relogin")
+        self.assertIn("exactly ONE login attempt is permitted",
+                      record["failure"])
+        self.assertIn("accepted configured matched POST=2", record["failure"],
+                      "the candidate's re-login is named as a second "
+                      "accepted login attempt")
+
+    def test_stale_traffic_cannot_substitute_the_restore(self):
+        # the attribution control: the predecessor's exchanges stay in the
+        # record but count for nothing after the PID exit boundary
+        record = self._lane_failure("stale")
+        self.assertIn("carries no correlated complete pair", record["failure"])
+        self.assertIn("issued=0, consumed=0", record["failure"],
+                      "the stale predecessor exchanges stay pre-boundary")
+        request_ev = json.loads(
+            (self.run_dir_files(record) / "request-evidence.json").read_text(
+                encoding="utf-8"))
+        boundary = record["credential_boundary"]["predecessor_last_sequence"]
+        self.assertTrue([e for e in request_ev
+                         if e["sequence"] <= boundary
+                         and e["authorization_matched_fixture"]],
+                        "the predecessor exchanges exist but are "
+                        "pre-boundary")
+        self.assertFalse([e for e in request_ev
+                          if e["sequence"] > boundary
+                          and e["authorization_matched_fixture"]])
+
+    def test_lost_account_fails(self):
+        record = self._lane_failure(reset_account_on_upgrade=True)
+        self.assertIn("state lost in upgrade", record["failure"])
+        # the candidate not only lost the account — it offers credential
+        # edit fields in the account section again, which the section scan
+        # names precisely
+        self.assertTrue(
+            "did not read back through Settings" in record["failure"]
+            or "editable control(s)" in record["failure"],
+            record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 2)
+
+    def test_decoy_connect_refuses_the_form(self):
+        # the incorrect-fixture-form-tap proof: a second, clickable-owned
+        # "Connect" label makes the binding ambiguous and the driver
+        # refuses instead of guessing
+        record = self._lane_failure(credential_form_decoy_connect=True)
+        self.assertIn("binds to", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1,
+                         "the candidate must not install when the form "
+                         "cannot be bound")
+
+    def test_never_focused_field_refuses_to_type(self):
+        record = self._lane_failure(credential_never_focus=True)
+        self.assertIn("never acquired OBSERVED focus", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_prefilled_field_refuses_the_seed(self):
+        self.h.model["credential_fixture"] = True
+        self.h.dev(SERIAL)["account_form"] = {
+            "Server URL": "http://127.0.0.1:1/"}
+        self.h.save()
+        path = self.h.write_manifest(self.lane_manifest())
+        code, _out, _err = self.h.run(path)
+        record = self.h.record()
+        self.assertEqual(code, 1)
+        self.assertEqual(record["result"], "fail")
+        self.assertIn("was not empty", record["failure"])
+        self.assertIn("not clean", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_malformed_fixture_flag_refused(self):
+        for bad in ("true", {"enabled": "true"}, {"enabled": 1}, "yes"):
+            manifest = self.h.default_manifest()
+            manifest["credential_fixture"] = bad
+            code, err = self._run_expect_refusal(manifest=manifest)
+            self.assertTrue(
+                "credential_fixture" in err,
+                f"refusal must name the fixture flag: {err[:200]}")
+
+    def test_null_fixture_flag_refused(self):
+        # an EXPLICIT null is malformed; the ABSENT key preserves the lane
+        manifest = self.h.default_manifest()
+        manifest["credential_fixture"] = None
+        code, err = self._run_expect_refusal(manifest=manifest)
+        self.assertIn("null is malformed", err)
+
+    # -- revision 20: the measured R19 signed blocker and the review items --
+
+    def test_viewport_recovery_reveals_the_connected_card(self):
+        """The measured R19 signed blocker: after the connect the scroll
+        stays BELOW the connected label (Upload folder / Default download
+        destination render). The journey polls READ-ONLY with the bounded
+        viewport recovery, dispatches Connect exactly ONCE, and the archived
+        connected capture shows the recovered top-of-run card."""
+        record = self.lane_green()
+        connects = [a for a in self.h.tap_actions()
+                    if a["action"] == "account:connect"]
+        self.assertEqual(len(connects), 1,
+                         "viewport recovery must never repeat the Connect")
+        import shlex
+        recoveries = 0
+        for argv in self.h.adb_log():
+            if len(argv) > 3 and argv[2] == "shell":
+                tokens = shlex.split(argv[-1])
+                if tokens[:2] == ["input", "swipe"] \
+                        and tokens[2:] == ["540", "730", "540", "1460", "300"]:
+                    recoveries += 1
+        self.assertGreaterEqual(recoveries, 2,
+                                "the bounded UP recovery swipes must have "
+                                "run (the measured blocker)")
+        record_dir = self.run_dir_files(record)
+        seed_capture = (record_dir / "seed-credential-connected-final.xml")
+        self.assertIn("Connected to", seed_capture.read_text(encoding="utf-8"))
+        verify_capture = (record_dir /
+                          "verify-credential-connected-final.xml")
+        self.assertIn("Connected to", verify_capture.read_text(encoding="utf-8"))
+
+    def test_standalone_connect_never_dispatches(self):
+        """The reviewed red shape: the REAL in-run Connect is deleted and an
+        unrelated clickable carrying the exact 'Connect' label stands alone
+        (it does not follow the Password owner in the measured run) — the
+        driver must never dispatch it."""
+        record = self._lane_failure(credential_standalone_connect=True)
+        self.assertIn("never bound from its measured sibling run",
+                      record["failure"])
+        self.assertEqual(
+            [a["action"] for a in self.h.tap_actions()
+             if a["action"] == "account:connect"], [],
+            "no Connect dispatch may ever leave the fake")
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_connected_section_rejects_content_desc_editable(self):
+        """A content-desc-only editable inside the connected section fails
+        the readback even with the expected text composed."""
+        record = self._lane_failure(
+            candidate_version_code=32,
+            post_settings_pages=["settings.xml", "page-home-shelves.xml"],
+            credential_connected_decoy_editable=True)
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("editable control(s)", record["failure"])
+        self.assertIn("content-desc-only", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 2)
+
+    def test_connected_section_rejects_editable_when_label_not_composed(self):
+        """The section scan grounds on the Audiobookshelf row and fails on
+        ANY editable even when the 'Connected to' text is above the
+        viewport."""
+        record = self._lane_failure(
+            candidate_version_code=32,
+            post_settings_pages=["settings.xml", "page-home-shelves.xml"],
+            credential_connected_decoy_editable_bottom=True)
+        self.assertIn("state lost in upgrade", record["failure"])
+        self.assertIn("editable control(s)", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 2)
+
+    def test_late_violation_fails_at_verdict(self):
+        """A credential-carrying envelope request fired during LATER
+        navigation (after the credential journey's own clean reads) is
+        caught by the FINAL captured window at verdict time."""
+        record = self._lane_failure(
+            candidate_version_code=32,
+            credential_late_violation=True)
+        self.assertIn("Authorization header", record["failure"])
+        self.assertIn("widened", record["failure"])
+        request_ev = json.loads(
+            (self.run_dir_files(record) / "request-evidence.json").read_text(
+                encoding="utf-8"))
+        late = [e for e in request_ev
+                if e["authority"] != "configured"
+                and e["authorization_present"]
+                and e.get("orphan_envelope")]
+        self.assertEqual(len(late), 1,
+                         "the late violation is recorded as an orphan "
+                         "envelope with a credential on the other authority")
+
+    def test_duplicate_envelope_fails(self):
+        """The same one-use receiver consumed twice: the duplicate is
+        recorded and can never prove the restore."""
+        record = self._lane_failure("duplicate_envelope")
+        self.assertIn("orphan/duplicate envelope", record["failure"])
+
+    def test_orphan_envelope_fails(self):
+        """An envelope WITHOUT the issued one-use receiver is an orphan and
+        proves nothing."""
+        record = self._lane_failure("orphan_envelope")
+        self.assertIn("orphan/duplicate envelope", record["failure"])
+
+    def test_rejected_login_on_other_authority_fails(self):
+        """A /login attempt on the WRONG authority is recognized as a login
+        attempt even though the request is rejected — a blocked attempt
+        still invalidates the phase."""
+        record = self._lane_failure("rejected_login")
+        self.assertIn("exactly ONE login attempt is permitted",
+                      record["failure"])
+        self.assertIn("authorities=['configured', 'redirect']",
+                      record["failure"],
+                      "the wrong-authority rejected attempt is named with "
+                      "its authority")
+        self.assertIn("statuses=['200', '404']", record["failure"])
+
+    def test_seed_phase_leak_fails(self):
+        """A credential header on the OTHER authority during the SEED
+        connect is a widened scope before the upgrade."""
+        record = self._lane_failure(credential_seed_leak=True)
+        self.assertIn("widened before the upgrade", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+        request_ev = json.loads(
+            (self.run_dir_files(record) / "request-evidence.json").read_text(
+                encoding="utf-8"))
+        self.assertTrue([e for e in request_ev
+                         if e["authority"] != "configured"
+                         and e["authorization_present"]],
+                        "the seed-phase leak is recorded in the evidence")
+
+    def test_pidof_non_affirmative_departure_fails(self):
+        """rc 0 WITH output (a different pid) after the stop is NOT an
+        affirmative departure: the boundary refuses and the candidate never
+        installs."""
+        record = self._lane_failure(credential_pidof_lie=True)
+        self.assertIn("departure after the stop is not affirmative",
+                      record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_pidof_stderr_means_no_proof(self):
+        """rc=1 with EMPTY stdout but NONEMPTY stderr is NOT an affirmative
+        departure — the PID outcome needs rc, stdout AND stderr."""
+        record = self._lane_failure(credential_pidof_stderr=True)
+        self.assertIn("departure after the stop", record["failure"])
+        self.assertIn("rc=1", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_pidof_whitespace_does_not_prove_departure(self):
+        record = self._lane_failure(credential_pidof_whitespace=True)
+        self.assertIn("departure after the stop", record["failure"])
+        self.assertEqual(len(self.h.installs_received()), 1)
+
+    def test_teardown_violation_fails_same_frozen_capture(self):
+        record = self._lane_failure(credential_teardown_violation=True)
+        self.assertIn("Authorization header", record["failure"])
+        evidence = self.run_dir_files(record)
+        phase = json.loads((evidence / "phase-evidence.json").read_text())
+        events = json.loads((evidence / "request-evidence.json").read_text())
+        self.assertEqual(phase["result"], "failed")
+        self.assertEqual(events[-1]["authority"], "redirect")
+        self.assertTrue(events[-1]["authorization_present"])
+
+    def test_stop_lands_after_all_seed_work_and_before_install(self):
+        """The stop runs AFTER every seed journey (the last credential
+        capture is on disk before it) and IMMEDIATELY BEFORE the candidate
+        install — the diagnostic-proven ordering."""
+        record = self.lane_green()
+        import shlex
+        log = self.h.adb_log()
+
+        def remote(argv):
+            return shlex.split(argv[-1]) if len(argv) > 3 and argv[2] == "shell" \
+                else []
+
+        stop_idxs = [i for i, argv in enumerate(log)
+                     if remote(argv)[:2] == ["am", "force-stop"]]
+        self.assertEqual(len(stop_idxs), 1, "exactly ONE explicit stop")
+        install_idxs = [i for i, argv in enumerate(log)
+                        if remote(argv)[:2] == ["pm", "install"]]
+        self.assertEqual(len(install_idxs), 2)
+        self.assertGreater(stop_idxs[0], install_idxs[0],
+                           "the stop follows the predecessor install")
+        self.assertLess(stop_idxs[0], install_idxs[1],
+                        "the stop precedes the candidate install")
+        record_dir = self.run_dir_files(record)
+        last_seed_capture = sorted(record_dir.glob("seed-shelf-order-*.xml"))[-1]
+        self.assertTrue(last_seed_capture.exists(),
+                        "all seed journeys completed before the stop")
+        boundary = record["credential_boundary"]
+        self.assertEqual(boundary["predecessor_pid"],
+                         record["seed"]["observations"][-2]
+                         ["state_before_upgrade"]["predecessor_pid"],
+                         "the stopped PID is the seed-captured PID")
+        # the seed window holds exactly the correlated exchange triple:
+        # login + matched 302 + anonymous envelope (sequences 1..3)
+        self.assertGreaterEqual(boundary["predecessor_last_sequence"], 3)
+
+    def test_reverse_parser_wire_grammar_negatives(self):
+        """The measured API 29/35 wire grammar: positive list ends with a
+        DOUBLE LF after the final row; an EMPTY list is exactly ONE LF;
+        framed duplicates, malformed rows, missing terminators and
+        out-of-range ports all refuse."""
+        self.assertEqual(driver.parse_reverse_list("\n"), {})
+        rows = "host-12 tcp:34097 tcp:58102"
+        parsed = driver.parse_reverse_list(rows + "\n\n")
+        self.assertEqual(parsed, {34097: 58102})
+        two = (rows + "\nhost-13 tcp:34098 tcp:58103\n\n")
+        self.assertEqual(driver.parse_reverse_list(two),
+                         {34097: 58102, 34098: 58103})
+        for bad in ("",                       # no terminator at all
+                    rows + "\n",              # single LF: missing final blank
+                    rows + "\n\n\n",         # extra framing
+                    rows + "\n" + rows + "\n\n",  # framed duplicate guest
+                    "host-1 tcp:99999 tcp:58102\n\n",  # out-of-range port
+                    "host-1 tcp:garbage\n\n",          # malformed row
+                    "junk\n\n"):
+            with self.assertRaises(driver.CheckFailed):
+                driver.parse_reverse_list(bad)
+
+    def test_setup_failure_still_archives_and_cleans(self):
+        """A reverse readback anomaly (duplicate listing row) refuses the
+        setup fail-closed, the redacted evidence is STILL archived, and the
+        owned tuple is cleaned."""
+        record = self._lane_failure(reverse_list_duplicate=True)
+        self.assertIn("ambiguous reverse mappings", record["failure"])
+        self.assertIn("ambiguous reverse mappings",
+                      record["credential_setup_recovery_failure"])
+        self.assertIn("ambiguous reverse mappings", record["cleanup_failure"])
+        record_dir = self.run_dir_files(record)
+        self.assertTrue((record_dir / "request-evidence.json").exists(),
+                        "the setup failure must still archive the evidence")
+        self.assertTrue((record_dir / "phase-evidence.json").exists())
+        model = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(model["state_by_serial"][SERIAL].get("reverse_map", {}).keys()),
+            {"40000"},
+            "an AMBIGUOUS listing is left untouched (the exact tuple is "
+            "only cleaned when unambiguous) and reported")
+
+    def test_undecodable_reverse_allocation_archives_unresolved_ownership(self):
+        record = self._lane_failure(reverse_allocate_undecodable=True)
+        self.assertIn("undecodable output", record["failure"])
+        self.assertIn("ownership remained unresolved",
+                      record["credential_setup_recovery_failure"])
+        evidence = self.run_dir_files(record)
+        self.assertEqual(json.loads((evidence / "request-evidence.json").read_text()), [])
+        phase = json.loads((evidence / "phase-evidence.json").read_text())
+        self.assertEqual(phase["result"], "failed")
+        self.assertIn("ownership remained unresolved", phase["setup_recovery_failure"])
+        self.assertFalse(any("--remove" in command for command in self.h.adb_log()))
+
+    def test_reverse_tuple_mismatch_refuses(self):
+        record = self._lane_failure(reverse_list_mismatch=True)
+        self.assertIn("did not match readback", record["failure"])
+
+    def test_echoed_secret_is_stripped_from_every_archive(self):
+        """The fake ECHOES the typed raw sign-in value inside the rendered
+        screen: every archived XML and evidence file must carry the
+        redaction marker and never the raw value (the archive probe covers
+        ALL XML)."""
+        self.h.model["credential_fixture"] = True
+        self.h.model["echo_secret_in_xml"] = True
+        self.h.model["echo_token_in_xml"] = True
+        self.h.model["echo_token_in_crash"] = True
+        self.h.model["echo_token_in_package_state"] = True
+        self.h.save()
+        manifest = self.h.default_manifest()
+        manifest["credential_fixture"] = {"enabled": True}
+        code, _out, _err = self.h.run(
+            self.h.write_manifest(manifest))
+        self.assertEqual(code, 0)
+        record = self.h.record()
+        model = json.loads(
+            (self.h.root / "model.json").read_text(encoding="utf-8"))
+        state = model["state_by_serial"][SERIAL]
+        secrets = [state["account_form"][key] for key in ("Password", "Username")]
+        secrets.append(state["account_token"])
+        self.assertTrue(all(secrets))
+        for secret in secrets:
+            self.assertNotIn(secret, _out)
+            self.assertNotIn(secret, _err)
+        record_dir = self.run_dir_files(record)
+        hits = []
+        for path in sorted(record_dir.rglob("*")):
+            if path.is_file() and path.suffix in (".xml", ".json", ".txt"):
+                body = path.read_text(encoding="utf-8", errors="replace")
+                if any(secret in body for secret in secrets):
+                    hits.append(str(path))
+        self.assertEqual(hits, [], f"the raw secret leaked into {hits}")
+        self.assertEqual(record["in_place_evidence"]["after"]["versionName"], "[REDACTED]")
+        dumps_with_marker = [p for p in sorted(record_dir.glob("*.xml"))
+                             if "[REDACTED]" in p.read_text(
+                                 encoding="utf-8", errors="replace")]
+        self.assertTrue(dumps_with_marker,
+                        "the redaction marker must appear in the archives")
+
+    def test_shell_secret_failure_redacts_entire_output(self):
+        """On ANY failure the secret channel reports only the exit code and
+        the exception class — the ENTIRE output is redacted, and the
+        channel returns no output even on success."""
+        tmp = tempfile.mkdtemp(prefix="shellsecret-")
+        adb_bin = Path(tmp) / "adb"
+        adb_bin.write_text(
+            "#!/bin/sh\n"
+            "command=$(cat)\n"
+            "case \"$command\" in\n"
+            "  *secret-ok*) exit 0 ;;\n"
+            "  *) echo \"input text SUPERSECRETVALUE\" >&2\n"
+            "     echo \"input text SUPERSECRETVALUE\"\n"
+            "     exit 7 ;;\n"
+            "esac\n", encoding="utf-8")
+        adb_bin.chmod(0o755)
+        adb = driver.Adb(str(adb_bin), SERIAL, str(Path(tmp) / "audit.jsonl"))
+        adb.shell_secret("secret-ok")
+        with self.assertRaises(driver.CheckFailed) as ctx:
+            adb.shell_secret("input text SUPERSECRETVALUE")
+        message = str(ctx.exception)
+        self.assertNotIn("SUPERSECRETVALUE", message)
+        self.assertIn("rc=7", message)
+        self.assertIn("output redacted", message)
+        audited = (Path(tmp) / "audit.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn("SUPERSECRETVALUE", audited)
+        self.assertIn("redacted", audited)
+
+
+class CredentialBindingTests(unittest.TestCase):
+    def test_connect_requires_enabled_adjacent_owner(self):
+        owner = _saved_node(
+            clickable="true", enabled="true", bounds="[121,1060][446,1192]",
+            children=_saved_node(text="Connect", bounds="[187,1104][330,1159]"))
+        form = ACCOUNT_FORM_PAGE_XML.replace("@ACCOUNT_CONNECT_RUN@", owner)
+        self.assertEqual(driver.credential_connect_center(form), (283, 1126))
+        disabled = owner.replace('enabled="true"', 'enabled="false"', 1)
+        self.assertIsNone(driver.credential_connect_center(form.replace(owner, disabled)))
+        gap = _saved_node(bounds="[121,1020][446,1030]")
+        self.assertIsNone(driver.credential_connect_center(form.replace(owner, gap + owner)))
+
+    def test_connect_requires_settings_and_a_valid_password_control(self):
+        owner = _saved_node(
+            clickable="true", enabled="true", bounds="[121,1060][446,1192]",
+            children=_saved_node(text="Connect", bounds="[187,1104][330,1159]"))
+        form = ACCOUNT_FORM_PAGE_XML.replace("@ACCOUNT_CONNECT_RUN@", owner)
+        self.assertIsNone(driver.credential_connect_center(
+            form.replace('text="Settings"', 'text="Library"')))
+        self.assertIsNone(driver.credential_connect_center(
+            form.replace('password="true"', 'password="false"')))
+
+    def test_form_fields_must_belong_to_account_scroll_view(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(ACCOUNT_FORM_PAGE_XML)
+        self.assertTrue(driver.credential_context_ok(ET.tostring(root, encoding="unicode")))
+        container = next(n for n in root.iter("node")
+                         if n.get("class", "").endswith("ScrollView"))
+        row = next(node for node in container if node.get("text") == "Audiobookshelf")
+        container.remove(row)
+        self.assertEqual(driver.credential_form_fields(
+            ET.tostring(root, encoding="unicode")), {})
+        container.insert(0, row)
+        fields = [node for node in container
+                  if node.get("class") == "android.widget.EditText"]
+        self.assertEqual(len(fields), 3)
+        for field in fields:
+            container.remove(field)
+            root.append(field)
+        self.assertFalse(driver.credential_context_ok(ET.tostring(root, encoding="unicode")))
+
+    def test_endpoint_label_must_be_in_the_card_and_viewport(self):
+        import xml.etree.ElementTree as ET
+        endpoint = "http://127.0.0.1:40000/"
+        xml = ACCOUNT_CONNECTED_PAGE_XML.replace("@ENDPOINT@", endpoint)
+        self.assertEqual(driver.credential_connected_card(xml, endpoint),
+                         (121, 560, 781, 605))
+        self.assertIsNone(driver.credential_connected_card(
+            xml.replace("[121,560][781,605]", "[121,2180][781,2225]"), endpoint))
+        root = ET.fromstring(xml)
+        container = next(n for n in root.iter("node")
+                         if n.get("class", "").endswith("ScrollView"))
+        label = next(n for n in container if n.get("text") == f"Connected to {endpoint}")
+        container.remove(label)
+        root.append(label)
+        self.assertIsNone(driver.credential_connected_card(ET.tostring(root), endpoint))
+
+
+class CredentialFixtureUnitTests(unittest.TestCase):
+    """The loopback fixture's attribution contract, at the wire level:
+    sequences assigned at ingress (an unread response is already counted,
+    incomplete), one-use receiver correlation, orphan/duplicate rejection,
+    method coverage, and login recognition on every authority."""
+
+    def fixture(self):
+        spec = importlib.util.spec_from_file_location(
+            "credential_fixture",
+            HERE / "credential_fixture.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.CredentialScopeFixture()
+
+    def request(self, port, method, path, host, token=None, body=None,
+                read=True):
+        import socket
+        sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+        lines = [f"{method} {path} HTTP/1.1", f"Host: {host}",
+                 "Connection: close"]
+        if token:
+            lines.append(f"Authorization: Bearer {token}")
+        if body is not None:
+            lines.append(f"Content-Length: {len(body)}")
+        payload = ("\r\n".join(lines) + "\r\n\r\n").encode()
+        if body is not None:
+            payload += body.encode() if isinstance(body, str) else body
+        sock.sendall(payload)
+        if not read:
+            return sock
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        sock.close()
+        return b"".join(chunks)
+
+    def test_sequence_assigned_at_ingress_before_completion(self):
+        import socket
+        with self.fixture() as fixture:
+            fixture.set_device_port(40000)
+            port = fixture.host_port
+            # send ONLY the request headers: the dispatch (and therefore the
+            # ingress sequence) happens once the headers are parsed, while
+            # the handler still BLOCKS on the pending body — completion
+            # cannot have happened
+            sock = socket.create_connection(("127.0.0.1", port), timeout=10)
+            sock.sendall(b"POST /login HTTP/1.1\r\n"
+                         b"Host: 127.0.0.1:40000\r\n"
+                         b"Content-Length: 2\r\n"
+                         b"Connection: close\r\n\r\n")
+            deadline = time.time() + 5
+            ingress = None
+            while time.time() < deadline:
+                snapshot = fixture.snapshot()
+                if snapshot and snapshot[0]["route"] == "login":
+                    ingress = snapshot[0]
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(ingress,
+                                 "the sequence is assigned at ingress and "
+                                 "the parsed route lands while the body "
+                                 "is still pending")
+            self.assertEqual(ingress["sequence"], 1,
+                             "the ACCEPT-boundary sequence is kept")
+            self.assertFalse(ingress["response_completed"],
+                             "a request with a pending body is not yet "
+                             "completed")
+            self.assertIsNone(ingress["status"])
+            sock.sendall(b"{}")   # the body arrives: the exchange completes
+            deadline = time.time() + 5
+            completed = None
+            while time.time() < deadline:
+                snapshot = fixture.snapshot()
+                if snapshot and snapshot[0]["response_completed"]:
+                    completed = snapshot[0]
+                    break
+                time.sleep(0.05)
+            sock.close()
+            self.assertIsNotNone(completed)
+            self.assertEqual(completed["sequence"], 1,
+                             "completion archives on the SAME ingress "
+                             "sequence")
+            self.assertEqual(completed["status"], 401)
+
+    def test_pending_body_cannot_be_classified_from_headers_at_seal(self):
+        import socket
+        with self.fixture() as fixture:
+            with socket.create_connection(("127.0.0.1", fixture.host_port),
+                                          timeout=5) as client:
+                client.sendall(b"POST / HTTP/1.1\r\nHost: localhost\r\n"
+                               b"Content-Length: 4\r\n\r\nab")
+                deadline = time.monotonic() + 2
+                events = []
+                while time.monotonic() < deadline:
+                    events = fixture.snapshot()
+                    if events and events[0]["route"] == "unexpected":
+                        break
+                    time.sleep(0.01)
+                event, = events
+                self.assertEqual(event["route"], "unexpected")
+                self.assertFalse(event["request_framing_complete"])
+                self.assertFalse(event["handler_finished"])
+                with self.assertRaisesRegex(driver.CheckFailed, "could not be classified"):
+                    driver.UpgradeDriver._credential_final_window(
+                        None, {"events": events, "boundary": 0})
+                # Completion of the handler alone cannot replace the framing evidence.
+                event["handler_finished"] = True
+                with self.assertRaisesRegex(driver.CheckFailed, "could not be classified"):
+                    driver.UpgradeDriver._credential_final_window(
+                        None, {"events": events, "boundary": 0})
+                client.shutdown(socket.SHUT_WR)
+
+    def test_one_use_receiver_correlation_and_orphans(self):
+        with self.fixture() as fixture:
+            fixture.set_device_port(40000)
+            port = fixture.host_port
+            head = self.request(port, "POST", "/login", "127.0.0.1:40000",
+                                body=json.dumps({
+                                    "username": fixture.username,
+                                    "password": fixture.password}))
+            account = json.loads(head.split(b"\r\n\r\n", 1)[1])
+            token = account["user"]["token"]
+            redirect = self.request(port, "GET", "/api/libraries",
+                                    "127.0.0.1:40000", token=token)
+            location = re.search(rb"Location: (\S+)", redirect).group(1)
+            receiver = re.search(rb"r=([A-Za-z0-9_-]+)", location).group(1)
+            # an ORPHAN envelope (no receiver) is recorded and refused
+            orphan = self.request(port, "GET", "/library-envelope",
+                                  "localhost:40000")
+            self.assertIn(b" 404 ", orphan.split(b"\r\n", 1)[0])
+            # the REAL envelope consumes the issued receiver
+            envelope = self.request(port, "GET",
+                                    f"/library-envelope?r={receiver.decode()}",
+                                    "localhost:40000")
+            self.assertIn(b" 200 ", envelope.split(b"\r\n", 1)[0])
+            # a DUPLICATE consumption of the same receiver is an orphan
+            duplicate = self.request(
+                port, "GET", f"/library-envelope?r={receiver.decode()}",
+                "localhost:40000")
+            self.assertIn(b" 404 ", duplicate.split(b"\r\n", 1)[0])
+            events = fixture.snapshot()
+            self.assertTrue(events[1].get("redirect_issued"))
+            self.assertEqual(events[2].get("orphan_envelope"), True,
+                             "the no-receiver envelope is an orphan")
+            consumed = [e for e in events if "redirect_consumed" in e]
+            self.assertEqual(len(consumed), 1)
+            self.assertEqual(consumed[0]["redirect_consumed"],
+                             receiver.decode())
+            self.assertTrue(events[4].get("orphan_envelope"),
+                            "the duplicate consumption is an orphan")
+
+    def test_blocked_headers_and_sealed_eof_stay_pre_boundary(self):
+        """A request LINE read at the boundary with BLOCKED headers keeps
+        its pre-boundary sequence as an unresolved connection; an EOF-only
+        connection is conservatively accounted at seal (never dropped,
+        never invented into a request)."""
+        import socket
+        with self.fixture() as fixture:
+            fixture.set_device_port(40000)
+            port = fixture.host_port
+            # request LINE only: the headers never arrive (blocked)
+            line_sock = socket.create_connection(("127.0.0.1", port),
+                                                 timeout=10)
+            line_sock.sendall(b"GET /api/libraries HTTP/1.1\r\n")
+            deadline = time.time() + 2
+            blocked = None
+            while time.time() < deadline:
+                snapshot = fixture.snapshot()
+                if snapshot:
+                    blocked = snapshot[0]
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(blocked,
+                                 "the sequence is assigned at the accept "
+                                 "boundary, before the blocked headers")
+            self.assertEqual(blocked["sequence"], 1,
+                             "the pre-boundary sequence is kept")
+            self.assertEqual(blocked["method"], "",
+                             "with the headers blocked NOTHING is claimed: "
+                             "no method, route or auth is asserted until "
+                             "the headers actually parse")
+            self.assertEqual(blocked["route"], "unresolved-connection")
+            # an EOF-only connection: connect, send NOTHING, close
+            eof_sock = socket.create_connection(("127.0.0.1", port),
+                                                timeout=10)
+            eof_sock.close()
+            time.sleep(0.4)
+            returned = fixture.seal()
+            frozen = fixture.snapshot()
+            returned[0]["sequence"] = 999
+            self.assertEqual(fixture.snapshot(), frozen)
+            with self.assertRaisesRegex(driver.CheckFailed, "could not be classified"):
+                driver.UpgradeDriver._credential_final_window(
+                    None, {"events": frozen, "boundary": 1})
+            line_sock.close()
+            self.assertEqual(len(frozen), 2, "both connections accounted")
+            blocked, eof = frozen
+            # the blocked-header connection stays conservatively UNRESOLVED
+            # (never invented into a request)
+            self.assertEqual(blocked["route"], "unresolved-connection")
+            self.assertEqual(blocked["method"], "")
+            self.assertFalse(blocked["response_completed"])
+            self.assertTrue(blocked.get("sealed"))
+            self.assertEqual(eof["route"], "unresolved-connection")
+            self.assertTrue(eof["connection_eof"], "socket-only EOF named")
+            self.assertTrue(eof.get("sealed"), "conservatively sealed")
+            # seal() freezes: a re-snapshot returns the SAME capture
+            self.assertEqual(fixture.snapshot(), frozen)
+
+    def test_incomplete_header_parse_cannot_classify_a_request(self):
+        import socket
+        malformed_blocks = {
+            "missing terminator": b"Host: localhost\r\n",
+            "unterminated field": b"Host: localhost",
+            "bare LF terminator": b"Host: localhost\r\n\n",
+            "malformed field": b"Host: localhost\r\nMalformed header\r\n\r\n",
+            "folded field": b"Host: localhost\r\n folded\r\n\r\n",
+            "control byte": b"Host: localhost\r\nX-Test: left\rright\r\n\r\n",
+        }
+        for case, headers in malformed_blocks.items():
+            with self.subTest(case=case), self.fixture() as fixture:
+                with socket.create_connection(("127.0.0.1", fixture.host_port),
+                                              timeout=5) as client:
+                    client.sendall(b"GET / HTTP/1.1\r\n" + headers)
+                    client.shutdown(socket.SHUT_WR)
+                    self.assertIn(b" 400 ", client.makefile("rb").readline())
+                event, = fixture.seal()
+                self.assertTrue(event["unparsed_request"])
+                self.assertEqual(event["route"], "unresolved-connection")
+
+    def test_invalid_request_framing_cannot_complete_an_exchange(self):
+        import socket
+        malformed_requests = {
+            "invalid version": b"GET / HTTP/1.01\r\n\r\n",
+            "invalid length": b"POST / HTTP/1.1\r\nContent-Length: invalid\r\n\r\n",
+            "ambiguous length": b"POST / HTTP/1.1\r\nContent-Length: 0\r\n"
+                                b"Content-Length: 1\r\n\r\nx",
+            "unexpected body": b"GET / HTTP/1.1\r\nContent-Length: 1\r\n\r\nx",
+            "unsupported encoding": b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+            "incomplete body": b"POST / HTTP/1.1\r\nContent-Length: 4\r\n\r\nab",
+        }
+        for case, request in malformed_requests.items():
+            with self.subTest(case=case), self.fixture() as fixture:
+                with socket.create_connection(("127.0.0.1", fixture.host_port),
+                                              timeout=5) as client:
+                    client.sendall(request)
+                    client.shutdown(socket.SHUT_WR)
+                    # The stdlib can reject some requests before fixture routing.
+                    self.assertRegex(client.makefile("rb").readline(), rb"^HTTP/1.0 4")
+                event, = fixture.seal()
+                self.assertTrue(event["unparsed_request"])
+                self.assertNotIn("redirect_consumed", event)
+
+    def test_oversized_header_is_recorded_without_parsed_headers(self):
+        import socket
+        with self.fixture() as fixture:
+            with socket.create_connection(("127.0.0.1", fixture.host_port),
+                                          timeout=5) as client:
+                client.sendall(b"GET / HTTP/1.1\r\nX-Large: "
+                               + b"x" * 65537 + b"\r\n\r\n")
+                self.assertIn(b" 431 ", client.makefile("rb").readline())
+            event, = fixture.seal()
+            self.assertTrue(event["unparsed_request"])
+            self.assertEqual(event["status"], 431)
+
+    def test_head_and_wrong_authority_login_are_recorded(self):
+        with self.fixture() as fixture:
+            fixture.set_device_port(40000)
+            port = fixture.host_port
+            head = self.request(port, "HEAD", "/api/libraries",
+                                "127.0.0.1:40000")
+            self.assertIn(b" 405 ", head.split(b"\r\n", 1)[0])
+            wrong_login = self.request(port, "POST", "/login",
+                                       "localhost:40000", body=b"{}")
+            # rejected OUTRIGHT on the other authority (404) — yet still
+            # recognized as a login attempt (a blocked attempt invalidates)
+            self.assertIn(b" 404 ", wrong_login.split(b"\r\n", 1)[0])
+            events = fixture.snapshot()
+            self.assertEqual(events[0]["method"], "HEAD")
+            self.assertEqual(events[0]["route"], "libraries")
+            self.assertEqual(events[1]["route"], "login",
+                             "a rejected login attempt on another "
+                             "authority is still recognized as a login")
+            self.assertEqual(events[1]["authority"], "redirect")
+            for event in events:
+                self.assertNotIn("password", json.dumps(event).lower())
 
 
 class InvariantTests(DriverTestCase):

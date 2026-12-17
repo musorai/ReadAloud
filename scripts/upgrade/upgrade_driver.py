@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""External driver for the D01.4 signed in-place upgrade family (revision 18).
+"""External driver for the D01.4 signed in-place upgrade family (revision 23).
 
 Register (DISCOVERY_SINGLE_RELEASE_E2E.md, D01.4): an external runner installs
 each distinct pinned signed predecessor, seeds state through the UI, then
@@ -8,6 +8,42 @@ version, no data reset and the active D01.1 outcomes. Plan §"D01 production
 test target and devices": pin SHA-256, version code, application ID and
 signing certificate of both predecessor labels; identical bytes record both
 labels on one executed case; never clear storage; update in place.
+
+Revision 19 makes the D01.1 credentials_scope row executable through a
+NARROWLY SCOPED loopback Audiobookshelf lane (opt-in via the manifest's
+`credential_fixture` flag — without it the register row stays open with its
+prerequisite and the run behaves exactly like revision 18). Grounded in the
+successful signed API-29 diagnostic (device-diagnostic-phased): ONE exact
+owned `adb reverse` tuple (`--no-rebind tcp:0` → read back via
+`reverse --list`, removed only when the tuple still matches) carries BOTH
+origins of ONE loopback listener — configured `Host: 127.0.0.1:<guest>` and
+redirected `Host: localhost:<guest>`, the same assigned guest port. The
+journey seeds the account through the REAL Settings UI: the three
+nested-label editable fields ("Server URL" / "Username" / "Password" as
+children of their own EditText, password attr on the password field only)
+are asserted — including OBSERVED FOCUS and emptiness — before anything is
+typed; typing reaches the device through `adb shell -T` with the command
+PIPED VIA STDIN so synthetic sign-in values never appear in host argv or
+the audit (rejected paths included); the "Connect" action binds inside that
+form. The connected confirmation couples the REAL "Connected to <endpoint>"
+label with the fixture's phase-bound evidence: exactly one accepted
+POST /login, matched authenticated GET /api/libraries on the configured
+authority, and the completed anonymous redirect envelope on the other
+authority (ANY Authorization there is a scope widening and fails). The
+before/after attribution uses the diagnostic's affirmative PID exit
+boundary: the predecessor's PID is captured after the connect, and after
+the in-place install the driver verifies that exact PID is GONE before
+taking the fixture sequence cursor (predecessor_last_sequence) — stale
+predecessor traffic can never substitute for the restore. The cold
+candidate readback opens the same Settings card, asserts the SAME
+"Connected to <endpoint>" label with NO editable credential fields
+(nothing to re-login or edit), and requires zero logins, at least one
+matched authenticated configured library call and at least one completed
+anonymous redirect envelope after the boundary. Redacted request evidence
+and the phase evidence are archived in the run directory exactly like the
+diagnostic's receipts. The listener is the companion host module
+`credential_fixture.py` (lazily imported only when the lane is enabled);
+other provider accounts and device-wide transport are NOT claimed.
 
 Revision 14 makes the D01.1 saved_searches row executable (it was open with a
 catalogue-fixture prerequisite): one controlled signed journey seeds a search
@@ -217,7 +253,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-DRIVER_VERSION = "d01.4-driver-18"
+DRIVER_VERSION = "d01.4-driver-27"
 
 REFUSAL_EXIT = 125
 FAILURE_EXIT = 1
@@ -408,9 +444,81 @@ SAVED_SEARCH_CLAIM_SCOPE = (
     "other saved item the candidate might carry."
 )
 
+# ---------------------------------------------------------------------------
+# Audiobookshelf credential scope (D01.1 credentials_scope; grounded in the
+# successful signed API-29 diagnostic device-diagnostic-phased — receipts
+# 002/003/009/010 (the nested-label sign-in form), 013/015 (the connected
+# card), phase-evidence.json and request-evidence.json). The lane runs ONLY
+# when the manifest enables `credential_fixture`; the loopback listener is
+# the companion module credential_fixture.py.
+# ---------------------------------------------------------------------------
+
+CREDENTIAL_FIXTURE_LANE = "credential_fixture"
+# The measured nested labels of the connected-account form: each label is a
+# TEXT CHILD of its own EditText, and only the password field carries
+# password="true".
+ABS_CREDENTIAL_FORM_LABELS = ("Server URL", "Username", "Password")
+ABS_CREDENTIAL_CONNECT_LABEL = "Connect"
+ABS_CREDENTIAL_CONNECTED_PREFIX = "Connected to "
+# Fixed synthetic fixture account name from the route-authority diagnostic;
+# the password and token are generated per run and NEVER recorded anywhere.
+ABS_CREDENTIAL_FIXTURE_USERNAME = "D01ScopeFixture"
+ABS_CREDENTIAL_NOT_CONFIGURED_ROW = "Not configured - set the server URL below"
+# The measured section anchors: the Audiobookshelf row grounds the account
+# section (the fields and the connected card FOLLOW it inside the shared
+# ScrollView), and the connected status row identifies the connected card.
+ABS_CREDENTIAL_SECTION_ROW = "Audiobookshelf"
+ABS_CREDENTIAL_CONNECTED_STATUS_ROW = "My library · Connected"
+CREDENTIAL_FOCUS_POLLS = 3       # bounded polls for OBSERVED field focus
+CREDENTIAL_CONNECTED_POLLS = 10  # bounded polls for the connected card + exchanges
+CREDENTIAL_CONNECT_WINDOW_POLLS = 10
+# Viewport recovery schedules after failed READS (never a repeat tap —
+# read-only polling), DIRECTION BY PHASE per the measured live evidence:
+# the mixed UP/DOWN walk FAILED post-Connect on the signed fixture (the
+# DOWN swipes walked away to Home shelves/Discovery), while the proven
+# phased diagnostic recovered with bounded UP swipes only (finger DOWN the
+# screen: content scrolls UP, 011/012 -> 013).
+# - post-Connect SEED: the LIVE-PROVEN form — an UP swipe after EVERY
+#   failed poll except the last (the viewport sits below the card);
+# - CANDIDATE: relaunch lands at the Settings top, so bounded DOWN first
+#   (reach the section), then UP (reveal the card above the section view);
+# - CONNECT (a separately navigated step after the field edits): bounded
+#   DOWN only (the action sits below the edited fields).
+CREDENTIAL_CANDIDATE_CONNECTED_RECOVERY = ((0, "down"), (1, "down"),
+                                           (2, "down"), (4, "up"),
+                                           (5, "up"))
+CREDENTIAL_CONNECT_RECOVERY = ((0, "down"), (1, "down"), (2, "down"))
+
+# The precise claim this journey makes (recorded verbatim in every
+# credential observation, so the evidence can never be over-read).
+ABS_CREDENTIAL_CLAIM_SCOPE = (
+    "Observed: with the loopback credential fixture enabled, ONE synthetic "
+    "Audiobookshelf account was connected through the REAL Settings form "
+    "(nested-label fields asserted with observed focus and emptiness before "
+    "typing; typing piped via `adb shell -T` stdin so no sign-in value "
+    "reaches argv/audit; ONE Connect tap), with exactly one accepted "
+    "POST /login and the matched authenticated GET /api/libraries on the "
+    "configured 127.0.0.1 authority followed by the completed anonymous "
+    "redirect envelope on the OTHER loopback authority (localhost, the same "
+    "assigned guest port via ONE owned `adb reverse` tuple). Asserted "
+    "retention: after the in-place upgrade the SAME 'Connected to' endpoint "
+    "reads back through the REAL Settings card with NO editable credential "
+    "fields, ZERO new sign-ins, at least one matched authenticated "
+    "configured library call and at least one completed anonymous redirect "
+    "envelope AFTER the verified predecessor PID exit boundary. NOT "
+    "observed and NOT claimed: the credential storage format, other "
+    "provider accounts, device-wide transport or egress, and the app's "
+    "unclassified configured-origin requests (recorded as 'unexpected', "
+    "never counted)."
+)
+
 # D01.1 register row, kept explicit: every requirement is either asserted by
 # this driver with its OWN evidence, or open with its stated prerequisite.
-# Open rows are never claimed as covered.
+# Open rows are never claimed as covered. A STRING `executable` value names
+# a gated lane: the row is asserted only when that lane is enabled for the
+# run (retention_requirements receives the enabled lanes), and otherwise
+# stays open with its prerequisite — register honesty is never traded for
+# an absent fixture.
 D01_1_RETENTION_REQUIREMENTS = (
     {
         "id": "shelf_order",
@@ -468,12 +576,31 @@ D01_1_RETENTION_REQUIREMENTS = (
     },
     {
         "id": "credentials_scope",
-        "surface": "Account connections",
-        "requirement": "Credential scope preserved and not widened by the upgrade",
-        "executable": False,
-        "prerequisite": "needs configured account credentials on the test "
-                        "device (real account fixture, e.g. Audiobookshelf "
-                        "against a controlled server); lands with its D01.1 family",
+        "surface": "Settings › Audiobookshelf account",
+        "requirement": "Credential scope preserved and not widened by the "
+                       "upgrade: ONE synthetic Audiobookshelf account is "
+                       "connected through the REAL Settings form against "
+                       "the loopback credential fixture (nested-label "
+                       "fields asserted with observed focus and emptiness "
+                       "before typing; ONE Connect tap), and after the "
+                       "in-place upgrade the SAME 'Connected to' endpoint "
+                       "reads back with NO editable credential fields, "
+                       "ZERO new sign-ins, and both controlled exchanges "
+                       "(matched authenticated GET /api/libraries on the "
+                       "configured authority and the completed anonymous "
+                       "redirect envelope on the other loopback authority) "
+                       "observed AFTER the verified predecessor PID exit "
+                       "boundary. Any Authorization on the other authority "
+                       "fails as a widened scope. The credential storage "
+                       "format, other provider accounts and device-wide "
+                       "transport are NOT claimed.",
+        "executable": CREDENTIAL_FIXTURE_LANE,
+        "evidence_controls": ("credentials_scope",),
+        "prerequisite": "needs the loopback credential fixture lane enabled "
+                        "(manifest credential_fixture.enabled) so the "
+                        "Audiobookshelf account can be seeded against the "
+                        "host-side loopback listener; without the fixture "
+                        "the row stays open and is never claimed",
     },
     {
         "id": "exclusions",
@@ -701,9 +828,13 @@ class Adb:
             raise CheckFailed(f"adb devices -l failed: {exc}") from exc
         return proc.returncode, (proc.stdout or "").strip()
 
-    def raw(self, *args, timeout=120, stdin_bytes=None):
+    def raw(self, *args, timeout=120, stdin_bytes=None, strip_output=True):
         """Low-level adb invocation of NON-shell verbs; the argv is sent
-        verbatim (adb parses client-side options itself)."""
+        verbatim (adb parses client-side options itself). `strip_output=False`
+        preserves the WIRE bytes of stdout (leading/trailing newlines) for
+        callers that must parse the measured wire grammar — e.g.
+        `reverse --list`, where an EMPTY table is empty output and a
+        populated table is newline-terminated rows."""
         argv = [self.adb_bin, "-s", self.serial] + list(args)
         self._guard(argv)
         self._audit(argv)
@@ -722,9 +853,13 @@ class Adb:
                 )
                 stdout = (proc.stdout or b"").decode("utf-8", "replace")
                 stderr = (proc.stderr or b"").decode("utf-8", "replace")
+        except UnicodeDecodeError:
+            raise CheckFailed(f"adb {args[0]} returned undecodable output") from None
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CheckFailed(f"adb invocation failed: {argv[2:]}: {exc}") from exc
-        return proc.returncode, stdout.strip(), stderr.strip()
+        if strip_output:
+            stdout, stderr = stdout.strip(), stderr.strip()
+        return proc.returncode, stdout, stderr
 
     def shell_command(self, args, timeout=120, stdin_bytes=None, disable_pty=False):
         """Run a REMOTE shell command with arguments QUOTED for the device
@@ -752,6 +887,63 @@ class Adb:
     def shell(self, *args, timeout=120):
         rc, out, _err = self.shell_command(list(args), timeout=timeout)
         return out
+
+    def shell_secret(self, command, timeout=120):
+        """Run a remote shell command whose TEXT arrives via STDIN
+        (`adb shell -T` with the command piped, exactly like the proven
+        diagnostic). Secret-bearing values — the synthetic credential-field
+        input — therefore NEVER appear in host argv or in the audit log,
+        including on failure paths: the audit records a redacted marker
+        only, and on ANY failure the raised message carries ONLY the exit
+        code and the exception class — the ENTIRE command output is
+        redacted (a remote echo of the typed value can never leak). The
+        secret channel returns NO output at all. The command is still
+        GUARDED on its true text before any adb contact."""
+        argv = [self.adb_bin, "-s", self.serial, "shell", "-T"]
+        self._guard(argv + [command])
+        self._audit(argv + ["<redacted: command piped via stdin>"])
+        try:
+            proc = subprocess.run(
+                argv, input=(command + "\n").encode("utf-8"),
+                capture_output=True, timeout=timeout, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CheckFailed(
+                f"adb shell (stdin, redacted) failed rc=none "
+                f"({type(exc).__name__}); output redacted"
+            ) from exc
+        if proc.returncode != 0:
+            raise CheckFailed(
+                f"adb shell (stdin, redacted) failed "
+                f"rc={proc.returncode}; output redacted"
+            )
+        return None
+
+    def shell_status(self, command, timeout=120):
+        """A remote shell command whose NON-ZERO exit is meaningful (e.g.
+        `pidof` exits non-zero when the process is gone): returns
+        (rc, stdout) WITHOUT raising. Guarded and audited like every call —
+        the command carries no secrets."""
+        rc, out, _err = self.shell_status_full(command, timeout=timeout)
+        return rc, out.strip()
+
+    def shell_status_full(self, command, timeout=120):
+        """`shell_status` INCLUDING stderr: an affirmative PID proof needs
+        rc AND stdout AND stderr (nonempty stderr on rc=1 with empty stdout
+        still means NO proof)."""
+        argv = [self.adb_bin, "-s", self.serial, "shell", "-T", command]
+        self._guard(argv)
+        self._audit(argv)
+        try:
+            proc = subprocess.run(
+                argv, capture_output=True, text=True, timeout=timeout,
+                check=False,
+            )
+        except UnicodeDecodeError:
+            raise CheckFailed("adb shell status returned undecodable output") from None
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise CheckFailed(f"adb shell {command} failed: {exc}") from exc
+        return proc.returncode, proc.stdout or "", proc.stderr or ""
 
     def getprop(self, name):
         return self.shell("getprop", name)
@@ -1678,8 +1870,234 @@ def save_dialog_field(xml, expected_text):
 
 
 # ---------------------------------------------------------------------------
-# Manifest
+# Settings › Audiobookshelf credential form (D01.1 credentials_scope;
+# grounded in the signed API-29 diagnostic captures: each field's label is a
+# TEXT CHILD of its own EditText and only the password field carries
+# password="true").
 # ---------------------------------------------------------------------------
+
+def credential_form_fields(xml):
+    """Bind the three credential fields to the visible account form."""
+    container, root = credential_scroll_container(xml)
+    if container is None or find_label_bounds(xml, "Settings") is None:
+        return {}
+    children = list(container)
+    rows = [node for node in root.iter("node")
+            if node.get("text") == ABS_CREDENTIAL_SECTION_ROW]
+    if len(rows) != 1 or rows[0] not in children:
+        return {}
+    index = children.index(rows[0])
+    section = children[index:index + 3]
+    if (len(section) != 3 or section[1].get("text") != ABS_CREDENTIAL_NOT_CONFIGURED_ROW
+            or section[2].get("checkable") != "true"):
+        return {}
+    viewport = _saved_bounds(container, "account scroll container")
+    if not all(_inside(viewport, _saved_bounds(node, "account form anchor"))
+               for node in section):
+        return {}
+    fields = {}
+    for label, element in zip(ABS_CREDENTIAL_FORM_LABELS, children[index + 3:]):
+        if element.get("class") != "android.widget.EditText":
+            break
+        matches = [child for child in element
+                   if child.get("text") in ABS_CREDENTIAL_FORM_LABELS]
+        if [child.get("text") for child in matches] != [label]:
+            break
+        expected_password = "true" if label == "Password" else "false"
+        if element.get("password") != expected_password:
+            raise CheckFailed(f"unexpected password attribute on {label!r}")
+        bounds = _saved_editable_bounds(element, f"{label} field")
+        label_box = _bounds_of(matches[0])
+        if label_box is not None and _inside(bounds, label_box) and _inside(viewport, bounds):
+            fields[label] = (element, bounds)
+    return fields
+
+
+def credential_context_ok(xml):
+    return set(credential_form_fields(xml)) == set(ABS_CREDENTIAL_FORM_LABELS)
+
+
+def credential_scroll_container(xml):
+    """The Settings screen's shared ScrollView (there is exactly ONE on the
+    measured screen); None when the screen is not composed."""
+    root = _parse_ui_xml(xml)
+    containers = [node for node in root.iter("node")
+                  if (node.get("class") or "").endswith("ScrollView")]
+    if not containers:
+        return None, root
+    if len(containers) > 1:
+        raise AmbiguousSwitch(
+            f"the Settings screen renders {len(containers)} scroll "
+            f"containers; the measured screen has exactly ONE shared "
+            f"ScrollView"
+        )
+    return containers[0], root
+
+
+def credential_connect_center(xml):
+    """The measured Connect binding: the Connect label's owner is the DIRECT
+    NEXT SIBLING of the Password EditText inside the SAME shared ScrollView
+    (the real Compose run), with explicit enabled="true" AND
+    clickable="true", the label rectangle contained in the owner, the owner
+    rectangle contained in the scroll container, and the owner's column
+    inside the field column. A disabled Connect, a standalone elsewhere,
+    a non-adjacent later control, or a duplicative/overlapping competing
+    owner NEVER dispatches: zero qualifying owners returns None; more than
+    one refuses."""
+    container, root = credential_scroll_container(xml)
+    if container is None or find_label_bounds(xml, "Settings") is None:
+        return None
+    children = list(container)
+    nodes = list(root.iter("node"))
+    passwords = [(i, child, node) for i, child in enumerate(children)
+                 if child.get("class") == "android.widget.EditText"
+                 for node in child if node.get("text") == "Password"]
+    if len(passwords) > 1:
+        raise AmbiguousSwitch("multiple Password fields in the account scroll container")
+    if not passwords:
+        return None
+    password_index, password, password_label = passwords[0]
+    if password.get("password") != "true":
+        return None
+    password_bounds = _saved_editable_bounds(password, "Password field")
+    viewport = _saved_bounds(container, "account scroll container")
+    if (not _inside(viewport, password_bounds)
+            or not _inside(password_bounds, _saved_bounds(password_label, "Password label"))):
+        return None
+    if password_index + 1 >= len(children):
+        return None   # no sibling follows the password field: no dispatch
+    owner = children[password_index + 1]
+    enabled = owner.get("enabled")
+    clickable = owner.get("clickable")
+    if enabled not in ("true", "false") or clickable not in ("true", "false"):
+        raise CheckFailed(
+            "the Connect owner next to the Password field has implicit "
+            f"state (enabled={enabled!r}, clickable={clickable!r}); "
+            "refusing an unmeasured control"
+        )
+    if enabled != "true" or clickable != "true":
+        return None   # a disabled or non-clickable adjacent owner: no dispatch
+    owner_bounds = _saved_bounds(owner, "Connect owner")
+    if not _inside(viewport, owner_bounds):
+        return None   # the owner must live INSIDE the scroll container
+    labels = [node for node in nodes
+              if node.get("text") == ABS_CREDENTIAL_CONNECT_LABEL]
+    if len(labels) > 1:
+        raise AmbiguousSwitch(f"'Connect' binds to {len(labels)} matching controls")
+    if len(labels) != 1 or labels[0] not in owner.iter("node"):
+        return None
+    if not _inside(owner_bounds, _saved_bounds(labels[0], "Connect label")):
+        return None   # the label must be contained in its owner
+    if (owner_bounds[1] < password_bounds[3]
+            or owner_bounds[0] < password_bounds[0]
+            or owner_bounds[2] > password_bounds[2]):
+        return None   # the owner's column must stay in the field column
+    center = ((owner_bounds[0] + owner_bounds[2]) // 2,
+              (owner_bounds[1] + owner_bounds[3]) // 2)
+    # no duplicative or overlapping competing owner may shadow the tap
+    for node in nodes:
+        if node is owner or node is container:
+            continue
+        if node.get("clickable") != "true":
+            continue
+        other = _saved_bounds(node, "competing clickable control",
+                              allow_clipped=True)
+        if other[0] <= center[0] < other[2] \
+                and other[1] <= center[1] < other[3]:
+            raise AmbiguousSwitch(
+                f"the Connect tap point overlaps another clickable owner "
+                f"at {other}; refusing to dispatch a guess"
+            )
+    return center
+
+
+def credential_connected_card(xml, endpoint):
+    """The measured connected status card, from the REAL signed captures
+    (013-predecessor-connected.xml / 015-candidate-connected.xml): inside
+    the SAME shared ScrollView, the DIRECT child run orders the
+    'Audiobookshelf' row, the 'My library · Connected' status row, the
+    section toggle, and the EXACT 'Connected to <endpoint>' label — the
+    label is a DIRECT child of that ScrollView (never a root/outside
+    node). Returns the label bounds when the full card composes; None when
+    the section is not on screen; refuses a wrong-order or outside card."""
+    container, root = credential_scroll_container(xml)
+    if container is None:
+        return None
+    children = list(container)
+    label_text = ABS_CREDENTIAL_CONNECTED_PREFIX + endpoint
+    row_nodes = [node for node in root.iter("node")
+                 if node.get("text") == ABS_CREDENTIAL_SECTION_ROW]
+    labels = [node for node in root.iter("node") if node.get("text") == label_text]
+    if len(row_nodes) != 1 or len(labels) != 1 or row_nodes[0] not in children:
+        return None
+    index = children.index(row_nodes[0])
+    card = children[index:index + 4]
+    if (len(card) != 4 or card[1].get("text") != ABS_CREDENTIAL_CONNECTED_STATUS_ROW
+            or card[2].get("class") != "android.view.View"
+            or card[2].get("clickable") != "true" or card[3] is not labels[0]):
+        return None
+    viewport = _saved_bounds(container, "account scroll container")
+    boxes = [_saved_bounds(node, "connected account card control")
+             for node in card]
+    if (not all(_inside(viewport, box) for box in boxes)
+            or boxes[0][3] > boxes[1][1] or boxes[1][3] > boxes[3][1]):
+        return None
+    return boxes[3]
+
+
+def credential_section_editables(xml):
+    """Editable controls (EditText of ANY shape — nested-label or
+    content-desc-only) in the BOUNDED FOLLOWING REGION of the account
+    section: the direct children of the SAME shared ScrollView after the
+    'Audiobookshelf' row, including their subtrees, up to the END of that
+    container's child list. The scan never flattens the root past the
+    container's end. Empty when the section is composed without editables
+    or the row is not on screen; the card being scrolled out does not mute
+    the scan."""
+    container, root = credential_scroll_container(xml)
+    if container is None:
+        return []
+    children = list(container)
+    row_children = [child for child in children
+                    if child.get("text") == ABS_CREDENTIAL_SECTION_ROW]
+    if not row_children:
+        return []
+    if len(row_children) > 1:
+        raise AmbiguousSwitch(
+            f"the {ABS_CREDENTIAL_SECTION_ROW!r} section row appears "
+            f"multiple times inside the account scroll container"
+        )
+    row_index = children.index(row_children[0])
+    editables = []
+    for child in children[row_index:]:
+        for node in child.iter("node"):
+            if node.get("class") == "android.widget.EditText":
+                editables.append(_saved_bounds(node, "section editable"))
+    return editables
+
+
+def parse_reverse_list(output):
+    """Parse the adb reverse listing captured on the API 29 and 35 fixtures."""
+    if output == "\n":
+        return {}
+    if not output.endswith("\n\n"):
+        raise CheckFailed("reverse listing lacks the final blank line")
+    rows = {}
+    for line in output[:-2].split("\n"):
+        match = re.fullmatch(
+            r"host-[0-9]+ tcp:([1-9][0-9]{0,4}) tcp:([1-9][0-9]{0,4})",
+            line,
+        )
+        if match is None:
+            raise CheckFailed("unexpected or malformed reverse listing row")
+        guest, host = map(int, match.groups())
+        if guest > 65535 or host > 65535:
+            raise CheckFailed("reverse listing contains a port outside 1–65535")
+        if guest in rows:
+            raise CheckFailed(f"ambiguous reverse mappings: guest {guest} listed multiple times")
+        rows[guest] = host
+    return rows
+
 
 def _require(condition, message):
     if not condition:
@@ -1750,6 +2168,18 @@ def load_manifest(path):
         _require("device" not in manifest,
                  'manifest "device": null is malformed; omit the key or '
                  "provide a JSON object")
+    fixture_flag = manifest.get("credential_fixture")
+    if "credential_fixture" in manifest:
+        _require(fixture_flag is not None,
+                 'manifest "credential_fixture": null is malformed; omit '
+                 "the key or provide a JSON object")
+        _require(isinstance(fixture_flag, dict),
+                 'manifest "credential_fixture" must be a JSON object '
+                 f'(got {type(fixture_flag).__name__})')
+        _require(isinstance(fixture_flag.get("enabled"), bool),
+                 'manifest "credential_fixture"."enabled" must be a JSON '
+                 "boolean — the string \"true\" is refused, not silently "
+                 "truthy")
 
     labels = []
     for index, pred in enumerate(manifest["predecessors"]):
@@ -1815,6 +2245,14 @@ class UpgradeDriver:
         self.invocation_dir = None
         self.invocation_id = None
         self.runs = []
+        # The D01.1 credentials_scope lane handle (listener + owned reverse
+        # tuple), active only for the window seed → verify of one case and
+        # only when the manifest enabled the fixture. None otherwise.
+        self._credential = None
+        # Known raw sign-in values of the active lane (password/username);
+        # stripped from archived XML and evidence on every write. Empty when
+        # the lane is disabled — regular workflow semantics unchanged.
+        self._credential_redactor = None
 
     # -- serial selection ----------------------------------------------------
 
@@ -2293,7 +2731,8 @@ class UpgradeDriver:
     # -- UI helpers ----------------------------------------------------------
 
     def _dump(self, adb, run_dir, name):
-        """One uiautomator dump, archived; returns XML text or None."""
+        """One uiautomator dump, archived (with known raw sign-in values
+        stripped); returns XML text or None."""
         for attempt in range(DUMP_ATTEMPTS):
             rc, out, err = adb.shell_command(
                 ["uiautomator", "dump", DEVICE_DUMP])
@@ -2302,10 +2741,19 @@ class UpgradeDriver:
                 if rc2 == 0 and "<hierarchy" in xml:
                     adb.shell_command(["rm", "-f", DEVICE_DUMP])
                     with open(os.path.join(run_dir, f"{name}.xml"), "w", encoding="utf-8") as h:
-                        h.write(xml)
+                        h.write(self._credential_redact(xml))
                     return xml
             _sleep(POLL_INTERVAL_S)
         return None
+
+    def _credential_redact(self, text):
+        """Strip ALL synthetic credential values — the returned token AND
+        both sign-in values — from ANY archived artifact: XML (including
+        the seed-final/verify-final exports), crash raw text and crash
+        excerpts, evidence JSON, helper output and failure strings. No-op
+        when the lane is disabled."""
+        redact = getattr(self, "_credential_redactor", None)
+        return redact(text) if redact is not None else text
 
     def _wait_for(self, adb, run_dir, name, predicate, timeout):
         attempts = max(1, int(timeout / POLL_INTERVAL_S))
@@ -2784,10 +3232,10 @@ class UpgradeDriver:
 
     def _saved_archive(self, run_dir, name, xml):
         """Archive the accepted dump under its step name as journey evidence
-        and return the archived path."""
+        (known raw sign-in values stripped) and return the archived path."""
         path = os.path.join(run_dir, f"{name}.xml")
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(xml)
+            handle.write(self._credential_redact(xml))
         return path
 
     def seed_saved_search(self, adb, run_dir):
@@ -3048,6 +3496,770 @@ class UpgradeDriver:
             "scope": SAVED_SEARCH_CLAIM_SCOPE,
         }
 
+    # -- Audiobookshelf credential scope (D01.1 credentials_scope) -----------
+
+    def credential_lane_enabled(self):
+        flag = self.manifest.get("credential_fixture")
+        return bool(flag and flag.get("enabled") is True)
+
+    def _credential_fixture_open(self, adb, run_dir):
+        """Start the loopback listener and create the ONE exact owned
+        reverse tuple, exactly like the proven diagnostic: `reverse
+        --no-rebind tcp:0 tcp:<host>` — the ASSIGNED guest port is parsed
+        fail-closed, read back via the STRICT canonical `reverse --list`
+        grammar (unstripped wire bytes; empty table = one newline), and
+        recorded as the tuple (guest, host) this driver owns. The handle is
+        registered BEFORE the reverse steps, so even a SETUP failure leaves
+        an archivable, closable lane (the listener is still stopped and the
+        evidence archived by the case's finally)."""
+        if not self.credential_lane_enabled():
+            return None
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        try:
+            import credential_fixture  # companion host module (same dir)
+        except ImportError as exc:  # pragma: no cover - packaging error
+            raise Refused(
+                "the credential fixture lane is enabled but the companion "
+                f"host module credential_fixture.py is unavailable: {exc}"
+            ) from exc
+        fixture = credential_fixture.CredentialScopeFixture()
+        fixture.__enter__()
+        handle = {"fixture": fixture, "guest": None,
+                  "host_port": fixture.host_port, "run_dir": run_dir,
+                  "boundary": None}
+        self._credential = handle
+        # known raw sign-in values are stripped from every archived artifact
+        self._credential_redactor = fixture.redact
+        primary = None
+        try:
+            rc, out, err = adb.raw("reverse", "--no-rebind", "tcp:0",
+                                   f"tcp:{fixture.host_port}")
+            if rc != 0:
+                primary = (
+                    f"`adb reverse --no-rebind tcp:0` failed (rc={rc}, "
+                    f"err={err[:120]!r}); the loopback fixture cannot be "
+                    f"reached without its reverse tuple"
+                )
+            elif not re.fullmatch(r"[1-9][0-9]{0,4}\n?", out) \
+                    or int(out.strip()) > 65535:
+                primary = (
+                    f"adb did not provide a valid assigned guest port "
+                    f"(got {out[:40]!r})"
+                )
+            if primary is not None:
+                # allocation failed BEFORE a guest was received: if the
+                # canonical list now shows a mapping TO OUR fixture host,
+                # report it visibly as UNRESOLVED — no cleanup without a
+                # proven exact assigned tuple
+                try:
+                    rows = self._credential_reverse_rows(adb)
+                    unresolved = [g for g, h in rows.items()
+                                  if h == fixture.host_port]
+                except CheckFailed:
+                    unresolved = []
+                if unresolved:
+                    primary += (
+                        f"; the canonical list carries mapping(s) to THIS "
+                        f"fixture host port (guest(s) {sorted(unresolved)}) "
+                        f"that cannot be proven ours — reported UNRESOLVED "
+                        f"and left untouched"
+                    )
+                raise CheckFailed(primary)
+            guest = int(out.strip())
+            handle["guest"] = guest
+            fixture.set_device_port(guest)
+            self._credential_reverse_readback(adb, handle,
+                                              "the assigned reverse pair "
+                                              "did not match readback")
+            return handle
+        except CheckFailed:
+            # conservative recovery: re-list ONCE with the strict grammar;
+            # the exact unambiguous tuple is cleaned, ambiguity is left
+            # untouched and reported
+            try:
+                self._credential_reverse_recover(adb, handle)
+            except CheckFailed as recovery_exc:
+                handle["setup_recovery_failure"] = str(recovery_exc)
+            raise
+
+    def _credential_reverse_rows(self, adb):
+        """The canonical strict read of `adb reverse --list` over UNSTRIPPED
+        wire bytes (empty table = one newline)."""
+        rc, out, err = adb.raw("reverse", "--list", strip_output=False)
+        if rc != 0:
+            raise CheckFailed(
+                f"`adb reverse --list` failed (rc={rc}, err={err[:120]!r})"
+            )
+        return parse_reverse_list(out.replace("\r\n", "\n"))
+
+    def _credential_reverse_readback(self, adb, handle, message):
+        rows = self._credential_reverse_rows(adb)
+        if rows.get(handle["guest"]) != handle["host_port"]:
+            raise CheckFailed(
+                f"{message} (guest {handle['guest']} -> "
+                f"{rows.get(handle['guest'])!r}, expected "
+                f"{handle['host_port']})"
+            )
+
+    def _credential_reverse_recover(self, adb, handle):
+        """One conservative recovery after a failed readback: re-read the
+        canonical list; clean ONLY the exact unambiguous tuple (guest -> our
+        host port, verified by a fresh strict list); anything ambiguous or
+        mismatched is left untouched and reported."""
+        rows = self._credential_reverse_rows(adb)
+        guest = handle["guest"]
+        if guest is None and handle["host_port"] in rows.values():
+            raise CheckFailed("reverse allocation ownership remained unresolved")
+        if guest not in rows:
+            return   # already gone: nothing to clean
+        if rows[guest] != handle["host_port"]:
+            raise CheckFailed(
+                "refusing to clean a reverse tuple that changed owner "
+                f"(guest {guest} -> {rows[guest]!r})"
+            )
+        adb.raw("reverse", "--remove", f"tcp:{guest}")
+        rows = self._credential_reverse_rows(adb)
+        if guest in rows:
+            raise CheckFailed("reverse removal could not be verified")
+
+    def _credential_fixture_close(self, adb, handle):
+        """Conservative cleanup, exactly like the proven diagnostic's
+        ownership rule: the exact tuple is verified by the STRICT canonical
+        list before removal, and absence is verified by a SUCCESSFUL fresh
+        canonical list (never by a missing substring). Raises fail-closed
+        cleanup problems; the caller reports them without masking a primary
+        failure."""
+        if handle is None:
+            return
+        try:
+            guest = handle.get("guest")
+            if guest is not None:
+                rows = self._credential_reverse_rows(adb)
+                if guest in rows:
+                    if rows[guest] != handle["host_port"]:
+                        raise CheckFailed(
+                            "refusing to remove a changed reverse mapping "
+                            f"(guest {guest} now maps to {rows[guest]!r})"
+                        )
+                    rc, _out, err = adb.raw("reverse", "--remove",
+                                            f"tcp:{guest}")
+                    if rc != 0:
+                        raise CheckFailed(
+                            f"`adb reverse --remove` failed (rc={rc}, "
+                            f"err={err[:120]!r})"
+                        )
+                    rows = self._credential_reverse_rows(adb)
+                    if guest in rows:
+                        raise CheckFailed(
+                            "reverse removal could not be verified"
+                        )
+        finally:
+            handle["events"] = handle["fixture"].seal()
+            if self._credential is handle:
+                self._credential = None
+
+    def _credential_evidence(self, handle, record, run_dir):
+        """Archive the redacted request evidence and the phase evidence in
+        the run directory, exactly like the diagnostic's receipts (known
+        raw sign-in values stripped). Runs on every exit path of a
+        lane-enabled case (also on setup, teardown and cleanup failures)."""
+        events = handle["events"]
+        with open(os.path.join(run_dir, "request-evidence.json"), "w",
+                  encoding="utf-8") as handle_out:
+            handle_out.write(self._credential_redact(
+                json.dumps(events, indent=2) + "\n"))
+        seeded = None
+        for obs in (record.get("seed") or {}).get("observations", []):
+            if obs.get("control") == "credentials_scope":
+                seeded = obs
+                break
+        measured = {
+            "package": self.manifest["package"],
+            "serial": record.get("serial"),
+            "predecessor_last_sequence": handle.get("boundary"),
+            "version_code_before": (record.get("predecessor") or {}).get(
+                "version_code"),
+            "version_code_after": (record.get("candidate") or {}).get(
+                "version_code"),
+            "result": ("observed" if record.get("result") == "pass"
+                       else "failed"),
+            "setup_recovery_failure": record.get("credential_setup_recovery_failure"),
+            "cleanup_failure": record.get("cleanup_failure"),
+        }
+        in_place = ((record.get("in_place_evidence") or {}).get("before")
+                    or {}).get("firstInstallTime")
+        if in_place is not None:
+            measured["first_install_time"] = in_place
+        if seeded is not None:
+            measured["predecessor_pid"] = seeded["state_before_upgrade"].get(
+                "predecessor_pid")
+        with open(os.path.join(run_dir, "phase-evidence.json"), "w",
+                  encoding="utf-8") as handle_out:
+            handle_out.write(self._credential_redact(
+                json.dumps(measured, indent=2) + "\n"))
+
+    def _credential_stop_predecessor(self, adb, seed, user_id):
+        """Stop the verified seed process after all predecessor UI work."""
+        state = next(o["state_before_upgrade"] for o in seed["observations"]
+                     if o["control"] == "credentials_scope")
+        package = self.manifest["package"]
+        rc, out, err = adb.shell_status_full(f"pidof {package}")
+        if err != "":
+            raise CheckFailed(
+                f"the pre-stop liveness probe wrote to stderr "
+                f"({err[:80]!r}); the PID outcome is not affirmative"
+            )
+        if rc != 0 or not re.fullmatch(r"[1-9][0-9]*\n?", out) \
+                or out.rstrip("\n") != state["predecessor_pid"]:
+            raise CheckFailed("the credential seed process did not remain running until the upgrade")
+        adb.shell("am", "force-stop", "--user", str(user_id), package)
+        rc, out, err = adb.shell_status_full(f"pidof {package}")
+        if rc != 1 or out != "" or err != "":
+            raise CheckFailed(
+                f"the predecessor departure after the stop is not affirmative "
+                f"(pidof rc={rc}, stdout={out[:40]!r}, "
+                f"stderr={err[:40]!r}); only rc=1 with empty stdout AND "
+                f"empty stderr proves the stop"
+            )
+        state["predecessor_stopped"] = True
+
+    def _credential_close_settings(self, adb, run_dir, prefix):
+        """Close the credential Settings route the way the REAL screen
+        allows: the Settings toolbar Back is bound ONCE (grounded by the
+        Settings title in the same toolbar run — the exact text plus the
+        existing ancestry binding) and the return is verified with the
+        existing `_wait_home` PLUS the toolbar gear. The bottom tabs are
+        never touched: on the real Home screen the 'Home' label is the
+        SELECTED tab and carries NO clickable owner (the measured
+        `_saved_return_home` hang on real API 29)."""
+        xml = self._saved_wait(
+            adb, run_dir, f"{prefix}-close-settings-ready",
+            lambda x: tappable_center(x, desc="Back") is not None
+            and find_label_bounds(x, "Settings") is not None,
+        )
+        self._saved_tap(adb, run_dir, f"{prefix}-close-settings-back", xml,
+                        desc="Back")
+        home = self._wait_home(adb, run_dir, f"{prefix}-close-home")
+        if find_desc_center(home, "Settings") is None:
+            raise CheckFailed(
+                "the Home screen after the credential Settings close does "
+                "not render the toolbar gear; refusing an unexpected "
+                "destination"
+            )
+        return home
+
+    def _credential_boundary(self, adb, record):
+        """The diagnostic-proven attribution: the predecessor process is
+        STOPPED and affirmatively ABSENT (pidof rc=1 with EMPTY output only
+        — rc 127/255, any other code, or any output means NO proof) BEFORE
+        the candidate install, the absence is re-verified AFTER the
+        install and BEFORE the candidate launch, and the fixture sequence
+        cursor is taken at that second absence witness. Sequences are assigned by the fixture
+        at REQUEST INGRESS, so an in-flight predecessor response completing
+        after the cursor keeps its ingress sequence and can never become
+        candidate evidence."""
+        handle = self._credential
+        seeded = None
+        for obs in (record.get("seed") or {}).get("observations", []):
+            if obs.get("control") == "credentials_scope":
+                seeded = obs
+                break
+        if seeded is None:
+            raise CheckFailed(
+                "the credential boundary cannot be taken: the seed record "
+                "carries no credentials_scope observation"
+            )
+        state = seeded["state_before_upgrade"]
+        pid = state.get("predecessor_pid")
+        if not pid or not state.get("predecessor_stopped"):
+            raise CheckFailed(
+                "the seed record carries no verified predecessor stop "
+                "(PID captured and affirmatively departed before the "
+                "install); the exit boundary cannot be taken"
+            )
+        _rc, out, _err = adb.shell_status_full(
+            f"pidof {self.manifest['package']}")
+        if _rc != 1 or out != "" or _err != "":
+            raise CheckFailed(
+                f"the predecessor absence re-verification after the "
+                f"in-place install is not affirmative (pidof rc={_rc}, "
+                f"output={out[:40]!r}, stderr={_err[:40]!r}); only rc=1 "
+                f"with empty stdout AND empty stderr proves the departure"
+            )
+        handle["boundary"] = handle["fixture"].snapshot_count()
+        return {"predecessor_pid": pid,
+                "predecessor_last_sequence": handle["boundary"]}
+
+    def _credential_final_window(self, handle):
+        """The FINAL captured event window, evaluated at verdict time from
+        the fixture's sealed frozen snapshot (never from a one-time
+        snapshot taken before the return navigation):
+
+        - exactly ONE login attempt across ALL phases: the completed,
+          accepted, configured, matched, no-auth seed POST — any other
+          login-route event (any method, any authority, any status,
+          including rejected PUT/HEAD/other-authority attempts before the
+          seed success and after the install) is a red;
+        - NO Authorization on ANY non-configured authority in EITHER phase;
+        - no orphan or duplicate envelope anywhere;
+        - EACH phase (pre- and post-boundary) carries at least one
+          CORRELATED pair: a complete matched configured 302 (GET, auth
+          matched, response completed) whose one-use receiver ID was issued
+          at an EARLIER sequence, plus the complete anonymous redirect 200
+          (GET, redirect authority, no auth, completed) of the SAME
+          receiver — an independent complete pair in the OTHER phase, or a
+          complete issuer with an incomplete partner, cannot satisfy it.
+        """
+        if handle.get("boundary") is None:
+            raise CheckFailed(
+                "the credential phase boundary is missing at verdict "
+                "time; the before/after attribution cannot be proven"
+            )
+        events = handle["events"]
+        boundary = handle["boundary"]
+        unclassified = [e for e in events
+                        if not e["handler_finished"] or e["unparsed_request"]
+                        or not (e["connection_eof"] or e["request_framing_complete"])]
+        if unclassified:
+            raise CheckFailed(
+                f"{len(unclassified)} accepted connection(s) could not be classified; "
+                "the authorization scope cannot be verified"
+            )
+        logins = [e for e in events if e["route"] == "login"]
+        accepted = [e for e in logins
+                    if e["method"] == "POST"
+                    and e["authority"] == "configured"
+                    and e["status"] == 200
+                    and e["login_matched_fixture"]
+                    and not e["authorization_present"]
+                    and e["response_completed"]]
+        if (len(accepted) != 1 or len(logins) != 1
+                or accepted[0]["sequence"] > boundary):
+            methods = sorted({e.get("method") or "?" for e in logins})
+            authorities = sorted({e["authority"] for e in logins})
+            statuses = sorted({str(e["status"]) for e in logins})
+            raise CheckFailed(
+                "exactly ONE login attempt is permitted across all phases "
+                f"— the completed accepted configured matched no-auth seed "
+                f"POST; observed login-route events={len(logins)} "
+                f"(accepted configured matched POST={len(accepted)}, "
+                f"methods={methods}, authorities={authorities}, "
+                f"statuses={statuses}); a rejected attempt before the "
+                f"seed success or after the install still invalidates the "
+                f"phase"
+            )
+        leaked = [e for e in events
+                  if e["authority"] != "configured"
+                  and e["authorization_present"]]
+        if leaked:
+            raise CheckFailed(
+                f"{len(leaked)} request(s) on a NON-configured authority "
+                f"carried an Authorization header (in "
+                f"{sorted({e['authority'] for e in leaked})}); the "
+                f"credential scope was widened"
+            )
+        orphans = [e for e in events if e.get("orphan_envelope")]
+        if orphans:
+            raise CheckFailed(
+                f"{len(orphans)} orphan/duplicate envelope request(s) were "
+                f"observed; a restore proven by an orphan or duplicate "
+                f"envelope is not a restore"
+            )
+
+        def correlated_pair(window, phase):
+            issued = {e["redirect_issued"]: e["sequence"] for e in window
+                      if e.get("redirect_issued")
+                      and e["status"] == 302
+                      and e["method"] == "GET"
+                      and e["authority"] == "configured"
+                      and e["authorization_matched_fixture"]
+                      and e["response_completed"]}
+            consumed = {}
+            for e in window:
+                if ("redirect_consumed" in e
+                        and e["status"] == 200
+                        and e["method"] == "GET"
+                        and e["authority"] == "redirect"
+                        and not e["authorization_present"]
+                        and e["response_completed"]):
+                    consumed.setdefault(e["redirect_consumed"], []).append(
+                        e["sequence"])
+            pairs = [rid for rid, seqs in consumed.items()
+                     if rid in issued and len(seqs) == 1
+                     and seqs[0] > issued[rid]]
+            if not pairs:
+                raise CheckFailed(
+                    f"state lost in upgrade: the {phase} phase carries no "
+                    f"correlated complete pair (matched configured 302 "
+                    f"issuer + anonymous redirect 200 of the SAME one-use "
+                    f"receiver, issuer earlier, exact status/authority/"
+                    f"method/completion); issued={len(issued)}, "
+                    f"consumed={len(consumed)} — an independent complete "
+                    f"pair in the other phase, an earlier receiver, or a "
+                    f"cross-phase receiver cannot satisfy this phase"
+                )
+            return sorted(pairs)
+
+        seed_window = [e for e in events if e["sequence"] <= boundary]
+        candidate_window = [e for e in events if e["sequence"] > boundary]
+        seed_pairs = correlated_pair(seed_window, "seed")
+        candidate_pairs = correlated_pair(candidate_window, "candidate")
+        return {"boundary": boundary,
+                "seed_correlated_receivers": seed_pairs,
+                "candidate_correlated_receivers": candidate_pairs,
+                "candidate_matched_libraries": sum(
+                    1 for e in candidate_window if e["route"] == "libraries"
+                    and e["authority"] == "configured"
+                    and e["authorization_matched_fixture"]
+                    and e["response_completed"]),
+                "candidate_completed_envelopes": sum(
+                    1 for e in candidate_window
+                    if e["route"] == "library-envelope"
+                    and e["status"] == 200 and e["response_completed"]),
+                "login_attempts_after_seed_login": max(
+                    0, len(logins) - 1),
+                "cross_authority_authorization": len(leaked),
+                "orphan_envelopes": len(orphans),
+                "final_sequence": events[-1]["sequence"] if events else 0}
+
+    def _credential_recovery_swipe(self, adb, attempt, schedule):
+        """The measured READ-ONLY viewport recovery after a failed poll:
+        bounded swipes whose DIRECTION IS PER PHASE (the live measured
+        evidence: the mixed UP/DOWN walk failed post-Connect — DOWN walked
+        the viewport AWAY to Home shelves/Discovery — while the proven
+        phased diagnostic recovered with bounded UP swipes only). NEVER a
+        tap: the Connect action is dispatched at most once per run."""
+        direction = dict(schedule).get(attempt)
+        if direction == "up":
+            # finger moves DOWN the screen: the content scrolls UP
+            adb.shell("input", "swipe", "540", "730", "540", "1460", "300")
+        elif direction == "down":
+            adb.shell("input", "swipe", "540", "1710", "540", "735", "300")
+        _sleep(1)
+
+    def _credential_fill_field(self, adb, run_dir, label, value):
+        """Fill ONE nested-label credential field exactly like the proven
+        route: bounded scroll to the composed field, assert the field's own
+        binding agrees with its label's clickable owner (measured identity),
+        tap, and proceed only on OBSERVED focus of that exact field and only
+        when it reads EMPTY (a pre-filled field is prior state and refuses).
+        The value is typed through the stdin-piped secret channel (never in
+        argv/audit, no secret-channel output); the measured IME dismiss
+        (keyevent 4) follows when the keyboard is shown."""
+        for attempt in range(CREDENTIAL_FOCUS_POLLS):
+            xml = self._scroll_until(
+                adb, run_dir, f"seed-credential-field-{label}-{attempt:02d}",
+                lambda x: label in credential_form_fields(x),
+                ROW_SCROLL_SWIPES,
+            )
+            field, bounds = credential_form_fields(xml)[label]
+            center = ((bounds[0] + bounds[2]) // 2,
+                      (bounds[1] + bounds[3]) // 2)
+            # the label's nearest clickable owner must be the field itself
+            # (the measured identity binding of the proven diagnostic)
+            if tappable_center(xml, text=label) != center:
+                raise CheckFailed(
+                    f"{label!r} did not bind to its own editable control"
+                )
+            self._tap(adb, center)
+            for poll in range(CREDENTIAL_FOCUS_POLLS):
+                dump = self._dump(
+                    adb, run_dir, f"seed-credential-focus-{label}-{poll:02d}")
+                fields = credential_form_fields(dump) if dump else {}
+                if label in fields:
+                    field, _bounds = fields[label]
+                    if _saved_field_focused(field):
+                        if field.get("text"):
+                            raise CheckFailed(
+                                f"the focused {label!r} credential field was "
+                                f"not empty: the fixture is not clean "
+                                f"(possible prior seeding)"
+                            )
+                        adb.shell_secret(f"input text {value}")
+                        _rc, ime, _err = adb.shell_command(
+                            ["dumpsys", "input_method"])
+                        if "mInputShown=true" in ime:
+                            adb.shell("input", "keyevent", "4")
+                        return
+                _sleep(POLL_INTERVAL_S)
+        raise CheckFailed(
+            f"the {label!r} credential field never acquired OBSERVED focus; "
+            f"the journey refuses to type into an unfocused control"
+        )
+
+    def seed_credential_scope(self, adb, run_dir):
+        """Seed ONE synthetic Audiobookshelf account through the REAL
+        Settings form against the loopback fixture (no-op when the lane is
+        disabled). The INITIAL composition is grounded by the Settings
+        title and the Audiobookshelf section row (the fields follow the row
+        inside the shared scroll container). The three nested-label fields
+        are filled with observed focus and emptiness; the Connect action is
+        dispatched AT MOST ONCE and only from its MEASURED sibling run
+        (the owner following the Password owner inside the same scroll
+        container, contained label, overlapping column band). The connected
+        confirmation polls READ-ONLY with the bounded viewport-recovery
+        schedule (the real blocker: the card renders below the connected
+        label after the keyboard) and couples the card with the fixture's
+        correlated phase evidence: exactly one accepted login, at least one
+        matched authenticated configured /api/libraries and at least one
+        correlated completed anonymous redirect envelope. Finally the
+        predecessor process is STOPPED and affirmatively departed (pidof
+        rc=1, empty output) — the diagnostic-proven stop boundary."""
+        handle = self._credential
+        if handle is None:
+            return None
+        fixture = handle["fixture"]
+        endpoint = f"http://127.0.0.1:{handle['guest']}/"
+        captures = []
+        self._open_settings(adb, run_dir, "seed-credential")
+        xml = self._scroll_until(
+            adb, run_dir, "seed-credential-form",
+            credential_context_ok, MAX_SETTINGS_SCROLL_SWIPES,
+        )
+        if find_label_bounds(xml, ABS_CREDENTIAL_NOT_CONFIGURED_ROW) is None:
+            raise CheckFailed(
+                "the credential form is composed but the measured "
+                "'not configured' account row is absent; refusing an "
+                "unexpected Settings shape"
+            )
+        captures.append(self._saved_archive(
+            run_dir, "seed-credential-form-final", xml))
+        for label, value in zip(
+                ABS_CREDENTIAL_FORM_LABELS,
+                (endpoint, fixture.username, fixture.password)):
+            self._credential_fill_field(adb, run_dir, label, value)
+        # the Connect dispatch: AT MOST ONCE, bound from the measured
+        # sibling run (Password owner -> Connect owner inside the same
+        # scroll container). A standalone exact-'Connect' control never
+        # dispatches; the bounded wait recovers the viewport read-only.
+        connect_center = None
+        for poll in range(CREDENTIAL_CONNECT_WINDOW_POLLS):
+            xml = self._dump(adb, run_dir, f"seed-credential-connect-{poll:02d}")
+            if xml is not None:
+                connect_center = credential_connect_center(xml)
+                if connect_center is not None:
+                    captures.append(self._saved_archive(
+                        run_dir, "seed-credential-connect-final", xml))
+                    break
+            self._credential_recovery_swipe(
+                adb, poll, CREDENTIAL_CONNECT_RECOVERY)
+        if connect_center is None:
+            raise CheckFailed(
+                "the Connect action was never bound from its measured "
+                "sibling run (the DIRECT next sibling after the Password "
+                "EditText inside the same ScrollView, explicitly enabled "
+                "and clickable) within "
+                f"{CREDENTIAL_CONNECT_WINDOW_POLLS} read-only polls with "
+                f"bounded DOWN recovery; an out-of-run, standalone, "
+                f"disabled or non-adjacent exact-'Connect' control never "
+                f"dispatches"
+            )
+        window_start = fixture.snapshot_count()
+        self._tap(adb, connect_center)
+        events = []
+        connected = False
+        for poll in range(CREDENTIAL_CONNECT_WINDOW_POLLS):
+            xml = self._dump(
+                adb, run_dir, f"seed-credential-connected-{poll:02d}")
+            events = fixture.snapshot()[window_start:]
+            issued = {e["redirect_issued"] for e in events
+                      if e.get("redirect_issued")}
+            correlated = any(
+                e.get("redirect_consumed") in issued for e in events
+                if "redirect_consumed" in e)
+            connected = (
+                xml is not None
+                and credential_connected_card(xml, endpoint) is not None
+                and any(e["route"] == "libraries"
+                        and e["authority"] == "configured"
+                        and e["authorization_matched_fixture"]
+                        and e["response_completed"] for e in events)
+                and any(e["route"] == "library-envelope"
+                        and e["status"] == 200
+                        and e["response_completed"] for e in events)
+                and correlated
+            )
+            if connected:
+                break
+            if poll + 1 < CREDENTIAL_CONNECT_WINDOW_POLLS:
+                # the LIVE-PROVEN post-Connect recovery: bounded UP swipes
+                # ONLY (finger DOWN the screen) after every failed poll —
+                # the mixed walk moved the viewport AWAY on the signed
+                # fixture, while this exact form recovered the card on it
+                adb.shell("input", "swipe", "540", "730", "540", "1460",
+                          "300")
+                _sleep(1)
+        leaked = [e for e in events
+                  if e["authority"] != "configured"
+                  and e["authorization_present"]]
+        if leaked:
+            raise CheckFailed(
+                f"{len(leaked)} request(s) on the OTHER loopback authority "
+                f"carried an Authorization header during the SEED connect; "
+                f"the credential scope was widened before the upgrade"
+            )
+        if not connected:
+            matched = sum(1 for e in events if e["route"] == "libraries"
+                          and e["authority"] == "configured"
+                          and e["authorization_matched_fixture"])
+            envelopes = sum(1 for e in events
+                            if e["route"] == "library-envelope"
+                            and e["status"] == 200 and e["response_completed"])
+            raise CheckFailed(
+                "the connected card and both controlled exchanges were not "
+                f"observed together within "
+                f"{CREDENTIAL_CONNECT_WINDOW_POLLS} read-only polls with "
+                f"bounded viewport recovery: matched configured library "
+                f"calls={matched}, completed anonymous envelopes="
+                f"{envelopes}"
+            )
+        accepted = [e for e in events
+                    if e["route"] == "login" and e["status"] == 200]
+        if len(accepted) != 1:
+            raise CheckFailed(
+                f"expected exactly ONE accepted sign-in during the connect, "
+                f"observed {len(accepted)}"
+            )
+        captures.append(self._saved_archive(
+            run_dir, "seed-credential-connected-final", xml))
+        # the diagnostic-proven stop boundary: capture the LIVE PID, return
+        # Home, then STOP the predecessor and affirm its DEPARTURE (pidof
+        # rc=1 with EMPTY output only) BEFORE the candidate install
+        pid = adb.shell("pidof", self.manifest["package"]).strip()
+        if not pid:
+            raise CheckFailed(
+                "the predecessor process was not running after the "
+                "connected confirmation; the stop boundary cannot be "
+                "seeded"
+            )
+        self._credential_close_settings(adb, run_dir, "seed-credential")
+        return {
+            "control": "credentials_scope",
+            "label": "Settings › Audiobookshelf account",
+            "initial_state": {"connected": False},
+            "state_before_upgrade": {
+                "endpoint": endpoint,
+                "predecessor_pid": pid,
+                "login_accepted": len(accepted),
+                "matched_libraries": sum(
+                    1 for e in events if e["route"] == "libraries"
+                    and e["authority"] == "configured"
+                    and e["authorization_matched_fixture"]),
+                "completed_envelopes": sum(
+                    1 for e in events if e["route"] == "library-envelope"
+                    and e["status"] == 200 and e["response_completed"]),
+            },
+            "captures": captures,
+            "scope": ABS_CREDENTIAL_CLAIM_SCOPE,
+        }
+
+    def verify_credential_scope(self, adb, run_dir, seeded_state):
+        """After the in-place upgrade and a new launch: the SAME connected
+        endpoint reads back through the REAL Settings card with NO editable
+        credential fields — the Audiobookshelf row grounds the section, the
+        connected status card must FOLLOW the row in the same scroll run,
+        and NO editable of ANY shape (nested-label or content-desc-only) is
+        allowed in that section, EVEN when the expected 'Connected to' text
+        is not composed. The retained credential authenticates with ZERO
+        new sign-ins; the exchange correlation and scope checks are finally
+        evaluated at verdict time from the fixture's immutable snapshot
+        (the final window)."""
+        handle = self._credential
+        if handle is None:
+            raise CheckFailed(
+                "the credential fixture is not active during verify; "
+                "refusing to assert credential retention from a missing "
+                "fixture"
+            )
+        fixture = handle["fixture"]
+        endpoint = seeded_state["endpoint"]
+        captures = []
+        self._open_settings(adb, run_dir, "verify-credential")
+        # the cold readback polls READ-ONLY with bounded viewport recovery
+        # (the measured blocker: the card renders below the connected label)
+        connected_xml = None
+        row_seen = False
+        section_editables = []
+        last_composed = None
+        for poll in range(CREDENTIAL_CONNECTED_POLLS):
+            xml = self._dump(
+                adb, run_dir, f"verify-credential-connected-{poll:02d}")
+            if xml is not None:
+                if credential_connected_card(xml, endpoint) is not None:
+                    connected_xml = xml
+                    break
+                editables = credential_section_editables(xml)
+                if editables:
+                    row_seen = True
+                    section_editables = editables
+                    last_composed = xml
+                    break
+            self._credential_recovery_swipe(
+                adb, poll, CREDENTIAL_CANDIDATE_CONNECTED_RECOVERY)
+        if connected_xml is None and section_editables:
+            raise CheckFailed(
+                f"state lost in upgrade: the connected account section "
+                f"renders {len(section_editables)} editable control(s) of "
+                f"ANY shape (nested-label or content-desc-only) "
+                f"{section_editables}; a cold readback must not offer or "
+                f"perform any credential edit, even when the expected "
+                f"'Connected to' text is not composed"
+            )
+        if connected_xml is None:
+            raise CheckFailed(
+                f"state lost in upgrade: the connected card for "
+                f"{endpoint!r} did not read back through Settings within "
+                f"{CREDENTIAL_CONNECTED_POLLS} read-only polls with "
+                f"bounded viewport recovery"
+            )
+        captures.append(self._saved_archive(
+            run_dir, "verify-credential-connected-final", connected_xml))
+        # the status-card association: the Audiobookshelf row precedes the
+        # connected label inside the same scroll run
+        root = _parse_ui_xml(connected_xml)
+        nodes = list(root.iter("node"))
+        row_index = next((i for i, n in enumerate(nodes)
+                          if n.get("text") == ABS_CREDENTIAL_SECTION_ROW), None)
+        label_index = next((i for i, n in enumerate(nodes)
+                            if n.get("text")
+                            == ABS_CREDENTIAL_CONNECTED_PREFIX + endpoint),
+                           None)
+        if row_index is None or label_index is None or row_index > label_index:
+            raise CheckFailed(
+                "the connected status card is not associated with its "
+                "Audiobookshelf section row (the measured shape renders the "
+                "row ABOVE the 'Connected to' endpoint inside the same "
+                "scroll run)"
+            )
+        editables = credential_section_editables(connected_xml)
+        if editables:
+            raise CheckFailed(
+                f"state lost in upgrade: the candidate renders "
+                f"{len(editables)} editable control(s) of ANY shape "
+                f"(nested-label or content-desc-only) "
+                f"{editables} inside the connected account section; a cold "
+                f"readback must observe the retained credential without "
+                f"offering or performing any credential edit"
+            )
+        captures.append(self._saved_archive(
+            run_dir, "verify-credential-settled-final", connected_xml))
+        self._credential_close_settings(adb, run_dir, "verify-credential")
+        return {
+            "control": "credentials_scope",
+            "state_after_upgrade": {
+                "endpoint": endpoint,
+                "connected_label_present": True,
+                "editable_credential_fields": 0,
+                "captures_note": "exchange correlation is finally "
+                                 "evaluated at verdict time over the "
+                                 "complete captured window",
+            },
+            "captures": captures,
+            "scope": ABS_CREDENTIAL_CLAIM_SCOPE,
+        }
+
     # -- seed and verify -----------------------------------------------------
 
     def seed_state(self, adb, run_dir, predecessor, user_id):
@@ -3065,6 +4277,12 @@ class UpgradeDriver:
         # at Home so the existing settings flow below keeps its exact
         # semantics. The observation rides with the seed record.
         saved = self.seed_saved_search(adb, run_dir)
+        # D01.1 credentials_scope: connect ONE synthetic Audiobookshelf
+        # account through the REAL Settings form against the loopback
+        # fixture (no-op when the manifest lane is disabled), starting and
+        # ending at Home so the settings flow below keeps its exact
+        # semantics. The observation rides with the seed record.
+        credential = self.seed_credential_scope(adb, run_dir)
         self._open_settings(adb, run_dir, "seed")
         seed = {
             "controls": [
@@ -3129,12 +4347,14 @@ class UpgradeDriver:
                  "state_before_upgrade": observed}
             )
         with open(os.path.join(run_dir, "seed-final.xml"), "w", encoding="utf-8") as handle:
-            handle.write(final)
+            handle.write(self._credential_redact(final))
         # D01.1 shelf_order: seed the deliberate nondefault reorder through
         # the REAL Settings › Home shelves controls. Runs AFTER seed-final.xml
         # so the existing evidence slice keeps its exact semantics; the shelf
         # journey archives its own captures and appends its observation.
         seed["observations"].append(saved)
+        if credential is not None:
+            seed["observations"].append(credential)
         shelf = self.seed_home_shelf_order(adb, run_dir)
         seed["observations"].append(shelf)
         return seed
@@ -3164,6 +4384,23 @@ class UpgradeDriver:
         observations = []
         observations.append(self.verify_saved_search(
             adb, run_dir, seeded["state_before_upgrade"]))
+        # D01.1 credentials_scope: the cold readback through the REAL
+        # Settings card — the retained endpoint, no editable credential
+        # fields, zero sign-ins, and both controlled exchanges observed
+        # after the verified predecessor exit boundary (no-op when the
+        # fixture lane is disabled).
+        seeded_credential = {obs["control"]: obs
+                             for obs in seed["observations"]}.get(
+            "credentials_scope")
+        if self._credential is not None:
+            if seeded_credential is None:
+                raise CheckFailed(
+                    "the credential fixture is active but the seed record "
+                    "carries no credentials_scope observation; retention "
+                    "is never asserted from a missing seed"
+                )
+            observations.append(self.verify_credential_scope(
+                adb, run_dir, seeded_credential["state_before_upgrade"]))
         self._open_settings(adb, run_dir, "verify")
         xml, ie_observed = self._read_control(
             adb, run_dir, "verify-setting-include_external",
@@ -3198,7 +4435,7 @@ class UpgradeDriver:
                 "state_after_upgrade": observed,
             })
         with open(os.path.join(run_dir, "verify-final.xml"), "w", encoding="utf-8") as handle:
-            handle.write(xml)
+            handle.write(self._credential_redact(xml))
         # D01.1 shelf_order: read the seeded order back through the same
         # REAL Settings controls after the in-place upgrade and new launch.
         # Runs AFTER verify-final.xml so the existing evidence slice keeps
@@ -3217,17 +4454,24 @@ class UpgradeDriver:
 
     # -- retention register ---------------------------------------------------
 
-    def retention_requirements(self, seed_observations, after_observations):
+    def retention_requirements(self, seed_observations, after_observations,
+                              enabled_lanes=()):
         """The D01.1 retention register with explicit per-requirement status.
         Asserted rows carry ONLY their own controls' evidence (no shared
         oracle); open rows carry their prerequisite and are never claimed as
-        covered."""
+        covered. A STRING `executable` value names a gated lane: the row is
+        asserted only when that lane is enabled — an absent fixture leaves
+        the row open with its prerequisite."""
         before = {obs["control"]: obs for obs in seed_observations}
         after = {obs["control"]: obs for obs in after_observations}
         rows = []
         for requirement in D01_1_RETENTION_REQUIREMENTS:
             row = dict(requirement)
-            if requirement.get("executable"):
+            executable = requirement.get("executable")
+            lane = executable if isinstance(executable, str) else None
+            if lane is not None:
+                executable = lane in enabled_lanes
+            if executable:
                 controls = requirement["evidence_controls"]
                 missing_seed = [c for c in controls if c not in before]
                 missing_after = [c for c in controls if c not in after]
@@ -3439,9 +4683,14 @@ class UpgradeDriver:
         }
 
         def step(name, detail=""):
+            detail = self._credential_redact(detail)
             record["steps"].append({"step": name, "status": "pass", "detail": detail})
             print(f"PASS: [{run_name}] {name}" + (f" - {detail}" if detail else ""))
 
+        # the D01.1 credentials_scope lane handle (None unless the fixture
+        # lane is enabled); evidence is archived on BOTH verdict paths
+        credential_handle = None
+        cleanup_problem = None
         try:
             # Run-scoped crash reading: no buffer clearing — take the device
             # time marker BEFORE anything is installed, and verify presence
@@ -3471,50 +4720,105 @@ class UpgradeDriver:
             record["in_place_evidence"] = {"before": before}
             step("predecessor_package_state", json.dumps(before, sort_keys=True))
 
-            seed = self.seed_state(adb, run_dir, pin, case["flags"].get("user_id", 0))
-            record["seed"] = seed
-            step("seed_state_via_ui", json.dumps(seed["observations"], ensure_ascii=False))
-
-            # Re-verify user isolation immediately before the candidate
-            # install: the package replacement must never run against an
-            # unexpected foreground user or a multi-user device.
+# D01.1 credentials_scope lane: the loopback listener + the ONE exact
+            # owned reverse tuple live from here until the verify journeys
+            # are done, on every exit path (conservative ownership-checked
+            # cleanup + redacted evidence archived even on failure).
             try:
-                record["user_isolation_before_candidate"] = self._verify_single_user(
-                    adb, user_id
-                )
-            except Refused as exc:
-                raise CheckFailed(
-                    f"user isolation check failed before candidate install: {exc}"
-                ) from exc
-            self._install(adb, cand_staged, "candidate", user_id=user_id)
-            step("install_candidate_in_place", candidate_info["version_name"])
+                credential_handle = self._credential_fixture_open(adb, run_dir)
+                seed = self.seed_state(adb, run_dir, pin, case["flags"].get("user_id", 0))
+                record["seed"] = seed
+                step("seed_state_via_ui", json.dumps(seed["observations"], ensure_ascii=False))
 
-            after = self._package_state(adb)
-            record["in_place_evidence"]["after"] = after
-            if int(after["versionCode"]) != candidate_info["version_code"]:
-                raise CheckFailed(
-                    f"installed versionCode {after['versionCode']} != pinned candidate "
-                    f"{candidate_info['version_code']}"
-                )
-            if after["firstInstallTime"] != before["firstInstallTime"]:
-                raise CheckFailed(
-                    f"firstInstallTime changed {before['firstInstallTime']!r} -> "
-                    f"{after['firstInstallTime']!r}: the install was NOT in place "
-                    f"(uninstall/reinstall or data reset)"
-                )
-            if after["lastUpdateTime"] == before["lastUpdateTime"]:
-                raise CheckFailed(
-                    "lastUpdateTime did not change across the upgrade; candidate bytes "
-                    "may not have been applied"
-                )
-            step("package_state_in_place",
-                 f"firstInstallTime stable at {after['firstInstallTime']!r}, "
-                 f"lastUpdateTime {before['lastUpdateTime']!r} -> {after['lastUpdateTime']!r}")
+                # Re-verify user isolation immediately before the candidate
+                # install: the package replacement must never run against an
+                # unexpected foreground user or a multi-user device.
+                try:
+                    record["user_isolation_before_candidate"] = self._verify_single_user(
+                        adb, user_id
+                    )
+                except Refused as exc:
+                    raise CheckFailed(
+                        f"user isolation check failed before candidate install: {exc}"
+                    ) from exc
+                if credential_handle is not None:
+                    self._credential_stop_predecessor(adb, seed, user_id)
+                self._install(adb, cand_staged, "candidate", user_id=user_id)
+                step("install_candidate_in_place", candidate_info["version_name"])
 
-            record["state_after_upgrade"] = self.verify_state(
-                adb, run_dir, pin, candidate_info, seed,
-                case["flags"].get("user_id", 0)
-            )
+                after = self._package_state(adb)
+                record["in_place_evidence"]["after"] = after
+                if int(after["versionCode"]) != candidate_info["version_code"]:
+                    raise CheckFailed(
+                        f"installed versionCode {after['versionCode']} != pinned candidate "
+                        f"{candidate_info['version_code']}"
+                    )
+                if after["firstInstallTime"] != before["firstInstallTime"]:
+                    raise CheckFailed(
+                        f"firstInstallTime changed {before['firstInstallTime']!r} -> "
+                        f"{after['firstInstallTime']!r}: the install was NOT in place "
+                        f"(uninstall/reinstall or data reset)"
+                    )
+                if after["lastUpdateTime"] == before["lastUpdateTime"]:
+                    raise CheckFailed(
+                        "lastUpdateTime did not change across the upgrade; candidate bytes "
+                        "may not have been applied"
+                    )
+                step("package_state_in_place",
+                     f"firstInstallTime stable at {after['firstInstallTime']!r}, "
+                     f"lastUpdateTime {before['lastUpdateTime']!r} -> {after['lastUpdateTime']!r}")
+
+                # D01.1 credentials_scope: the affirmative predecessor exit
+                # boundary (the exact seed-captured PID is GONE after the
+                # in-place install) — only then is the fixture sequence cursor
+                # taken, so stale predecessor traffic can never substitute for
+                # the candidate-phase restore.
+                if credential_handle is not None:
+                    record["credential_boundary"] = self._credential_boundary(
+                        adb, record)
+
+                record["state_after_upgrade"] = self.verify_state(
+                    adb, run_dir, pin, candidate_info, seed,
+                    case["flags"].get("user_id", 0)
+                )
+            finally:
+                credential_handle = credential_handle or self._credential
+                if credential_handle is not None:
+                    try:
+                        self._credential_fixture_close(adb, credential_handle)
+                    except CheckFailed as cleanup_exc:
+                        cleanup_problem = str(cleanup_exc)
+                    except (OSError, subprocess.TimeoutExpired) as cleanup_exc:
+                        cleanup_problem = (
+                            "cleanup adb failure "
+                            f"({type(cleanup_exc).__name__})")
+
+            if cleanup_problem is not None:
+                raise CheckFailed(f"credential cleanup failed: {cleanup_problem}")
+            if credential_handle is not None:
+                record["credential_final_window"] = \
+                    self._credential_final_window(credential_handle)
+                after_observation = next(
+                    (o for o in record["state_after_upgrade"]
+                     if o.get("control") == "credentials_scope"), None)
+                if after_observation is not None:
+                    after_observation["state_after_upgrade"].update({
+                        "login_attempts_after_boundary":
+                            record["credential_final_window"][
+                                "login_attempts_after_seed_login"],
+                        "matched_libraries_after_boundary":
+                            record["credential_final_window"][
+                                "candidate_matched_libraries"],
+                        "completed_envelopes_after_boundary":
+                            record["credential_final_window"][
+                                "candidate_completed_envelopes"],
+                        "cross_authority_authorization_after_boundary":
+                            record["credential_final_window"][
+                                "cross_authority_authorization"],
+                        "correlated_receivers_after_boundary":
+                            record["credential_final_window"][
+                                "candidate_correlated_receivers"],
+                    })
             step("verify_retained_state_via_ui",
                  json.dumps(record["state_after_upgrade"], ensure_ascii=False))
 
@@ -3522,6 +4826,7 @@ class UpgradeDriver:
             # Preserve the entries behind the verdict, then count the app's
             # crashes (Java or native identity) within the run scope only.
             entries_path = os.path.join(run_dir, "crash-buffer-since.txt")
+            entries = self._credential_redact(entries)
             with open(entries_path, "w", encoding="utf-8") as handle:
                 handle.write(entries)
             crashes, hits = self._count_app_crashes(entries)
@@ -3538,7 +4843,9 @@ class UpgradeDriver:
                  "0 app crashes since marker (buffer preserved, not cleared)")
 
             record["retention_requirements"] = self.retention_requirements(
-                seed["observations"], record["state_after_upgrade"]
+                seed["observations"], record["state_after_upgrade"],
+                enabled_lanes=((CREDENTIAL_FIXTURE_LANE,)
+                               if self.credential_lane_enabled() else ()),
             )
             record["retention_asserted"] = sum(
                 1 for row in record["retention_requirements"] if row["status"] == "asserted"
@@ -3549,14 +4856,32 @@ class UpgradeDriver:
                  f"open rows carry stated prerequisites and are not claimed as covered")
             record["result"] = "pass"
         except CheckFailed as exc:
-            record["failure"] = str(exc)
-            print(f"FAIL: [{run_name}] {exc}", file=sys.stderr)
+            record["failure"] = self._credential_redact(str(exc))
+            print(f"FAIL: [{run_name}] {record['failure']}", file=sys.stderr)
+        if cleanup_problem is not None:
+            # fail-closed cleanup: reported separately and NEVER masking a
+            # primary failure — an otherwise-green run FAILS on it. The
+            # verdict is applied BEFORE the phase evidence is written, so a
+            # failed run can never say "observed".
+            cleanup_problem = self._credential_redact(cleanup_problem)
+            record["cleanup_failure"] = cleanup_problem
+        failed_handle = credential_handle or self._credential
+        if failed_handle is not None:
+            setup_recovery_failure = failed_handle.get("setup_recovery_failure")
+            if setup_recovery_failure is not None:
+                record["credential_setup_recovery_failure"] = (
+                    self._credential_redact(setup_recovery_failure))
+            self._credential_evidence(failed_handle, record, run_dir)
         # Qualification is SEPARATE from isolation eligibility: eligibility
         # (isolated fixture + verified backup-disabled state) is recorded
         # above; a case only QUALIFIES when it was eligible AND its checks
         # passed. Failed cases are never qualifying.
         record["qualifying"] = bool(eligible and record["result"] == "pass")
+        if self._credential_redactor is not None:
+            record.update(json.loads(self._credential_redact(
+                json.dumps(record, ensure_ascii=False))))
         self._write_run_evidence(record, run_dir, adb)
+        self._credential_redactor = None
         return record
 
     # -- orchestration -------------------------------------------------------

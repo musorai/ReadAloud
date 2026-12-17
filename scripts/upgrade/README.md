@@ -1,4 +1,4 @@
-# Signed in-place upgrade driver (D01.4, revision 18)
+# Signed in-place upgrade driver (D01.4, revision 21)
 
 External driver + host tests for the D01.4 register family: "External runner
 installs each distinct pinned signed predecessor, seeds each through UI, then
@@ -9,6 +9,34 @@ plan §"D01 production test target and devices".)
 Files:
 
 - [upgrade_driver.py](upgrade_driver.py) — the driver (Python 3 stdlib only).
+- [credential_fixture.py](credential_fixture.py) — the loopback Audiobookshelf
+  scope fixture for the D01.1 credentials_scope lane (opt-in). A COMPANION
+  HOST MODULE, because the lane needs a real HTTP listener (threads +
+  sockets) on the host that must not entangle the driver's stdlib
+  install/verify flow; it is lazily imported ONLY when the manifest enables
+  `credential_fixture.enabled`, so the ordinary runner never loads it.
+  Emulators and physical devices use the identical host-side listener +
+  `adb reverse` tuple, so nothing is emulator-specific. Grounded in the
+  successful signed API-29 diagnostic (device-diagnostic-phased): ONE
+  listener serves BOTH loopback origins with the SAME assigned guest port —
+  configured `Host: 127.0.0.1:<guest>`, redirected
+  `Host: localhost:<guest>`, POST /login, matched authenticated
+  GET /api/libraries (302), the completed anonymous /library-envelope
+  (403 on ANY credential there), 404 "unexpected" for everything else.
+  Evidence records only the redacted diagnostic shape (plus the
+  revision-20 attribution fields): presence/match booleans and opaque
+  one-use receiver IDs — never raw sign-in values, headers or the token.
+  Sequences are ASSIGNED AT REQUEST INGRESS (an in-flight response
+  finishing after the phase cursor keeps its ingress sequence and can
+  never become candidate evidence); completion is archived separately on
+  the same immutable event (snapshots are deep copies). The 302 Location
+  carries a ONE-USE receiver ID issued by the fixture only — the anonymous
+  envelope must present that exact unused ID, which is consumed on first
+  use; orphan (unknown/missing) and duplicate envelopes are recorded as
+  such, serve 404, and can never prove a restore. Any /login path is
+  recognized as a login attempt on ANY authority even when rejected, and
+  supported/unsupported methods (including HEAD and request-parser
+  rejections where feasible) are captured as redacted events.
 - [upgrade_driver_test.py](upgrade_driver_test.py) — host tests; run with
   `python3 scripts/upgrade/upgrade_driver_test.py` (no device, no
   Gradle). Fixtures: a stateful fake `adb` simulating multiple serials with
@@ -105,6 +133,12 @@ python3 scripts/upgrade/upgrade_driver.py \
   --manifest scripts/upgrade/run_manifest.example.json \
   --serial emulator-5558            # explicit, isolated test device
 ```
+
+The D01.1 credential lane is opt-in: add
+`"credential_fixture": {"enabled": true}` to the manifest (a JSON object
+with a JSON-boolean `enabled`; the string `"true"` is refused). Without the
+flag the run is byte-for-byte the revision-18 behavior and the
+credentials_scope register row stays open.
 
 Serial resolution (strict): `--serial`, `manifest.device.serial` and
 `ANDROID_SERIAL` must all agree — any two explicitly set sources that
@@ -217,6 +251,40 @@ known).
    inside the row — re-observed with a settled second dump after bounded
    READ-ONLY polls (NO repeat tap). Save depends on the typed nonblank
    text, never on provider results: the journey asserts NO result state.
+   With the manifest's `credential_fixture.enabled` flag set, the D01.1
+   CREDENTIAL SCOPE journey then runs (also from Home, ending at Home):
+   Settings › Audiobookshelf must show the measured "Not configured - set
+   the server URL below" row and its nested-label sign-in form ("Server
+   URL" / "Username" / "Password" as TEXT CHILDREN of their own EditText
+   fields, password="true" on the password field only), grounded by the
+   Settings title and the section row. Each field is bound by its nested
+   label, tapped, and typed ONLY after OBSERVED focus of that exact field
+   AND an emptiness check; the typed values reach the device through
+   `adb shell -T` with the command PIPED VIA STDIN, so synthetic sign-in
+   values never appear in host argv or the audit (the channel returns no
+   output and, on ANY failure, reports only the exit code and the
+   exception class), and the shown keyboard is dismissed (keyevent 4).
+   The "Connect" action binds ONLY from its measured SIBLING RUN inside
+   the shared Settings ScrollView (the owner FOLLOWING the Password
+   owner, contained label, overlapping column band) — a standalone or
+   out-of-run exact-'Connect' control never dispatches — and is tapped at
+   most ONCE against the loopback fixture (one exact owned
+   `adb reverse --no-rebind tcp:0` tuple under the STRICT canonical
+   `reverse --list` grammar read from UNSTRIPPED wire bytes, carrying
+   BOTH origins of ONE host listener with the SAME assigned guest port).
+   The connected confirmation polls READ-ONLY with the bounded
+   viewport-recovery schedule (the measured signed blocker: after the
+   connect the scroll stays BELOW the connected card — sections like
+   Upload folder render — and bounded swipes reveal the card; never a
+   repeat tap) and couples the card with the fixture's correlated
+   evidence: exactly ONE accepted POST /login, at least one matched
+   authenticated GET /api/libraries on the configured authority, and at
+   least one CORRELATED completed anonymous redirect envelope (the
+   fixture's one-use receiver ID issued on the 302 and consumed by the
+   envelope). The journey then captures the LIVE predecessor PID, returns
+   Home, and applies the diagnostic-proven STOP (`am force-stop` with the
+   AFFIRMATIVE departure check: pidof rc=1 with EMPTY output only — rc
+   127/255, any other code or any output means no proof).
    Then the D01.1 shelf journey runs on the Settings screen: a bounded scroll to the
    fully composed Settings › Home shelves section, the STATIC display
    shape asserted (the six labels in the measured fixed
@@ -253,13 +321,63 @@ known).
 7. **Install candidate in place** (staged, streamed) — only after the seed is
    verified. The update kills the app process.
 8. **Prove "in place, no reset"** — `dumpsys package`: versionCode equals the
-   candidate pin, `firstInstallTime` UNCHANGED, `lastUpdateTime` changed; UI
+   candidate pin, `firstInstallTime` UNCHANGED, `lastUpdateTime` changed;
+   with the credential lane enabled, the AFFIRMATIVE PREDECESSOR EXIT
+   BOUNDARY is verified first (the predecessor was already STOPPED and
+   affirmatively departed BEFORE the install, and its absence is
+   re-verified AFTER the install and BEFORE the launch — pidof rc=1 with
+   empty stdout and stderr) and only then is the fixture sequence cursor taken
+   (`predecessor_last_sequence`; sequences are assigned at request
+   INGRESS), so stale predecessor traffic — including an in-flight
+   response that completes after the cursor — can never substitute for
+   the restore; UI
    relaunch: the seeded saved search reads back FIRST as the SAME row's
    text siblings (name above the exact query summary, the unique
    structural row) via Library › Saved with NO save or edit tap on the
    candidate (a reset to the empty page fails with its own message; a
    detached summary, a substring name, a substituted name/query and a
-   duplicate row each fail precisely), Include-external still on, the REAL
+   duplicate row each fail precisely), then — with the credential lane —
+   the COLD CREDENTIAL READBACK through the REAL Settings card: the SAME
+   "Connected to <endpoint>" label with NO editable credential fields
+   (the candidate cannot edit what it does not render — no re-login, no
+   credential edit), ZERO new sign-ins, at least one matched authenticated
+   configured library call and at least one completed anonymous redirect
+   envelope AFTER the boundary, and NO Authorization on any other
+   authority (any credential there fails as a WIDENED scope — in EITHER
+   phase; a lost account fails as a reset; the section scan rejects
+   editables of ANY shape — nested-label or content-desc-only — even when
+   the expected text is not composed — within the BOUNDED following
+   region of the account scroll container, never a flattened root
+   traversal past its end). The exchange correlation is finally evaluated
+   at VERDICT time over the COMPLETE FROZEN window (the listener is
+   sealed after the owned reverse tuple is verified-removed, and the
+   verdict and archive derive from the same frozen capture — never from a
+   one-time snapshot taken before the return navigation; a credential
+   header arriving while teardown runs fails the verdict). A connection
+   whose request cannot be classified fails the verdict. Classification
+   requires a valid HTTP request line, a complete header block ending in
+   a blank line, and an unambiguous, complete body when one is declared.
+   The fixture's GET and HEAD routes accept no request body. The sealed
+   verdict requires completed framing and handler exit, with confirmed
+   socket-only EOF recorded separately. The window must contain exactly
+   one login attempt across all phases (the accepted configured matched
+   no-auth seed POST — rejected PUT/HEAD/other-authority attempts before
+   the seed success or after the install count), no orphan/duplicate
+   envelopes, and EACH phase must carry at least one CORRELATED pair — a
+   complete matched configured 302 issuer and the complete anonymous
+   redirect 200 of the SAME one-use receiver, issuer earlier, exact
+   status/authority/method/completion — an independent complete pair in
+   the other phase, an earlier receiver, or a cross-phase receiver cannot
+   satisfy a phase. Redacted `request-evidence.json` and
+   `phase-evidence.json` are archived in the run directory exactly like
+   the diagnostic's receipts, on every exit path — including setup and
+   cleanup failures (the cleanup verdict is applied BEFORE the evidence
+   result, so a failed run can never say "observed", and cleanup problems
+   are reported fail-closed WITHOUT masking a primary failure) — and ALL
+   synthetic credential values (the returned token AND both sign-in
+   values) are stripped from every archived XML (including the
+   seed-final/verify-final exports), crash raw text and crash excerpts,
+   evidence file, log and failure string. Include-external still on, the REAL
    About section shows the
    candidate version (old version absent), return to top, both source toggles
    read back as seeded, the seeded Home shelves persisted-order head and
@@ -279,7 +397,11 @@ known).
 
 ## D01.1 retention register (explicit, not overstated)
 
-Every record carries all 8 register requirements:
+Every record carries all 8 register requirements. One row is LANE-GATED:
+`credentials_scope` is asserted only when the manifest enables
+`credential_fixture.enabled` (5/8); without the fixture it stays open with
+its prerequisite (4/8) — register honesty is never traded for an absent
+fixture.
 
 - **asserted (4)**, each with its OWN controls' evidence: `exclusions` (the
   two source toggles), `mixed_setting` (the real "Include external titles
@@ -323,11 +445,14 @@ Every record carries all 8 register requirements:
   neighbor-row controls refuse instead of guessing. The seed taps ONCE and
   then polls read-only — a delayed dump can never cause a second tap.
 - **open (4)**, never claimed as covered: `follows`,
-  `progress`, `credentials_scope`, `old_book_work_links` —
+  `progress`, `credentials_scope` (open whenever the credential fixture
+  lane is not enabled),
+  `old_book_work_links` —
   each carries its prerequisite (catalogue / playback /
   account fixtures) and lands with its D01.1 family.
 
-The banner and `execution.json.retention` report `4/8` and say so.
+The banner and `execution.json.retention` report `4/8` (or `5/8` with the
+credential lane) and say so.
 
 ## Evidence (per invocation)
 
@@ -380,7 +505,9 @@ bounded scroll sequences), `adb-audit.jsonl` + per-run `adb.log`, and
 3. **Real execution**: run on the provisioned isolated emulator (execution
    record: `ReadAloud_D01_API29` on `emulator-5558`) with its explicit
    serial; archive the invocation evidence directory.
-4. **Four D01.1 journeys are NOT covered and must not be claimed**: follows,
+4. **Four D01.1 journeys are NOT covered and must not be claimed**
+   (`follows`, `progress`, credential scope when the fixture lane is
+   disabled, and `old_book_work_links`):
    progress, credential scope, and old book/work links each
    need their fixture-dependent seeding journey (prerequisites stated per row
    in every record). `shelf_order` IS asserted — but only the observable
@@ -393,6 +520,12 @@ bounded scroll sequences), `adb-audit.jsonl` + per-run `adb.log`, and
    are NOT claimed. The real-device qualification of BOTH journeys (the
    exact frozen-screen scroll behavior, the real keyboard's keyevent
    sequence on the Save dialog, and the signed in-place run itself) is
-   pending the coordinator-owned device run.
+   pending the coordinator-owned device run. The credential lane's
+   real-device qualification is likewise pending: the exact signed run
+   must reproduce the diagnostic's phased shape (one accepted login, the
+   authenticated configured call + completed anonymous redirect on both
+   sides of the PID exit boundary) with the lane enabled; the unclassified
+   configured-origin 404s the diagnostic recorded remain unclassified
+   diagnostics and are never counted as device-wide egress.
 5. **Physical device**: the D15 repeat with final signed bytes, one isolated
    install per distinct predecessor, `device.require_emulator=false`.
