@@ -209,12 +209,14 @@ class HomeShelvesE2ETest {
         // ... while the personal lane keeps its card ...
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
             .assertExists()
-        // ... and the public discovery lane keeps rendering too.
+        // Scroll the public lane into the smaller viewport before asserting its card.
+        val publicCard = "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1"
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag(
-                "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1",
-            ).fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag(publicCard))
+            }.isSuccess
         }
+        composeRule.onNodeWithTag(publicCard).assertExists()
     }
 
     /**
