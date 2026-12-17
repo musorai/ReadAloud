@@ -38,6 +38,7 @@ import org.readaloud.app.ui.screens.discovery.DiscoveryBookTags
 import org.readaloud.app.ui.screens.player.PlayerTags
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.settings.SourcePriorityTags
+import org.readaloud.app.ui.screens.settings.SettingsTags
 
 /**
  * E2E: player controls (review remediation plan F2.7/F2.9, H1/H2).
@@ -257,6 +258,10 @@ class PlayerE2ETest {
             composeRule.onNodeWithTag(BookDetailTags.WHERE_TO_LISTEN).performScrollTo().performClick()
             composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_FILTERS)
             if (visit == 0) {
+                composeRule.onNodeWithTag(DiscoveryBookTags.MANAGE_SOURCES).performClick()
+                composeRule.awaitTag("${SettingsTags.SOURCE_TOGGLE}.LIBRIVOX")
+                composeRule.onNodeWithTag("nav.back").performClick()
+                composeRule.awaitTag(DiscoveryBookTags.OUTSIDE_FILTERS)
                 composeRule.onNodeWithTag(DiscoveryBookTags.SOURCE_PRIORITY).performClick()
                 repeat(2) { composeRule.onNodeWithTag("${SourcePriorityTags.UP}.FREE").performClick() }
                 composeRule.onNodeWithTag("nav.back").performClick()

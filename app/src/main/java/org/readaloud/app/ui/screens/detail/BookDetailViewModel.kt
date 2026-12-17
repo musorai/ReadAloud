@@ -112,7 +112,6 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
-        load()
         // The sample-preview channel (LIBROFM provider design 3, plan L1.7):
         // a HELD connection (F2 finding 13 - one-shot controllers kill the
         // service mid-load); it lives for this ViewModel, released onCleared.
@@ -646,20 +645,23 @@ class BookDetailViewModel @Inject constructor(
             val settings = settingsRepository.settings.first()
             if (!settings.enrichmentEnabled) return@launch
             val record = catching { enrichmentRepository.lookup(book) }.getOrNull() ?: return@launch
-            record.workKey?.let { workKey ->
-                catching {
-                    // Targeted write-back (review remediation plan F1.4):
-                    // only the work key column; the full-row upsert this
-                    // replaces would have reset the user-owned flags.
-                    val cached = bookDao.getById(book.id, book.source.name)
-                    if (cached != null && cached.workKey != workKey) {
-                        bookDao.setWorkKey(book.id, book.source.name, workKey)
-                    }
-                }
+            val exactWorkKey = record.workKey.takeIf {
+                record.confidence == org.readaloud.app.domain.model.EnrichmentConfidence.EXACT
             }
-            _uiState.update { it.copy(enrichment = record) }
-            if (record.confidence == org.readaloud.app.domain.model.EnrichmentConfidence.EXACT) {
-                loadAvailableRecordings(book, record.workKey)
+            val savedWork = exactWorkKey != null && catching {
+                // Only the verified key changes. The full cached row owns
+                // bookmarks and playback-related flags.
+                val cached = bookDao.getById(book.id, book.source.name) ?: return@catching false
+                if (cached.workKey != exactWorkKey) {
+                    bookDao.setWorkKey(book.id, book.source.name, exactWorkKey)
+                }
+                true
+            }.getOrDefault(false)
+            _uiState.update {
+                it.copy(enrichment = record, hasCachedListeningOptions = it.hasCachedListeningOptions || savedWork)
+            }
+            if (exactWorkKey != null && exactWorkKey != book.workKey) {
+                loadAvailableRecordings(book, exactWorkKey)
             }
         }
     }

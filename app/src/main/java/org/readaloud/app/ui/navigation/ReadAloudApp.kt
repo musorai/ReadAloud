@@ -519,6 +519,7 @@ fun ReadAloudApp(
                     },
                     onOpenRecording = { book -> openBook(book.id, book.source.name, constraints) },
                     onOpenSourcePriority = { navController.navigate(Screen.SourcePriority.createRoute()) },
+                    onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
                 )
             }
             composable(Screen.SavedSearches.route) {

@@ -35,6 +35,7 @@ import org.readaloud.app.ui.components.BookCover
 object DiscoveryBookTags {
     const val TITLE = "discoveryBook.title"
     const val MISSING = "discoveryBook.missing"
+    const val MANAGE_SOURCES = "discoveryBook.manageSources"
     const val SOURCE_PRIORITY = "discoveryBook.sourcePriority"
     const val OFFER_ROW = "discoveryBook.offerRow"
     const val OUTSIDE_FILTERS = "discoveryBook.outsideFilters"
@@ -57,6 +58,7 @@ fun DiscoveryBookScreen(
     onPlayRecording: (Book) -> Unit,
     onOpenRecording: (Book) -> Unit,
     onOpenSourcePriority: () -> Unit,
+    onManageSources: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -80,21 +82,38 @@ fun DiscoveryBookScreen(
                 }
             }
         } else {
+            val primary = state.recordings.firstOrNull()
             item(key = "header") {
-                Column {
-                    Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag(DiscoveryBookTags.TITLE),
-                    )
-                    if (state.author.isNotBlank()) {
-                        Text(
-                            text = state.author,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (primary != null) {
+                        BookCover(
+                            coverUrl = primary.coverUrl,
+                            modifier = Modifier.width(76.dp).height(106.dp),
                         )
+                    }
+                    Column {
+                        Text(
+                            text = state.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag(DiscoveryBookTags.TITLE),
+                        )
+                        if (state.author.isNotBlank()) {
+                            Text(
+                                text = state.author,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        primary?.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
+                            Text(
+                                text = synopsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -176,12 +195,20 @@ fun DiscoveryBookScreen(
             }
 
             if (state.offers.isNotEmpty()) {
-                item(key = "source_priority") {
-                    TextButton(
-                        onClick = onOpenSourcePriority,
-                        modifier = Modifier.testTag(DiscoveryBookTags.SOURCE_PRIORITY),
-                    ) {
-                        Text(stringResource(R.string.source_priority_title))
+                item(key = "source_controls") {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = onOpenSourcePriority,
+                            modifier = Modifier.weight(1f).testTag(DiscoveryBookTags.SOURCE_PRIORITY),
+                        ) {
+                            Text(stringResource(R.string.source_priority_title))
+                        }
+                        TextButton(
+                            onClick = onManageSources,
+                            modifier = Modifier.weight(1f).testTag(DiscoveryBookTags.MANAGE_SOURCES),
+                        ) {
+                            Text(stringResource(R.string.discover_manage_sources))
+                        }
                     }
                 }
             }
