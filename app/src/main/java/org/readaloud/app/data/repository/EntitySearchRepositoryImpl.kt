@@ -8,6 +8,7 @@ import org.readaloud.app.data.remote.abs.AbsConnectionManager
 import org.readaloud.app.data.remote.abs.AbsEntityMapper
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntityBooksPage
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.model.EntitySearchFailure
@@ -65,9 +66,14 @@ class EntitySearchRepositoryImpl @Inject constructor(
         )
     }
 
-    override suspend fun booksFor(
-        target: EntityRefTarget,
-    ): org.readaloud.app.domain.model.EntityBooksPage {
+    override suspend fun booksFor(target: EntityRefTarget): EntityBooksPage = booksPage(target, 0)
+
+    override suspend fun booksFor(target: EntityRefTarget, page: Int): EntityBooksPage {
+        require(target.source == BookSource.ABS_SERVER && target.kind == EntityPageKind.SERIES && page > 0)
+        return booksPage(target, page)
+    }
+
+    private suspend fun booksPage(target: EntityRefTarget, page: Int): EntityBooksPage {
         // K3: akniga SERIES listings are gated separately (review finding 7's
         // posture: akniga's supportsEntitySearch stays false - flipping it
         // would enable the entity fan-out K3 does not implement, and the
@@ -95,26 +101,35 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // Series membership orders by the server's CAST(sequence) ordering;
         // everything else lists by recency.
         val sort = if (target.kind == EntityPageKind.SERIES) "sequence" else "addedAt"
-        return org.readaloud.app.domain.model.EntityBooksPage(
-            books = client.items(libraryId, page = 0, limit = PAGE_SIZE, sort = sort, sortDesc = false, filter = filter)
-                .results
-                .map { item ->
-                    val meta = item.media?.metadata ?: item.mediaMetadata
-                    // For series pages the membership label matters: carry the
-                    // book's own series link verbatim (fractional/unknown stay
-                    // as the provider gives them; nothing is coerced).
-                    val seriesLink = meta?.series?.firstOrNull()
-                    Book(
-                        id = item.id,
-                        source = target.source,
-                        title = meta?.title ?: item.id,
-                        author = meta?.authorName.orEmpty(),
-                        coverUrl = client.coverUrl(item.id),
-                        seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
-                        seriesId = seriesLink?.id,
-                        seriesPosition = seriesLink?.sequence,
-                    )
-                },
+        val response = client.items(libraryId, page, PAGE_SIZE, sort, sortDesc = false, filter)
+        check(page == 0 || response.page == page) { "Unexpected Audiobookshelf series page" }
+        val pageSize = response.limit.takeIf { it > 0 } ?: PAGE_SIZE
+        val consumed = page.toLong() * pageSize + response.results.size
+        val hasMore = target.kind == EntityPageKind.SERIES && response.results.isNotEmpty() && consumed < response.total
+        return EntityBooksPage(
+            nextPage = (page + 1).takeIf { hasMore },
+            incomplete = response.results.isEmpty() && consumed < response.total,
+            books = response.results.map { item ->
+                val meta = item.media?.metadata ?: item.mediaMetadata
+                // For series pages the membership label matters: carry the
+                // book's own series link verbatim (fractional/unknown stay
+                // as the provider gives them; nothing is coerced).
+                val seriesLink = if (target.kind == EntityPageKind.SERIES) {
+                    meta?.series?.firstOrNull { it.id == target.id }
+                } else {
+                    meta?.series?.firstOrNull()
+                }
+                Book(
+                    id = item.id,
+                    source = target.source,
+                    title = meta?.title ?: item.id,
+                    author = meta?.authorName.orEmpty(),
+                    coverUrl = client.coverUrl(item.id),
+                    seriesName = seriesLink?.name ?: if (target.kind == EntityPageKind.SERIES) target.name else null,
+                    seriesId = seriesLink?.id ?: target.id.takeIf { target.kind == EntityPageKind.SERIES },
+                    seriesPosition = seriesLink?.sequence,
+                )
+            },
         )
     }
 
@@ -175,10 +190,9 @@ class EntitySearchRepositoryImpl @Inject constructor(
     }
 
     private suspend fun effectiveLibraryId(): String? {
-        val state = connectionManager.state.value
-        state.libraries.firstOrNull { it.id.isNotBlank() }?.let { return it.id }
         val stored = settingsRepository.settings.first().absLibraryId
         if (stored.isNotBlank()) return stored
+        connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }?.let { return it.id }
         connectionManager.refreshLibraries()
         return connectionManager.state.value.libraries.firstOrNull { it.id.isNotBlank() }?.id
             ?: settingsRepository.settings.first().absLibraryId.ifBlank { null }

@@ -2,10 +2,13 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -158,11 +162,24 @@ class SeriesAbsE2ETest {
      * browse envelope. The series has instalments 1 and 3 - volume 2 is a
      * whole-number gap, so the page must offer Find Book for it.
      */
-    private fun seedSeriesServer() {
+    private fun seedSeriesServer(nextPageAttempts: AtomicInteger? = null) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 val body = when {
+                    nextPageAttempts != null && path.contains("filter=series.czE%3D") -> {
+                        if (request.requestUrl?.queryParameter("page") == "1") {
+                            if (nextPageAttempts.incrementAndGet() == 1) {
+                                return MockResponse().setResponseCode(503)
+                            }
+                            """{"results":[{"id":"li-series","media":{"metadata":{"title":"Part Two","series":[
+                                {"id":"another","name":"Other Series","sequence":"9"},
+                                {"id":"s1","name":"Test Series","sequence":"2"}]}}}],"total":2,"limit":1,"page":1}"""
+                        } else {
+                            """{"results":[{"id":"li1","media":{"metadata":{"title":"Part One","series":[
+                                {"id":"s1","name":"Test Series","sequence":"1"}]}}}],"total":2,"limit":1,"page":0}"""
+                        }
+                    }
                     // F3.5: the filter value is base64- then URL-encoded inside
                     // AbsClient.items ("s1" -> "czE=" -> "czE%3D").
                     path.contains("filter=series.czE%3D") -> """
@@ -183,12 +200,12 @@ class SeriesAbsE2ETest {
         }
     }
 
-    private fun openSeriesPageFromBookDetail() {
+    private fun openSeriesPageFromBookDetail(nextPageAttempts: AtomicInteger? = null) {
         // Unified catalogue: isolate the server through enablement (design
         // 4.1). The delegates are wired BEFORE the settings change: the
         // enablement change re-runs discovery immediately.
         wireRepositories()
-        seedSeriesServer()
+        seedSeriesServer(nextPageAttempts)
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
             absLibraryId = "lib1",
@@ -220,6 +237,28 @@ class SeriesAbsE2ETest {
         // Whole-number gap 1..3: volume 2 is missing, and Find Book is offered.
         composeRule.onNodeWithTag(SeriesDetailTags.MISSING_SECTION).assertExists()
         composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").assertExists()
+    }
+
+    @Test
+    fun seriesLoadsTheNextPageOnDemandAndRetriesWithoutLosingRows() {
+        val attempts = AtomicInteger()
+        openSeriesPageFromBookDetail(attempts)
+        composeRule.awaitTag(SeriesDetailTags.LOAD_MORE)
+        assertEquals(0, attempts.get())
+        composeRule.onNodeWithTag(SeriesDetailTags.LOAD_MORE).performClick()
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, attempts.get())
+        composeRule.onNodeWithText("1 · Part One").assertExists()
+        composeRule.onNodeWithTag(SeriesDetailTags.LOAD_MORE).performClick()
+        val secondRow = "${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.li-series"
+        composeRule.awaitTag(secondRow)
+        composeRule.onNodeWithTag(SeriesDetailTags.LIST).performScrollToNode(hasTestTag(secondRow))
+        composeRule.onNodeWithTag(secondRow).assertIsSelected()
+        composeRule.onNodeWithText("2 · Part Two").assertExists()
+        composeRule.onNodeWithTag(SeriesDetailTags.LOAD_MORE).assertDoesNotExist()
+        assertEquals(2, attempts.get())
     }
 
     @Test

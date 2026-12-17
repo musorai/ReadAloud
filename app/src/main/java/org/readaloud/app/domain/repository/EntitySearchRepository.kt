@@ -1,6 +1,6 @@
 package org.readaloud.app.domain.repository
 
-import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.EntityBooksPage
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.model.EntitySearchResults
@@ -13,7 +13,9 @@ import org.readaloud.app.domain.model.EntitySearchResults
 interface EntitySearchRepository {
     fun supports(source: BookSource): Boolean
     suspend fun search(query: String, source: BookSource): EntitySearchResults
-    suspend fun booksFor(target: EntityRefTarget): org.readaloud.app.domain.model.EntityBooksPage
+    suspend fun booksFor(target: EntityRefTarget): EntityBooksPage
+    suspend fun booksFor(target: EntityRefTarget, page: Int): EntityBooksPage =
+        error("No continuation for ${target.source} page $page")
 
     /**
      * Genres the source can actually filter on (Explore Genres lane and the

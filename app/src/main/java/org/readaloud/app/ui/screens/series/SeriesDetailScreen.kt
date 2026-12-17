@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.series
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -20,14 +22,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -47,6 +56,8 @@ object SeriesDetailTags {
     const val EMPTY = "seriesDetail.empty"
     const val UNSUPPORTED = "seriesDetail.unsupported"
     const val RETRY = "seriesDetail.retry"
+    const val LIST = "seriesDetail.list"
+    const val LOAD_MORE = "seriesDetail.loadMore"
     const val MISSING_SECTION = "seriesDetail.missingSection"
     const val MISSING_ROW = "seriesDetail.missingRow"
     const val FIND_BOOK = "seriesDetail.findBook"
@@ -62,9 +73,24 @@ object SeriesDetailTags {
 fun SeriesDetailScreen(
     onBookClick: (Book) -> Unit,
     onFindBook: (volume: Int) -> Unit,
+    originBookId: String? = null,
     viewModel: SeriesDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    var revealedOrigin by rememberSaveable(originBookId) { mutableStateOf(false) }
+    val originIndex = state.rows.indexOfFirst {
+        it.book.source == viewModel.source && it.book.id == originBookId
+    }
+    LaunchedEffect(originIndex, state.loading, state.loadFailed) {
+        if (originIndex > -1 && !revealedOrigin && !state.loading && !state.loadFailed) {
+            if (originIndex > 0) {
+                val headers = if (state.incomplete) 2 else 1
+                listState.scrollToItem(originIndex + headers)
+            }
+            revealedOrigin = true
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -143,7 +169,10 @@ fun SeriesDetailScreen(
             }
 
             else -> {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag(SeriesDetailTags.LIST),
+                ) {
                     if (state.rows.isNotEmpty()) item(key = "progress") {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             val finished = state.rows.count { it.isFinished || it.readElsewhere }
@@ -173,7 +202,8 @@ fun SeriesDetailScreen(
                                         ),
                                     )
                                 }
-                                finished == state.rows.size -> Text(stringResource(R.string.series_all_known_finished))
+                                finished == state.rows.size && state.nextPage == null ->
+                                    Text(stringResource(R.string.series_all_known_finished))
                             }
                         }
                     }
@@ -199,10 +229,25 @@ fun SeriesDetailScreen(
                         SeriesBookRow(
                             multiSource = multiSource,
                             row = row,
+                            isOrigin = row.book.source == viewModel.source && row.book.id == originBookId,
                             onClick = { onBookClick(row.book) },
                             onToggleReadElsewhere = { viewModel.toggleReadElsewhere(row.book) },
                         )
                         HorizontalDivider()
+                    }
+                    if (state.nextPage != null) {
+                        item(key = "load_more") {
+                            if (state.loadingMore) {
+                                CircularProgressIndicator(Modifier.padding(16.dp))
+                            } else {
+                                OutlinedButton(
+                                    onClick = viewModel::loadMore,
+                                    modifier = Modifier.padding(16.dp).testTag(SeriesDetailTags.LOAD_MORE),
+                                ) {
+                                    Text(stringResource(if (state.moreFailed) R.string.common_retry else R.string.discover_load_more))
+                                }
+                            }
+                        }
                     }
                     if (state.missingVolumes.isNotEmpty()) {
                         item(key = "missing_header") {
@@ -259,12 +304,18 @@ fun SeriesDetailScreen(
 private fun SeriesBookRow(
     row: SeriesRow,
     multiSource: Boolean = false,
+    isOrigin: Boolean,
     onClick: () -> Unit,
     onToggleReadElsewhere: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (isOrigin) {
+                    Modifier.background(MaterialTheme.colorScheme.secondaryContainer).semantics { selected = true }
+                } else Modifier,
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("${SeriesDetailTags.BOOK_ROW}.${row.book.source.name}.${row.book.id}")
             .clickable(onClick = onClick),

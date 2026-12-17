@@ -65,4 +65,5 @@ data class EntitySearchResults(
 data class EntityBooksPage(
     val books: List<Book> = emptyList(),
     val incomplete: Boolean = false,
+    val nextPage: Int? = null,
 )

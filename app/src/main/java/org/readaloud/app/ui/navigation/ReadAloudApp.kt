@@ -617,11 +617,17 @@ fun ReadAloudApp(
                     navArgument("source") { type = NavType.StringType },
                     navArgument("seriesId") { type = NavType.StringType },
                     navArgument("seriesName") { type = NavType.StringType },
+                    navArgument("originBookId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                 ),
             ) { entry ->
                 val sourceName = entry.arguments?.getString("source").orEmpty()
                 val seriesName = entry.arguments?.getString("seriesName").orEmpty()
                 SeriesDetailScreen(
+                    originBookId = entry.arguments?.getString("originBookId"),
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFindBook = { volume ->
                         navController.navigate(Screen.SeriesSearch.createRoute(sourceName, "$seriesName $volume"))
@@ -735,7 +741,7 @@ fun ReadAloudApp(
                         val seriesName = book.seriesName
                         if (seriesId != null && seriesName != null) {
                             navController.navigate(
-                                Screen.SeriesDetail.createRoute(book.source.name, seriesId, seriesName),
+                                Screen.SeriesDetail.createRoute(book.source.name, seriesId, seriesName, book.id),
                             )
                         }
                     },

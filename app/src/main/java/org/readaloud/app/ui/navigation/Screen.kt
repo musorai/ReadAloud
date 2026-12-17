@@ -160,11 +160,10 @@ sealed class Screen(val route: String) {
     }
 
     /** Phase 13: series detail; ids are URI-encoded. */
-    data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}") {
-        fun createRoute(source: String, seriesId: String, seriesName: String): String =
-            "series/$source/" +
-                Uri.encode(seriesId) + "/" +
-                Uri.encode(seriesName)
+    data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}?originBookId={originBookId}") {
+        fun createRoute(source: String, seriesId: String, seriesName: String, originBookId: String? = null): String =
+            "series/$source/" + Uri.encode(seriesId) + "/" + Uri.encode(seriesName) +
+                (originBookId?.let { "?originBookId=${Uri.encode(it)}" } ?: "")
     }
 
     /**

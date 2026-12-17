@@ -919,6 +919,11 @@ class FakeEntitySearchRepository : org.readaloud.app.domain.repository.EntitySea
             ?: org.readaloud.app.domain.model.EntityBooksPage()
     }
 
+    override suspend fun booksFor(
+        target: org.readaloud.app.domain.model.EntityRefTarget,
+        page: Int,
+    ): org.readaloud.app.domain.model.EntityBooksPage = requireNotNull(delegate).booksFor(target, page)
+
     override suspend fun genreSuggestions(source: BookSource): List<String> =
         delegate?.genreSuggestions(source)
             ?: when (source) {

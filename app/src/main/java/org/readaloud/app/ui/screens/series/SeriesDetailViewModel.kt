@@ -14,8 +14,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.imports.LibraryImportRepository
 import org.readaloud.app.data.imports.completedRecordingLinks
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntityBooksPage
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.model.SeriesGaps
@@ -45,6 +47,9 @@ data class SeriesDetailUiState(
     val nextBook: Book? = null,
     val nextBookFillsGap: Boolean = false,
     val nextGap: Int? = null,
+    val nextPage: Int? = null,
+    val loadingMore: Boolean = false,
+    val moreFailed: Boolean = false,
     /** Whole-number instalments evidenced as missing between known ones. */
     val missingVolumes: List<Int> = emptyList(),
     val unsupported: Boolean = false,
@@ -88,10 +93,22 @@ class SeriesDetailViewModel @Inject constructor(
      * "not loaded yet" stays distinct from "an empty series". The own listing
      * shows as soon as it is there; the partner merges in when it resolves.
      */
-    private val booksFlow = kotlinx.coroutines.flow.MutableStateFlow<List<Book>?>(null)
+    private val listing = MutableStateFlow<EntityBooksPage?>(null)
 
     /** One load job; Retry supersedes it (F8.8: the error state recovers). */
     private var loadJob: kotlinx.coroutines.Job? = null
+    private var listingAccount: Triple<String, String, String>? = null
+    private val target get() = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
+
+    private fun account(settings: AppSettings) =
+        Triple(settings.absUrl, settings.absUsername, settings.absLibraryId).takeIf { source == BookSource.ABS_SERVER }
+
+    private fun invalidateListing() {
+        listing.value = null
+        _uiState.update {
+            it.copy(loading = false, loadFailed = true, rows = emptyList(), nextPage = null, loadingMore = false)
+        }
+    }
 
     init {
         // K3: akniga series pages are gated separately (this VM serves the
@@ -105,7 +122,7 @@ class SeriesDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(
-                booksFlow,
+                listing,
                 // Design 4.2 (UNCHANGED by contract): per-volume progress/
                 // finished state is recording state, not list membership -
                 // removed books keep their series-page state.
@@ -113,10 +130,14 @@ class SeriesDetailViewModel @Inject constructor(
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),
                 combine(settingsRepository.settings, libraryImports?.holdings ?: flowOf(emptyList()), ::Pair),
-            ) { books, continueItems, workStates, follows, (settings, holdings) ->
-                if (books == null) {
+            ) { page, continueItems, workStates, follows, (settings, holdings) ->
+                if (page == null) {
                     // F8.8 (M48): nothing fetched yet - keep the loading
                     // state, never read as an empty series.
+                    return@combine
+                }
+                if (listingAccount != account(settings)) {
+                    invalidateListing()
                     return@combine
                 }
                 val byKey = continueItems.associateBy { "${it.book.source.name}:${it.book.id}" }
@@ -125,7 +146,7 @@ class SeriesDetailViewModel @Inject constructor(
                 val importedRecordings = linked.map { it.source to it.id }.toSet()
                 val importedWorks = linked.mapNotNull { it.workKey }.toSet()
                 val completed = continueItems.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
-                val rows = books.map { book ->
+                val rows = page.books.map { book ->
                     val item = byKey["${book.source.name}:${book.id}"]
                     val importedCompletion = (book.source to book.id) in importedRecordings ||
                         book.workKey in importedWorks
@@ -150,11 +171,15 @@ class SeriesDetailViewModel @Inject constructor(
                         loading = false,
                         rows = rows,
                         missingVolumes = missing,
+                        incomplete = page.incomplete,
+                        nextPage = page.nextPage,
                         hiddenOnHome = homeSeriesId in settings.skippedSeriesIds,
                         activeBook = rows.firstOrNull { !it.isFinished && !it.readElsewhere &&
                             it.progressFraction?.let { progress -> progress > 0f && progress < 1f } == true }?.book,
                         firstKnownMainBook = first?.book.takeUnless { progressed },
-                        nextBook = next?.book.takeIf { progressed && !state.incomplete && firstMissingBeforeNext == null },
+                        nextBook = next?.book.takeIf {
+                            progressed && !page.incomplete && page.nextPage == null && firstMissingBeforeNext == null
+                        },
                         nextBookFillsGap = nextVolume != null && lastFinished != null && nextVolume < lastFinished,
                         nextGap = firstMissingBeforeNext.takeIf { progressed },
                         // (rows/positions above are per-recording state; the
@@ -174,7 +199,7 @@ class SeriesDetailViewModel @Inject constructor(
 
     /** F8.8 (M48): the error state recovers - Retry reruns the whole load. */
     fun retry() {
-        _uiState.update { it.copy(loading = true, loadFailed = false) }
+        _uiState.update { it.copy(loading = true, loadFailed = false, loadingMore = false, moreFailed = false) }
         loadJob?.cancel()
         loadJob = viewModelScope.launch { load() }
     }
@@ -185,8 +210,36 @@ class SeriesDetailViewModel @Inject constructor(
      * A failed own listing is a named error (F5 review fix 4); a failed
      * partner resolution leaves the own listing intact.
      */
+    fun loadMore() {
+        val page = _uiState.value.nextPage ?: return
+        if (loadJob?.isActive == true) return
+        _uiState.update { it.copy(loadingMore = true, moreFailed = false) }
+        loadJob = viewModelScope.launch {
+            val prior = listing.value
+            if (prior == null || account(settingsRepository.settings.first()) != listingAccount) {
+                invalidateListing()
+                return@launch
+            }
+            val result = catching { entitySearchRepository.booksFor(target, page) }.getOrNull()
+            if (listing.value == null || account(settingsRepository.settings.first()) != listingAccount) {
+                invalidateListing()
+                return@launch
+            }
+            if (result == null) {
+                _uiState.update { it.copy(loadingMore = false, moreFailed = true) }
+                return@launch
+            }
+            listing.value = prior.copy(
+                nextPage = result.nextPage,
+                incomplete = prior.incomplete || result.incomplete,
+                books = (prior.books + result.books).distinctBy { it.source to it.id },
+            )
+            _uiState.update { it.copy(loadingMore = false) }
+        }
+    }
+
     private suspend fun load() {
-        val target = EntityRefTarget(EntityPageKind.SERIES, source, seriesId, seriesName)
+        val openingAccount = account(settingsRepository.settings.first())
         val primary = catching { entitySearchRepository.booksFor(target) }
         val ownPage = primary.getOrNull() ?: run {
             _uiState.update { it.copy(loading = false, loadFailed = true) }
@@ -195,9 +248,18 @@ class SeriesDetailViewModel @Inject constructor(
         // The followed source's listing shows NOW, before the partner resolves;
         // the OWN page's incompleteness is the listing's until the partner says
         // otherwise (F6 review round 6, item 2).
-        var incomplete = ownPage.incomplete
-        _uiState.update { it.copy(incomplete = incomplete) }
-        booksFlow.value = ownPage.books
+        val currentAccount = account(settingsRepository.settings.first())
+        // The first connection refresh may choose a library when none was stored.
+        val selectedInitialLibrary = openingAccount != null && openingAccount.third.isBlank() &&
+            openingAccount.copy(third = currentAccount?.third.orEmpty()) == currentAccount
+        val accountUnchanged = openingAccount == currentAccount || selectedInitialLibrary
+        if (!accountUnchanged) {
+            invalidateListing()
+            return
+        }
+        listingAccount = currentAccount
+        listing.value = ownPage
+        _uiState.update { it.copy(loading = false, loadFailed = false) }
 
         val follow = followRepository.observeFollows().first().firstOrNull {
             it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
@@ -228,9 +290,10 @@ class SeriesDetailViewModel @Inject constructor(
         }.getOrNull() ?: return
         // The partner page's incompleteness is the merged listing's too
         // (F6 review round 5, minor 2 + review round 6, item 2).
-        if (partnerPage.incomplete) incomplete = true
-        _uiState.update { it.copy(incomplete = incomplete) }
-        booksFlow.value = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books)
+        listing.value = ownPage.copy(
+            incomplete = ownPage.incomplete || partnerPage.incomplete,
+            books = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books),
+        )
     }
 
     private val homeSeriesId get() = "SERIES:${source.name}:$seriesId"
