@@ -3,6 +3,7 @@ package org.readaloud.app.data.repository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
+import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.data.remote.abs.AbsConnectionManager
 import org.readaloud.app.data.remote.abs.AbsEntityMapper
@@ -38,6 +39,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val knigavuheHandler: KnigavuheEntityHandler,
     private val aknigaScraper: org.readaloud.app.data.remote.akniga.AknigaScraper,
+    private val bookDao: BookDao? = null,
 ) : EntitySearchRepository {
 
     override fun supports(source: BookSource): Boolean =
@@ -81,11 +83,14 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // F5 review fix 4: failures THROW - the old swallowing turned a dead
         // page into "no books", which reads as an empty series.
         if (target.source == BookSource.AKNINGA && target.kind == EntityPageKind.SERIES) {
-            return org.readaloud.app.domain.model.EntityBooksPage(books = aknigaSeriesBooks(target))
+            return EntityBooksPage(books = withPublicWorkKeys(aknigaSeriesBooks(target), target.source))
         }
         if (!supports(target.source)) return org.readaloud.app.domain.model.EntityBooksPage()
         if (target.source == BookSource.KNIGAVUHE) {
-            return knigavuheHandler.booksFor(target)
+            val result = knigavuheHandler.booksFor(target)
+            return if (target.kind == EntityPageKind.SERIES) {
+                result.copy(books = withPublicWorkKeys(result.books, target.source))
+            } else result
         }
         val filter = when (target.kind) {
             // The server filter uses the dot syntax; F3.5 encodes the VALUE
@@ -187,6 +192,13 @@ class EntitySearchRepositoryImpl @Inject constructor(
                 seriesPosition = book.positionLabel,
             )
         }
+    }
+
+    private suspend fun withPublicWorkKeys(books: List<Book>, source: BookSource): List<Book> {
+        val dao = bookDao ?: return books
+        val publicKeys = books.map(Book::id).chunked(500)
+            .flatMap { ids -> dao.getByIds(ids, source.name) }.associate { it.id to it.workKey }
+        return books.map { book -> book.copy(workKey = book.workKey ?: publicKeys[book.id]) }
     }
 
     private suspend fun effectiveLibraryId(): String? {

@@ -20,6 +20,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.readaloud.app.data.imports.LibraryHolding
 import org.readaloud.app.data.imports.completedRecordingLinks
+import org.readaloud.app.data.imports.confirmedWorkKeys
+import org.readaloud.app.data.imports.libraryPersonalOrigin
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -195,9 +197,9 @@ class HomeViewModel @Inject constructor(
 
     // --- Continue Your Series (F8.5/H25, B5): cached listings, no fetch per save ---
 
-    /** The followed-series identity a cached candidate set was fetched for
-     *  (follow ids only - partner fields never invalidate the cache). */
-    private data class SeriesLaneIdentity(val followIds: List<String>)
+    /** Remote listing identity. Partner updates do not invalidate a fetch. */
+    private data class SeriesLaneIdentity(val followIds: List<String>, val personalAccount: String?)
+    private var seriesAccount: String? = null
 
     private data class CachedSeriesCandidates(
         val identity: SeriesLaneIdentity,
@@ -213,6 +215,8 @@ class HomeViewModel @Inject constructor(
         val currentUnfinishedKey: String?,
         val readElsewhereKeys: Set<String>,
         val skippedSeriesIds: Set<String>,
+        val confirmedWorkKeys: Map<Pair<BookSource, String>, String>,
+        val personalAccount: String?,
         /** Enabled source names (F8.5 review round, minor 4): a disabled
          *  partner's source loses its rows at plan time. */
         val enabledSourceNames: Set<String> = emptySet(),
@@ -328,7 +332,13 @@ class HomeViewModel @Inject constructor(
                     recomputeShelves()
                     val previous = lastSeriesFollows.map(Follow::id)
                     inferredSeries = inputs.inferredSeries
-                    if (previous != lastSeriesFollows.map(Follow::id)) {
+                    val accountChanged = seriesAccount != inputs.personalAccount
+                    seriesAccount = inputs.personalAccount
+                    if (accountChanged) {
+                        _uiState.update { it.copy(continueSeries = emptyList()) }
+                        recomputeShelves()
+                    }
+                    if (accountChanged || previous != lastSeriesFollows.map(Follow::id)) {
                         refreshSeriesLane(forceFetch = false)
                         return@collect
                     }
@@ -341,7 +351,7 @@ class HomeViewModel @Inject constructor(
                         if (nowMs() - cached.fetchedAt > SERIES_LANE_TTL_MS) {
                             refreshSeriesLane(forceFetch = true, respectRunning = true)
                         } else {
-                            planSeriesLane(cached.candidates, SeriesLaneIdentity(lastSeriesFollows.map { it.id }))
+                            planSeriesLane(cached.candidates, SeriesLaneIdentity(lastSeriesFollows.map { it.id }, seriesAccount))
                         }
                     }
                 }
@@ -581,7 +591,7 @@ class HomeViewModel @Inject constructor(
      * identity change, a lapsed cache or an explicit Retry refetches.
      */
     private fun refreshSeriesLane(forceFetch: Boolean, respectRunning: Boolean = false) {
-        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id })
+        val identity = SeriesLaneIdentity(lastSeriesFollows.map { it.id }, seriesAccount)
         val runningForSameIdentity = seriesLaneJob?.isActive == true &&
             seriesLaneRunningIdentity == identity
         val cacheUsable = !forceFetch &&
@@ -622,7 +632,7 @@ class HomeViewModel @Inject constructor(
             recomputeShelves()
             return
         }
-        val identity = SeriesLaneIdentity(follows.map { it.id })
+        val identity = SeriesLaneIdentity(follows.map { it.id }, seriesAccount)
         val cached = seriesCandidates
         val cacheUsable = !forceFetch && cached != null &&
             cached.identity == identity &&
@@ -704,10 +714,12 @@ class HomeViewModel @Inject constructor(
         // Review round 4, item 8 (F6): an INCOMPLETE page is unknown ground
         // truth - a next volume planned from it could name a book the
         // validation never verified. No suggestion from it.
-        if (ownPage.incomplete) return null
+        if (ownPage.incomplete || ownPage.nextPage != null) return null
         val ownBooks = ownPage.books
-        val partner = if (explicitSeriesFollows.none { it.id == follow.id }) null else catching {
-            seriesCrossResolver.resolvePartner(follow)
+        // Public history-derived candidates can use public series metadata
+        // without creating a follow. Import-only candidates are personal.
+        val partner = catching {
+            seriesCrossResolver.resolvePartner(follow, persistMatch = explicitSeriesFollows.any { it.id == follow.id })
         }.getOrNull()
             ?.takeIf { partner ->
                 org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
@@ -725,7 +737,7 @@ class HomeViewModel @Inject constructor(
             }
         // Review round 5, minor 2 (F6): an incomplete page either side is
         // unknown ground truth - no next-volume suggestion from it.
-        if (partnerPage?.incomplete == true) return null
+        if (partnerPage?.incomplete == true || partnerPage?.nextPage != null) return null
         val merged = org.readaloud.app.domain.model.SeriesMerge.merge(ownBooks, partnerPage?.books.orEmpty())
         if (merged.isEmpty()) return null
         return ContinueSeriesPlanner.Candidate(follow.id, follow.displayName, follow.source, merged, ownBooks + partnerPage?.books.orEmpty())
@@ -744,19 +756,19 @@ class HomeViewModel @Inject constructor(
             if (cached.identity != identity) return
         }
         val inputs = computePlanInputs()
+        if (identity.personalAccount != inputs.personalAccount) return
         // F8.5 review round (minor 4): a partner source disabled since the
         // fetch loses its rows at plan time - the enablement gate at fetch
         // time cannot retroactively cover a cached listing.
         val enabled = inputs.enabledSourceNames
         val plannable = candidates.map { candidate ->
-            candidate.copy(
-                books = candidate.books.filter { book ->
-                    book.source == candidate.source || book.source.name in enabled
-                },
-                recordings = candidate.recordings.filter { book ->
-                    book.source == candidate.source || book.source.name in enabled
-                },
-            )
+            val raw = candidate.recordings.filter {
+                it.source == candidate.source || it.source.name in enabled
+            }.map { book ->
+                book.copy(workKey = book.workKey ?: inputs.confirmedWorkKeys[book.source to book.id])
+            }
+            val (own, partner) = raw.partition { it.source == candidate.source }
+            candidate.copy(books = SeriesMerge.merge(own, partner), recordings = raw)
         }
         val planned = ContinueSeriesPlanner.plan(
             candidates = plannable,
@@ -810,7 +822,11 @@ class HomeViewModel @Inject constructor(
                 "rec:${ContinueSeriesPlanner.bookKey(it.book)}" in markedRead }
             .sortedByDescending { it.position.updatedAt }
             .mapNotNull { item -> series(item.book.source, item.book.seriesId, item.book.seriesName) }
-        val inferred = (fromPlayback + linked.asSequence().mapNotNull { series(it.source, it.seriesId, it.seriesName) })
+        // A private import can start a personal-server lane. Public series
+        // routes come from playback or follows, never from import metadata.
+        val fromPersonalLibrary = linked.asSequence().filter { it.source == BookSource.ABS_SERVER }
+            .mapNotNull { series(it.source, it.seriesId, it.seriesName) }
+        val inferred = (fromPlayback + fromPersonalLibrary)
             .distinctBy(Follow::id).take(12).toList()
         return SeriesPlanInputs(
             finishedKeys = finished,
@@ -828,6 +844,8 @@ class HomeViewModel @Inject constructor(
                 }
                 .toSet(),
             skippedSeriesIds = settings.skippedSeriesIds.toSet(),
+            confirmedWorkKeys = holdings.confirmedWorkKeys(settings),
+            personalAccount = libraryPersonalOrigin(settings).takeIf { BookSource.ABS_SERVER in enabled },
             // F8.5 review round (minor 4): source enablement is a plan input -
             // disabling a partner's source replans without its rows.
             enabledSourceNames = DiscoveryScope.enabledSources(settings).map { it.name }.toSet(),

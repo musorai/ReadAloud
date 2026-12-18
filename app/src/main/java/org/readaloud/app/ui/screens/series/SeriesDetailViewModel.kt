@@ -12,15 +12,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.readaloud.app.data.imports.LibraryAudioOption
+import org.readaloud.app.data.imports.LibraryHolding
 import org.readaloud.app.data.imports.LibraryImportRepository
 import org.readaloud.app.data.imports.completedRecordingLinks
+import org.readaloud.app.data.imports.confirmedWorkKeys
+import org.readaloud.app.data.imports.relatedPersonalSeries
+import org.readaloud.app.data.imports.seriesExtras
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.EntityBooksPage
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.SeriesGaps
+import org.readaloud.app.domain.model.SeriesMerge
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -40,6 +49,13 @@ data class SeriesRow(
 data class SeriesDetailUiState(
     val loading: Boolean = true,
     val rows: List<SeriesRow> = emptyList(),
+    val importedRows: List<LibraryHolding> = emptyList(),
+    val separateProviderOrder: Boolean = false,
+    val canCompareProvider: Boolean = false,
+    val checkingProvider: Boolean = false,
+    val partnerUnverified: Boolean = false,
+    val personalSeries: List<LibraryAudioOption> = emptyList(),
+    val personalComparisonFailed: Boolean = false,
     val isFollowed: Boolean = false,
     val hiddenOnHome: Boolean = false,
     val activeBook: Book? = null,
@@ -94,6 +110,8 @@ class SeriesDetailViewModel @Inject constructor(
      * shows as soon as it is there; the partner merges in when it resolves.
      */
     private val listing = MutableStateFlow<EntityBooksPage?>(null)
+    private val partnerListing = MutableStateFlow<EntityBooksPage?>(null)
+    private val personalListing = MutableStateFlow<Pair<LibraryAudioOption, EntityBooksPage>?>(null)
 
     /** One load job; Retry supersedes it (F8.8: the error state recovers). */
     private var loadJob: kotlinx.coroutines.Job? = null
@@ -122,7 +140,7 @@ class SeriesDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(
-                listing,
+                combine(listing, partnerListing, personalListing, ::Triple),
                 // Design 4.2 (UNCHANGED by contract): per-volume progress/
                 // finished state is recording state, not list membership -
                 // removed books keep their series-page state.
@@ -130,7 +148,7 @@ class SeriesDetailViewModel @Inject constructor(
                 seriesRepository.observeWorkStates(),
                 followRepository.observeFollows(),
                 combine(settingsRepository.settings, libraryImports?.holdings ?: flowOf(emptyList()), ::Pair),
-            ) { page, continueItems, workStates, follows, (settings, holdings) ->
+            ) { (page, partnerPage, personalPage), continueItems, workStates, follows, (settings, holdings) ->
                 if (page == null) {
                     // F8.8 (M48): nothing fetched yet - keep the loading
                     // state, never read as an empty series.
@@ -145,8 +163,29 @@ class SeriesDetailViewModel @Inject constructor(
                 val linked = holdings.completedRecordingLinks(settings, workStates)
                 val importedRecordings = linked.map { it.source to it.id }.toSet()
                 val importedWorks = linked.mapNotNull { it.workKey }.toSet()
-                val completed = continueItems.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
-                val rows = page.books.map { book ->
+                val confirmed = holdings.confirmedWorkKeys(settings)
+                val enabled = DiscoveryScope.enabledSources(settings)
+                fun withWorkKey(book: Book) = book.copy(workKey = book.workKey ?: confirmed[book.source to book.id])
+                val own = page.books.map(::withWorkKey)
+                val partner = partnerPage?.takeIf { it.books.any { book -> book.source in enabled } }
+                val personalChoices = if (source == BookSource.ABS_SERVER) emptyList() else
+                    holdings.relatedPersonalSeries(seriesName, own, settings)
+                val personal = personalPage?.takeIf { it.first in personalChoices }?.second
+                val other = (partner?.books.orEmpty() + personal?.books.orEmpty()).map(::withWorkKey)
+                val recordings = (own + other).associateBy { it.source to it.id }
+                val completed = continueItems.filter { it.isFinished }.mapNotNull {
+                    it.book.workKey ?: recordings[it.book.source to it.book.id]?.workKey
+                }.toSet()
+                val active = continueItems.asSequence()
+                    .filter { !it.isFinished && it.progressFraction?.let { progress -> progress > 0f && progress < 1f } == true }
+                    .mapNotNull { recordings[it.book.source to it.book.id] }
+                    .firstOrNull { book ->
+                        book.workKey !in completed && !(overrides[workKeyFor(book)] ?:
+                            ((book.source to book.id) in importedRecordings || book.workKey in importedWorks))
+                    }
+                val sharedOrder = SeriesMerge.compatibleOrder(own, other)
+                val incomplete = page.incomplete || listOfNotNull(partner, personal).any { it.incomplete || it.nextPage != null }
+                val rows = SeriesMerge.merge(own, other).map { book ->
                     val item = byKey["${book.source.name}:${book.id}"]
                     val importedCompletion = (book.source to book.id) in importedRecordings ||
                         book.workKey in importedWorks
@@ -156,12 +195,12 @@ class SeriesDetailViewModel @Inject constructor(
                         readElsewhere = overrides[workKeyFor(book)] ?: importedCompletion,
                     )
                 }
-                val primary = rows.filter { it.book.source == source }
-                val mainRows = primary.filter { SeriesGaps.wholePosition(it.positionLabel) != null }
-                val missing = SeriesGaps.missingVolumes(primary.map { it.positionLabel })
+                val ordered = if (sharedOrder) rows else rows.filter { it.book.source == source }
+                val mainRows = ordered.filter { SeriesGaps.wholePosition(it.positionLabel) != null }
+                val missing = SeriesGaps.missingVolumes(mainRows.map { it.positionLabel })
                 val first = mainRows.firstOrNull { SeriesGaps.wholePosition(it.positionLabel) == 1 }
                 val next = mainRows.firstOrNull { !it.isFinished && !it.readElsewhere }
-                val progressed = primary.any { it.isFinished || it.readElsewhere }
+                val progressed = ordered.any { it.isFinished || it.readElsewhere }
                 val nextVolume = next?.let { SeriesGaps.wholePosition(it.positionLabel) }
                 val lastFinished = mainRows.filter { it.isFinished || it.readElsewhere }
                     .mapNotNull { SeriesGaps.wholePosition(it.positionLabel) }.maxOrNull()
@@ -171,14 +210,17 @@ class SeriesDetailViewModel @Inject constructor(
                         loading = false,
                         rows = rows,
                         missingVolumes = missing,
-                        incomplete = page.incomplete,
+                        incomplete = incomplete,
+                        separateProviderOrder = rows.any { it.book.source != source } && !sharedOrder,
+                        canCompareProvider = partnerSource in enabled && source in enabled && partner == null,
+                        personalSeries = personalChoices.filterNot { it == personalPage?.first && personal != null },
+                        importedRows = holdings.seriesExtras(source, seriesId, own + other, settings),
                         nextPage = page.nextPage,
                         hiddenOnHome = homeSeriesId in settings.skippedSeriesIds,
-                        activeBook = rows.firstOrNull { !it.isFinished && !it.readElsewhere &&
-                            it.progressFraction?.let { progress -> progress > 0f && progress < 1f } == true }?.book,
+                        activeBook = active,
                         firstKnownMainBook = first?.book.takeUnless { progressed },
                         nextBook = next?.book.takeIf {
-                            progressed && !page.incomplete && page.nextPage == null && firstMissingBeforeNext == null
+                            progressed && !incomplete && page.nextPage == null && firstMissingBeforeNext == null
                         },
                         nextBookFillsGap = nextVolume != null && lastFinished != null && nextVolume < lastFinished,
                         nextGap = firstMissingBeforeNext.takeIf { progressed },
@@ -239,6 +281,8 @@ class SeriesDetailViewModel @Inject constructor(
     }
 
     private suspend fun load() {
+        partnerListing.value = null
+        personalListing.value = null
         val openingAccount = account(settingsRepository.settings.first())
         val primary = catching { entitySearchRepository.booksFor(target) }
         val ownPage = primary.getOrNull() ?: run {
@@ -262,38 +306,74 @@ class SeriesDetailViewModel @Inject constructor(
         _uiState.update { it.copy(loading = false, loadFailed = false) }
 
         val follow = followRepository.observeFollows().first().firstOrNull {
-            it.type == org.readaloud.app.domain.model.FollowEntityType.SERIES &&
-                it.source == source && it.externalId == seriesId
-        } ?: return
-        // K3 (provider design 4): a verified cross-provider partner merges
-        // into the listing - provider-grouped or label-ordered per
-        // SeriesMerge, with workKey-verified dedupe. F8.5: a persisted
-        // partner is used only while its source is enabled.
-        val partner = catching {
-            seriesCrossResolver.resolvePartner(follow)
-        }.getOrNull()
-            ?.takeIf { partner ->
-                // F8.5: a persisted partner is used only while its source is
-                // enabled (design 3).
-                org.readaloud.app.domain.model.DiscoveryScope.isEnabled(
-                    partner.source,
-                    settingsRepository.settings.first(),
-                )
+            it.type == FollowEntityType.SERIES && it.source == source && it.externalId == seriesId
+        }
+        if (follow != null) loadPartner(follow)
+    }
+
+    private val partnerSource get() = when (source) {
+        BookSource.KNIGAVUHE -> BookSource.AKNINGA
+        BookSource.AKNINGA -> BookSource.KNIGAVUHE
+        else -> null
+    }
+
+    fun compareProvider() {
+        if (!_uiState.value.canCompareProvider || loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch {
+            loadPartner(Follow(homeSeriesId, FollowEntityType.SERIES, source, seriesId, seriesName, 0), remember = false)
+        }
+    }
+
+    fun comparePersonalSeries(option: LibraryAudioOption) {
+        val targetId = option.seriesId ?: return
+        val targetName = option.seriesName ?: return
+        if (option !in _uiState.value.personalSeries || loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch {
+            _uiState.update { it.copy(checkingProvider = true, personalComparisonFailed = false) }
+            try {
+                val settings = settingsRepository.settings.first()
+                if (!option.matchesAccount(settings) || !DiscoveryScope.isEnabled(BookSource.ABS_SERVER, settings)) return@launch
+                val result = catching {
+                    entitySearchRepository.booksFor(EntityRefTarget(EntityPageKind.SERIES, BookSource.ABS_SERVER, targetId, targetName))
+                }.getOrNull()
+                val current = settingsRepository.settings.first()
+                if (option.matchesAccount(current) && DiscoveryScope.isEnabled(BookSource.ABS_SERVER, current)) {
+                    if (result == null || result.books.isEmpty()) {
+                        _uiState.update { it.copy(personalComparisonFailed = true) }
+                    } else {
+                        // The listener confirmed this exact personal recording
+                        // against a work on the current public series page.
+                        personalListing.value = option to result.copy(books = result.books.map { book ->
+                            if (book.id == option.id) book.copy(workKey = option.workKey) else book
+                        })
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(checkingProvider = false) }
             }
-        if (partner == null) return
-        val partnerPage = catching {
-            entitySearchRepository.booksFor(
-                EntityRefTarget(
-                    EntityPageKind.SERIES, partner.source, partner.externalId, partner.name,
-                ),
-            )
-        }.getOrNull() ?: return
-        // The partner page's incompleteness is the merged listing's too
-        // (F6 review round 5, minor 2 + review round 6, item 2).
-        listing.value = ownPage.copy(
-            incomplete = ownPage.incomplete || partnerPage.incomplete,
-            books = org.readaloud.app.domain.model.SeriesMerge.merge(ownPage.books, partnerPage.books),
-        )
+        }
+    }
+
+    private suspend fun loadPartner(follow: Follow, remember: Boolean = true) {
+        val otherSource = partnerSource ?: return
+        val settings = settingsRepository.settings.first()
+        if (!DiscoveryScope.isEnabled(source, settings) || !DiscoveryScope.isEnabled(otherSource, settings)) return
+        _uiState.update { it.copy(checkingProvider = true, partnerUnverified = false) }
+        try {
+            val partner = catching { seriesCrossResolver.resolvePartner(follow, persistMatch = remember) }.getOrNull()
+            if (partner != null && DiscoveryScope.isEnabled(partner.source, settingsRepository.settings.first())) {
+                partnerListing.value = catching {
+                    entitySearchRepository.booksFor(
+                        EntityRefTarget(EntityPageKind.SERIES, partner.source, partner.externalId, partner.name),
+                    )
+                }.getOrNull()?.takeIf { it.books.isNotEmpty() }
+            }
+            if (partnerListing.value == null && !remember) {
+                _uiState.update { it.copy(partnerUnverified = true) }
+            }
+        } finally {
+            _uiState.update { it.copy(checkingProvider = false) }
+        }
     }
 
     private val homeSeriesId get() = "SERIES:${source.name}:$seriesId"

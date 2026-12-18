@@ -74,6 +74,7 @@ fun SeriesDetailScreen(
     onBookClick: (Book) -> Unit,
     onFindBook: (volume: Int) -> Unit,
     originBookId: String? = null,
+    onImportedBook: (String) -> Unit,
     viewModel: SeriesDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -177,8 +178,36 @@ fun SeriesDetailScreen(
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             val finished = state.rows.count { it.isFinished || it.readElsewhere }
                             Text(stringResource(R.string.series_known_progress, finished, state.rows.size))
+                            if (state.separateProviderOrder) {
+                                Text(
+                                    stringResource(R.string.series_separate_provider_order),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             TextButton(onClick = viewModel::toggleHomeVisibility) {
                                 Text(stringResource(if (state.hiddenOnHome) R.string.series_restore_home else R.string.series_hide_home))
+                            }
+                            if (state.canCompareProvider) {
+                                TextButton(onClick = viewModel::compareProvider, enabled = !state.checkingProvider) {
+                                    Text(stringResource(
+                                        if (state.checkingProvider) R.string.series_checking_other_catalogue
+                                        else R.string.series_check_other_catalogue,
+                                    ))
+                                }
+                                if (state.partnerUnverified) {
+                                    Text(stringResource(R.string.series_partner_unverified))
+                                }
+                            }
+                            state.personalSeries.forEach { option ->
+                                TextButton(
+                                    onClick = { viewModel.comparePersonalSeries(option) },
+                                    enabled = !state.checkingProvider,
+                                ) {
+                                    Text(stringResource(R.string.series_compare_personal, option.seriesName.orEmpty()))
+                                }
+                            }
+                            if (state.personalComparisonFailed) {
+                                Text(stringResource(R.string.series_personal_comparison_failed))
                             }
                             val active = state.activeBook
                             val gap = state.nextGap
@@ -202,7 +231,8 @@ fun SeriesDetailScreen(
                                         ),
                                     )
                                 }
-                                finished == state.rows.size && state.nextPage == null ->
+                                finished == state.rows.size && state.nextPage == null &&
+                                    !state.incomplete && !state.separateProviderOrder && state.importedRows.isEmpty() ->
                                     Text(stringResource(R.string.series_all_known_finished))
                             }
                         }
@@ -234,6 +264,27 @@ fun SeriesDetailScreen(
                             onToggleReadElsewhere = { viewModel.toggleReadElsewhere(row.book) },
                         )
                         HorizontalDivider()
+                    }
+                    if (state.importedRows.isNotEmpty()) {
+                        item(key = "imported_header") {
+                            Text(
+                                stringResource(R.string.series_imported_books),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        items(state.importedRows, key = { "import:${it.key.routeId}" }) { holding ->
+                            TextButton(
+                                onClick = { onImportedBook(holding.key.routeId) },
+                                modifier = Modifier.fillMaxWidth().testTag("seriesDetail.import.${holding.key.routeId}"),
+                            ) {
+                                Text(
+                                    listOf(holding.book.seriesPosition, holding.book.title)
+                                        .filter(String::isNotBlank).joinToString(" · "),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                     }
                     if (state.nextPage != null) {
                         item(key = "load_more") {
@@ -283,7 +334,7 @@ fun SeriesDetailScreen(
                             }
                         }
                     }
-                    if (state.rows.isEmpty() && state.missingVolumes.isEmpty()) {
+                    if (state.rows.isEmpty() && state.importedRows.isEmpty() && state.missingVolumes.isEmpty()) {
                         item(key = "empty") {
                             Text(
                                 text = stringResource(R.string.entity_empty),

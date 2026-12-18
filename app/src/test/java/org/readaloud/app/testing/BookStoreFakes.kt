@@ -91,6 +91,9 @@ class FakeBookDao : BookDao {
     }
     override suspend fun getById(bookId: String, source: String): BookEntity? =
         books["$source:$bookId"]
+
+    override suspend fun getByIds(ids: List<String>, source: String): List<BookEntity> =
+        ids.mapNotNull { getById(it, source)?.takeIf { book -> book.workKey != null } }
     override fun observeBookmarks(): Flow<List<BookEntity>> = flowOf(emptyList())
     override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}
     override suspend fun touchLastPlayed(bookId: String, source: String, timestamp: Long) {}

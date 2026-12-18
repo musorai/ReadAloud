@@ -628,6 +628,7 @@ fun ReadAloudApp(
                 val seriesName = entry.arguments?.getString("seriesName").orEmpty()
                 SeriesDetailScreen(
                     originBookId = entry.arguments?.getString("originBookId"),
+                    onImportedBook = { navController.navigate(Screen.LibraryHolding.createRoute(it)) },
                     onBookClick = { book -> openBook(book.id, book.source.name) },
                     onFindBook = { volume ->
                         navController.navigate(Screen.SeriesSearch.createRoute(sourceName, "$seriesName $volume"))
@@ -737,11 +738,15 @@ fun ReadAloudApp(
                     },
                     onRecordingClick = { book -> openBook(book.id, book.source.name, constraints) },
                     onSeriesClick = { book ->
-                        val seriesId = book.seriesId
-                        val seriesName = book.seriesName
-                        if (seriesId != null && seriesName != null) {
+                        val seriesName = book.seriesName?.takeIf(String::isNotBlank)
+                        if (seriesName != null) {
+                            val seriesId = book.seriesId?.takeIf(String::isNotBlank)
                             navController.navigate(
-                                Screen.SeriesDetail.createRoute(book.source.name, seriesId, seriesName, book.id),
+                                if (seriesId != null) {
+                                    Screen.SeriesDetail.createRoute(book.source.name, seriesId, seriesName, book.id)
+                                } else {
+                                    Screen.SeriesSearch.createRoute(book.source.name, seriesName)
+                                },
                             )
                         }
                     },

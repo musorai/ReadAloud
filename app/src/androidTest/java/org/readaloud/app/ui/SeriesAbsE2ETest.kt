@@ -18,7 +18,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,6 +40,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
+import org.readaloud.app.data.imports.LibraryAudioOption
+import org.readaloud.app.data.imports.LibraryFileFormat
+import org.readaloud.app.data.imports.LibraryFiles
+import org.readaloud.app.data.imports.LibraryHoldingKey
+import org.readaloud.app.data.imports.LibraryImportRepository
+import org.readaloud.app.data.imports.LibraryImportResult
+import org.readaloud.app.data.imports.libraryPersonalOrigin
 import org.readaloud.app.data.local.db.ReadAloudDatabase
 import org.readaloud.app.data.local.prefs.AndroidSecretCipher
 import org.readaloud.app.data.local.prefs.SecureSecretStore
@@ -56,6 +67,7 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
+import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.screens.series.SeriesDetailTags
 import retrofit2.Retrofit
@@ -85,11 +97,13 @@ class SeriesAbsE2ETest {
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    @Inject lateinit var imports: LibraryImportRepository
     private lateinit var server: MockWebServer
     private lateinit var db: ReadAloudDatabase
 
     @Before
     fun setup() {
+        hiltRule.inject()
         server = MockWebServer()
         server.start()
         db = Room.inMemoryDatabaseBuilder(
@@ -222,6 +236,61 @@ class SeriesAbsE2ETest {
         composeRule.onNodeWithText("Test Series · 2").assertExists()
         composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
         composeRule.awaitTag(SeriesDetailTags.TITLE)
+    }
+
+    @Test
+    fun finishedImportedEbookAndAudiobookOfferNextWithoutAFollow() {
+        val settings = AppSettings(
+            absUrl = server.url("/").toString(), absLibraryId = "lib1", enabledSources = listOf("ABS_SERVER"),
+        )
+        val source = BookSource.ABS_SERVER
+        val books = (1..3).map { number ->
+            Book("mixed-$number", source, "Mixed volume $number", "Author One",
+                seriesId = "mixed-series", seriesName = "Mixed series", seriesPosition = number.toString())
+        }
+        FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            if (target.id == "mixed-series") books else emptyList()
+        }
+        FakeHolder.settingsRepository.state.value = settings
+        val archive = ByteArrayOutputStream().also { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                zip.putNextEntry(ZipEntry("Digital.Content.Ownership/book.json"))
+                zip.write("""{
+                    "resource":{"resourceType":"KindleEBook","ASIN":"B09SERIES1","Product Name":"Mixed volume 1","Author":"Author One"},
+                    "rights":[{"rightStatus":"Active","origin":{"originType":"Purchase"}}]
+                }""".trimIndent().toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("Reading Insights/UserUniqueTitlesCompleted.csv"))
+                zip.write("ASIN,Date\nB09SERIES1,2025-01-01".toByteArray())
+                zip.closeEntry()
+            }
+        }
+        val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val file = runBlocking { LibraryFiles.parse(archive.toByteArray().inputStream(), cache) }
+        val key = LibraryHoldingKey(LibraryFileFormat.KINDLE, "", "id:B09SERIES1")
+        val batch = runBlocking {
+            val preview = imports.preview(file, file.defaultMapping)
+            val saved = imports.commit(file, file.defaultMapping, preview) as LibraryImportResult.Saved
+            imports.setLinkedRecording(key, LibraryAudioOption(
+                books[0].id, source, books[0].title, null, seriesId = "mixed-series",
+                seriesName = "Mixed series", account = libraryPersonalOrigin(settings),
+            ))
+            saved.batchId
+        }
+        try {
+            FakeHolder.playbackRepository.continueItems.value = listOf(ContinueItem(
+                book = books[1], position = PlaybackPosition(books[1].id, source, "chapter", 60_000, System.currentTimeMillis()),
+                chapterIndex = 0, chapterCount = 1, progressFraction = 1f, isFinished = true,
+            ))
+            composeRule.awaitTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.mixed-3")
+            composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.mixed-1").assertDoesNotExist()
+            org.junit.Assert.assertTrue(FakeHolder.followRepository.follows.value.isEmpty())
+        } finally {
+            runBlocking {
+                imports.setLinkedRecording(key, null)
+                imports.undo(batch)
+            }
+        }
     }
 
     @Test

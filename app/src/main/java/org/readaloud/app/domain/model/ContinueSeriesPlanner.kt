@@ -5,21 +5,9 @@ package org.readaloud.app.domain.model
  * F8.5, H25/B5/B6): one eligible next instalment per active series. Pure and
  * provider-scoped; every rule is honest about what the data supports:
  *
- * - [Candidate.books] arrives merged per [SeriesMerge]: label-ordered across
- *   sources when BOTH sides carry position labels, provider-grouped
- *   otherwise. The planner never re-orders or re-numbers.
- * - Within the best-evidenced ordering the eligible instalment is the first
- *   book that is not finished and not marked read-elsewhere. Partial series
- *   knowledge is fine: a row is only planned from books the app actually
- *   knows; completeness is never invented.
- * - Cross-provider ambiguity is not guessed (K3.5): in a provider-grouped
- *   listing the partner section has no evidenced order against the own one -
- *   "a different narration's volume 1 after the last finished volume is a
- *   wrong next". The plan therefore comes from the OWN section; only when the
- *   merge interleaves (both sides labelled) does the next instalment cross
- *   sources. When the own section is exhausted and the ordering is ambiguous,
- *   the series is offered no guess at all (the series page shows the
- *   provider-grouped listing explicitly).
+ * - A verified shared order can fill gaps across providers. Distinct or
+ *   conflicting provider orders stay separate.
+ * - An unclassified fractional entry cannot replace a known main volume.
  * - [currentBookKey] suppresses a series only when that book is UNFINISHED
  *   (the listener is inside it); a finished current book still plans the
  *   series' next instalment.
@@ -70,8 +58,8 @@ object ContinueSeriesPlanner {
         fun completed(book: Book) = bookKey(book) in completedRecordings ||
             book.workKey?.let { it in completedWorks } == true
 
-        return candidates.asSequence()
-            .filter { it.seriesId !in skippedSeriesIds }
+        val active = candidates.filter { it.seriesId !in skippedSeriesIds }
+        return combineVerifiedSeries(active).asSequence()
             .filter { candidate ->
                 currentBookKey == null || candidate.recordings.none { book ->
                     bookKey(book) == currentBookKey && !completed(book)
@@ -82,24 +70,64 @@ object ContinueSeriesPlanner {
             .toList()
     }
 
+    private fun combineVerifiedSeries(candidates: List<Candidate>): List<Candidate> {
+        val combined = mutableListOf<Candidate>()
+        for (incoming in candidates) {
+            val index = combined.indexOfFirst { current ->
+                val primary = current.recordings.filter { it.source == current.source }
+                current.source != incoming.source &&
+                    incoming.recordings.all { it.source == incoming.source } &&
+                    SeriesCrossMatcher.matches(
+                        SeriesCrossMatcher.Listing(current.seriesName, primary.map(Book::author).distinct()),
+                        SeriesCrossMatcher.Listing(incoming.seriesName, incoming.recordings.map(Book::author).distinct()),
+                    ) &&
+                    SeriesMerge.compatibleOrder(primary, incoming.recordings)
+            }
+            if (index < 0) {
+                combined += incoming
+                continue
+            }
+            val current = combined[index]
+            val raw = (current.recordings + incoming.recordings).distinctBy(::bookKey)
+            val (own, other) = raw.partition { it.source == current.source }
+            if (other.groupBy(Book::source).values.all { SeriesMerge.compatibleOrder(own, it) } &&
+                SeriesMerge.compatibleOrder(own, other)
+            ) {
+                combined[index] = current.copy(books = SeriesMerge.merge(own, other), recordings = raw)
+            } else {
+                combined += incoming
+            }
+        }
+        return combined
+    }
+
     private fun nextInstalment(candidate: Candidate, completed: (Book) -> Boolean): Planned? {
         val own = candidate.books.filter { it.source == candidate.source }
         val partner = candidate.books.filter { it.source != candidate.source }
-        fun unread(book: Book) = !completed(book)
-        val eligible = when {
+        val ownRecordings = candidate.recordings.filter { it.source == candidate.source }
+        val partnerRecordings = candidate.recordings.filter { it.source != candidate.source }
+        val sharedOrder = partnerRecordings.isNotEmpty() &&
+            SeriesMerge.compatibleOrder(ownRecordings, partnerRecordings)
+
+        val order = when {
             partner.isEmpty() -> own
-            own.any { it.seriesPosition != null } && partner.any { it.seriesPosition != null } -> candidate.books
-            else -> {
-                // Unlabelled partner orders cannot tell us where to start. A
-                // known completed work helps only when the partner's listing
-                // itself gives a usable order and the listener progressed there.
-                val ownNext = own.firstOrNull { unread(it) }
-                if (ownNext != null) listOf(ownNext)
-                else if (partner.any { completed(it) }) partner
-                else emptyList()
-            }
+            sharedOrder -> candidate.books
+            own.any { !completed(it) } -> own
+            // Continue an independently established provider order only after
+            // progress there. A conflicting numbered order stays separate.
+            partnerRecordings.none { SeriesCrossMatcher.parsePosition(it.seriesPosition) != null } &&
+                partner.any { completed(it) } -> partner
+            else -> emptyList()
         }
-        val next = eligible.firstOrNull { unread(it) } ?: return null
-        return Planned(candidate.seriesId, candidate.seriesName, next, SeriesGaps.firstGapBefore(candidate.books, next))
+        val main = order.filter { SeriesGaps.wholePosition(it.seriesPosition) != null }
+        val eligible = main.ifEmpty {
+            order.filter { SeriesCrossMatcher.parsePosition(it.seriesPosition) == null }
+        }
+        val next = eligible.firstOrNull { !completed(it) } ?: return null
+        val position = SeriesGaps.wholePosition(next.seriesPosition)
+        val gap = position?.let { volume ->
+            SeriesGaps.missingVolumes(main.map { it.seriesPosition }).firstOrNull { it < volume }
+        }
+        return Planned(candidate.seriesId, candidate.seriesName, next, gap)
     }
 }

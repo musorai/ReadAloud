@@ -156,7 +156,7 @@ class SeriesDetailViewModelTest {
     private val entitySearchRepository = StubEntitySearchRepository()
     private val followRepository = StubFollowRepository()
     private val seriesRepository = StubSeriesRepository()
-    private val settingsRepository = TestSettingsRepository()
+    private val settingsRepository = TestSettingsRepository(AppSettings(enabledSources = listOf("KNIGAVUHE", "AKNINGA")))
 
     @Before
     fun setUp() {

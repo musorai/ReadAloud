@@ -575,7 +575,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun aDifferentPartnerWorkWithTheSameNumberCanBeNext() = runTest {
+    fun aDifferentPartnerWorkWithTheSameNumberKeepsItsOwnOrder() = runTest {
         // The position alone does not identify the story.
         entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
         entitySearchRepository.seriesBooks = mapOf(
@@ -604,7 +604,7 @@ class HomeViewModelTest {
 
         val planned = viewModel.uiState.value.continueSeries
         assertEquals(1, planned.size)
-        assertEquals("ak1", planned.single().book.id)
+        assertEquals("kv2", planned.single().book.id)
     }
 
     @Test
@@ -665,10 +665,11 @@ class HomeViewModelTest {
         entitySearchRepository.supported = setOf(BookSource.KNIGAVUHE, BookSource.AKNINGA)
         entitySearchRepository.seriesBooks = mapOf(
             BookSource.KNIGAVUHE to listOf(
-                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1."),
+                Book("kv1", BookSource.KNIGAVUHE, "Книга 1", "Сапфир", seriesPosition = "1.", workKey = "one"),
                 Book("kv2", BookSource.KNIGAVUHE, "Книга 2", "Сапфир", seriesPosition = "2."),
             ),
             BookSource.AKNINGA to listOf(
+                Book("alternate", BookSource.AKNINGA, "Книга 1", "Сапфир", seriesPosition = "1.", workKey = "one"),
                 Book("ak1", BookSource.AKNINGA, "Ак книга", "Сапфир", seriesPosition = "3."),
             ),
         )

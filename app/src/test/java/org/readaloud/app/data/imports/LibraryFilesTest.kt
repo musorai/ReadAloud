@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.readaloud.app.domain.model.AppSettings
+import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.WorkState
 
@@ -66,5 +67,37 @@ class LibraryFilesTest {
         assertEquals(listOf(finished.linkedRecording), holdings.completedRecordingLinks(AppSettings(), emptyList()))
         assertTrue(holdings.completedRecordingLinks(AppSettings(), listOf(WorkState("work-1", false, 1))).isEmpty())
         assertTrue(holdings.completedRecordingLinks(AppSettings(), listOf(WorkState("rec:LIBRIVOX:audio-1", false, 1))).isEmpty())
+    }
+
+    @Test
+    fun ebookOnlyVolumesAppearInTheirConfirmedCollectionWithoutJoiningAnotherAccount() {
+        val settings = AppSettings(absUrl = "https://personal.invalid/", absLibraryId = "mine")
+        val recording = Book(id = "a1", source = BookSource.ABS_SERVER, title = "Volume 1", author = "Mira Vale")
+        val anchor = LibraryHolding(
+            LibraryHoldingKey(LibraryFileFormat.KINDLE, "my-library", "one"),
+            ImportedBook("Volume 1", "Mira Vale", series = "Observatory", seriesPosition = "1", status = "finished"),
+            null, null, false,
+            LibraryAudioOption("a1", BookSource.ABS_SERVER, "Volume 1", null, "work-1", "series-id",
+                "Observatory", libraryPersonalOrigin(settings)),
+        )
+        val ebookOnly = anchor.copy(
+            key = anchor.key.copy(identity = "two"),
+            book = anchor.book.copy(title = "Volume 2", seriesPosition = "2"),
+            linkedRecording = null,
+        )
+        val otherLibrary = ebookOnly.copy(key = ebookOnly.key.copy(library = "someone-else"))
+        val namesake = ebookOnly.copy(book = ebookOnly.book.copy(author = "Other Author"))
+        val all = listOf(anchor, ebookOnly, otherLibrary, namesake)
+        assertEquals(listOf(ebookOnly), all.seriesExtras(BookSource.ABS_SERVER, "series-id", listOf(recording), settings))
+        assertTrue(all.seriesExtras(
+            BookSource.ABS_SERVER, "series-id", listOf(recording), settings.copy(absLibraryId = "other"),
+        ).isEmpty())
+        assertTrue(all.seriesExtras(BookSource.ABS_SERVER, "series-id", emptyList(), settings).isEmpty())
+        val publicRecording = recording.copy(source = BookSource.KNIGAVUHE, workKey = "work-1")
+        assertEquals(listOf(anchor.linkedRecording), all.relatedPersonalSeries("Observatory", listOf(publicRecording), settings))
+        assertTrue(all.relatedPersonalSeries("Observatory", listOf(publicRecording.copy(workKey = null)), settings).isEmpty())
+        assertTrue(all.relatedPersonalSeries(
+            "Observatory", listOf(publicRecording), settings.copy(absLibraryId = "other"),
+        ).isEmpty())
     }
 }

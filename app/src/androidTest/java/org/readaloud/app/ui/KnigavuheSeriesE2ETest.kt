@@ -1,6 +1,8 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,11 +14,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
+import org.readaloud.app.data.imports.LibraryAudioOption
+import org.readaloud.app.data.imports.LibraryFileFormat
+import org.readaloud.app.data.imports.LibraryFiles
+import org.readaloud.app.data.imports.LibraryHoldingKey
+import org.readaloud.app.data.imports.LibraryImportRepository
+import org.readaloud.app.data.imports.LibraryImportResult
+import org.readaloud.app.data.imports.libraryPersonalOrigin
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -74,8 +86,11 @@ class KnigavuheSeriesE2ETest {
         language = "ru",
     )
 
+    @Inject lateinit var imports: LibraryImportRepository
+
     @Before
     fun setup() {
+        hiltRule.inject()
     }
 
     /** Seeds the follow with the partner already resolved (persisted state). */
@@ -109,10 +124,14 @@ class KnigavuheSeriesE2ETest {
         FakeHolder.entitySearchRepository.seriesBooks = { target ->
             when {
                 target.source == BookSource.KNIGAVUHE -> listOf(
-                    Book(id = "kv1", source = BookSource.KNIGAVUHE, title = "Книга 1", author = "Сапфир", seriesPosition = "1.", language = "ru"),
+                    Book(id = "kv1", source = BookSource.KNIGAVUHE, title = "Книга 1", author = "Сапфир", seriesPosition = "1.", language = "ru", workKey = "series-work-one"),
                     Book(id = "kv2", source = BookSource.KNIGAVUHE, title = "Книга 2", author = "Сапфир", seriesPosition = "2.", language = "ru"),
                 )
-                target.source == BookSource.AKNINGA -> listOf(
+                target.source == BookSource.AKNINGA -> listOfNotNull(
+                    if (partnerLabelled) Book(
+                        id = "alternate-one", source = BookSource.AKNINGA, title = "Книга 1",
+                        author = "Сапфир Олег", seriesPosition = "1", workKey = "series-work-one",
+                    ) else null,
                     Book(
                         id = "ak1",
                         source = BookSource.AKNINGA,
@@ -143,12 +162,8 @@ class KnigavuheSeriesE2ETest {
 
     @Test
     fun continueYourSeriesPlansAcrossSources() {
-        // Design 4 / K3.5, F8.5 re-derivation (T2): the partner volume carries
-        // a position label ("3."), so the interleave is the evidenced order -
-        // with own volumes "1." and "2." finished, the next instalment comes
-        // ACROSS sources from the partner. (The old expectation planned the
-        // partner's unlabelled volume 1 after two finished own volumes - a
-        // different narration's volume 1 is a wrong "next".)
+        // The same verified work appears at position 1 on both providers.
+        // With volumes 1 and 2 finished, only the partner carries volume 3.
         seedSeriesBooks(ownFinished = true, partnerLabelled = true)
         seedFollowWithPartner()
 
@@ -224,28 +239,7 @@ class KnigavuheSeriesE2ETest {
             org.readaloud.app.domain.model.AppSettings(
                 enabledSources = listOf("KNIGAVUHE", "AKNINGA"),
             )
-        FakeHolder.bookRepository.detailsToReturn = BookDetails(
-            book = kvBook,
-            chapters = emptyList(),
-        )
-        FakeHolder.bookRepository.perSourceSearch = mapOf(
-            BookSource.KNIGAVUHE to listOf(kvBook),
-        )
-
-        composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.awaitTag(SearchTags.OPEN)
-        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
-        composeRule.awaitTag(SearchTags.FIELD)
-        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Химеролог")
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.KNIGAVUHE.kvbook")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.KNIGAVUHE.kvbook").performClick()
-        composeRule.awaitTag(BookDetailTags.TITLE)
-        // The series chip opens the merged series page.
-        composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
-        composeRule.awaitTag(SeriesDetailTags.TITLE)
+        openSeriesFromSearch(kvBook)
 
         // Rows from BOTH providers, with provider labels.
         composeRule.waitUntil(timeoutMillis = 8000) {
@@ -260,5 +254,90 @@ class KnigavuheSeriesE2ETest {
         composeRule.onNodeWithText("Akniga").assertExists()
         composeRule.onAllNodesWithText("Книга в Ухе")
             .assertCountEquals(2)
+    }
+
+    @Test
+    fun aConfirmedWorkCanJoinThePersonalListingAndShowAnImportedOnlyVolume() {
+        val settings = AppSettings(
+            enabledSources = listOf("KNIGAVUHE", "ABS_SERVER"), absUrl = "http://127.0.0.1:1/", absLibraryId = "mine",
+        )
+        val one = kvBook.copy(seriesPosition = "1", workKey = "cycle-one")
+        val three = one.copy(id = "kv-three", title = "Third volume", seriesPosition = "3", workKey = "cycle-three")
+        val absOne = one.copy(id = "abs-one", source = BookSource.ABS_SERVER, seriesId = "personal-cycle", workKey = null)
+        val absTwo = absOne.copy(id = "abs-two", title = "Second volume", seriesPosition = "2")
+        FakeHolder.entitySearchRepository.seriesBooks = { target ->
+            when (target.source) {
+                BookSource.KNIGAVUHE -> listOf(one, three)
+                BookSource.ABS_SERVER -> listOf(absOne, absTwo)
+                else -> emptyList()
+            }
+        }
+        FakeHolder.settingsRepository.state.value = settings
+        val file = runBlocking { LibraryFiles.parse((
+            "title,author,id,library,series,series_position\n" +
+                "First volume,Олег Сапфир,one,Cycle comparison,Химеролог,1\n" +
+                "Third volume,Олег Сапфир,three,Cycle comparison,Химеролог,3\n" +
+                "Imported fourth volume,Олег Сапфир,four,Cycle comparison,Химеролог,4"
+        ).byteInputStream()) }
+        fun holding(id: String) = LibraryHoldingKey(LibraryFileFormat.CSV, "Cycle comparison", "id:$id")
+        val batch = runBlocking {
+            val preview = imports.preview(file, file.defaultMapping)
+            val saved = imports.commit(file, file.defaultMapping, preview) as LibraryImportResult.Saved
+            imports.setLinkedRecording(holding("one"), LibraryAudioOption(
+                absOne.id, absOne.source, absOne.title, null, one.workKey, "personal-cycle", "Химеролог",
+                libraryPersonalOrigin(settings),
+            ))
+            imports.setLinkedRecording(holding("three"), LibraryAudioOption(
+                three.id, three.source, three.title, null, three.workKey, three.seriesId, three.seriesName,
+            ))
+            saved.batchId
+        }
+        try {
+            openSeriesFromSearch(one)
+            val personalRow = "${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.abs-two"
+            composeRule.onNodeWithTag(personalRow).assertDoesNotExist()
+            composeRule.onNodeWithText("Compare with Audiobookshelf: Химеролог").performClick()
+            composeRule.awaitTag(personalRow)
+            composeRule.onNodeWithTag("${SeriesDetailTags.BOOK_ROW}.ABS_SERVER.abs-one").assertDoesNotExist()
+            composeRule.onNodeWithTag("${SeriesDetailTags.FIND_BOOK}.2").assertDoesNotExist()
+
+            val imported = "seriesDetail.import.${holding("four").routeId}"
+            composeRule.onNodeWithTag(SeriesDetailTags.LIST).performScrollToNode(hasTestTag(imported))
+            composeRule.onNodeWithTag(imported).performClick()
+            composeRule.awaitTag("myBooks.detail")
+            composeRule.onNodeWithText("Imported fourth volume").assertExists()
+        } finally {
+            runBlocking {
+                imports.setLinkedRecording(holding("one"), null)
+                imports.setLinkedRecording(holding("three"), null)
+                imports.undo(batch)
+            }
+        }
+    }
+
+    private fun openSeriesFromSearch(book: Book) {
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book = book,
+            chapters = emptyList(),
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.KNIGAVUHE to listOf(book),
+        )
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.OPEN)
+        composeRule.onNodeWithTag(SearchTags.OPEN).performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Химеролог")
+        composeRule.waitUntil(timeoutMillis = 8000) {
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.KNIGAVUHE.${book.id}")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.KNIGAVUHE.${book.id}").performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        // The series chip opens the merged series page.
+        composeRule.onNodeWithTag(BookDetailTags.SERIES).performClick()
+        composeRule.awaitTag(SeriesDetailTags.TITLE)
+
     }
 }

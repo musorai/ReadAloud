@@ -3,12 +3,6 @@ package org.readaloud.app.domain.model
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * Merged series listings (Knigavuhe provider design 4, K3): verified
- * workKey dedupe; a side with ANY label sorts by it (unlabelled entries
- * last), sides interleave only when both carry labels; provider sections
- * otherwise; never an invented order.
- */
 class SeriesMergeTest {
 
     private fun book(
@@ -43,12 +37,13 @@ class SeriesMergeTest {
     }
 
     @Test
-    fun bothLabelledInterleavesByPosition() {
+    fun verifiedSharedVolumeAlignsProviderPositions() {
         val own = listOf(
-            book("a1", BookSource.KNIGAVUHE, "1."),
+            book("a1", BookSource.KNIGAVUHE, "1.", workKey = "one"),
             book("a3", BookSource.KNIGAVUHE, "3."),
         )
         val partner = listOf(
+            book("b1", BookSource.AKNINGA, "1", workKey = "one"),
             book("b2", BookSource.AKNINGA, "2."),
             book("b25", BookSource.AKNINGA, "2.5"),
         )
@@ -98,8 +93,7 @@ class SeriesMergeTest {
         )
         val partner = listOf(book("b1", BookSource.AKNINGA, "2."))
         val merged = SeriesMerge.merge(own, partner)
-        // a? has no label: it sorts after the labelled entries, never invented.
-        assertEquals(listOf("a1", "b1", "a?"), merged.map { it.id })
+        assertEquals(listOf("a1", "a?", "b1"), merged.map { it.id })
     }
 
     @Test
@@ -161,5 +155,20 @@ class SeriesMergeTest {
         )
         val merged = SeriesMerge.merge(own, partner)
         assertEquals(listOf("a1", "a2", "a3", "b2", "b1"), merged.map { it.id })
+    }
+
+    @Test
+    fun conflictingNumberingOrUnverifiedSameSlotKeepsTheProviderOrdersSeparate() {
+        val own = listOf(
+            book("a1", BookSource.KNIGAVUHE, "1", workKey = "one"),
+            book("a3", BookSource.KNIGAVUHE, "3", workKey = "three"),
+        )
+        val shifted = listOf(
+            book("b1", BookSource.AKNINGA, "2", workKey = "one"),
+            book("b2", BookSource.AKNINGA, "3", workKey = "another"),
+        )
+        assertEquals(listOf("a1", "a3", "b2"), SeriesMerge.merge(own, shifted).map(Book::id))
+        val sameNumber = listOf(shifted.first().copy(seriesPosition = "1"), shifted.last())
+        assertEquals(listOf("a1", "a3", "b2"), SeriesMerge.merge(own, sameNumber).map(Book::id))
     }
 }

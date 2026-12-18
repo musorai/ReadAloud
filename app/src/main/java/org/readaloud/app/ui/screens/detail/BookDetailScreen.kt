@@ -227,12 +227,15 @@ fun BookDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                // Phase 13: the series label opens the series page
-                                // when the provider exposed a series identity.
-                                book.seriesName?.let { seriesName ->
+                                // Verified IDs open the series; a label alone opens the scoped lookup.
+                                book.seriesName?.takeIf(String::isNotBlank)?.let { seriesName ->
                                     val position = book.seriesPosition
                                     Text(
-                                        text = if (position != null) "$seriesName · $position" else seriesName,
+                                        text = when {
+                                            book.seriesId.isNullOrBlank() -> stringResource(R.string.series_find_named, seriesName)
+                                            position != null -> "$seriesName · $position"
+                                            else -> seriesName
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                         maxLines = 1,
@@ -240,13 +243,7 @@ fun BookDetailScreen(
                                         modifier = Modifier
                                             .padding(top = 2.dp)
                                             .testTag(BookDetailTags.SERIES)
-                                            .then(
-                                                if (book.seriesId != null) {
-                                                    Modifier.clickable { onSeriesClick(book) }
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
+                                            .clickable { onSeriesClick(book) },
                                     )
                                 }
                             }

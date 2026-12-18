@@ -318,6 +318,13 @@
     <string name="series_fill_gap">Fill a gap</string>
     <string name="series_fill_known_gap">Fill a gap: %1$s</string>
     <string name="series_fill_specific_gap">Find missing book %1$d</string>
+    <string name="series_check_other_catalogue">Check another catalogue</string>
+    <string name="series_checking_other_catalogue">Checking catalogue…</string>
+    <string name="series_partner_unverified">Could not verify a matching series in the other catalogue.</string>
+    <string name="series_compare_personal">Compare with Audiobookshelf: %1$s</string>
+    <string name="series_personal_comparison_failed">Could not open the Audiobookshelf series.</string>
+    <string name="series_separate_provider_order">Provider reading orders shown separately</string>
+    <string name="series_imported_books">From My books</string>
     <string name="series_known_progress">%1$d finished · %2$d known</string>
     <string name="series_restore_home">Restore on Home</string>
     <string name="series_hide_home">Hide from Home</string>
@@ -327,6 +334,7 @@
     <string name="series_all_known_finished">All known books finished</string>
     <string name="series_missing_header">Missing instalments</string>
     <string name="series_missing_volume">Volume %1$d is not in the catalogue</string>
+    <string name="series_find_named">Find series: %1$s</string>
     <string name="series_find_book">Find book</string>
     <string name="series_finished">Finished</string>
     <string name="series_read_elsewhere_on">Read elsewhere - tap to undo</string>

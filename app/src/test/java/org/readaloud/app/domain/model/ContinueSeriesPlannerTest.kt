@@ -194,23 +194,29 @@ class ContinueSeriesPlannerTest {
     }
 
     @Test
-    fun bothSidesLabelledPlansAcrossSources() {
-        // Own "1." and "2." finished; the partner's labelled "3." is the
-        // evidenced next instalment across sources.
-        val own = listOf(
-            labelled("kv1", BookSource.KNIGAVUHE, "1."),
-            labelled("kv2", BookSource.KNIGAVUHE, "2."),
+    fun finishedEbookAndAudiobookPlanOneNextBookAcrossVerifiedSeries() {
+        val first = labelled("kv1", BookSource.KNIGAVUHE, "1.").copy(workKey = "one", author = "Author Vale")
+        val second = labelled("kv2", BookSource.KNIGAVUHE, "2.").copy(workKey = "two", author = "Author Vale")
+        val partner = listOf(
+            first.copy(id = "ak1", source = BookSource.AKNINGA),
+            labelled("ak3", BookSource.AKNINGA, "3.").copy(author = "Author Vale"),
         )
-        val partner = listOf(labelled("ak3", BookSource.AKNINGA, "3."))
-        val merged = SeriesMerge.merge(own, partner)
+
+        // Independently discovered listings, such as a playback-derived and
+        // a separately opened provider listing, do not require a follow.
         val planned = ContinueSeriesPlanner.plan(
-            listOf(candidate("SERIES:KNIGAVUHE:kh", name = "Химеролог", source = BookSource.KNIGAVUHE, books = merged)),
-            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
+            listOf(
+                candidate("kv", name = "Химеролог", source = BookSource.KNIGAVUHE, books = listOf(first, second)),
+                candidate("ak", name = "Химеролог", source = BookSource.AKNINGA, books = partner),
+            ),
+            finishedKeys = setOf("KNIGAVUHE:kv2"),
+            finishedWorkKeys = setOf("one"),
             readElsewhereKeys = emptySet(),
             currentBookKey = null,
             skippedSeriesIds = emptySet(),
         )
         assertEquals("ak3", planned.single().book.id)
+        assertEquals(null, planned.single().missingVolume)
     }
 
     @Test
@@ -256,26 +262,20 @@ class ContinueSeriesPlannerTest {
     }
 
     @Test
-    fun theMergedInterleaveSurvivesASuppressedPartnerVolume() {
-        // F8.5 review round (major 1): own 1., 2., 4. with the partner's
-        // labelled 3. between them - the merged interleave is the evidenced
-        // order, so with 1 and 2 finished the next is the PARTNER's 3, not
-        // own's 4 (own + partner concatenation would skip ak3).
-        val own = listOf(
-            labelled("kv1", BookSource.KNIGAVUHE, "1."),
-            labelled("kv2", BookSource.KNIGAVUHE, "2."),
-            labelled("kv4", BookSource.KNIGAVUHE, "4."),
+    fun anAlignedPartnerFillsAGapBeforeLaterVolumes() {
+        val anchor = labelled("kv1", BookSource.KNIGAVUHE, "1.").copy(workKey = "one")
+        val own = listOf(anchor, labelled("kv2", BookSource.KNIGAVUHE, "2."), labelled("kv4", BookSource.KNIGAVUHE, "4."))
+        val partner = listOf(
+            anchor.copy(id = "ak1", source = BookSource.AKNINGA),
+            labelled("ak3", BookSource.AKNINGA, "3."),
         )
-        val partner = listOf(labelled("ak3", BookSource.AKNINGA, "3."))
         val merged = SeriesMerge.merge(own, partner)
         val planned = ContinueSeriesPlanner.plan(
-            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
-            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
-            readElsewhereKeys = emptySet(),
-            currentBookKey = null,
-            skippedSeriesIds = emptySet(),
+            listOf(candidate("kv", source = BookSource.KNIGAVUHE, books = merged).copy(recordings = own + partner)),
+            setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"), emptySet(), null, emptySet(),
         )
         assertEquals("ak3", planned.single().book.id)
+        assertEquals(null, planned.single().missingVolume)
     }
 
     @Test
@@ -321,21 +321,24 @@ class ContinueSeriesPlannerTest {
     }
 
     @Test
-    fun aDifferentWorkAtTheSamePositionIsStillUnread() {
-        val own = listOf(
-            labelled("kv1", BookSource.KNIGAVUHE, "1."),
-            labelled("kv2", BookSource.KNIGAVUHE, "2."),
-        )
+    fun aDifferentWorkAtTheSamePositionCannotSupplyTheNextBook() {
+        val own = listOf(labelled("kv1", BookSource.KNIGAVUHE, "1."), labelled("kv2", BookSource.KNIGAVUHE, "2."))
         val partner = listOf(labelled("ak2", BookSource.AKNINGA, "2."))
-        val merged = SeriesMerge.merge(own, partner) // both labelled: interleave
         val planned = ContinueSeriesPlanner.plan(
-            listOf(candidate("SERIES:KNIGAVUHE:kh", source = BookSource.KNIGAVUHE, books = merged)),
-            finishedKeys = setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"),
-            readElsewhereKeys = emptySet(),
-            currentBookKey = null,
-            skippedSeriesIds = emptySet(),
+            listOf(candidate("kv", source = BookSource.KNIGAVUHE, books = SeriesMerge.merge(own, partner))),
+            setOf("KNIGAVUHE:kv1", "KNIGAVUHE:kv2"), emptySet(), null, emptySet(),
         )
-        assertEquals("ak2", planned.single().book.id)
+        assertTrue(planned.isEmpty())
+    }
+
+    @Test
+    fun unclassifiedFractionDoesNotDisplaceAKnownMainVolume() {
+        val books = listOf(labelled("one", BookSource.ABS_SERVER, "1"),
+            labelled("extra", BookSource.ABS_SERVER, "1.5"), labelled("two", BookSource.ABS_SERVER, "2"))
+        val planned = ContinueSeriesPlanner.plan(
+            listOf(candidate("series", books = books)), setOf("ABS_SERVER:one"), emptySet(), null, emptySet(),
+        )
+        assertEquals("two", planned.single().book.id)
     }
 
     @Test

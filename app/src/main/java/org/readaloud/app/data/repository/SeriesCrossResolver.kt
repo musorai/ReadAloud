@@ -58,7 +58,7 @@ class SeriesCrossResolver @Inject constructor(
         data object Failed : Resolution
     }
 
-    suspend fun resolvePartner(follow: Follow): SeriesPartner? {
+    suspend fun resolvePartner(follow: Follow, persistMatch: Boolean = true): SeriesPartner? {
         if (follow.type != FollowEntityType.SERIES) return null
         // Only the documented pair of public Russian catalogues participates.
         val partnerSource = when (follow.source) {
@@ -89,9 +89,9 @@ class SeriesCrossResolver @Inject constructor(
                     )
                 }
                 if (partner != null) {
-                    followRepository.setPartner(
-                        follow.type, follow.source, follow.externalId, partner,
-                    )
+                    if (persistMatch) {
+                        followRepository.setPartner(follow.type, follow.source, follow.externalId, partner)
+                    }
                     partner
                 } else {
                     // A VERIFIED non-match is the only thing this cache holds.
@@ -117,7 +117,7 @@ class SeriesCrossResolver @Inject constructor(
 
         val candidate = when (partnerSource) {
             BookSource.AKNINGA -> probeAkniga(follow.displayName)
-            BookSource.KNIGAVUHE -> probeKnigavuhe(follow.displayName)
+            BookSource.KNIGAVUHE -> probeKnigavuhe(follow.displayName, own)
             else -> return Resolution.Verified(null)
         }
         if (candidate is Resolution.Failed) return candidate
@@ -191,7 +191,7 @@ class SeriesCrossResolver @Inject constructor(
     }
 
     /** Knigavuhe: search the name, keep cards whose series link matches, verify each page. */
-    private suspend fun probeKnigavuhe(name: String): Resolution {
+    private suspend fun probeKnigavuhe(name: String, own: SeriesCrossMatcher.Listing): Resolution {
         val target = SeriesCrossMatcher.normalizeName(name)
         val cards = catching { knigavuheScraper.search(name, page = 0) }.getOrNull()
             ?: return Resolution.Failed
@@ -202,7 +202,9 @@ class SeriesCrossResolver @Inject constructor(
                 SeriesCrossMatcher.normalizeName(seriesName) == target
             }
         }.distinct()
-        for (slug in slugs.take(MAX_CANDIDATES)) {
+        if (slugs.size > MAX_CANDIDATES) return Resolution.Verified(null)
+        val matches = mutableListOf<Candidate>()
+        for (slug in slugs) {
             // The page header verifies the name and carries the authors (the
             // cards do not); the page must also actually list books.
             val info = catching { knigavuheScraper.seriesInfo(slug) }.getOrNull()
@@ -211,18 +213,12 @@ class SeriesCrossResolver @Inject constructor(
             val cards = catching { knigavuheScraper.seriesCards(slug) }.getOrNull()
                 ?: return Resolution.Failed
             if (cards.isNullOrEmpty()) continue
-            return Resolution.Verified(
-                Candidate(
-                    externalId = slug,
-                    name = info.name,
-                    listing = SeriesCrossMatcher.Listing(
-                        name = info.name,
-                        authors = info.authors,
-                    ),
-                ),
-            )
+            val listing = SeriesCrossMatcher.Listing(info.name, info.authors)
+            if (SeriesCrossMatcher.matches(own, listing)) {
+                matches += Candidate(externalId = slug, name = info.name, listing = listing)
+            }
         }
-        return Resolution.Verified(null)
+        return Resolution.Verified(matches.singleOrNull())
     }
 
     private companion object {

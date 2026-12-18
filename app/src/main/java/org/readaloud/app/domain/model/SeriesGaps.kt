@@ -15,11 +15,5 @@ object SeriesGaps {
                 if (after - before in 2..MAX_KNOWN_INTERVAL) (before + 1 until after).toList() else emptyList()
             }
 
-    internal fun firstGapBefore(known: List<Book>, candidate: Book): Int? {
-        val next = wholePosition(candidate.seriesPosition) ?: return null
-        return missingVolumes(known.filter { it.source == candidate.source }.map { it.seriesPosition })
-            .firstOrNull { it < next }
-    }
-
     private const val MAX_KNOWN_INTERVAL = 100
 }
