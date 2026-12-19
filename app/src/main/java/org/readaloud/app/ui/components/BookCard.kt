@@ -139,19 +139,14 @@ fun BookCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // Published rating (discovery design "Card ratings"): one
-                    // attributed star line when the source publishes one,
-                    // with the vote count when known. Absent when the source
-                    // publishes none — never a fabricated score.
-                    book.rating?.let { rating ->
-                        Text(
-                            text = buildString {
-                                append(String.format("★ %.1f", rating))
-                                book.ratingCount?.let { append(" · %,d".format(it)) }
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                    book.rating?.let { score ->
+                        PublishedRating(
+                            rating = org.readaloud.app.domain.model.AttributedRating(
+                                provider = stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(book.source)),
+                                score = score, scale = 5.0, voteCount = book.ratingCount,
+                                scope = org.readaloud.app.domain.model.RatingScope.RECORDING,
+                            ),
+                            narrator = book.narrator,
                         )
                     }
                     item.reasonLabelRes?.let { reasonRes ->

@@ -27,6 +27,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.ui.screens.search.sourceLabelRes
 import org.readaloud.app.ui.components.BookCover
 
 object ShelfListTags {
@@ -117,6 +120,16 @@ fun ShelfListScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            book.rating?.let { score ->
+                                org.readaloud.app.ui.components.PublishedRating(
+                                    rating = org.readaloud.app.domain.model.AttributedRating(
+                                        provider = stringResource(sourceLabelRes(book.source)),
+                                        score = score, scale = 5.0, voteCount = book.ratingCount,
+                                        scope = org.readaloud.app.domain.model.RatingScope.RECORDING,
+                                    ),
+                                    narrator = book.narrator,
+                                )
+                            }
                         }
                     }
                     HorizontalDivider()
@@ -142,5 +155,51 @@ private fun LaunchedEffectBox(body: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(modifier = Modifier.size(28.dp))
+    }
+}
+/** Uses the same ranked candidates as the Home preview, including storefront rows. */
+@Composable
+fun PopularShelfList(
+    items: List<ShelfItem>,
+    onBookClick: (Book) -> Unit,
+    onListing: (ShelfItem) -> Unit,
+) {
+    if (items.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.search_no_results))
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(items, key = { item ->
+            item.book?.let { "${it.source}:${it.id}" }
+                ?: item.externalListing?.let { "${it.provider}:${it.storefront}:${it.listingId}" }.orEmpty()
+        }) { item ->
+            val book = item.book
+            val listing = item.externalListing
+            val provider = if (book != null) stringResource(sourceLabelRes(book.source))
+                else listing?.rating?.provider ?: listing?.provider?.name.orEmpty()
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("${ShelfListTags.ROW}.${book?.source ?: listing?.provider}.${book?.id ?: listing?.listingId}")
+                    .clickable { if (book != null) onBookClick(book) else onListing(item) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BookCover(coverUrl = book?.coverUrl ?: listing?.coverUrl, modifier = Modifier.size(44.dp, 66.dp))
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(book?.title ?: listing?.title.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    Text(book?.author ?: listing?.author.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    val rating = listing?.rating?.takeIf { it.isPublished() }
+                    val score = rating?.score ?: book?.rating?.takeIf { it in 0.01..5.0 && (book.ratingCount ?: 1) > 0 }
+                    if (score != null) {
+                        Text(stringResource(R.string.chart_score, score, rating?.scale ?: 5.0, provider))
+                        (rating?.voteCount ?: book?.ratingCount)?.let { Text(stringResource(R.string.chart_votes, it)) }
+                    }
+                    item.reasonLabelRes?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+            HorizontalDivider()
+        }
     }
 }

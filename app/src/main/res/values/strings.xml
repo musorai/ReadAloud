@@ -804,4 +804,14 @@
         <item>Added date</item>
         <item>Narrator</item>
     </string-array>
+    <string name="home_pin_profiles_hint">Pin a recommendation profile to show its picks on Home.</string>
+    <string name="settings_audible_charts">Audible charts</string>
+    <string name="settings_audible_charts_summary">Show public Audible bestsellers and top-rated audiobooks on Home and in Discover. No account required.</string>
+    <string name="discover_rating_details">Show rating details</string>
+    <string name="rating_recording_scope">Rating for this audiobook recording</string>
+    <string name="rating_work_scope">Rating for the book</string>
+    <string name="home_show_less">Show less</string>
+    <string name="picks_filter_title">Filter by title, author or narrator</string>
+    <string name="picks_under_ten_hours">Up to 10 hours</string>
+    <string name="picks_save_profile">Save as profile</string>
 </resources>

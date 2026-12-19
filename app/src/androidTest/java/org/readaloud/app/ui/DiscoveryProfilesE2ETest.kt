@@ -44,6 +44,21 @@ class DiscoveryProfilesE2ETest {
     fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles() } }
 
     @Test
+    fun savesTemporaryPicksFilterAsAnIndependentProfile() {
+        compose.onNodeWithTag("nav.search").performClick()
+        compose.awaitTag("discover.picks")
+        compose.onNodeWithTag("discover.picks").performClick()
+        compose.awaitTag("picks.filter")
+        compose.onNodeWithTag("picks.filter").performTextInput("Mara & tide")
+        compose.onNodeWithText(compose.activity.getString(org.readaloud.app.R.string.picks_save_profile)).performClick()
+        compose.awaitTag("profiles.name")
+        compose.onNodeWithTag("profiles.save").performScrollTo().performClick()
+        val profiles = runBlocking { store.profiles.first() }
+        assertEquals(listOf("Mara & tide"), profiles.profiles.single { it.additionalTitleFilters.isNotEmpty() }.additionalTitleFilters)
+        assertEquals("", profiles.profiles.first().titleFilter)
+    }
+
+    @Test
     fun createPinAndOpenTheSameProfileFromHomeAndDiscover() {
         compose.onNodeWithTag("home.profiles").performClick()
         compose.awaitTag("profiles.new")

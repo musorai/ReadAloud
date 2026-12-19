@@ -43,6 +43,8 @@ import org.readaloud.app.util.catching
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.data.repository.chartObservationKey
 import org.readaloud.app.domain.repository.ObservationKind
 
 /** A listening option keeps its recording identity even when providers repeat. */
@@ -307,7 +309,11 @@ class DiscoveryBookViewModel @Inject constructor(
         // Search-retained listings ride the LISTING kind; chart rows (the
         // Popular lane's provider-published feeds) are retained under the
         // reserved CHART kind — resolve either, LISTING first.
-        val observation = observations.fresh(
+        val chartObservation = chartMeasure?.let { measure ->
+            observations.fresh(key.provider.name, key.storefront, ObservationKind.CHART,
+                chartObservationKey(measure, key.listingId))
+        }
+        val observation = chartObservation ?: observations.fresh(
             key.provider.name, key.storefront, ObservationKind.LISTING, key.listingId,
         ) ?: observations.fresh(
             key.provider.name, key.storefront, ObservationKind.CHART, key.listingId,
@@ -374,7 +380,7 @@ class DiscoveryBookViewModel @Inject constructor(
                     scale = payload.ratingScale ?: 5.0,
                     voteCount = payload.ratingVotes,
                     scope = RatingScope.RECORDING,
-                )
+                ).takeIf(AttributedRating::isPublished)
             },
             language = null,
             summary = payload.summary,

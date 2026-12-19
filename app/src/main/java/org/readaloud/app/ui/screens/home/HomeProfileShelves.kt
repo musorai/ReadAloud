@@ -65,12 +65,19 @@ internal fun buildProfileItems(
         val languages = profile.languages.mapNotNull(LanguageTags::primarySubtag).toSet()
         val items = if (profile.kind == ProfileKind.BESTSELLERS) {
             charts.filter {
-                inputs.includeExternalInRecommendations && profile.access != ProfileAccess.ACCESSIBLE_ONLY &&
+                (profile.access == ProfileAccess.INCLUDE_EXTERNAL ||
+                    (profile.access == ProfileAccess.INHERIT && inputs.includeExternalInRecommendations)) &&
                     profile.maxMinutes == null && it.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS &&
-                    (languages.isEmpty() || LanguageTags.primarySubtag(it.listing.language.orEmpty()) in languages)
+                    profile.catalogueFilters.copy(languages = emptyList()) ==
+                        org.readaloud.app.domain.model.RecordingConstraints() &&
+                    org.readaloud.app.domain.model.DiscoveryFilters.matchesLanguage(
+                        it.listing.language, profile.catalogueFilters.languages,
+                    ) &&
+                    (languages.isEmpty() || LanguageTags.primarySubtag(it.listing.language.orEmpty()) in languages) &&
+                    profile.matchesTitle(it.listing.title, it.listing.author, it.listing.narrator)
             }.sortedBy { it.feedPosition }.map {
                 ShelfItem(book = null, externalListing = it.listing, reasonLabelRes = R.string.popular_measure_audible_best,
-                    providerRank = it.feedPosition + 1)
+                    providerRank = it.feedPosition + 1, chartMeasure = it.measure)
             }
         } else {
             val ranked = ProfileRanking.rank(

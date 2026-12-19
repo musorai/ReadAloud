@@ -41,7 +41,11 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
         for (chart in charts) {
             requests += storefront to chart.measure.name
         }
-        return charts
+        return charts.map { chart ->
+            chart.copy(listings = chart.listings.map { listing ->
+                listing.copy(storefront = storefront)
+            })
+        }
     }
 
     fun reset() {
@@ -77,6 +81,13 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
         ExternalChart(
             measure = PopularRanking.Measure.AUDIBLE_TOP_RATED,
             listings = listOf(
+                ExternalListing(
+                    provider = provider, storefront = "US", listingId = "B0EMPTY",
+                    title = "Unrated chart entry", author = null, narrator = null, coverUrl = null,
+                    detailUrl = "https://www.audible.com/pd/B0EMPTY", price = null, currency = null,
+                    rating = AttributedRating("Audible", 0.0, 5.0, 0, RatingScope.RECORDING),
+                    language = "en",
+                ),
                 ExternalListing(
                     provider = provider,
                     storefront = "US",

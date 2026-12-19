@@ -5,6 +5,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -97,6 +99,14 @@ class PopularE2ETest {
     private fun cardLeft(cardTag: String): Float =
         composeRule.onAllNodesWithTag(cardTag).fetchSemanticsNodes().first().boundsInRoot.left
 
+    private fun scrollToHomeLane(key: String) {
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            runCatching {
+                composeRule.onNodeWithTag("home.shelves").performScrollToKey(key)
+            }.isSuccess
+        }
+    }
+
     @Test
     fun popularLaneOrdersByPublishedProof() {
         seedFeed(
@@ -107,6 +117,7 @@ class PopularE2ETest {
             ),
         )
         // Cold start loads the feed; the Popular lane renders below For you.
+        scrollToHomeLane("POPULAR")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.POPULAR")
         composeRule.awaitTag(listenedCard)
         composeRule.awaitTag(ratedCard)
@@ -121,6 +132,7 @@ class PopularE2ETest {
     @Test
     fun popularHidesWhenNothingCarriesPublishedProof() {
         seedFeed(listOf(book("unp1", BookSource.LIBRIVOX), book("unp2", BookSource.AKNINGA)))
+        scrollToHomeLane("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
         composeRule.waitUntil(timeoutMillis = 5000) {
             composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.POPULAR")
@@ -161,6 +173,7 @@ class PopularE2ETest {
 
         enableExternalCharts()
 
+        scrollToHomeLane("POPULAR")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.POPULAR")
         composeRule.awaitTag(listenedCard)
         composeRule.awaitTag(chartBestCard)
@@ -174,15 +187,15 @@ class PopularE2ETest {
 
         // The chart cards carry the PUBLISHED rating (Audible's own) and the
         // measure labels that placed them — never a fabricated score.
-        composeRule.onNodeWithText(
+        composeRule.onAllNodesWithText(
             String.format("★ %.1f", 4.7) + " · " + String.format("%,d", 8321),
-        ).assertExists()
-        composeRule.onNodeWithText(
+        ).fetchSemanticsNodes().also { assertTrue(it.isNotEmpty()) }
+        composeRule.onAllNodesWithText(
             composeRule.activity.getString(R.string.popular_measure_audible_best),
-        ).assertExists()
-        composeRule.onNodeWithText(
+        ).fetchSemanticsNodes().also { assertTrue(it.isNotEmpty()) }
+        composeRule.onAllNodesWithText(
             composeRule.activity.getString(R.string.popular_measure_audible_top),
-        ).assertExists()
+        ).fetchSemanticsNodes().also { assertTrue(it.isNotEmpty()) }
 
         // Privacy: chart fetches are QUERY-LESS (no query parameter exists on
         // the chart surface). No SEARCH request fired from the Home path.
@@ -194,6 +207,7 @@ class PopularE2ETest {
         seedFeed(listOf(book("unp", BookSource.LIBRIVOX)))
         enableExternalCharts()
 
+        scrollToHomeLane("POPULAR")
         composeRule.awaitTag(chartBestCard)
         composeRule.onNodeWithTag(chartBestCard).performClick()
 
@@ -215,6 +229,47 @@ class PopularE2ETest {
     }
 
     @Test
+    fun continueListeningExpandsAndCollapsesOnHome() {
+        seedFeed(listOf(book("first", BookSource.LIBRIVOX), book("second", BookSource.LIBRIVOX)))
+        val control = "${HomeTags.SEE_ALL}.CONTINUE_LISTENING"
+        composeRule.awaitTag(control)
+        composeRule.onNodeWithTag(control).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.home_show_less)).assertExists()
+        composeRule.onNodeWithTag(control).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.home_show_less)).assertDoesNotExist()
+    }
+
+    @Test
+    fun popularSeeAllKeepsTheRankedRowsAndTheirRatings() {
+        seedFeed(listOf(book("rated", BookSource.AKNINGA, rating = 4.8, ratingCount = 900)))
+        scrollToHomeLane("POPULAR")
+        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.POPULAR").performClick()
+        composeRule.awaitTag("shelfList.row.AKNINGA.rated")
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 900)).assertExists()
+    }
+
+    @Test
+    fun nativeTopRatedSeeAllKeepsTheChartAndOpensItsRecordingEvidence() {
+        val tag = "${HomeTags.SEE_ALL}.NATIVE_CHART.AUDIBLE_TOP_RATED"
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            listOf("GB", "US").any { market ->
+                runCatching {
+                    composeRule.onNodeWithTag("home.shelves").performScrollToKey("NATIVE_CHART:$market:AUDIBLE_TOP_RATED")
+                }.isSuccess
+            }
+        }
+        composeRule.onNodeWithTag(tag).performClick()
+        val title = composeRule.activity.getString(R.string.chart_position, 2, "The Top Rated")
+        composeRule.waitUntil(8_000) { composeRule.onAllNodesWithText(title).fetchSemanticsNodes().size == 1 }
+        composeRule.onNodeWithText("The Bestseller", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Unrated chart entry", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 214)).assertExists()
+        composeRule.onNodeWithText(title).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.RATING_ROW)
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_native_rank, 2)).assertExists()
+    }
+
+    @Test
     fun aChartOutageKeepsTheLocalPopularLane() {
         seedFeed(listOf(book("listened", BookSource.YANDEX_BOOKS, listeners = 900)))
         // Two pending failures: a pre-test VM-init load (the activity launches
@@ -225,7 +280,8 @@ class PopularE2ETest {
 
         enableExternalCharts()
 
-        // The local proof-bearing lane still renders; no chart cards land.
+        // The local proof-bearing lane still renders.
+        scrollToHomeLane("POPULAR")
         composeRule.awaitTag(listenedCard)
         composeRule.onNodeWithTag(chartBestCard).assertDoesNotExist()
         composeRule.onNodeWithTag(chartTopCard).assertDoesNotExist()

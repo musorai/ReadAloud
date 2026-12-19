@@ -36,6 +36,7 @@ import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.NarrationPreference
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.model.SavedSearch
+import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.domain.model.SavedSearchQuery
 import org.readaloud.app.domain.model.SeriesPartner
 import org.readaloud.app.domain.model.TrackedSeries
@@ -1011,24 +1012,20 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun toggleOffClearsTheChartRowsAndNeverQueriesTheLoader() = runTest {
+    fun nativeChartsAreIndependentOfMixedRecommendations() = runTest {
+        chartsLoader.entries = listOf(chartEntry("best1", 0))
         val viewModel = createViewModel()
         testScheduler.advanceUntilIdle()
+        assertTrue(chartsLoader.requestedStorefronts.isNotEmpty())
+        assertTrue(viewModel.uiState.value.shelves.any { it.type == ShelfType.NATIVE_CHART })
+        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
 
-        // Off by default: no chart request, no rows.
-        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
-        testScheduler.advanceUntilIdle()
-        assertEquals(0, chartsLoader.requestedStorefronts.size)
-        val shelf = popularShelf(viewModel)
-        assertTrue(shelf?.items?.all { it.externalListing == null } ?: true)
-
-        // Toggle on then off: a previously loaded composition is cleared.
-        chartsLoader.entries = listOf(chartEntry("best1", 0))
         settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
         testScheduler.advanceUntilIdle()
-        assertEquals(1, chartsLoader.requestedStorefronts.size)
+        assertTrue(popularShelf(viewModel)?.items?.any { it.externalListing != null } == true)
         settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
         testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.shelves.any { it.type == ShelfType.NATIVE_CHART })
         assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
     }
 

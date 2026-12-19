@@ -18,6 +18,7 @@ enum class ShelfType {
     /** Popular across services (discovery design sections 1/6). */
     POPULAR,
     DISCOVERY_PROFILE,
+    NATIVE_CHART,
     ;
 
     /** Stable string-resource key for the lane title; resolved in the UI. */
@@ -44,6 +45,7 @@ data class ShelfItem(
     val seriesId: String? = null,
     val missingSeriesVolume: Int? = null,
     val providerRank: Int? = null,
+    val chartMeasure: PopularRanking.Measure? = null,
     val needsAccessCheck: Boolean = false,
     /**
      * A verified external offer (discovery design section 1, mixed mode):
@@ -103,8 +105,11 @@ data class Shelf(
     /** Dynamic lane title (saved-search names); null falls back to the type label. */
     val titleOverride: String? = null,
     val profile: DiscoveryProfile? = null,
+    val chartMeasure: PopularRanking.Measure? = null,
+    val chartMarket: String? = null,
 ) {
     val key: String get() = when {
+        chartMeasure != null -> "$type:$chartMarket:$chartMeasure"
         profile != null -> "$type:${profile.id}"
         savedSearchId != null -> "$type:$savedSearchId"
         else -> type.name

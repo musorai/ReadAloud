@@ -38,7 +38,8 @@ object ProfileRanking {
         limit: Int = 30,
     ): List<ProfileRank> {
         if (limit <= 0 || profile.kind == ProfileKind.BESTSELLERS) return emptyList()
-        val accessibleOnly = !includeExternal || profile.access == ProfileAccess.ACCESSIBLE_ONLY
+        val accessibleOnly = profile.access == ProfileAccess.ACCESSIBLE_ONLY ||
+            profile.access == ProfileAccess.INHERIT && !includeExternal
         val languages = profile.languages.mapNotNull(LanguageTags::primarySubtag).toSet()
         val maxRuntime = profile.maxMinutes?.let { Duration.ofMinutes(it.toLong()).toMillis() }
         val eligible = candidates.filter { candidate ->
@@ -52,8 +53,7 @@ object ProfileRanking {
                 (maxRuntime == null || book.durationMs?.let { it <= maxRuntime } == true) &&
                 profile.catalogueFilters.matches(book) &&
                 profile.catalogueFilters.listening.matches(candidate.started, candidate.finished) &&
-                (profile.titleFilter.isBlank() || listOf(book.title, book.author, book.narrator.orEmpty())
-                    .any { it.contains(profile.titleFilter, ignoreCase = true) }) &&
+                profile.matchesTitle(book.title, book.author, book.narrator) &&
                 when (profile.kind) {
                     ProfileKind.MY_LIBRARY -> book.source == BookSource.ABS_SERVER && candidate.access == AccessKind.FULL
                     ProfileKind.FREE -> book.source in DiscoveryAccess.STRUCTURAL_FULL && candidate.access == AccessKind.FULL
@@ -69,7 +69,7 @@ object ProfileRanking {
                 listenerMax[book.source]?.let { max -> ln(count.toDouble() + 1) / ln(max.toDouble() + 1) }
             }
             val quality = candidate.rating?.takeIf {
-                it.scale > 0.0 && it.score.isFinite() && it.score in 0.0..it.scale &&
+                it.isPublished() &&
                     RatingEligibility.canInfluence(it, RatingEligibility.hasBaseline(it.provider))
             }?.let { it.score / it.scale }
             val access = when (candidate.access) {

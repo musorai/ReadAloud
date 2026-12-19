@@ -406,52 +406,24 @@ class HomeViewModel @Inject constructor(
                 // suppression events (design section 2); the settings list
                 // keeps being read alongside the store.
                 feedbackRepository.importLegacy(settings.dismissedRecommendations)
-                // Mixed mode (design section 1): retained external listings
-                // join the For-you composition WITHOUT any new external
-                // request — the observation store is the only source. The
-                // Popular chart rows are the one exception, and deliberately
-                // so: provider-published QUERY-LESS popularity charts (the
-                // request carries no user data beyond the storefront), gated
-                // by the same external opt-in toggle, TTL-cached, degrading
-                // per provider to the lane's local-only content.
-                if (settings.includeExternalInRecommendations) {
-                    val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
-                        .resolveStorefront(settings, java.util.Locale.getDefault().country)
-                    externalForYou = loadExternalForYou(settings, storefront)
-                    // The charts load OUTSIDE this collect iteration: the
-                    // For-you card must never wait on a chart fetch — a slow
-                    // or unavailable feed only delays its own rows, never the
-                    // lane. Toggling off cancels the in-flight load, and the
-                    // job RE-CHECKS the toggle at write time: cancellation is
-                    // cooperative, so a job past its last suspension point
-                    // would otherwise resurrect chart rows after a toggle-off
-                    // and race the OFF-processing recompute.
-                    chartsJob?.cancel()
-                    if (chartsEnabled) {
-                        chartsJob = viewModelScope.launch {
-                            val entries = catching { chartsLoader.loadNative(storefront) }.getOrDefault(emptyList())
-                            val stillOn = settingsRepository.settings.first().includeExternalInRecommendations &&
-                                (profileStore?.chartsEnabled?.first() ?: true)
-                            if (stillOn) {
-                                nativeCharts = entries
-                                externalPopular = entries.distinctBy { it.listing.provider to it.listing.listingId }
-                                    .mapIndexed { index, row -> row.copy(feedPosition = index) }
-                                recomputeShelves()
-                            }
-                        }
-                    } else {
-                        nativeCharts = emptyList()
-                        externalPopular = emptyList()
-                    }
-                    // catching keeps android.util.Log JVM-test-safe (not mocked).
-                    catching {
-                        android.util.Log.d("MIXED_DEBUG", "loaded externalForYou size=${externalForYou.size} storefront=$storefront")
-                    }
-                } else {
-                    chartsJob?.cancel()
-                    externalForYou = emptyList()
-                    externalPopular = emptyList()
+                val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
+                    .resolveStorefront(settings, java.util.Locale.getDefault().country)
+                externalForYou = if (includeExternalInRecommendations) loadExternalForYou(settings, storefront)
+                    else emptyList()
+                val chartMarket = storefront.takeIf { it == "GB" || it == "US" } ?: "GB"
+                // Anonymous native charts have their own switch. The mixed
+                // recommendation setting only controls their use in picks.
+                if (!chartsEnabled || nativeCharts.firstOrNull()?.listing?.storefront != chartMarket) {
                     nativeCharts = emptyList()
+                }
+                externalPopular = mixedChartEntries()
+                chartsJob?.cancel()
+                if (chartsEnabled) {
+                    chartsJob = viewModelScope.launch {
+                        nativeCharts = catching { chartsLoader.loadNative(chartMarket) }.getOrDefault(emptyList())
+                        externalPopular = mixedChartEntries()
+                        recomputeShelves()
+                    }
                 }
                 _uiState.update {
                     it.copy(
@@ -1036,6 +1008,10 @@ class HomeViewModel @Inject constructor(
      * feed through the pure shelf builder; the state keeps the recommendation
      * list alongside the ordered shelves.
      */
+    private fun mixedChartEntries() = if (includeExternalInRecommendations) {
+        nativeCharts.distinctBy { it.listing.provider to it.listing.listingId }
+    } else emptyList()
+
     private fun recomputeShelves() {
         _uiState.update { s ->
             val inputs = HomeShelfInputs(
@@ -1085,7 +1061,30 @@ class HomeViewModel @Inject constructor(
                         " shelves=" + shelves.joinToString("; ") { "${it.type.name}[${it.items.size}]" },
                 )
             }
-            s.copy(shelves = shelves + pinned, recommendations = recommendations, profileItems = profileItems)
+            val charts = nativeCharts.groupBy { it.measure }.map { (measure, rows) ->
+                Shelf(
+                    type = org.readaloud.app.domain.model.ShelfType.NATIVE_CHART,
+                    items = rows.sortedBy { it.feedPosition }.take(10).map {
+                        org.readaloud.app.domain.model.ShelfItem(
+                            book = null, externalListing = it.listing, providerRank = it.feedPosition + 1,
+                            chartMeasure = measure,
+                        )
+                    },
+                    state = org.readaloud.app.domain.model.ShelfState.SUCCESS,
+                    seeAll = true,
+                    chartMeasure = measure,
+                    chartMarket = rows.first().listing.storefront,
+                )
+            }
+            val (personal, other) = shelves.partition {
+                it.type == org.readaloud.app.domain.model.ShelfType.CONTINUE_LISTENING ||
+                    it.type == org.readaloud.app.domain.model.ShelfType.CONTINUE_SERIES
+            }
+            val discovery = if (shelfOrder.isEmpty()) personal + charts + pinned + other else {
+                val insertion = shelves.indexOfLast { it in personal } + 1
+                shelves.take(insertion) + charts + pinned + shelves.drop(insertion)
+            }
+            s.copy(shelves = discovery, recommendations = recommendations, profileItems = profileItems)
         }
     }
 

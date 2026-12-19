@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.personalRatingKey
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ExternalListing
@@ -198,13 +199,8 @@ fun DiscoveryBookScreen(
                                     )
                                 }
                                 listing.rating?.let { rating ->
-                                    Text(
-                                        text = buildString {
-                                            append(String.format("★ %.1f", rating.score))
-                                            rating.voteCount?.let { append(" · %,d".format(it)) }
-                                        },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.testTag(DiscoveryBookTags.RATING_ROW),
+                                    org.readaloud.app.ui.components.PublishedRating(
+                                        rating, listing.narrator, Modifier.testTag(DiscoveryBookTags.RATING_ROW),
                                     )
                                 }
                                 state.measureLabelRes?.let { res ->
@@ -213,6 +209,11 @@ fun DiscoveryBookScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
+                                    Text(stringResource(if (listing.storefront == "US") R.string.chart_market_us
+                                        else R.string.chart_market_gb))
+                                    state.nativeChartRank?.let { rank ->
+                                        Text(stringResource(R.string.chart_native_rank, rank))
+                                    }
                                 }
                             }
                         }
@@ -346,11 +347,6 @@ fun DiscoveryBookScreen(
                 }
             }
 
-            state.nativeChartRank?.let { nativeRank ->
-                item(key = "published_chart_rank") {
-                    Text(stringResource(R.string.chart_native_rank, nativeRank))
-                }
-            }
             val privateRatingKey = state.recordings.firstOrNull()?.personalRatingKey()
                 ?: state.externalListing?.let { "listing:${it.provider.name}:${it.storefront}:${it.listingId}" }
             if (privateRatingKey != null) item(key = "personal_rating") { PersonalRatingControl(privateRatingKey) }
@@ -359,7 +355,7 @@ fun DiscoveryBookScreen(
             // recording's own published rating with its vote count, labeled
             // by the contributing provider. Missing ratings render nothing —
             // never a fabricated or composite score.
-            val rated = state.recordings.filter { it.rating != null && it.ratingCount != 0 }
+            val rated = state.recordings.filter { (it.rating ?: 0.0) in 0.01..5.0 && (it.ratingCount ?: 1) > 0 }
             if (rated.isNotEmpty()) {
                 item(key = "ratings_header") {
                     Text(

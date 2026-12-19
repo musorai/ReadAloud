@@ -54,6 +54,7 @@ import org.readaloud.app.domain.model.MetadataWork
 import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.isPublished
 
 /**
  * Search tab. The ViewModel is injected activity-scoped by the app shell so
@@ -964,7 +965,7 @@ private fun ExternalListingRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            listing.rating?.let { rating ->
+            listing.rating?.takeIf { it.isPublished() }?.let { rating ->
                 val votes = rating.voteCount
                 Text(
                     text = if (votes != null) {

@@ -21,13 +21,22 @@ import org.readaloud.app.domain.model.ListeningCategory
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Search : Screen("search")
-    data object Charts : Screen("discover/charts")
+    data object Charts : Screen("discover/charts?market={market}&measure={measure}") {
+        fun createRoute(market: String, measure: String) =
+            "discover/charts?market=${encodeRouteArg(market)}&measure=${encodeRouteArg(measure)}"
+        const val overview = "discover/charts"
+    }
     data object Profiles : Screen("discover/profiles")
-    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}") {
+    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}&maxMinutes={profileMaxMinutes}") {
         fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {
             profileId != null -> "discover/edit-profile?id=${encodeRouteArg(profileId)}"
             duplicateId != null -> "discover/edit-profile?copy=${encodeRouteArg(duplicateId)}"
             else -> "discover/edit-profile"
+        }
+
+        fun fromPicks(profileId: String, text: String, maxMinutes: Int?): String {
+            val limit = maxMinutes?.let { "&maxMinutes=$it" }.orEmpty()
+            return "discover/edit-profile?copy=${encodeRouteArg(profileId)}&text=${encodeRouteArg(text)}$limit"
         }
 
         fun fromCatalogue(filters: RecordingConstraints, text: String): String =

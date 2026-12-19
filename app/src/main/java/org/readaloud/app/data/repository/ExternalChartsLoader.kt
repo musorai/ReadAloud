@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.repository.ExternalChartRepository
 import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.domain.repository.ObservationKind
@@ -81,6 +82,9 @@ class DefaultExternalChartsLoader @Inject constructor(
             } ?: continue
             for (chart in charts) {
                 for ((index, listing) in chart.listings.withIndex()) {
+                    if (chart.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED &&
+                        listing.rating?.isPublished() != true
+                    ) continue
                     val key = "${repo.provider.name}:${chart.measure.name}:${listing.listingId}"
                     if (seen.add(key)) {
                         entries += PopularRanking.Ranked.ChartRanked(
@@ -95,13 +99,17 @@ class DefaultExternalChartsLoader @Inject constructor(
         }
         // Retain the fresh composition for the shared book view (the chart
         // kind, 24h TTL). Only fresh fetches retain; cache hits skip.
+        for (entry in entries) {
+            retain(entry.listing, entry.measure, chartObservationKey(entry.measure.name, entry.listing.listingId))
+        }
+        // Keep the plain key for older routes and ordinary listing lookups.
         for (entry in entries.distinctBy { it.listing.provider to it.listing.listingId }) {
-            retain(entry.listing, entry.measure)
+            retain(entry.listing, entry.measure, entry.listing.listingId)
         }
         return entries
     }
 
-    private suspend fun retain(listing: ExternalListing, measure: PopularRanking.Measure) {
+    private suspend fun retain(listing: ExternalListing, measure: PopularRanking.Measure, key: String) {
         val payload = ChartListingPayload(
             title = listing.title,
             author = listing.author,
@@ -119,7 +127,7 @@ class DefaultExternalChartsLoader @Inject constructor(
                 listing.provider.name,
                 listing.storefront,
                 ObservationKind.CHART,
-                listing.listingId,
+                key,
                 json.encodeToString(ChartListingPayload.serializer(), payload),
             )
         } catch (e: CancellationException) {
@@ -160,3 +168,5 @@ class DefaultExternalChartsLoader @Inject constructor(
         const val TTL_MS = 30 * 60 * 1000L
     }
 }
+
+internal fun chartObservationKey(measure: String, listingId: String): String = "$measure:$listingId"

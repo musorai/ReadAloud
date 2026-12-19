@@ -185,7 +185,7 @@ internal fun buildHomeShelves(
         // feed-level measures, the provider's own order). A book without
         // published proof keeps a null measure and sorts last; the measure
         // label shows what placed the card.
-        val popular = PopularRanking.rank(recCandidates, inputs.externalPopular).take(POPULAR_LANE_LIMIT)
+        val popular = PopularRanking.rank(recCandidates, inputs.externalPopular)
         if (popular.any { it.measure != null }) {
             add(
                 Shelf(
@@ -214,6 +214,8 @@ internal fun buildHomeShelves(
                             is PopularRanking.Ranked.ChartRanked -> ShelfItem(
                                 book = null,
                                 externalListing = ranked.listing,
+                                chartMeasure = ranked.measure,
+                                providerRank = ranked.feedPosition + 1,
                                 reasonLabelRes = when (ranked.measure) {
                                     PopularRanking.Measure.AUDIBLE_BESTSELLERS ->
                                         R.string.popular_measure_audible_best
@@ -305,4 +307,3 @@ internal fun buildHomeShelves(
 }
 
 /** The Home shelf shows a bounded page; See all opens the ranked list. */
-private const val POPULAR_LANE_LIMIT = 10

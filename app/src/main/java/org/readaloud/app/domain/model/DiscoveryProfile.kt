@@ -49,7 +49,15 @@ data class DiscoveryProfile(
     val exploration: Int = 0,
     val catalogueFilters: RecordingConstraints = RecordingConstraints(),
     val titleFilter: String = "",
-)
+    val additionalTitleFilters: List<String> = emptyList(),
+) {
+    fun matchesTitle(title: String, author: String?, narrator: String?): Boolean {
+        val labels = listOfNotNull(title, author, narrator)
+        return (listOf(titleFilter) + additionalTitleFilters).all { term ->
+            term.isBlank() || labels.any { it.contains(term, ignoreCase = true) }
+        }
+    }
+}
 
 @Serializable
 data class DiscoveryProfiles(

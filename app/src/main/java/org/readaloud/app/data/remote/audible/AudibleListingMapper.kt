@@ -4,6 +4,7 @@ import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.data.remote.audible.dto.AudibleProductDto
 
 /**
@@ -28,7 +29,7 @@ internal object AudibleListingMapper {
                 voteCount = overall.numRatings,
                 scope = RatingScope.RECORDING,
                 dimension = "overall",
-            )
+            ).takeIf(AttributedRating::isPublished)
         }
         return ExternalListing(
             provider = provider,

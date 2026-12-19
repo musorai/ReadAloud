@@ -55,6 +55,7 @@ import org.readaloud.app.ui.components.LitresAuthDialog
 @Composable
 fun DiscoverySourcesScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
+    charts: org.readaloud.app.ui.screens.discovery.DiscoveryChartsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val yandexAuthState by viewModel.yandexState.collectAsStateWithLifecycle()
@@ -92,6 +93,17 @@ fun DiscoverySourcesScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.testTag(SettingsTags.DISCOVERY_SOURCES_NONE),
+            )
+        }
+        val audibleCharts by charts.enabled.collectAsStateWithLifecycle(initialValue = null)
+        audibleCharts?.let { enabled ->
+            SourceToggleRow(
+                label = stringResource(R.string.settings_audible_charts),
+                description = stringResource(R.string.settings_audible_charts_summary),
+                tagSuffix = "AUDIBLE_CHARTS",
+                enabled = enabled,
+                toggleEnabled = true,
+                onToggle = charts::toggle,
             )
         }
         // Source management (unified catalogue design 4.1): discovery

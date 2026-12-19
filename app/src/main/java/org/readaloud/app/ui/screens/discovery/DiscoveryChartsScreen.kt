@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.ui.screens.mybooks.libraryDate
 import org.readaloud.app.util.catching
@@ -56,8 +58,13 @@ data class ChartsUiState(
 class DiscoveryChartsViewModel @Inject constructor(
     private val store: DiscoveryProfileStore,
     private val charts: ExternalChartsLoader,
+    savedState: SavedStateHandle,
 ) : ViewModel() {
-    private val market = MutableStateFlow("GB")
+    val enabled = store.chartsEnabled
+    val measure = PopularRanking.Measure.entries.find { it.name == savedState.get<String>("measure") }
+    private val initialMarket = savedState.get<String>("market")?.takeIf { it == "GB" || it == "US" } ?: "GB"
+    private val market = MutableStateFlow(savedState.get<String>("selectedMarket") ?: initialMarket)
+    private val stateHandle = savedState
     private val refresh = MutableStateFlow(0)
     val state = combine(store.chartsEnabled, market, refresh) { enabled, selected, _ -> enabled to selected }
         .flatMapLatest { (enabled, selected) ->
@@ -70,7 +77,10 @@ class DiscoveryChartsViewModel @Inject constructor(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChartsUiState())
 
-    fun select(market: String) { this.market.value = market }
+    fun select(market: String) {
+        stateHandle["selectedMarket"] = market
+        this.market.value = market
+    }
     fun refresh() { refresh.value++ }
     fun toggle(enabled: Boolean) {
         viewModelScope.launch { store.setChartsEnabled(enabled) }
@@ -80,9 +90,11 @@ class DiscoveryChartsViewModel @Inject constructor(
 @Composable
 fun DiscoveryChartsScreen(
     onListing: (PopularRanking.Ranked.ChartRanked) -> Unit,
+    onManageSources: () -> Unit = {},
     viewModel: DiscoveryChartsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val selectedRows = state.rows.filter { viewModel.measure == null || it.measure == viewModel.measure }
     var showBest by rememberSaveable { mutableIntStateOf(10) }
     var showRated by rememberSaveable { mutableIntStateOf(10) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -101,8 +113,11 @@ fun DiscoveryChartsScreen(
             }
         }
         if (state.loading) item { CircularProgressIndicator() }
-        if (!state.enabled) item { Text(stringResource(R.string.chart_disabled)) }
-        if (state.enabled && !state.loading && state.rows.isEmpty()) item {
+        if (!state.enabled) item {
+            Text(stringResource(R.string.chart_disabled))
+            TextButton(onClick = onManageSources) { Text(stringResource(R.string.settings_discovery_sources)) }
+        }
+        if (state.enabled && !state.loading && selectedRows.isEmpty()) item {
             Text(stringResource(R.string.chart_unavailable))
             TextButton(onClick = viewModel::refresh) { Text(stringResource(R.string.common_retry)) }
         }
@@ -111,7 +126,7 @@ fun DiscoveryChartsScreen(
                 PopularRanking.Measure.AUDIBLE_BESTSELLERS to showBest,
                 PopularRanking.Measure.AUDIBLE_TOP_RATED to showRated,
             )) {
-                val rows = state.rows.filter { it.measure == measure }.sortedBy { it.feedPosition }
+                val rows = selectedRows.filter { it.measure == measure }.sortedBy { it.feedPosition }
                 if (rows.isEmpty()) continue
                 item(key = measure.name) {
                     Text(stringResource(chartTitle(measure)), style = MaterialTheme.typography.titleLarge)
@@ -121,7 +136,7 @@ fun DiscoveryChartsScreen(
                     Column(Modifier.fillMaxWidth().clickable { onListing(row) }.padding(vertical = 8.dp)) {
                         Text(stringResource(R.string.chart_position, row.feedPosition + 1, row.listing.title))
                         row.listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        row.listing.rating?.takeIf { it.voteCount != 0 }?.let { rating ->
+                        row.listing.rating?.takeIf { it.isPublished() }?.let { rating ->
                             Text(stringResource(
                                 R.string.chart_score, rating.score, rating.scale, rating.provider,
                             ))

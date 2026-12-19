@@ -113,11 +113,28 @@ class ExternalChartsLoaderTest {
             PopularRanking.Measure.AUDIBLE_BESTSELLERS,
             entries.first { it.listing.listingId == "a1" }.measure,
         )
-        // The fresh fetch retained one CHART row per composed entry (deduped).
+        // Keep per-measure evidence for navigation and a backward-compatible listing key.
         assertEquals(
-            listOf("CHART:a1", "CHART:a2", "CHART:a3"),
+            listOf("CHART:AUDIBLE_BESTSELLERS:a1", "CHART:AUDIBLE_BESTSELLERS:a2",
+                "CHART:AUDIBLE_TOP_RATED:a1", "CHART:AUDIBLE_TOP_RATED:a3", "CHART:a1", "CHART:a2", "CHART:a3"),
             observations.rows.map { "${it.first}:${it.second}" },
         )
+    }
+
+    @Test
+    fun topRatedOmitsMissingAndZeroVoteScoresWithoutRenumberingTheNativeChart() = runBlocking {
+        val audible = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        val rated = listing("rated", "Rated")
+        val missing = listing("missing", "Missing").copy(rating = null)
+        val unrated = listing("unrated", "Unrated").copy(rating = rated.rating!!.copy(score = 0.0, voteCount = 0))
+        audible.chartsByStorefront["US"] = listOf(
+            ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS, listOf(unrated, rated)),
+            ExternalChart(PopularRanking.Measure.AUDIBLE_TOP_RATED, listOf(missing, unrated, rated)),
+        )
+        val rows = DefaultExternalChartsLoader(setOf(audible), MutableClock(), RecordingObservations(), json)
+            .loadNative("US")
+        assertEquals(listOf("unrated", "rated", "rated"), rows.map { it.listing.listingId })
+        assertEquals(listOf(0, 1, 2), rows.map { it.feedPosition })
     }
 
     @Test

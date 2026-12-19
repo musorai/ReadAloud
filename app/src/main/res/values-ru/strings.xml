@@ -802,4 +802,14 @@
         <item>Дата добавления</item>
         <item>Диктор</item>
     </string-array>
+    <string name="home_pin_profiles_hint">Закрепите профиль рекомендаций, чтобы видеть его подборку на главной.</string>
+    <string name="settings_audible_charts">Чарты Audible</string>
+    <string name="settings_audible_charts_summary">Показывать бестселлеры и аудиокниги с высокими оценками Audible на главной и в рекомендациях. Вход не требуется.</string>
+    <string name="discover_rating_details">Показать сведения об оценке</string>
+    <string name="rating_recording_scope">Оценка этой записи аудиокниги</string>
+    <string name="rating_work_scope">Оценка книги</string>
+    <string name="home_show_less">Свернуть</string>
+    <string name="picks_filter_title">Фильтр по названию, автору или чтецу</string>
+    <string name="picks_under_ten_hours">До 10 часов</string>
+    <string name="picks_save_profile">Сохранить как профиль</string>
 </resources>

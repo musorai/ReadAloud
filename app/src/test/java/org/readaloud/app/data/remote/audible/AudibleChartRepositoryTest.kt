@@ -77,6 +77,16 @@ class AudibleChartRepositoryTest {
     }
 
     @Test
+    fun audibleZeroVotePlaceholderDoesNotBecomeARecordingRating() = runBlocking {
+        val raw = chartBody("Unrated bestseller").replace("4.8", "0.0").replace("100", "0")
+        server.enqueue(MockResponse().setBody(raw))
+        server.enqueue(MockResponse().setBody(chartBody("Rated audiobook")))
+        val charts = repository.charts("GB")
+        assertNull(charts.first().listings.single().rating)
+        assertEquals(100, charts.last().listings.single().rating?.voteCount)
+    }
+
+    @Test
     fun chartRequestsAreQuerylessSortParameterizedAndCookieFree() = runBlocking {
         server.enqueue(MockResponse().setBody(chartBody("A")))
         server.enqueue(MockResponse().setBody(chartBody("B")))

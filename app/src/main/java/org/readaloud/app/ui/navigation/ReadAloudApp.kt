@@ -57,6 +57,7 @@ import org.readaloud.app.ui.screens.player.PlayerScreen
 import org.readaloud.app.ui.screens.savedsearches.SavedSearchesScreen
 import org.readaloud.app.ui.screens.search.SearchScreen
 import org.readaloud.app.ui.screens.shelflist.ShelfListScreen
+import org.readaloud.app.ui.screens.home.titleRes
 import org.readaloud.app.ui.screens.search.SearchTopBar
 import org.readaloud.app.ui.screens.search.SearchViewModel
 import org.readaloud.app.ui.screens.series.SeriesDetailScreen
@@ -197,7 +198,7 @@ fun ReadAloudApp(
     val searchContent: @Composable (SearchViewModel) -> Unit = { model ->
         SearchScreen(
             viewModel = model,
-            onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.route) } },
+            onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.overview) } },
             onOpenPicks = if (isSeriesSearch) null else { { navController.navigate(Screen.Picks.createRoute()) } },
             onSaveProfile = if (isSeriesSearch) null else { filters, title ->
                 navController.navigate(Screen.ProfileEdit.fromCatalogue(filters, title))
@@ -274,6 +275,13 @@ fun ReadAloudApp(
                             Text(
                                 when (currentRoute) {
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
+                                    Screen.ShelfList.route -> {
+                                        val shelf = org.readaloud.app.domain.model.ShelfType.entries.firstOrNull {
+                                            it.name == backStackEntry?.arguments?.getString("shelfType")
+                                        }
+                                        if (shelf == null) stringResource(R.string.nav_home)
+                                        else stringResource(shelf.titleRes())
+                                    }
                                     Screen.Charts.route -> stringResource(R.string.discover_charts)
                                     Screen.Profiles.route -> stringResource(R.string.profiles_manage)
                                     Screen.ProfileEdit.route -> stringResource(R.string.profiles_edit)
@@ -394,6 +402,18 @@ fun ReadAloudApp(
                             ),
                         )
                     },
+                    onChart = { market, measure ->
+                        navController.navigate(Screen.Charts.createRoute(market, measure.name))
+                    },
+                    onChartListing = { item ->
+                        item.externalListing?.let { listing ->
+                            navController.navigate(Screen.DiscoveryBook.createRoute(
+                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                                chartMeasure = item.chartMeasure?.name,
+                                chartRank = item.providerRank,
+                            ))
+                        }
+                    },
                     onResumeBook = { item ->
                         // F2.4: the Player route carries the request; the
                         // PlayerViewModel sends PLAY_BOOK through its own
@@ -449,6 +469,7 @@ fun ReadAloudApp(
                     navArgument("duplicateId") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("profileFilters") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("profileText") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("profileMaxMinutes") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { entry ->
                 org.readaloud.app.ui.screens.discovery.DiscoveryProfileEditor(
@@ -456,6 +477,7 @@ fun ReadAloudApp(
                     duplicateId = entry.arguments?.getString("duplicateId"),
                     seedFilters = RecordingConstraints.decode(entry.arguments?.getString("profileFilters")),
                     seedText = entry.arguments?.getString("profileText").orEmpty(),
+                    seedMaxMinutes = entry.arguments?.getString("profileMaxMinutes")?.toIntOrNull(),
                     onDone = { navController.popBackStack() },
                 )
             }
@@ -471,26 +493,39 @@ fun ReadAloudApp(
                     home = home,
                     onProfiles = { navController.navigate(Screen.Profiles.route) },
                     onEdit = { navController.navigate(Screen.ProfileEdit.createRoute(profileId = it)) },
+                    onSaveFilters = { profile, query, maxMinutes ->
+                        navController.navigate(Screen.ProfileEdit.fromPicks(profile, query, maxMinutes))
+                    },
                     onBook = { book, check ->
                         if (check) navController.navigate(Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}"))
                         else openBook(book.id, book.source.name)
                     },
-                    onListing = { listing ->
-                        navController.navigate(Screen.DiscoveryBook.createRoute(
-                            "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
-                        ))
+                    onListing = { item ->
+                        item.externalListing?.let { listing ->
+                            navController.navigate(Screen.DiscoveryBook.createRoute(
+                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                                chartMeasure = item.chartMeasure?.name,
+                                chartRank = item.providerRank,
+                            ))
+                        }
                     },
                 )
             }
-            composable(Screen.Charts.route) {
-                org.readaloud.app.ui.screens.discovery.DiscoveryChartsScreen(onListing = { row ->
-                    val listing = row.listing
-                    navController.navigate(Screen.DiscoveryBook.createRoute(
-                        "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
-                        chartMeasure = row.measure.name,
-                        chartRank = row.feedPosition + 1,
-                    ))
-                })
+            composable(Screen.Charts.route, arguments = listOf(
+                navArgument("market") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("measure") { type = NavType.StringType; nullable = true; defaultValue = null },
+            )) {
+                org.readaloud.app.ui.screens.discovery.DiscoveryChartsScreen(
+                    onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
+                    onListing = { row ->
+                        val listing = row.listing
+                        navController.navigate(Screen.DiscoveryBook.createRoute(
+                            "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                            chartMeasure = row.measure.name,
+                            chartRank = row.feedPosition + 1,
+                        ))
+                    },
+                )
             }
             composable(
                 route = Screen.SeriesSearch.route,
@@ -609,7 +644,30 @@ fun ReadAloudApp(
                 route = Screen.ShelfList.route,
                 arguments = listOf(navArgument("shelfType") { type = NavType.StringType }),
             ) {
-                ShelfListScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
+                if (it.arguments?.getString("shelfType") == org.readaloud.app.domain.model.ShelfType.POPULAR.name) {
+                    val home: org.readaloud.app.ui.screens.home.HomeViewModel = androidx.hilt.navigation.compose.hiltViewModel(
+                        remember(it) { navController.getBackStackEntry(Screen.Home.route) },
+                    )
+                    val state by home.uiState.collectAsStateWithLifecycle()
+                    val shelf = state.shelves.firstOrNull { shelf ->
+                        shelf.type == org.readaloud.app.domain.model.ShelfType.POPULAR
+                    }
+                    org.readaloud.app.ui.screens.shelflist.PopularShelfList(
+                        items = shelf?.items.orEmpty(),
+                        onBookClick = { book -> openBook(book.id, book.source.name) },
+                        onListing = { item ->
+                            item.externalListing?.let { listing ->
+                                navController.navigate(Screen.DiscoveryBook.createRoute(
+                                    "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                                    chartMeasure = item.chartMeasure?.name,
+                                    chartRank = item.providerRank,
+                                ))
+                            }
+                        },
+                    )
+                } else {
+                    ShelfListScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
+                }
             }
             composable(
                 route = Screen.SeriesDetail.route,

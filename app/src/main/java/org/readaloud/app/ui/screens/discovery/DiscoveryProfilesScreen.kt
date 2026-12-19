@@ -254,6 +254,7 @@ fun DiscoveryProfileEditor(
     duplicateId: String?,
     seedFilters: RecordingConstraints,
     seedText: String,
+    seedMaxMinutes: Int? = null,
     onDone: () -> Unit,
     viewModel: DiscoveryProfilesViewModel = hiltViewModel(),
 ) {
@@ -267,6 +268,9 @@ fun DiscoveryProfileEditor(
         source != null -> source.copy(
             id = newId,
             name = stringResource(R.string.profile_copy_name, displayName(source, labels)),
+            additionalTitleFilters = (source.additionalTitleFilters + listOf(seedText))
+                .filter(String::isNotBlank).distinct(),
+            maxMinutes = listOfNotNull(source.maxMinutes, seedMaxMinutes).minOrNull(),
         )
         else -> DiscoveryProfile(
             id = newId, catalogueFilters = seedFilters.copy(languages = emptyList()), languages = seedFilters.languages,
@@ -314,10 +318,12 @@ fun DiscoveryProfileEditor(
         }
         FilterChip(draft.maxMinutes != null, { draft = draft.copy(maxMinutes = if (draft.maxMinutes == null) 600 else null) },
             label = { Text(stringResource(R.string.profile_under_ten)) })
-        if (draft.catalogueFilters != RecordingConstraints() || draft.titleFilter.isNotBlank()) {
+        val titleFilters = (listOf(draft.titleFilter) + draft.additionalTitleFilters).filter(String::isNotBlank)
+        if (draft.catalogueFilters != RecordingConstraints() || titleFilters.isNotEmpty()) {
             Text(stringResource(R.string.profile_catalogue_filters))
-            if (draft.titleFilter.isNotBlank()) Text(draft.titleFilter)
-            TextButton(onClick = { draft = draft.copy(catalogueFilters = RecordingConstraints(), titleFilter = "") }) {
+            titleFilters.forEach { Text(it) }
+            TextButton(onClick = { draft = draft.copy(catalogueFilters = RecordingConstraints(),
+                titleFilter = "", additionalTitleFilters = emptyList()) }) {
                 Text(stringResource(R.string.my_books_clear_filters))
             }
         }

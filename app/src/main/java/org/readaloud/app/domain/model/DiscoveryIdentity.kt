@@ -74,6 +74,11 @@ data class AttributedRating(
     val dimension: String? = null,
 )
 
+/** Providers can use zero as the placeholder for an unrated title. */
+fun AttributedRating.isPublished(): Boolean =
+    scale.isFinite() && scale > 0 && score.isFinite() && score > 0 && score <= scale &&
+        (voteCount == null || voteCount > 0)
+
 /** Card/book access classification (design section 1). */
 enum class AccessKind { FULL, PREVIEW, UNKNOWN, UNAVAILABLE }
 

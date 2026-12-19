@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -91,7 +95,11 @@ fun HomeScreen(
     onProfiles: () -> Unit = {},
     onProfilePicks: (String) -> Unit = {},
     onSeeAll: (shelfType: ShelfType) -> Unit = {},
+    onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit = { _, _ -> },
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
+    onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit = {
+        it.externalListing?.let(onExternalListingClick)
+    },
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -112,8 +120,18 @@ fun HomeScreen(
                 contentPadding = PaddingValues(vertical = 8.dp),
             ) {
                 item(key = "manage_profiles") {
-                    TextButton(onClick = onProfiles, modifier = Modifier.padding(horizontal = 12.dp).testTag("home.profiles")) {
-                        Text(stringResource(R.string.profiles_manage))
+                    if (state.profiles.pinnedIds.isEmpty()) {
+                        Text(stringResource(R.string.home_pin_profiles_hint),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    FlowRow(Modifier.padding(horizontal = 12.dp)) {
+                        TextButton(onClick = onProfiles, modifier = Modifier.testTag("home.profiles")) {
+                            Text(stringResource(R.string.profiles_manage))
+                        }
+                        TextButton(onClick = viewModel::openInterestSheet) {
+                            Text(stringResource(R.string.settings_discovery_edit_interests))
+                        }
                     }
                 }
                 if (state.shelves.isEmpty()) {
@@ -139,6 +157,8 @@ fun HomeScreen(
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
+                            onChart = onChart,
+                            onChartListing = onChartListing,
                             onProfilePicks = onProfilePicks,
                             onListingClick = onExternalListingClick,
                             onSeriesGap = onSeriesGap,
@@ -287,19 +307,28 @@ private fun ShelfLane(
     onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onSeeAll: (ShelfType) -> Unit = {},
     onProfilePicks: (String) -> Unit,
+    onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit,
+    onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit,
     onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit,
 ) {
+    var expanded by rememberSaveable(shelf.key) { mutableStateOf(false) }
+    val rowState = rememberLazyListState()
+    val canExpand = shelf.items.size > 1 &&
+        (shelf.type == ShelfType.CONTINUE_LISTENING || shelf.type == ShelfType.CONTINUE_SERIES)
+    val expandedNow = canExpand && expanded
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
         // so several pinned shelves never collide in tests or semantics.
-        val tagSuffix = (shelf.profile?.id ?: shelf.savedSearchId)?.let { ".$it" }.orEmpty()
+        val tagSuffix = (shelf.profile?.id ?: shelf.savedSearchId ?: shelf.chartMeasure?.name)?.let { ".$it" }.orEmpty()
         val profileTitle = shelf.profile?.let {
             org.readaloud.app.ui.screens.discovery.displayName(it, org.readaloud.app.ui.screens.discovery.profileLabels())
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = profileTitle ?: shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
+                text = profileTitle ?: shelf.chartMeasure?.let {
+                    stringResource(org.readaloud.app.ui.screens.discovery.chartTitle(it))
+                } ?: shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier
                     .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
@@ -307,16 +336,28 @@ private fun ShelfLane(
                     .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}$tagSuffix"),
             )
             // "See all" opens the lane's full list (paginated feeds only).
-            if (shelf.seeAll) {
+            if (shelf.seeAll || canExpand) {
                 TextButton(
-                    onClick = { shelf.profile?.let { onProfilePicks(it.id) } ?: onSeeAll(shelf.type) },
+                    onClick = {
+                        when {
+                            canExpand -> expanded = !expanded
+                            shelf.chartMeasure != null && shelf.chartMarket != null ->
+                                onChart(shelf.chartMarket, shelf.chartMeasure)
+                            shelf.profile != null -> onProfilePicks(shelf.profile.id)
+                            else -> onSeeAll(shelf.type)
+                        }
+                    },
                     modifier = Modifier
                         .padding(end = 8.dp)
                         .testTag("${HomeTags.SEE_ALL}.${shelf.type.name}$tagSuffix"),
                 ) {
-                    Text(stringResource(R.string.home_see_all))
+                    Text(stringResource(if (expandedNow) R.string.home_show_less else R.string.home_see_all))
                 }
             }
+        }
+        shelf.chartMarket?.let { market ->
+            Text(stringResource(if (market == "US") R.string.chart_market_us else R.string.chart_market_gb),
+                Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall)
         }
         when (shelf.state) {
             ShelfState.LOADING -> Box(
@@ -344,33 +385,18 @@ private fun ShelfLane(
             ShelfState.EMPTY -> if (shelf.profile != null) {
                 Text(stringResource(R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
             }
-            ShelfState.SUCCESS -> LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // H20: series-lane rows key by seriesId + book identity - the
-                // same book surfaced by two series never collides on a key.
-                // Lanes without a seriesId keep the book key alone. External
-                // cards (mixed mode, discovery design 1) key by provider +
-                // listing id and open the shared book view route.
-                items(shelf.items, key = {
-                    val external = it.externalListing
-                    if (external != null) {
-                        "ext:${external.provider.name}:${external.listingId}"
-                    } else {
-                        "${it.seriesId.orEmpty()}:${it.book?.source?.name}:${it.book?.id}"
-                    }
-                }) { item ->
+            ShelfState.SUCCESS -> {
+                val visible = if (shelf.type == ShelfType.POPULAR) shelf.items.take(10) else shelf.items
+                val card: @Composable (org.readaloud.app.domain.model.ShelfItem) -> Unit = { item ->
                     val external = item.externalListing
                     if (external != null) {
                         ExternalShelfCard(
                             listing = external,
                             measureLabelRes = item.reasonLabelRes,
                             providerRank = item.providerRank,
-                            onClick = { onListingClick(external) },
+                            onClick = { if (item.chartMeasure != null) onChartListing(item) else onListingClick(external) },
                             modifier = Modifier.testTag(
-                                "${HomeTags.CARD}.${shelf.type.name}.EXT." +
+                                "${HomeTags.CARD}.${shelf.type.name}$tagSuffix.EXT." +
                                     "${external.provider.name}.${external.listingId}",
                             ),
                         )
@@ -423,6 +449,29 @@ private fun ShelfLane(
                             testTag = cardTag,
                         )
                     }
+                }
+                if (expandedNow) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        visible.forEach { card(it) }
+                    }
+                } else {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        state = rowState,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(visible, key = {
+                            val listing = it.externalListing
+                            if (listing != null) "ext:${listing.provider}:${listing.storefront}:${listing.listingId}"
+                            else "${it.seriesId.orEmpty()}:${it.book?.source}:${it.book?.id}"
+                        }, itemContent = { card(it) })
+                    }
+
                 }
             }
         }
@@ -480,18 +529,8 @@ private fun ExternalShelfCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        // Published rating (card ratings contract): the provider's own
-        // attributed score + vote count. Absent when none is published.
-        listing.rating?.takeIf { it.voteCount != 0 }?.let { rating ->
-            Text(
-                text = buildString {
-                    append(String.format("★ %.1f", rating.score))
-                    rating.voteCount?.let { append(" · %,d".format(it)) }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+        listing.rating?.let {
+            org.readaloud.app.ui.components.PublishedRating(it, listing.narrator)
         }
         measureLabelRes?.let { labelRes ->
             Text(
@@ -611,4 +650,5 @@ internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.SAVED_SEARCH -> R.string.home_new_releases
     ShelfType.POPULAR -> R.string.home_popular
     ShelfType.DISCOVERY_PROFILE -> R.string.profiles_manage
+    ShelfType.NATIVE_CHART -> R.string.discover_charts
 }
