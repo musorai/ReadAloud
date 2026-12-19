@@ -13,7 +13,6 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,10 +49,14 @@ class PopularE2ETest {
      * compares full data-class equality).
      */
     @get:Rule(order = 1)
-    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+    val cleanGraphRule = org.junit.rules.TestRule { base, description ->
         object : org.junit.runners.model.Statement() {
             override fun evaluate() {
                 FakeHolder.reset()
+                FakeHolder.scriptedExternalCharts.seedSampleCharts()
+                if (description.methodName == "aChartOutageKeepsTheLocalPopularLane") {
+                    FakeHolder.scriptedExternalCharts.pendingFailures = 2
+                }
                 base.evaluate()
             }
         }
@@ -61,11 +64,6 @@ class PopularE2ETest {
 
     @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
-
-    @Before
-    fun setup() {
-        FakeHolder.reset()
-    }
 
     private fun seedFeed(books: List<Book>) {
         // The new-releases feed is a ONE-SHOT cold-start fetch; the continue

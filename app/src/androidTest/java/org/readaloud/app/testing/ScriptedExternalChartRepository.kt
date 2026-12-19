@@ -27,7 +27,7 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
      *  even when a pre-test VM-init load consumes the first one. */
     var pendingFailures: Int = 0
 
-    var charts: List<ExternalChart> = defaultCharts()
+    var charts: List<ExternalChart> = emptyList()
 
     override fun supports(storefront: String): Boolean = storefront in setOf("US", "GB")
 
@@ -51,6 +51,10 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
     fun reset() {
         requests.clear()
         pendingFailures = 0
+        charts = emptyList()
+    }
+
+    fun seedSampleCharts() {
         charts = defaultCharts()
     }
 
