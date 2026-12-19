@@ -51,9 +51,13 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   empty → walk Home/Settings.
 - Emulator recipes: `adb shell cmd uimode night yes` (dark screenshots);
   UI drives via `uiautomator dump` + `input tap` on parsed bounds.
-- Releases: bump `versionCode`/`versionName` in `app/build.gradle.kts`,
-  commit "Release X.Y.Z (versionCode N)", build+smoke, tag `vX.Y.Z`,
-  `gh release create vX.Y.Z <apk>` with notes.
+- Releases: merge all release changes, including the
+  `versionCode`/`versionName` bump, into `main` and push `main` first.
+  Build and smoke-test the signed APK from the exact release commit in a
+  clean checkout. Before tagging or publishing, confirm that GitHub's
+  `main` contains that commit:
+  `git fetch origin refs/heads/main && git merge-base --is-ancestor HEAD FETCH_HEAD`.
+  Tag that commit `vX.Y.Z` and publish the tested APK with release notes.
 
 ## Architecture and per-source contracts
 
