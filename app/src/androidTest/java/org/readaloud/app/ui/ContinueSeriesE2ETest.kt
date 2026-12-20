@@ -4,8 +4,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.compose.ui.test.performScrollTo
@@ -46,6 +44,8 @@ import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.hasHomeShelf
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.home.HomeTags
 import retrofit2.Retrofit
 
@@ -187,6 +187,7 @@ class ContinueSeriesE2ETest {
         )
         seedFollow()
 
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li2")
@@ -221,6 +222,7 @@ class ContinueSeriesE2ETest {
         )
         seedFollow()
 
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li2")
@@ -242,18 +244,12 @@ class ContinueSeriesE2ETest {
         )
         seedFollow()
 
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            runCatching {
-                composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
-            }.isSuccess
-        }
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
         composeRule.mainClock.advanceTimeBy(3_000)
         composeRule.waitForIdle()
         // An off-screen series would also be absent from the composed nodes.
-        val index = composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
-            .config[SemanticsProperties.IndexForKey]
-        check(index("CONTINUE_SERIES") < 0) { "the current series must not be duplicated" }
+        check(!composeRule.hasHomeShelf("CONTINUE_SERIES")) { "the current series must not be duplicated" }
     }
 
     @Test
@@ -262,21 +258,21 @@ class ContinueSeriesE2ETest {
         wireEntitySearch()
         seedFollow()
 
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES", timeoutMs = 8000)
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("home.shelves").performScrollToKey("CONTINUE_SERIES")
         // Explicit skip: the row disappears. The interests invitation sits
         // above the lanes; scroll the skip affordance into view first.
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performScrollTo()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
-                .fetchSemanticsNodes().isEmpty()
+            !composeRule.hasHomeShelf("CONTINUE_SERIES")
         }
         // Reversible: the snackbar's undo action brings the row back.
         composeRule.onNodeWithText("Undo").performClick()
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES", timeoutMs = 8000)
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")
                 .fetchSemanticsNodes().isNotEmpty()

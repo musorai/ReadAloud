@@ -17,6 +17,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.downloads.DownloadsTags
 import org.readaloud.app.ui.screens.library.LibraryTags
 import org.readaloud.app.ui.screens.search.SearchTags
@@ -53,6 +54,7 @@ class NavigationE2ETest {
         composeRule.awaitTag("nav.home")
         // Phase 11 shelf Home: the discovery lane (Recently Available) renders on
         // start. The old hero card and "nothing playing" empty state are gone.
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag(
             "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
         )
@@ -75,6 +77,7 @@ class NavigationE2ETest {
         composeRule.onNodeWithTag("nav.search").assertDoesNotExist()
         composeRule.onNodeWithTag("nav.back").performClick()
         // Back on Home: the discovery lane renders (the old hero empty state is gone).
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag(
             "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
         )

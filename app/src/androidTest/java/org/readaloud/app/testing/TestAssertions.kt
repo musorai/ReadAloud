@@ -1,7 +1,9 @@
 package org.readaloud.app.testing
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToKey
 
 /**
  * Waits for a tagged node to appear. Use instead of assertExists() for content
@@ -21,3 +23,14 @@ fun ComposeContentTestRule.awaitTagGone(tag: String, timeoutMs: Long = 5_000) {
         runCatching { onNodeWithTag(tag).assertDoesNotExist() }.isSuccess
     }
 }
+
+/** Home composes only visible shelves. Wait for the key, then bring the lane into view. */
+fun ComposeContentTestRule.scrollToHomeShelf(key: String, timeoutMs: Long = 5_000) {
+    waitUntil(timeoutMillis = timeoutMs) {
+        runCatching { onNodeWithTag("home.shelves").performScrollToKey(key) }.isSuccess
+    }
+}
+
+/** A missing node alone cannot distinguish an absent shelf from one outside the viewport. */
+fun ComposeContentTestRule.hasHomeShelf(key: String): Boolean =
+    onNodeWithTag("home.shelves").fetchSemanticsNode().config[SemanticsProperties.IndexForKey](key) >= 0

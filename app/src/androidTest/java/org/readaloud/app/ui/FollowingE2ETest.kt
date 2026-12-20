@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.following.FollowingTags
 import org.readaloud.app.ui.screens.home.HomeTags
@@ -40,6 +41,7 @@ class FollowingE2ETest {
     }
 
     private fun openBook1Detail() {
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
@@ -69,6 +71,7 @@ class FollowingE2ETest {
 
     @Test
     fun followingEmptyStateShowsWhenNothingFollowed() {
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
         composeRule.onNodeWithTag("nav.library").performClick()
         composeRule.onNodeWithTag(LibraryTags.FOLLOWING).performClick()

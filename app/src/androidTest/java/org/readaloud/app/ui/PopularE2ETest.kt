@@ -1,6 +1,8 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -325,7 +327,9 @@ class PopularE2ETest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 10000)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 100)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.rating_work_scope)).assertExists()
-        composeRule.onNodeWithText("Goodreads favourite").performClick()
+        // On compact screens the merged row's centre can hit the rating's own action.
+        composeRule.onNodeWithText("Goodreads favourite", useUnmergedTree = true)
+            .assertIsDisplayed().performTouchInput { click() }
         composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.RATING_ROW)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.rating_work_scope)).assertExists()
     }

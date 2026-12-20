@@ -23,6 +23,7 @@ import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.home.HomeTags
 
 /**
@@ -101,6 +102,7 @@ class RecommendationShelfE2ETest {
         followAuthorA()
         // Let the discovery lane settle first (the feed is what seeds the
         // candidate), then assert book1 is never recommended.
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
@@ -108,6 +110,7 @@ class RecommendationShelfE2ETest {
         }
         composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.waitForIdle()
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
         composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
             .fetchSemanticsNodes().isEmpty().let { assertTrue(it) }
     }

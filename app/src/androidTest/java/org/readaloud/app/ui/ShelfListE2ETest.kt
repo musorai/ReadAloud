@@ -4,7 +4,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -16,6 +15,8 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.hasHomeShelf
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.shelflist.ShelfListTags
@@ -43,8 +44,8 @@ class ShelfListE2ETest {
 
     @Test
     fun seeAllOpensTheFullFeedList() {
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
-        composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.RECENTLY_AVAILABLE").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${ShelfListTags.ROW}.LIBRIVOX.book1")
@@ -56,9 +57,10 @@ class ShelfListE2ETest {
 
     @Test
     fun lanesWithoutPaginationDoNotOfferSeeAll() {
-        // Continue Listening only appears with history; the discovery lane is
-        // the sole See all target, so with no history nothing else shows one.
+        // No history means no Continue Listening lane or See all link for it.
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        check(!composeRule.hasHomeShelf("CONTINUE_LISTENING"))
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.CONTINUE_LISTENING").assertDoesNotExist()
     }
 }

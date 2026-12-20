@@ -24,6 +24,8 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.fakeBooks
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.hasHomeShelf
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.miniplayer.MiniPlayerTags
 
@@ -90,6 +92,7 @@ class HomeE2ETest {
     fun coldStartShowsRecentlyAvailableLane() {
         // No history: the discovery lane (Recently Available) appears, not a
         // "nothing playing" hero. The federated feed serves book1 on page 0.
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
         // The lane renders while loading; wait for the federated feed to land.
         composeRule.waitUntil(timeoutMillis = 8000) {
@@ -98,11 +101,11 @@ class HomeE2ETest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
     }
 
     @Test
     fun recentlyAvailableTapOpensDetail() {
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
@@ -112,7 +115,9 @@ class HomeE2ETest {
     fun continueLaneHiddenWithoutProgress() {
         // Wait for the discovery lane so the feed has settled, then assert the
         // Continue Listening lane is absent with no saved progress.
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        check(!composeRule.hasHomeShelf("CONTINUE_LISTENING"))
         composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING").assertDoesNotExist()
     }
 
@@ -293,6 +298,7 @@ class HomeE2ETest {
                 listOf("LIBRIVOX", "INTERNET_ARCHIVE"),
             )
         }
+        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE", timeoutMs = 8000)
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag(
                 "${HomeTags.CARD}.RECENTLY_AVAILABLE.INTERNET_ARCHIVE.ia1",

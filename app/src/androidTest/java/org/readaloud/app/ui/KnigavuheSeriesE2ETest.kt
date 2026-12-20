@@ -42,6 +42,7 @@ import org.readaloud.app.domain.model.SeriesPartner
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.detail.BookDetailTags
 import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.search.SearchTags
@@ -170,6 +171,7 @@ class KnigavuheSeriesE2ETest {
         // The reset rule (order 1) now reseeds BEFORE the activity launches,
         // so the lane loads this test's state deterministically - the batch
         // timeout bumps are reverted (e6753c8).
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES")
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1")
@@ -219,6 +221,7 @@ class KnigavuheSeriesE2ETest {
 
         composeRule.awaitTag("nav.home", timeoutMs = 8000)
         // The positive signal: the unambiguous series' card is rendered.
+        composeRule.scrollToHomeShelf("CONTINUE_SERIES", timeoutMs = 12000)
         composeRule.awaitTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.abs1", timeoutMs = 12000)
         // Then the absence: the ambiguous partner is never guessed.
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.AKNINGA.ak1").assertDoesNotExist()
