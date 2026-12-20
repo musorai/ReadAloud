@@ -131,10 +131,11 @@ fun DiscoveryChartsScreen(
                 PopularRanking.Measure.AUDIBLE_BESTSELLERS to showBest,
                 PopularRanking.Measure.AUDIBLE_TOP_RATED to showRated,
             )) {
-                val rows = selectedRows.filter { it.measure == measure }.sortedBy { it.feedPosition }
+                val rows = selectedRows.filter { it.measure == measure }
                 if (rows.isEmpty()) continue
                 item(key = measure.name) {
                     Text(stringResource(chartTitle(measure)), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.profile_top_order, PopularRanking.MIN_VOTES))
                     rows.first().observedAt?.let { Text(stringResource(R.string.chart_checked, libraryDate(it))) }
                 }
                 items(rows.take(limit), key = { "${measure.name}:${it.listing.provider.name}:${it.listing.listingId}" }) { row ->
@@ -150,7 +151,7 @@ fun DiscoveryChartsScreen(
                                 .testTag("charts.cover.${listing.listingId}"),
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(stringResource(R.string.chart_position, row.feedPosition + 1, listing.title),
+                            Text(listing.title,
                                 style = MaterialTheme.typography.titleMedium)
                             listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             SeriesLink(listing)

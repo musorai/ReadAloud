@@ -114,7 +114,14 @@
     <string name="detail_litres_reviews_load_more">Load more reviews</string>
     <string name="detail_litres_reviews_retry">Couldn\'t load reviews - tap to retry</string>
     <string name="detail_librofm_sample">Sample</string>
-    <string name="detail_librofm_sample_note">Plays right away - no account needed</string>
+    <string name="detail_librofm_sample_note">Only a free sample is available with your current access.</string>
+    <string name="detail_play_sample">Play sample</string>
+    <string name="detail_loading_sample">Loading sample…</string>
+    <string name="detail_pause_sample">Pause sample</string>
+    <string name="detail_resume_sample">Resume sample</string>
+    <string name="detail_retry_sample">Sample failed · Try again</string>
+    <string name="detail_librofm_unavailable">Audio is unavailable in this app for this edition.</string>
+    <string name="detail_download_unavailable">Download unavailable. Check your account and connection.</string>
     <string name="detail_librofm_buy">Buy at libro.fm</string>
     <string name="detail_librofm_buy_note">Opens libro.fm - purchases happen there</string>
     <string name="detail_librofm_track_count">%1$d chapters</string>
@@ -158,6 +165,7 @@
     <string name="detail_chapter_fallback">Chapter %1$d</string>
 
     <!-- Player -->
+    <string name="player_no_audio">No playable chapters are available. Check your access or download the book first.</string>
     <string name="player_not_playing">Not playing</string>
     <string name="player_error_connection_lost">Connection lost</string>
     <string name="player_error_playback">Playback failed</string>
@@ -638,7 +646,7 @@
     <string name="chart_position">%1$d · %2$s</string>
     <string name="chart_score">%1$.2f / %2$.0f · %3$s</string>
     <string name="chart_no_published_rating">No published rating</string>
-    <string name="chart_votes">Votes: %1$d</string>
+    <string name="chart_votes">Ratings: %1$,d</string>
     <string name="chart_more">Show more</string>
     <string name="popular_measure_audible_best">Audible bestsellers</string>
     <string name="popular_measure_audible_top">Top rated on Audible</string>
@@ -848,4 +856,11 @@
     <string name="series_imported_matches">Matching series names in this library. Check the author before choosing a volume.</string>
     <string name="series_earlier">Show earlier volumes</string>
     <string name="profile_incomplete">Some sources could not be fully checked. Picks use the available results.</string>
+    <string name="profile_top_rated">Top rated</string>
+    <string name="profile_top_order">Highest score first · Most ratings break ties · %1$d+ ratings</string>
+    <string name="profile_rating_sources">Rating sources</string>
+    <string name="profile_rating_catalogues">Enabled catalogues</string>
+    <string name="profile_rating_scope">Goodreads rates the book. Apple Books and Audible rate the audiobook. External lists require external access. Filters exclude unknown languages and durations.</string>
+    <string name="profile_loading_ratings">Loading ratings…</string>
+    <string name="profile_missing_ratings">Ratings unavailable from %1$s</string>
 </resources>

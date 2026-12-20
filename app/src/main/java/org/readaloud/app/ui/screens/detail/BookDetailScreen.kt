@@ -48,6 +48,8 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.personalRatingKey
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
 import org.readaloud.app.ui.components.YandexAuthDialog
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.ui.screens.search.sourceLabelRes
@@ -158,6 +160,11 @@ fun BookDetailScreen(
         DetailStatus.Success -> {
             val details = state.details ?: return
             val book = details.book
+            val isLibro = viewModel.source == BookSource.LIBRO_FM
+            val libroAuth by viewModel.libroFmAuthState.collectAsStateWithLifecycle()
+            val canDownload = state.audio.canDownload && (!isLibro || libroAuth == LibroFmAuthManager.State.SignedIn)
+            val canPlay = state.audio.playableIds.isNotEmpty()
+            val resume = state.resumePosition?.takeIf { it.chapterId in state.audio.playableIds }
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 item(key = "header") {
@@ -269,7 +276,7 @@ fun BookDetailScreen(
                         // file exists (durable ownership, decision 2.5).
                         val litresHideGenericActions =
                             viewModel.source == org.readaloud.app.domain.model.BookSource.LITRES &&
-                                details.litresEntitled != true
+                                details.litresEntitled != true && !canPlay
                         if (!litresHideGenericActions) Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -277,10 +284,8 @@ fun BookDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Button(
-                                onClick = {
-                                    val resume = state.resumePosition
-                                    onPlayClick(resume?.chapterId, resume?.positionMs ?: -1L)
-                                },
+                                enabled = canPlay,
+                                onClick = { onPlayClick(resume?.chapterId, resume?.positionMs ?: -1L) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag(BookDetailTags.PLAY),
@@ -288,19 +293,22 @@ fun BookDetailScreen(
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null)
                                 Text(
                                     text = stringResource(
-                                        if (state.resumePosition != null) R.string.detail_resume else R.string.detail_play
+                                        if (resume != null) R.string.detail_resume else R.string.detail_play
                                     ),
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
                             OutlinedButton(
+                                enabled = canDownload && !state.checkingDownload && state.downloadWork == null,
                                 onClick = viewModel::onDownloadAll,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag(BookDetailTags.DOWNLOAD_ALL),
                             ) {
                                 Text(
-                                    text = if (state.downloadedChapterIds.isEmpty()) {
+                                    text = if (isLibro && canPlay && !canDownload) {
+                                        stringResource(R.string.detail_downloaded)
+                                    } else if (state.downloadedChapterIds.isEmpty() || isLibro) {
                                         stringResource(R.string.detail_download)
                                     } else {
                                         stringResource(
@@ -331,6 +339,41 @@ fun BookDetailScreen(
                             }
                         }
 
+                        if (isLibro) {
+                            val message = when {
+                                state.downloadUnavailable -> R.string.detail_download_unavailable
+                                canPlay -> null
+                                canDownload -> R.string.detail_librofm_download
+                                state.audio.sampleUrl != null -> R.string.detail_librofm_sample_note
+                                else -> R.string.detail_librofm_unavailable
+                            }
+                            if (message != null) {
+                                Text(
+                                    stringResource(message),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
+                            if (canDownload && details.downloadSizeBytes != null) {
+                                Text(
+                                    stringResource(R.string.detail_librofm_download_note,
+                                        details.chapters.size, details.downloadSizeBytes / 1_000_000),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (state.audio.sampleUrl != null) {
+                                Button(
+                                    onClick = viewModel::onPlaySample,
+                                    enabled = state.sample != SampleState.Loading,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                                        .testTag(BookDetailTags.LIBROFM_SAMPLE),
+                                ) {
+                                    Text(stringResource(sampleLabel(state.sample, R.string.detail_play_sample)))
+                                }
+                            }
+                        }
+
                         // F4.3: the download chain's live state - progress while
                         // running or queued, Retry and Cancel when it failed.
                         state.downloadWork?.let { work ->
@@ -349,6 +392,7 @@ fun BookDetailScreen(
                                         color = MaterialTheme.colorScheme.error,
                                     )
                                     TextButton(
+                                        enabled = canDownload && !state.checkingDownload,
                                         onClick = viewModel::onRetryDownload,
                                         modifier = Modifier.testTag(BookDetailTags.DOWNLOAD_RETRY),
                                     ) { Text(stringResource(R.string.downloads_retry)) }
@@ -565,12 +609,12 @@ fun BookDetailScreen(
                     ChapterRow(
                         chapter = chapter,
                         isResumeChapter = state.resumePosition?.chapterId == chapter.id,
-                        isDownloaded = chapter.id in state.downloadedChapterIds,
+                        isDownloaded = if (isLibro) chapter.id in state.audio.playableIds else chapter.id in state.downloadedChapterIds,
+                        playable = chapter.id in state.audio.playableIds,
                         onClick = { onPlayClick(chapter.id, -1L) },
                         // LIBRO_FM: the download unit is the BOOK (design 3) -
-                        // the per-chapter affordance is hidden; the seam's
-                        // download-to-play row owns it (plan L3).
-                        onDownload = if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
+                        // only the header offers a download.
+                        onDownload = if (isLibro || !canDownload) {
                             null
                         } else {
                             { viewModel.onDownloadChapter(chapter) }
@@ -629,6 +673,7 @@ fun BookDetailScreen(
                                 }
                                 details2.trialUrl?.let { url ->
                                     LitresTrialRow(
+                                        sample = state.sample,
                                         onPlay = viewModel::onPlayLitresTrial,
                                     )
                                 }
@@ -647,16 +692,13 @@ fun BookDetailScreen(
                 }
 
                 // libro.fm seam rows (mockup option A, LIBROFM provider
-                // design 3): the track-count / sample / buy rows render at
+                // design 3): the track-count and buy rows render at
                 // the SAME seam as the Yandex paywall - one zone, three
                 // states. A DRM-flagged title gets no inline audio at all.
                 if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
                     item(key = "librofm-seam") {
                         val context = androidx.compose.ui.platform.LocalContext.current
-                        val auth by viewModel.libroFmAuthState.collectAsStateWithLifecycle()
-                        val expired = auth ==
-                            org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired
-                        if (expired) {
+                        if (libroAuth == LibroFmAuthManager.State.Expired) {
                             Text(
                                 text = stringResource(R.string.detail_error_libro_fm_session_expired),
                                 style = MaterialTheme.typography.bodySmall,
@@ -666,9 +708,7 @@ fun BookDetailScreen(
                         }
                         LibroFmSeamRows(
                             details = details,
-                            onPlaySample = viewModel::onPlaySample,
                             onBuy = { url -> openExternalUrl(context, url) },
-                            onDownloadBook = viewModel::onDownloadBook,
                         )
                     }
                 }
@@ -721,9 +761,10 @@ private fun ChapterRow(
     chapter: Chapter,
     isResumeChapter: Boolean,
     isDownloaded: Boolean,
+    playable: Boolean,
     onClick: () -> Unit,
     /** Null hides the per-chapter download affordance (LIBROFM: the download
-     *  unit is the BOOK - the seam's download row owns it, design 3). */
+     *  unit is the whole book). */
     onDownload: (() -> Unit)?,
 ) {
     Row(
@@ -788,7 +829,7 @@ private fun ChapterRow(
                     Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.detail_download_chapter))
                 }
             }
-            OutlinedButton(onClick = onClick) {
+            OutlinedButton(enabled = playable, onClick = onClick) {
                 Text(stringResource(R.string.detail_play))
             }
         }
@@ -898,26 +939,18 @@ private fun String.toAnnotatedString(): AnnotatedString =
         AnnotatedString(this)
     }
 
-/**
- * The libro.fm seam rows (mockup option A, LIBROFM provider design 3):
- * rendered at the paywall seam, below the chapter area - one zone that
- * serves all three states:
- * - **unowned**: track-count line (from [BookDetails.trackCount], never
- *   `chapters.size` - design 2.6), the sample row (streams the store's own
- *   anonymous sample), and the buy row (USD price + deep link out - the app
- *   never transacts),
- * - **owned, not downloaded**: the download row arrives with L3 (the worker),
- * - **downloaded**: ordinary chapters above; the copy affordance per its
- *   own gate.
- * A DRM-flagged title renders NO sample row (design 3: no inline audio at
- * all - card + link-out only).
- */
+private fun sampleLabel(state: SampleState, idle: Int): Int = when (state) {
+    SampleState.Idle -> idle
+    SampleState.Loading -> R.string.detail_loading_sample
+    SampleState.Playing -> R.string.detail_pause_sample
+    SampleState.Paused -> R.string.detail_resume_sample
+    SampleState.Failed -> R.string.detail_retry_sample
+}
+
 @Composable
 private fun LibroFmSeamRows(
     details: BookDetails,
-    onPlaySample: () -> Unit,
     onBuy: (String) -> Unit,
-    onDownloadBook: () -> Unit,
 ) {
     val book = details.book
     // Track-count line (decision 2.6): count from the carrier, not the rows.
@@ -934,71 +967,6 @@ private fun LibroFmSeamRows(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-    // Sample row: only when the payload carries one AND the title is not
-    // DRM-flagged (the entitlement/DRM gate, design 7 - P8).
-    val sampleAllowed = details.requiresDrm != true && details.sampleUrl != null
-    if (sampleAllowed) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            TextButton(
-                onClick = onPlaySample,
-                modifier = Modifier.testTag(BookDetailTags.LIBROFM_SAMPLE),
-            ) {
-                Text(stringResource(R.string.detail_librofm_sample))
-            }
-            Text(
-                text = stringResource(R.string.detail_librofm_sample_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-    // Download-to-play row (design 3, plan L3): owned + track list present +
-    // nothing downloaded yet - the whole-book job (ZIP -> local files) is
-    // the only path to playback (no streaming URLs).
-    if (details.owned == true && details.requiresDrm != true &&
-        details.chapters.isNotEmpty() && details.chapters.none { it.localPath != null }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.detail_librofm_download),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.detail_librofm_download_note,
-                        details.chapters.size,
-                        details.downloadSizeBytes?.div(1_000_000) ?: 0,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            TextButton(onClick = onDownloadBook) {
-                Text(stringResource(R.string.detail_librofm_download_action))
-            }
         }
     }
     // Buy row: link-out only - the app never transacts (design 10).
@@ -1142,7 +1110,7 @@ private fun openExternalUrl(context: android.content.Context, url: String) {
 /** The trial row: streams the store's own anonymous fragment (the
  *  ephemeral preview; never a chapter). */
 @androidx.compose.runtime.Composable
-private fun LitresTrialRow(onPlay: () -> Unit) {
+private fun LitresTrialRow(sample: SampleState, onPlay: () -> Unit) {
     androidx.compose.material3.Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1151,6 +1119,7 @@ private fun LitresTrialRow(onPlay: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
         ),
         onClick = onPlay,
+        enabled = sample != SampleState.Loading,
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -1164,7 +1133,7 @@ private fun LitresTrialRow(onPlay: () -> Unit) {
             )
             Column {
                 Text(
-                    text = stringResource(R.string.detail_litres_trial),
+                    text = stringResource(sampleLabel(sample, R.string.detail_litres_trial)),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )

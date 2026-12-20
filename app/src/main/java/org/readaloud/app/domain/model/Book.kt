@@ -187,7 +187,7 @@ data class BookDetails(
     /** The store's anonymous sample (S3/CloudFront, Range-verified). Null
      *  when the title has none (L0: 1/30 corpus) or the payload lacked it. */
     val sampleUrl: String? = null,
-    /** purchase_info.owned - null when this is not a libro.fm detail load. */
+    /** Libro.fm ownership confirmed by the library and manifest on this detail load. */
     val owned: Boolean? = null,
     val forSale: Boolean? = null,
     /** Policy: true = no inline audio at all, card + link-out only (design 3;

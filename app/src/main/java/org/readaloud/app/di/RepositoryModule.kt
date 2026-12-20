@@ -213,6 +213,10 @@ abstract class RepositoryModule {
 
         @Provides
         @Singleton
+        fun provideRatingFeeds(impl: org.readaloud.app.data.repository.WebsiteRatingFeeds): org.readaloud.app.data.repository.PublicRatingFeeds = impl
+
+        @Provides
+        @Singleton
         fun provideExternalChartsLoader(
             impl: org.readaloud.app.data.repository.DefaultExternalChartsLoader,
         ): org.readaloud.app.domain.repository.ExternalChartsLoader = impl

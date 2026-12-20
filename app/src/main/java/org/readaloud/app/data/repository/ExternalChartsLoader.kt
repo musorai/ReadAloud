@@ -6,7 +6,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.domain.model.byPublishedRating
+import org.readaloud.app.domain.model.qualifiesForTopRated
 import org.readaloud.app.domain.repository.ExternalChartRepository
 import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.domain.repository.ObservationKind
@@ -39,11 +42,30 @@ class DefaultExternalChartsLoader @Inject constructor(
     private val clock: DiscoveryClock,
     private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
     private val json: Json,
+    private val ratingFeeds: PublicRatingFeeds = PublicRatingFeeds { _, _ -> emptyList() },
 ) : ExternalChartsLoader {
 
     private data class Cached(val fetchedAtEpochMs: Long, val entries: List<PopularRanking.Ranked.ChartRanked>)
 
     private val cache = HashMap<String, Cached>()
+
+    private val ratingsCache = mutableMapOf<Pair<ExternalProviderId, String>, Pair<Long, List<ExternalListing>>>()
+
+    override suspend fun loadRatings(provider: ExternalProviderId, storefront: String): List<ExternalListing> {
+        val key = provider to if (provider == ExternalProviderId.GOODREADS) "GLOBAL" else storefront
+        synchronized(ratingsCache) {
+            ratingsCache[key]?.takeIf { clock.nowEpochMs() - it.first < TTL_MS }?.let { return it.second }
+        }
+        val listings = ratingFeeds.fetch(provider, storefront).filter {
+            it.provider == provider && it.storefront == key.second && it.rating?.isPublished() == true
+        }.distinctBy { it.listingId }
+        val measure = PopularRanking.Measure.RATING
+        for (listing in listings) retain(listing, measure, chartObservationKey(measure.name, listing.listingId))
+        if (listings.isNotEmpty()) synchronized(ratingsCache) {
+            ratingsCache[key] = clock.nowEpochMs() to listings
+        }
+        return listings
+    }
 
     override suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked> =
         loadNative(storefront).distinctBy { it.listing.provider to it.listing.listingId }
@@ -63,6 +85,8 @@ class DefaultExternalChartsLoader @Inject constructor(
 
     private suspend fun compose(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
         val entries = mutableListOf<PopularRanking.Ranked.ChartRanked>()
+        val zone = java.time.ZoneId.of(if (storefront == "US") "America/Los_Angeles" else "Europe/London")
+        val today = java.time.Instant.ofEpochMilli(clock.nowEpochMs()).atZone(zone).toLocalDate()
         val seen = HashSet<String>()
         // Deterministic provider order: the multibinding set has no contract
         // on iteration order, and feed positions must not shuffle per load.
@@ -81,20 +105,24 @@ class DefaultExternalChartsLoader @Inject constructor(
                 null
             } ?: continue
             for (chart in charts) {
-                for ((index, listing) in chart.listings.withIndex()) {
-                    if (chart.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED &&
-                        listing.rating?.isPublished() != true
-                    ) continue
+                val rows = chart.listings.mapIndexedNotNull { index, listing ->
+                    if (listing.rating?.qualifiesForTopRated() != true) return@mapIndexedNotNull null
+                    // Even a rated preorder is ineligible. Never infer publication
+                    // from the popularity of a series or from an unrated placeholder.
+                    if (repo.provider == ExternalProviderId.AUDIBLE &&
+                        (listing.releaseDate ?: return@mapIndexedNotNull null) > today
+                    ) return@mapIndexedNotNull null
                     val key = "${repo.provider.name}:${chart.measure.name}:${listing.listingId}"
-                    if (seen.add(key)) {
-                        entries += PopularRanking.Ranked.ChartRanked(
-                            listing = listing,
-                            measure = chart.measure,
-                            feedPosition = index,
-                            observedAt = clock.nowEpochMs(),
-                        )
-                    }
+                    if (!seen.add(key)) return@mapIndexedNotNull null
+                    PopularRanking.Ranked.ChartRanked(
+                        listing = listing,
+                        measure = chart.measure,
+                        feedPosition = chart.sourcePositions[listing.listingId] ?: index,
+                        observedAt = clock.nowEpochMs(),
+                    )
                 }
+                // Stable sort retains provider order only for exact score/count ties.
+                entries += rows.sortedWith(byPublishedRating { checkNotNull(it.listing.rating) })
             }
         }
         // Retain the fresh composition for the shared book view (the chart

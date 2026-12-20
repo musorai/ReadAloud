@@ -22,7 +22,7 @@ import javax.inject.Singleton
 class PlaybackErrorHolder @Inject constructor() {
 
     /** D7 error classes, mapped to localized banner strings in the UI. */
-    enum class Kind { NETWORK, AUTH, SERVER, CONTENT, GENERIC }
+    enum class Kind { NETWORK, AUTH, SERVER, CONTENT, NO_AUDIO, GENERIC }
 
     data class PlaybackError(
         val bookId: String?,

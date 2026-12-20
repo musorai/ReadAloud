@@ -1,5 +1,7 @@
 package org.readaloud.app.domain.repository
 
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.PopularRanking
 
 /**
@@ -12,6 +14,9 @@ import org.readaloud.app.domain.model.PopularRanking
 interface ExternalChartsLoader {
     suspend fun load(storefront: String): List<PopularRanking.Ranked.ChartRanked>
 
-    /** A listing may appear in several native charts, at a different position in each. */
+    suspend fun loadRatings(provider: ExternalProviderId, storefront: String): List<ExternalListing> = emptyList()
+
+    /** Released, rated entries ordered by score and count within each chart.
+     * feedPosition retains the original provider position for attribution. */
     suspend fun loadNative(storefront: String): List<PopularRanking.Ranked.ChartRanked> = load(storefront)
 }

@@ -968,7 +968,7 @@ private fun ExternalListingRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = providerLabel(listing.provider),
+                text = listing.provider.displayName,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -998,11 +998,6 @@ private fun ExternalListingRow(
             )
         }
     }
-}
-
-private fun providerLabel(provider: org.readaloud.app.domain.model.ExternalProviderId): String = when (provider) {
-    org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
-    org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
 }
 
 private fun priceLabel(price: Double, currency: String): String = try {

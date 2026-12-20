@@ -53,7 +53,12 @@ class DiscoveryProfileStore @Inject constructor(private val data: DataStore<Pref
 
     private fun decodeProfiles(value: String?) = value?.let {
         catching { Json.decodeFromString<DiscoveryProfiles>(it) }.getOrNull()
-    }?.takeIf { it.profiles.isNotEmpty() } ?: DiscoveryProfiles.initial()
+    }?.takeIf { it.profiles.isNotEmpty() }?.let { saved ->
+        // Upgrade customized lists without changing the listener's pins, active profile or deletions.
+        val top = DiscoveryProfiles.defaults().first { it.kind == org.readaloud.app.domain.model.ProfileKind.TOP_RATED }
+        if (saved.topRatedRemoved || saved.profiles.size >= 50 || saved.profiles.any { it.id == top.id }) saved
+        else saved.copy(profiles = saved.profiles + top)
+    } ?: DiscoveryProfiles.initial()
 
     private fun decodeRatings(value: String?) = value?.let {
         catching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull()

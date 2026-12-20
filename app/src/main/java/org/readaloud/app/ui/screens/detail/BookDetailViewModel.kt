@@ -1,5 +1,7 @@
 package org.readaloud.app.ui.screens.detail
 
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,7 +17,10 @@ import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.Chapter
-import org.readaloud.app.data.remote.librofm.LibroFmEntitlement
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
 import org.readaloud.app.domain.model.PlaybackPosition
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
@@ -23,6 +28,8 @@ import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.service.sendPlayPreview
 import org.readaloud.app.util.catching
 import javax.inject.Inject
+
+enum class SampleState { Idle, Loading, Playing, Paused, Failed }
 
 enum class DetailStatus { Loading, Success, Error }
 
@@ -32,6 +39,10 @@ enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UN
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
     val details: BookDetails? = null,
+    val audio: DetailAudio = DetailAudio(),
+    val sample: SampleState = SampleState.Idle,
+    val checkingDownload: Boolean = false,
+    val downloadUnavailable: Boolean = false,
     val hasCachedListeningOptions: Boolean = false,
     val isBookmarked: Boolean = false,
     val resumePosition: PlaybackPosition? = null,
@@ -114,20 +125,6 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
-        // The sample-preview channel (LIBROFM provider design 3, plan L1.7):
-        // a HELD connection (F2 finding 13 - one-shot controllers kill the
-        // service mid-load); it lives for this ViewModel, released onCleared.
-        if (source == BookSource.LIBRO_FM || source == BookSource.LITRES) {
-            viewModelScope.launch {
-                previewController = catching {
-                    val token = androidx.media3.session.SessionToken(
-                        context,
-                        android.content.ComponentName(context, org.readaloud.app.service.PlaybackService::class.java),
-                    )
-                    androidx.media3.session.MediaController.Builder(context, token).buildAsync().await()
-                }.getOrNull()
-            }
-        }
         // F2.6 (H4): the Resume affordance reflects the LATEST position -
         // a DAO-backed Flow, so returning from the player shows where
         // playback actually got to, not the position of screen entry.
@@ -143,8 +140,8 @@ class BookDetailViewModel @Inject constructor(
                 }
             }
         }
-        // Download state per chapter, live from Room
-        viewModelScope.launch {
+        // Libro.fm observes whole-book publication after loading the manifest.
+        if (source != BookSource.LIBRO_FM) viewModelScope.launch {
             chapterDao.observeChapters(bookId, source.name).collect { entities ->
                 _uiState.update {
                     it.copy(downloadedChapterIds = entities.filter { e -> e.isDownloaded }.map { e -> e.id }.toSet())
@@ -245,59 +242,88 @@ class BookDetailViewModel @Inject constructor(
             return chapters.isNotEmpty() && chapters.none { it.locked || it.fullDurationMs != null }
         }
 
-    private var previewController: androidx.media3.session.MediaController? = null
+    private var previewController: MediaController? = null
+    private val previewId get() = when (source) {
+        BookSource.LIBRO_FM -> "librofm-preview-$bookId"
+        else -> "litres-preview-$bookId"
+    }
 
-    /**
-     * The sample row (LIBROFM provider design 3, plan L1.7): streams the
-     * store's own anonymous sample through the ephemeral preview path -
-     * gated by the entitlement/DRM gate (a DRM-flagged title gets no inline
-     * audio at all); the service bypasses every real-book bookkeeping
-     * surface.
-     */
-    fun onPlaySample() {
-        val details = _uiState.value.details ?: return
-        val url = details.sampleUrl ?: return
-        val tier = LibroFmEntitlement.Tier(
-            owned = details.owned ?: false,
-            forSale = details.forSale ?: false,
-            requiresDrm = details.requiresDrm ?: false,
-        )
-        if (!LibroFmEntitlement.allowsSample(tier)) return
-        viewModelScope.launch {
-            val c = previewController ?: return@launch
-            c.sendPlayPreview(
-                title = details.book.title,
-                author = details.book.author,
-                url = url,
-                artworkUrl = details.book.coverUrl,
-            )
+    private fun setSample(sample: SampleState) {
+        _uiState.update { it.copy(sample = sample) }
+    }
+
+    // A preview is intentionally outside the full-book player and Continue listening.
+    // Follow this exact media item so another book cannot operate our controls.
+    private val previewListener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player.currentMediaItem?.mediaId != previewId) {
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) setSample(SampleState.Idle)
+                return
+            }
+            setSample(when {
+                player.playerError != null -> SampleState.Failed
+                player.playbackState == Player.STATE_ENDED -> SampleState.Idle
+                !player.playWhenReady -> SampleState.Paused
+                player.isPlaying -> SampleState.Playing
+                else -> SampleState.Loading
+            })
         }
     }
 
-    /**
-     * The Litres trial row (mockups 1, LITRES_PROVIDER_DESIGN 3): streams
-     * the store's own anonymous fragment through the ephemeral preview
-     * path - gated by the DRM/trial rules; the service bypasses every
-     * real-book bookkeeping surface. The per-book preview media id and the
-     * "Fragment" label ride the generalized command (the review's finding
-     * 6 fix; replacement itself comes from `setMediaItem`).
-     */
+    fun onPlaySample() {
+        val url = _uiState.value.audio.sampleUrl ?: return
+        togglePreview(url)
+    }
+
     fun onPlayLitresTrial() {
         val details = _uiState.value.details ?: return
-        val url = details.trialUrl ?: return
         if (details.litresIsDrm == true) return
+        togglePreview(details.trialUrl ?: return)
+    }
+
+    private fun togglePreview(url: String) {
+        val state = _uiState.value
+        val book = state.details?.book ?: return
+        if (state.sample == SampleState.Loading) return
+        val controller = previewController
+        if (controller?.isConnected == true && controller.currentMediaItem?.mediaId == previewId) {
+            when (state.sample) {
+                SampleState.Playing -> return controller.pause()
+                SampleState.Paused -> return controller.play()
+                else -> Unit
+            }
+        }
+        setSample(SampleState.Loading)
         viewModelScope.launch {
-            val c = previewController ?: return@launch
-            c.sendPlayPreview(
-                title = details.book.title,
-                author = details.book.author,
-                url = url,
-                artworkUrl = details.book.coverUrl,
-                source = BookSource.LITRES.name,
-                bookId = details.book.id,
-                mediaId = "litres-preview-${details.book.id}",
-                label = "Fragment",
-            )
+            val accepted = catching {
+                val c = controller?.takeIf { it.isConnected } ?: run {
+                    controller?.release()
+                    val token = androidx.media3.session.SessionToken(
+                        context,
+                        android.content.ComponentName(context, org.readaloud.app.service.PlaybackService::class.java),
+                    )
+                    MediaController.Builder(context, token)
+                        .setListener(object : MediaController.Listener {
+                            override fun onDisconnected(controller: MediaController) {
+                                if (previewController === controller && _uiState.value.sample != SampleState.Idle) {
+                                    setSample(SampleState.Failed)
+                                }
+                            }
+                        }).buildAsync().await().also {
+                            previewController = it
+                            it.addListener(previewListener)
+                        }
+                }
+                c.sendPlayPreview(
+                    title = book.title, author = book.author, url = url,
+                    artworkUrl = book.coverUrl, source = source.name, bookId = bookId,
+                    mediaId = previewId,
+                    label = context.getString(if (source == BookSource.LITRES) {
+                        org.readaloud.app.R.string.detail_litres_trial
+                    } else org.readaloud.app.R.string.detail_librofm_sample),
+                )
+            }.getOrDefault(false)
+            if (!accepted) setSample(SampleState.Failed)
         }
     }
 
@@ -361,7 +387,11 @@ class BookDetailViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        previewController?.release()
+        previewController?.let {
+            it.removeListener(previewListener)
+            if (it.isConnected && it.currentMediaItem?.mediaId == previewId) it.pause()
+            it.release()
+        }
         previewController = null
         super.onCleared()
     }
@@ -430,7 +460,13 @@ class BookDetailViewModel @Inject constructor(
     }
 
     fun onDownloadAll() {
-        val details = _uiState.value.details ?: return
+        val state = _uiState.value
+        val details = state.details ?: return
+        if (!state.audio.canDownload || state.checkingDownload || state.downloadWork != null) return
+        if (source == BookSource.LIBRO_FM) {
+            downloadLibroFm()
+            return
+        }
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             when (resolveDownloadAction(
@@ -501,11 +537,21 @@ class BookDetailViewModel @Inject constructor(
      * per-chapter path refuses this source inside the repository (P3) - the
      * empty chapter list never reaches the generic unit grouping.
      */
-    fun onDownloadBook() {
-        val details = _uiState.value.details ?: return
-        if (source != BookSource.LIBRO_FM || details.owned != true || details.requiresDrm == true) return
+    private fun downloadLibroFm() {
+        _uiState.update { it.copy(checkingDownload = true, downloadUnavailable = false) }
         viewModelScope.launch {
-            downloadRepository.downloadBook(bookId, BookSource.LIBRO_FM, emptyList())
+            val success = catching {
+                val fresh = bookRepository.getBookDetails(bookId, source)
+                val audio = withContext(Dispatchers.IO) { fresh.detailAudio() }
+                _uiState.update { it.copy(details = fresh, audio = audio) }
+                observeLibroFiles()
+                if (!audio.canDownload || libroFmAuthManager.state.value != LibroFmAuthManager.State.SignedIn) {
+                    return@catching false
+                }
+                downloadRepository.downloadBook(bookId, source, emptyList())
+                true
+            }.getOrDefault(false)
+            _uiState.update { it.copy(checkingDownload = false, downloadUnavailable = !success) }
         }
     }
 
@@ -544,6 +590,7 @@ class BookDetailViewModel @Inject constructor(
     }
 
     fun onDownloadChapter(chapter: Chapter) {
+        if (source == BookSource.LIBRO_FM || !_uiState.value.audio.canDownload || chapter.locked) return
         viewModelScope.launch {
             downloadRepository.downloadChapter(chapter)
         }
@@ -553,6 +600,11 @@ class BookDetailViewModel @Inject constructor(
      *  with the chain shape the failure carried (minor 2). */
     fun onRetryDownload() {
         val work = _uiState.value.downloadWork ?: return
+        if (!_uiState.value.audio.canDownload || _uiState.value.checkingDownload) return
+        if (source == BookSource.LIBRO_FM) {
+            downloadLibroFm()
+            return
+        }
         val unitKey = work.failedUnitKey ?: return
         viewModelScope.launch { downloadRepository.retryUnit(bookId, source, unitKey, work.failedChain) }
     }
@@ -560,6 +612,27 @@ class BookDetailViewModel @Inject constructor(
     /** F4.3: Cancel on an in-flight or failed download chain. */
     fun onCancelDownload() {
         viewModelScope.launch { downloadRepository.cancelBook(bookId, source) }
+    }
+
+    // Downloading replaces the ephemeral manifest with local chapters. Deletion
+    // must revoke play just as quickly, even if the details screen stays open.
+    private var libroFilesJob: kotlinx.coroutines.Job? = null
+    private fun observeLibroFiles() {
+        libroFilesJob?.cancel()
+        libroFilesJob = viewModelScope.launch {
+            chapterDao.observeChapters(bookId, source.name).collect { rows ->
+                val current = _uiState.value.details ?: return@collect
+                val files = rows.filter { !it.isStale && it.isDownloaded }.map { it.toDomain() }
+                val chapters = if (files.isNotEmpty()) files else current.chapters.map { it.copy(localPath = null) }
+                val updated = current.copy(chapters = chapters)
+                val audio = withContext(Dispatchers.IO) { updated.detailAudio() }
+                _uiState.update {
+                    if (it.details !== current) it else it.copy(
+                        details = updated, audio = audio, downloadedChapterIds = audio.playableIds,
+                    )
+                }
+            }
+        }
     }
 
     fun load() {
@@ -575,8 +648,10 @@ class BookDetailViewModel @Inject constructor(
                     val hasCachedListeningOptions = catching {
                         !bookDao.getById(bookId, source.name)?.workKey.isNullOrBlank()
                     }.getOrDefault(false)
+                    val audio = withContext(Dispatchers.IO) { details.detailAudio() }
                     _uiState.update {
                         it.copy(
+                            audio = audio,
                             status = DetailStatus.Success,
                             details = details,
                             hasCachedListeningOptions = hasCachedListeningOptions,
@@ -586,6 +661,7 @@ class BookDetailViewModel @Inject constructor(
                         lookupEnrichment(details.book)
                         loadAvailableRecordings(details.book, details.book.workKey)
                     }
+                    if (source == BookSource.LIBRO_FM) observeLibroFiles()
                 }
                 .onFailure { e ->
                     // akniga failure ladder: offer the browser fallback when the

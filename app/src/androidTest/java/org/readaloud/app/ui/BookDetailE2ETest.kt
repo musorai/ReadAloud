@@ -1,6 +1,15 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.hasTestTag
+import org.readaloud.app.data.local.toEntity
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertTextContains
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -91,6 +100,118 @@ class BookDetailE2ETest {
         composeRule.waitForIdle()
     }
 
+    private fun openLibro(sample: String?, drm: Boolean = false) {
+        val book = Book("rivers", BookSource.LIBRO_FM, "Rivers of London", "Ben Aaronovitch")
+        FakeHolder.settingsRepository.state.value =
+            FakeHolder.settingsRepository.state.value.copy(enabledSources = listOf(book.source.name))
+        FakeHolder.bookRepository.perSourceBrowse = mapOf(book.source to listOf(book))
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            book, emptyList(), sampleUrl = sample, owned = false, forSale = true, requiresDrm = drm,
+        )
+        composeRule.onNodeWithTag("nav.search").performClick()
+        val row = "${SearchTags.RESULT_ROW}.LIBRO_FM.rivers"
+        composeRule.awaitTag(row)
+        composeRule.onNodeWithTag(row).performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).assertIsNotEnabled()
+        composeRule.onNodeWithTag(BookDetailTags.DOWNLOAD_ALL).assertIsNotEnabled()
+    }
+
+    private fun sampleRecording(): MockResponse {
+        val buffer = okio.Buffer()
+        val data = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .context.assets.open("test-a.mp3").use { it.readBytes() }
+        repeat(6) { buffer.write(data) }
+        return MockResponse().setHeader("Content-Type", "audio/mpeg").setBody(buffer)
+    }
+
+    @Test
+    fun libroSampleActuallyPlaysPausesAndResumesOnDetail() {
+        MockWebServer().use { server ->
+            server.enqueue(sampleRecording())
+            openLibro(server.url("/sample.mp3").toString())
+            val sample = composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE)
+            sample.performScrollTo().performClick()
+            fun awaitLabel(text: String) {
+                composeRule.waitUntil(10_000) {
+                    composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            // The Pause label requires a real Media3 isPlaying event for this book.
+            awaitLabel("Pause sample")
+            assertEquals("/sample.mp3", server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)?.path)
+            sample.performClick()
+            awaitLabel("Resume sample")
+            sample.performClick()
+            awaitLabel("Pause sample")
+            sample.performClick()
+            composeRule.onNodeWithTag(BookDetailTags.TITLE).assertExists()
+            composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.PLAY_PAUSE).assertDoesNotExist()
+            assertEquals(null, runBlocking { FakeHolder.playbackRepository.getPosition("rivers", BookSource.LIBRO_FM) })
+        }
+    }
+
+    @Test
+    fun failedSampleOffersRetryWithoutLeavingDetail() {
+        MockWebServer().use { server ->
+            // Media3 retries a failed media request. Answer *every* attempt.
+            val recovered = java.util.concurrent.atomic.AtomicBoolean()
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                    if (recovered.get()) sampleRecording() else MockResponse().setResponseCode(404)
+            }
+            openLibro(server.url("/missing.mp3").toString())
+            composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE).performScrollTo().performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Sample failed · Try again").fetchSemanticsNodes().isNotEmpty()
+            }
+            recovered.set(true)
+            composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE).assertIsEnabled().performClick()
+            composeRule.waitUntil(10_000) {
+                composeRule.onAllNodesWithText("Pause sample").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag(BookDetailTags.TITLE).assertExists()
+        }
+    }
+
+    @Test
+    fun libroLocalFileEnablesPlayUntilDownloadRemoved() {
+        openLibro(null)
+        val book = FakeHolder.bookRepository.detailsToReturn!!.book
+        val chapter = Chapter("librofm-rivers-t1", book.id, book.source, 1, "One", "")
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val audio = java.io.File.createTempFile("rivers", ".mp3", context.targetContext.cacheDir)
+        val dao = FakeHolder.database.chapterDao()
+        val enabledPlay = hasTestTag(BookDetailTags.PLAY) and isEnabled()
+        try {
+            context.context.assets.open("test-a.mp3").use { audio.writeBytes(it.readBytes()) }
+            runBlocking {
+                FakeHolder.database.bookDao().insertOrIgnore(book.toEntity())
+                dao.insertOrIgnore(chapter.toEntity().copy(localPath = audio.path, isDownloaded = true))
+            }
+            composeRule.waitUntil(5_000) { composeRule.onAllNodes(enabledPlay).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithTag(BookDetailTags.DOWNLOAD_ALL).assertIsNotEnabled()
+            runBlocking { dao.deleteForBook(book.id, book.source.name) }
+            composeRule.waitUntil(5_000) { composeRule.onAllNodes(enabledPlay).fetchSemanticsNodes().isEmpty() }
+            composeRule.onNodeWithTag(BookDetailTags.PLAY).assertIsNotEnabled()
+        } finally {
+            runBlocking { dao.deleteForBook(book.id, book.source.name) }
+            audio.delete()
+        }
+    }
+
+    @Test
+    fun libroNoSampleHasNoEnabledAudioActions() {
+        openLibro(null)
+        composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE).assertDoesNotExist()
+    }
+
+    @Test
+    fun libroDrmHasNoEnabledAudioActions() {
+        openLibro("https://samples.libro.fm/sample.mp3", drm = true)
+        composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE).assertDoesNotExist()
+    }
+
     @Test
     fun tappingResultOpensDetail() {
         openFirstBook()
@@ -148,6 +269,20 @@ class BookDetailE2ETest {
         composeRule.waitUntil(timeoutMillis = 3000) {
             "book1" in FakeHolder.downloadRepository.cancelledBooks
         }
+    }
+
+    @Test
+    fun lossOfAccessAfterOpeningDetailReportsWhyPlaybackCannotStart() {
+        openFirstBook()
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(
+            FakeHolder.bookRepository.books.first { it.id == "book1" }, emptyList(),
+        )
+        composeRule.onNodeWithTag(BookDetailTags.PLAY).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.player.PlayerTags.ERROR)
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.ERROR)
+            .assertTextContains("No playable chapters", substring = true)
+        composeRule.onNodeWithText("Not playing").assertDoesNotExist()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.player.PlayerTags.RETRY).assertIsEnabled()
     }
 
     @Test

@@ -273,6 +273,13 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideRatingFeeds(): org.readaloud.app.data.repository.PublicRatingFeeds =
+        org.readaloud.app.data.repository.PublicRatingFeeds { provider, market ->
+            FakeHolder.scriptedExternalCharts.ratings(provider, market)
+        }
+
+    @Provides
+    @Singleton
     fun provideExternalChartsLoader(
         impl: org.readaloud.app.data.repository.DefaultExternalChartsLoader,
     ): org.readaloud.app.domain.repository.ExternalChartsLoader = impl

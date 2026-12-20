@@ -106,7 +106,14 @@
     <string name="detail_litres_reviews_load_more">Ещё отзывы</string>
     <string name="detail_litres_reviews_retry">Не удалось загрузить отзывы - нажмите, чтобы повторить</string>
     <string name="detail_librofm_sample">Образец</string>
-    <string name="detail_librofm_sample_note">Играет сразу - аккаунт не нужен</string>
+    <string name="detail_librofm_sample_note">Сейчас доступен только бесплатный фрагмент.</string>
+    <string name="detail_play_sample">Слушать фрагмент</string>
+    <string name="detail_loading_sample">Загрузка фрагмента…</string>
+    <string name="detail_pause_sample">Приостановить фрагмент</string>
+    <string name="detail_resume_sample">Продолжить фрагмент</string>
+    <string name="detail_retry_sample">Ошибка воспроизведения · Повторить</string>
+    <string name="detail_librofm_unavailable">Аудио этого издания недоступно в приложении.</string>
+    <string name="detail_download_unavailable">Скачивание недоступно. Проверьте аккаунт и подключение.</string>
     <string name="detail_librofm_buy">Купить на libro.fm</string>
     <string name="detail_librofm_buy_note">Откроется libro.fm - покупка происходит там</string>
     <string name="detail_librofm_track_count">%1$d глав</string>
@@ -150,6 +157,7 @@
     <string name="detail_chapter_fallback">Глава %1$d</string>
 
     <!-- Player -->
+    <string name="player_no_audio">Нет доступных для прослушивания глав. Проверьте доступ или сначала скачайте книгу.</string>
     <string name="player_not_playing">Ничего не воспроизводится</string>
     <string name="player_error_connection_lost">Соединение потеряно</string>
     <string name="player_error_playback">Не удалось воспроизвести</string>
@@ -634,7 +642,7 @@
     <string name="chart_position">%1$d · %2$s</string>
     <string name="chart_score">%1$.2f / %2$.0f · %3$s</string>
     <string name="chart_no_published_rating">Нет опубликованной оценки</string>
-    <string name="chart_votes">Голосов: %1$d</string>
+    <string name="chart_votes">Оценок: %1$,d</string>
     <string name="chart_more">Показать ещё</string>
     <string name="popular_measure_audible_best">Бестселлеры Audible</string>
     <string name="popular_measure_audible_top">Лучшие оценки Audible</string>
@@ -846,4 +854,11 @@
     <string name="series_imported_matches">Совпадения по названию серии в этой библиотеке. Проверьте автора перед выбором книги.</string>
     <string name="series_earlier">Показать предыдущие книги</string>
     <string name="profile_incomplete">Не все источники удалось проверить полностью. Подборка составлена по доступным результатам.</string>
+    <string name="profile_top_rated">С высоким рейтингом</string>
+    <string name="profile_top_order">Сначала по оценке, затем по числу оценок · От %1$d оценок</string>
+    <string name="profile_rating_sources">Источники оценок</string>
+    <string name="profile_rating_catalogues">Включённые каталоги</string>
+    <string name="profile_rating_scope">Goodreads оценивает книгу, Apple Books и Audible — аудиокнигу. Для этих списков разрешите внешние источники. Фильтры исключают записи без данных о языке или длительности.</string>
+    <string name="profile_loading_ratings">Загрузка оценок…</string>
+    <string name="profile_missing_ratings">Нет данных об оценках от %1$s</string>
 </resources>

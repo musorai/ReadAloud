@@ -19,6 +19,7 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.domain.model.displayScore
 
 /** Opens the published evidence independently of the enclosing book card. */
 @Composable
@@ -31,24 +32,31 @@ internal fun PublishedRating(rating: AttributedRating, narrator: String? = null,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
         if (detailed) {
-            Text(stringResource(R.string.chart_score, rating.score, rating.scale, rating.provider),
+            Text(stringResource(R.string.chart_score, rating.displayScore(), rating.scale, rating.provider),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             rating.voteCount?.let { Text(stringResource(R.string.chart_votes, it), style = MaterialTheme.typography.bodySmall) }
         } else Text(
             text = buildString {
-                append(String.format("★ %.1f", rating.score))
+                append("★ ")
+                append(java.text.NumberFormat.getNumberInstance().apply {
+                    minimumFractionDigits = 1
+                    maximumFractionDigits = 2
+                }.format(rating.displayScore()))
                 rating.voteCount?.let { append(" · %,d".format(it)) }
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
+        if (rating.scope == RatingScope.WORK) {
+            Text(stringResource(R.string.rating_work_scope), style = MaterialTheme.typography.labelSmall)
+        }
     }
     if (expanded) AlertDialog(
         onDismissRequest = { expanded = false },
         title = { Text(stringResource(R.string.discovery_book_ratings)) },
         text = {
             Column {
-                Text(stringResource(R.string.chart_score, rating.score, rating.scale, rating.provider))
+                Text(stringResource(R.string.chart_score, rating.displayScore(), rating.scale, rating.provider))
                 rating.voteCount?.let { Text(stringResource(R.string.chart_votes, it)) }
                 Text(stringResource(if (rating.scope == RatingScope.RECORDING) R.string.rating_recording_scope
                     else R.string.rating_work_scope))

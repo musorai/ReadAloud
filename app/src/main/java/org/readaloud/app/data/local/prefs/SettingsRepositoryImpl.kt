@@ -121,7 +121,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             }.orEmpty(),
             discoveryInterestSetupDone = prefs[KEY_DISCOVERY_INTEREST_SETUP] ?: false,
             includeExternalInRecommendations = prefs[KEY_DISCOVERY_EXTERNAL_IN_RECS] ?: false,
-            searchProviders = ExternalProviderId.entries.filterTo(mutableSetOf()) {
+            searchProviders = ExternalProviderId.searchable.filterTo(mutableSetOf()) {
                 it.name !in prefs[DISABLED_SEARCH_PROVIDERS].orEmpty()
             },
             searchExternalServices = prefs[KEY_DISCOVERY_SEARCH_EXTERNAL] ?: true,

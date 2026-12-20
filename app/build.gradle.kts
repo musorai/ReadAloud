@@ -109,8 +109,8 @@ android {
         applicationId = "org.readaloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.9.2"
+        versionCode = 35
+        versionName = "0.9.3"
 
         testInstrumentationRunner = prodWiredTestRunner
         manifestPlaceholders["prodWiredTestRunner"] = prodWiredTestRunner

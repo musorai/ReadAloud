@@ -148,7 +148,7 @@ class DiscoveryProfilesViewModel @Inject constructor(private val store: Discover
             while (!used.add(name.lowercase())) name = "$base (${suffix++})"
             profile.copy(name = name)
         }
-        current.copy(profiles = defaults + custom)
+        current.copy(profiles = defaults + custom, topRatedRemoved = false)
     }
 
     private fun mutate(block: (DiscoveryProfiles) -> DiscoveryProfiles) {
@@ -333,38 +333,56 @@ fun DiscoveryProfileEditor(
                 Text(stringResource(R.string.my_books_clear_filters))
             }
         }
-        if (draft.kind != ProfileKind.BESTSELLERS) {
+        if (draft.kind == ProfileKind.TOP_RATED || draft.kind == ProfileKind.BESTSELLERS) {
+            Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES))
+        }
+        if (draft.kind == ProfileKind.TOP_RATED) {
+            Text(stringResource(R.string.profile_rating_sources), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(draft.includeCatalogueRatings, {
+                    draft = draft.copy(includeCatalogueRatings = !draft.includeCatalogueRatings)
+                }, label = { Text(stringResource(R.string.profile_rating_catalogues)) })
+                org.readaloud.app.domain.model.ExternalProviderId.entries.forEach { provider ->
+                    val selected = provider in draft.ratingProviders
+                    FilterChip(selected, {
+                        draft = draft.copy(ratingProviders = if (selected) draft.ratingProviders - provider
+                            else draft.ratingProviders + provider)
+                    }, label = { Text(provider.displayName) }, modifier = Modifier.testTag("profiles.rating.$provider"))
+                }
+            }
+            Text(stringResource(R.string.profile_rating_scope), style = MaterialTheme.typography.bodySmall)
+        } else if (draft.kind != ProfileKind.BESTSELLERS) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(!draft.sortByTitle, { draft = draft.copy(sortByTitle = false) },
                     label = { Text(stringResource(R.string.profile_sort_ranked)) })
                 FilterChip(draft.sortByTitle, { draft = draft.copy(sortByTitle = true) },
                     label = { Text(stringResource(R.string.profile_sort_title)) })
             }
-        }
-        Text(stringResource(R.string.profile_weights), style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                ProfileWeights.BALANCED to R.string.profile_balanced,
-                ProfileWeights.QUALITY_FIRST to R.string.profile_quality_first,
-                ProfileWeights.AVAILABILITY_FIRST to R.string.profile_availability_first,
-            ).forEach { (weights, label) ->
-                FilterChip(draft.weights == weights, { draft = draft.copy(weights = weights) },
-                    label = { Text(stringResource(label)) })
+            Text(stringResource(R.string.profile_weights), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    ProfileWeights.BALANCED to R.string.profile_balanced,
+                    ProfileWeights.QUALITY_FIRST to R.string.profile_quality_first,
+                    ProfileWeights.AVAILABILITY_FIRST to R.string.profile_availability_first,
+                ).forEach { (weights, label) ->
+                    FilterChip(draft.weights == weights, { draft = draft.copy(weights = weights) },
+                        label = { Text(stringResource(label)) })
+                }
+                if (draft.weights !in listOf(ProfileWeights.BALANCED, ProfileWeights.QUALITY_FIRST, ProfileWeights.AVAILABILITY_FIRST)) {
+                    Text(stringResource(R.string.profile_custom), Modifier.padding(8.dp))
+                }
+                TextButton(onClick = { resetting = true }) { Text(stringResource(R.string.profile_reset_weights)) }
             }
-            if (draft.weights !in listOf(ProfileWeights.BALANCED, ProfileWeights.QUALITY_FIRST, ProfileWeights.AVAILABILITY_FIRST)) {
-                Text(stringResource(R.string.profile_custom), Modifier.padding(8.dp))
+            val names = listOf(R.string.profile_weight_taste, R.string.profile_weight_similarity, R.string.profile_weight_authors,
+                R.string.profile_weight_popularity, R.string.profile_weight_quality, R.string.profile_weight_access, R.string.profile_weight_recency)
+            draft.weights.values().forEachIndexed { index, value ->
+                ProfileSlider(stringResource(names[index]), value, "profiles.weight.$index") {
+                    draft = draft.copy(weights = draft.weights.replace(index, it))
+                }
             }
-            TextButton(onClick = { resetting = true }) { Text(stringResource(R.string.profile_reset_weights)) }
-        }
-        val names = listOf(R.string.profile_weight_taste, R.string.profile_weight_similarity, R.string.profile_weight_authors,
-            R.string.profile_weight_popularity, R.string.profile_weight_quality, R.string.profile_weight_access, R.string.profile_weight_recency)
-        draft.weights.values().forEachIndexed { index, value ->
-            ProfileSlider(stringResource(names[index]), value, "profiles.weight.$index") {
-                draft = draft.copy(weights = draft.weights.replace(index, it))
+            ProfileSlider(stringResource(R.string.profile_exploration), draft.exploration, "profiles.exploration") {
+                draft = draft.copy(exploration = it)
             }
-        }
-        ProfileSlider(stringResource(R.string.profile_exploration), draft.exploration, "profiles.exploration") {
-            draft = draft.copy(exploration = it)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -415,6 +433,7 @@ internal fun displayName(profile: DiscoveryProfile, labels: Map<ProfileKind, Str
 @Composable
 internal fun profileLabels() = mapOf(
     ProfileKind.BALANCED to stringResource(R.string.profile_balanced),
+    ProfileKind.TOP_RATED to stringResource(R.string.profile_top_rated),
     ProfileKind.BESTSELLERS to stringResource(R.string.profile_bestsellers),
     ProfileKind.HIDDEN_GEMS to stringResource(R.string.profile_hidden),
     ProfileKind.MY_LIBRARY to stringResource(R.string.profile_library),

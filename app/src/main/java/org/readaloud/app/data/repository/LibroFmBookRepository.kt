@@ -159,7 +159,8 @@ class LibroFmBookRepository @Inject constructor(
         val requiresDrm = purchase.requiresDrm ?: false
         val baseCarriers = persisted.copy(
             sampleUrl = data.sampleUrl,
-            owned = purchase.owned ?: false,
+            // Only confirmed library membership and a fetched manifest unlock a download.
+            owned = false,
             forSale = purchase.forSale ?: false,
             requiresDrm = requiresDrm,
             priceText = purchase.price?.let { "$${"%.2f".format(it)}" },

@@ -151,6 +151,7 @@ fun PlayerScreen(
                     text = stringResource(
                         when (kind) {
                             PlayerErrorKind.NETWORK -> R.string.player_error_connection_lost
+                            PlayerErrorKind.NO_AUDIO -> R.string.player_no_audio
                             PlayerErrorKind.SERVER -> R.string.player_error_playback
                             PlayerErrorKind.GENERIC -> R.string.player_error_playback
                         }
@@ -170,6 +171,10 @@ fun PlayerScreen(
                 }
             }
         }
+
+        // A previous queue (including a paused store sample) may still exist.
+        // Its controls would operate the wrong recording for this request.
+        if (state.errorKind == PlayerErrorKind.NO_AUDIO) return@Column
 
         // Artwork
         AsyncImage(

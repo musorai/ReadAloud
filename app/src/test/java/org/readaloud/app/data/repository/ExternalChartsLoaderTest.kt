@@ -59,7 +59,7 @@ class ExternalChartsLoaderTest {
             provider = "Audible", score = 4.5, scale = 5.0,
             voteCount = 120, scope = RatingScope.RECORDING,
         ),
-        language = "en",
+        language = "en", releaseDate = java.time.LocalDate.of(1969, 12, 31),
     )
 
     private val us = setOf("US")
@@ -133,8 +133,30 @@ class ExternalChartsLoaderTest {
         )
         val rows = DefaultExternalChartsLoader(setOf(audible), MutableClock(), RecordingObservations(), json)
             .loadNative("US")
-        assertEquals(listOf("unrated", "rated", "rated"), rows.map { it.listing.listingId })
-        assertEquals(listOf(0, 1, 2), rows.map { it.feedPosition })
+        assertEquals(listOf("rated", "rated"), rows.map { it.listing.listingId })
+        assertEquals(listOf(1, 2), rows.map { it.feedPosition })
+    }
+
+    @Test
+    fun bestsellersRequireAReleasedRecordingAndUseRatingThenCountBeforeChartPosition() = runBlocking {
+        val repo = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        val today = java.time.LocalDate.of(2026, 12, 20)
+        fun entry(id: String, votes: Int?, score: Double = 5.0) = listing(id, id).copy(
+            releaseDate = today, rating = AttributedRating("Audible", score, 5.0, votes, RatingScope.RECORDING),
+        )
+        repo.chartsByStorefront["US"] = listOf(ExternalChart(PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+            listOf(entry("preorder", 20000).copy(releaseDate = today.plusDays(1)),
+                entry("unknownDate", 30000).copy(releaseDate = null),
+                entry("unrated", null).copy(rating = null), entry("few", 19), entry("unknown", null),
+                entry("lower", 50000, 4.99), entry("small", 100), entry("large", 10000), entry("minimum", 20))))
+        val instant = today.atStartOfDay(java.time.ZoneId.of("America/Los_Angeles")).toInstant()
+        val clock = MutableClock(instant.toEpochMilli() - 1)
+        val loader = DefaultExternalChartsLoader(setOf(repo), clock, RecordingObservations(), json)
+        assertTrue(loader.loadNative("US").isEmpty())
+        clock.now++
+        val rows = loader.loadNative("US")
+        assertEquals(listOf("large", "small", "minimum", "lower"), rows.map { it.listing.listingId })
+        assertEquals(listOf(7, 6, 8, 5), rows.map { it.feedPosition })
     }
 
     @Test

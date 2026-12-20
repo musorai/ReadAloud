@@ -33,7 +33,7 @@ data class PlayerChapter(
 )
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class PlayerErrorKind { SERVER, NETWORK, GENERIC }
+enum class PlayerErrorKind { SERVER, NETWORK, NO_AUDIO, GENERIC }
 
 data class PlayerUiState(
     val isConnected: Boolean = false,
@@ -138,8 +138,14 @@ class PlayerViewModel @Inject constructor(
         // a null emission means the service recovered (playback progressing).
         viewModelScope.launch {
             playbackErrorHolder.error.collect { error ->
+                // An unavailable recording belongs to the failed request. Reopening
+                // the previous queue from the mini-player must still work.
+                val applicable = error?.takeUnless {
+                    it.kind == PlaybackErrorHolder.Kind.NO_AUDIO &&
+                        (!routeHasRequest || it.bookId != routeBookId || it.source != routeSource)
+                }
                 _uiState.update {
-                    it.copy(errorKind = error?.let { e -> errorKindOf(e.kind) })
+                    it.copy(errorKind = applicable?.let { e -> errorKindOf(e.kind) })
                 }
             }
         }
@@ -178,6 +184,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun errorKindOf(kind: PlaybackErrorHolder.Kind): PlayerErrorKind = when (kind) {
         PlaybackErrorHolder.Kind.NETWORK -> PlayerErrorKind.NETWORK
+        PlaybackErrorHolder.Kind.NO_AUDIO -> PlayerErrorKind.NO_AUDIO
         PlaybackErrorHolder.Kind.AUTH, PlaybackErrorHolder.Kind.SERVER -> PlayerErrorKind.SERVER
         PlaybackErrorHolder.Kind.CONTENT, PlaybackErrorHolder.Kind.GENERIC -> PlayerErrorKind.GENERIC
     }
@@ -238,6 +245,7 @@ class PlayerViewModel @Inject constructor(
                 ?.getString(PlaybackService.EXTRA_TAG_BOOK_ID)
             val needsFreshResolve = error != null &&
                 (error.kind == PlaybackErrorHolder.Kind.AUTH ||
+                    error.kind == PlaybackErrorHolder.Kind.NO_AUDIO ||
                     (error.bookId != null && error.bookId != currentBookId))
             if (needsFreshResolve) {
                 val bookId = error?.bookId ?: return@launch

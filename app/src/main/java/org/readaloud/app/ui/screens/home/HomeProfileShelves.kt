@@ -2,6 +2,8 @@ package org.readaloud.app.ui.screens.home
 
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.AccessKind
+import org.readaloud.app.domain.model.byPublishedRating
+import org.readaloud.app.domain.model.qualifiesForTopRated
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
@@ -10,7 +12,6 @@ import org.readaloud.app.domain.model.DiscoveryFavourite
 import org.readaloud.app.domain.model.DiscoveryProfiles
 import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.PopularRanking
-import org.readaloud.app.domain.model.ProfileAccess
 import org.readaloud.app.domain.model.ProfileCandidate
 import org.readaloud.app.domain.model.ProfileKind
 import org.readaloud.app.domain.model.ProfileRanking
@@ -90,12 +91,16 @@ internal fun buildProfileItems(
     }
     return profiles.profiles.associate { profile ->
         val languages = profile.languages.mapNotNull(LanguageTags::primarySubtag).toSet()
-        val items = if (profile.kind == ProfileKind.BESTSELLERS) {
+        val isTop = profile.kind == ProfileKind.TOP_RATED
+        val external = if (isTop || profile.kind == ProfileKind.BESTSELLERS) {
             charts.filter {
                 ShelfItem(book = null, externalListing = it.listing).feedbackKey() !in inputs.dismissedKeys &&
-                (profile.access == ProfileAccess.INCLUDE_EXTERNAL ||
-                    (profile.access == ProfileAccess.INHERIT && inputs.includeExternalInRecommendations)) &&
-                    profile.maxMinutes == null && it.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS &&
+                profile.allowsExternal(inputs.includeExternalInRecommendations) &&
+                    profile.maxMinutes == null &&
+                    (if (isTop) {
+                        it.measure in setOf(PopularRanking.Measure.AUDIBLE_TOP_RATED, PopularRanking.Measure.RATING) &&
+                            it.listing.provider in profile.ratingProviders && it.listing.rating?.qualifiesForTopRated() == true
+                    } else it.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS) &&
                     profile.catalogueFilters.copy(languages = emptyList()) ==
                         org.readaloud.app.domain.model.RecordingConstraints() &&
                     org.readaloud.app.domain.model.DiscoveryFilters.matchesLanguage(
@@ -103,16 +108,19 @@ internal fun buildProfileItems(
                     ) &&
                     (languages.isEmpty() || LanguageTags.primarySubtag(it.listing.language.orEmpty()) in languages) &&
                     profile.matchesTitle(it.listing.title, it.listing.author, it.listing.narrator)
-            }.sortedBy { it.feedPosition }.map {
-                ShelfItem(book = null, externalListing = it.listing, reasonLabelRes = R.string.popular_measure_audible_best,
-                    providerRank = it.feedPosition + 1, chartMeasure = it.measure)
+            }.map {
+                ShelfItem(book = null, externalListing = it.listing,
+                    reasonLabelRes = if (isTop) null else R.string.popular_measure_audible_best,
+                    providerRank = if (isTop) null else it.feedPosition + 1, chartMeasure = it.measure)
             }
-        } else {
+        } else emptyList()
+        val items = if (profile.kind == ProfileKind.BESTSELLERS) external else {
             val ranked = ProfileRanking.rank(
                 profile, owned, enabled, inputs.includeExternalInRecommendations, inputs.finishedKeys,
                 completedWorks, inputs.currentBookKey, inputs.dismissedKeys, now,
+                limit = if (isTop) Int.MAX_VALUE else 30,
             )
-            ranked.map { row ->
+            val catalogue = ranked.map { row ->
                 ShelfItem(book = row.book, access = row.access, reasonLabelRes =
                     if (row.reason == ProfileReason.POPULARITY && row.chartSignal) R.string.chart_similar_title
                     else if (row.reason == ProfileReason.TASTE || row.reason == ProfileReason.CREATOR)
@@ -120,6 +128,11 @@ internal fun buildProfileItems(
                     else row.reason?.label(),
                     needsAccessCheck = row.access != AccessKind.FULL)
             }
+            if (!isTop) catalogue else (catalogue + external)
+                .distinctBy { it.feedbackKey() }
+                .sortedWith(byPublishedRating<ShelfItem> {
+                    checkNotNull(it.externalListing?.rating ?: it.book?.attributedRating())
+                }.thenBy { it.feedbackKey() })
         }
         profile.id to items
     }

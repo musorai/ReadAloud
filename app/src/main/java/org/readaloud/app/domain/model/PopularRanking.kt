@@ -16,10 +16,8 @@ package org.readaloud.app.domain.model
  * `products_sort_by=AvgRating` chart sorts on the SAME anonymous endpoint the
  * search adapter already uses. They enter the lane as FEED-LEVEL measures:
  * the provider's listing order is the published popularity signal, exactly
- * the Litres FEED_POPULARITY precedent. A chart row's placement score stays
- * feed-level (never its rating value) — re-scoring by rating would silently
- * reorder the provider's own ranking. The row's published rating still shows
- * on the card as evidence.
+ * the Litres FEED_POPULARITY precedent. The separate ratings shelves sort
+ * eligible titles by score and count, preserving feed position for attribution.
  */
 object PopularRanking {
 

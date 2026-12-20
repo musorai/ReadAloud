@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 enum class ProfileAccess { INHERIT, ACCESSIBLE_ONLY, INCLUDE_EXTERNAL }
 
 @Serializable
-enum class ProfileKind { BALANCED, BESTSELLERS, HIDDEN_GEMS, MY_LIBRARY, FREE, FAVOURITES, NEW_RELEASES, SURPRISE }
+enum class ProfileKind { BALANCED, BESTSELLERS, HIDDEN_GEMS, MY_LIBRARY, FREE, FAVOURITES, NEW_RELEASES, SURPRISE, TOP_RATED }
 
 @Serializable
 data class ProfileWeights(
@@ -51,7 +51,12 @@ data class DiscoveryProfile(
     val titleFilter: String = "",
     val additionalTitleFilters: List<String> = emptyList(),
     val sortByTitle: Boolean = false,
+    val ratingProviders: Set<ExternalProviderId> = ExternalProviderId.entries.toSet(),
+    val includeCatalogueRatings: Boolean = true,
 ) {
+    fun allowsExternal(global: Boolean) = access == ProfileAccess.INCLUDE_EXTERNAL ||
+        (access == ProfileAccess.INHERIT && global)
+
     fun matchesTitle(title: String, author: String?, narrator: String?): Boolean {
         val labels = listOfNotNull(title, author, narrator)
         return (listOf(titleFilter) + additionalTitleFilters).all { term ->
@@ -65,6 +70,7 @@ data class DiscoveryProfiles(
     val profiles: List<DiscoveryProfile> = defaults(),
     val pinnedIds: List<String> = emptyList(),
     val activeId: String = ProfileKind.BALANCED.defaultId,
+    val topRatedRemoved: Boolean = false,
 ) {
     fun edited(profile: DiscoveryProfile, pin: Boolean): DiscoveryProfiles {
         val index = profiles.indexOfFirst { it.id == profile.id }
@@ -82,6 +88,7 @@ data class DiscoveryProfiles(
         val remaining = profiles.filterNot { it.id == id }
         if (remaining.isEmpty()) return this
         return copy(profiles = remaining, pinnedIds = pinnedIds - id,
+            topRatedRemoved = topRatedRemoved || id == ProfileKind.TOP_RATED.defaultId,
             activeId = if (id == activeId) remaining.first().id else activeId)
     }
 
@@ -95,11 +102,12 @@ data class DiscoveryProfiles(
     companion object {
         // Only used when there is no stored profile configuration. An explicit
         // empty pin list is a user choice and must survive restart and backup.
-        fun initial() = DiscoveryProfiles(pinnedIds = listOf(ProfileKind.BALANCED.defaultId))
+        fun initial() = DiscoveryProfiles(pinnedIds = listOf(ProfileKind.BALANCED.defaultId, ProfileKind.TOP_RATED.defaultId))
 
         fun defaults() = ProfileKind.entries.map { kind ->
             DiscoveryProfile(
                 id = kind.defaultId, kind = kind,
+                access = if (kind == ProfileKind.TOP_RATED) ProfileAccess.INCLUDE_EXTERNAL else ProfileAccess.INHERIT,
                 weights = when (kind) {
                     ProfileKind.HIDDEN_GEMS -> ProfileWeights(20, 20, 10, 0, 35, 10, 5)
                     ProfileKind.MY_LIBRARY, ProfileKind.FREE -> ProfileWeights.AVAILABILITY_FIRST

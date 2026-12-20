@@ -11,7 +11,7 @@ package org.readaloud.app.domain.model
 class SubmittedQueryToken private constructor(
     val text: String,
     val storefront: String,
-    val providers: Set<ExternalProviderId> = ExternalProviderId.entries.toSet(),
+    val providers: Set<ExternalProviderId> = ExternalProviderId.searchable,
 ) {
     fun restrictTo(enabled: Set<ExternalProviderId>) =
         SubmittedQueryToken(text, storefront, providers.intersect(enabled))

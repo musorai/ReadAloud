@@ -45,6 +45,23 @@ class DiscoveryProfilesE2ETest {
     fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles(pinnedIds = listOf("default-balanced")) } }
 
     @Test
+    fun topRatedIsEditableAndCanBePinnedWithSpecificSources() {
+        runBlocking { store.editProfiles { DiscoveryProfiles.initial() } }
+        compose.onNodeWithTag("home.profiles").performClick()
+        compose.awaitTag("profiles.edit.default-top_rated")
+        compose.onNodeWithTag("profiles.edit.default-top_rated").performScrollTo().performClick()
+        compose.awaitTag("profiles.name")
+        compose.onNodeWithTag("profiles.rating.GOODREADS").performScrollTo().performClick()
+        compose.onNodeWithTag("profiles.weight.0").assertDoesNotExist()
+        compose.onNodeWithTag("profiles.save").performScrollTo().performClick()
+        compose.awaitTag("profiles.new")
+        val stored = runBlocking { store.profiles.first() }
+        val top = stored.profiles.single { it.id == "default-top_rated" }
+        assertEquals(setOf("APPLE_BOOKS", "AUDIBLE"), top.ratingProviders.map { it.name }.toSet())
+        assertEquals(true, top.id in stored.pinnedIds)
+    }
+
+    @Test
     fun savesTemporaryPicksFilterAsAnIndependentProfile() {
         compose.onNodeWithTag("nav.search").performClick()
         compose.awaitTag("discover.picks")

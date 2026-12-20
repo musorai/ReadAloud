@@ -48,7 +48,10 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
         }
     }
 
+    var ratings: (ExternalProviderId, String) -> List<ExternalListing> = { _, _ -> emptyList() }
+
     fun reset() {
+        ratings = { _, _ -> emptyList() }
         requests.clear()
         pendingFailures = 0
         charts = emptyList()
@@ -77,7 +80,7 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
                         provider = "Audible", score = 4.7, scale = 5.0,
                         voteCount = 8321, scope = RatingScope.RECORDING,
                     ),
-                    language = "en",
+                    language = "en", releaseDate = java.time.LocalDate.of(2020, 1, 1),
                     summary = "A scripted publisher summary of the bestseller.",
                 ),
             ),
@@ -90,7 +93,7 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
                     title = "Unrated chart entry", author = null, narrator = null, coverUrl = null,
                     detailUrl = "https://www.audible.com/pd/B0EMPTY", price = null, currency = null,
                     rating = AttributedRating("Audible", 0.0, 5.0, 0, RatingScope.RECORDING),
-                    language = "en",
+                    language = "en", releaseDate = java.time.LocalDate.of(2020, 1, 1),
                 ),
                 ExternalListing(
                     provider = provider,
@@ -107,7 +110,7 @@ class ScriptedExternalChartRepository : ExternalChartRepository {
                         provider = "Audible", score = 4.95, scale = 5.0,
                         voteCount = 214, scope = RatingScope.RECORDING,
                     ),
-                    language = "en",
+                    language = "en", releaseDate = java.time.LocalDate.of(2020, 1, 1),
                 ),
             ),
         ),

@@ -35,7 +35,6 @@ import org.readaloud.app.domain.model.personalRatingKey
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.screens.settings.RecordingAccountDialog
@@ -246,7 +245,7 @@ fun DiscoveryBookScreen(
                         },
                         modifier = Modifier.testTag(DiscoveryBookTags.EXTERNAL_LINK),
                     ) {
-                        Text(stringResource(R.string.discovery_book_open_listing, providerLabel(listing)))
+                        Text(stringResource(R.string.discovery_book_open_listing, listing.provider.displayName))
                     }
                 }
             }
@@ -341,13 +340,19 @@ fun DiscoveryBookScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "${book.title} — ${book.author}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sourceLabel(book.source),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "${book.title} — ${book.author}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         TextButton(onClick = { onOpenRecording(book) }) {
                             Text(stringResource(R.string.discovery_book_open_recording))
                         }
@@ -477,11 +482,6 @@ private fun OfferRow(
             }
         }
     }
-}
-
-private fun providerLabel(listing: ExternalListing): String = when (listing.provider) {
-    org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
-    org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
 }
 
 internal fun sourceLabel(source: org.readaloud.app.domain.model.BookSource): String =

@@ -104,8 +104,8 @@ suspend fun MediaController.sendPlayPreview(
     bookId: String = "",
     mediaId: String = "librofm-preview",
     label: String = "Sample",
-) {
-    sendCustomCommand(
+): Boolean {
+    return sendCustomCommand(
         PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_PREVIEW),
         Bundle().apply {
             putString(PlaybackCommands.ARG_PREVIEW_TITLE, title)
@@ -117,6 +117,6 @@ suspend fun MediaController.sendPlayPreview(
             putString(PlaybackCommands.ARG_PREVIEW_MEDIA_ID, mediaId)
             putString(PlaybackCommands.ARG_PREVIEW_LABEL, label)
         },
-    ).await()
+    ).await().resultCode == androidx.media3.session.SessionResult.RESULT_SUCCESS
 }
 

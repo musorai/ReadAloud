@@ -20,8 +20,8 @@ import org.readaloud.app.util.catching
  * app's response groups, keep a stable order across repeated runs, and
  * paginate via `page`. Each chart is FEED-LEVEL (the provider's order is the
  * published signal); per-chart failures degrade to that chart's absence —
- * never a fabricated row, never a crash. Apple publishes no chart feed
- * (verified): its absence here is the honest state, not a gap.
+ * never a fabricated row, never a crash. The loader applies the release
+ * and rating rules while preserving the original position for detail.
  */
 @Singleton
 class AudibleChartRepository @Inject constructor(
@@ -51,12 +51,17 @@ class AudibleChartRepository @Inject constructor(
         sortBy: String,
         measure: PopularRanking.Measure,
     ): ExternalChart? = try {
-        val response = api.chart(storefront, sortBy, CHART_SIZE)
+        // The bestseller feed includes preorders. Fill from a larger single
+        // page without additional requests or relaxing the eligibility rules.
+        val size = if (sortBy == SORT_BESTSELLERS) 50 else 25
+        val response = api.chart(storefront, sortBy, size)
         val listings = response.products
             .mapNotNull { product: AudibleProductDto ->
                 AudibleListingMapper.toListing(product, provider, storefront)
             }
-        ExternalChart(measure = measure, listings = listings)
+        val positions = mutableMapOf<String, Int>()
+        response.products.forEachIndexed { index, product -> positions.putIfAbsent(product.asin, index) }
+        ExternalChart(measure = measure, listings = listings, sourcePositions = positions)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -73,7 +78,6 @@ class AudibleChartRepository @Inject constructor(
     private companion object {
         const val TAG = "AudibleCharts"
         val SUPPORTED_STOREFRONTS = setOf("US", "GB")
-        const val CHART_SIZE = 25
         const val SORT_BESTSELLERS = "BestSellers"
         const val SORT_AVG_RATING = "AvgRating"
     }

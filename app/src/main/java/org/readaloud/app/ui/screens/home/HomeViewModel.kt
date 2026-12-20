@@ -61,6 +61,9 @@ import java.util.Locale
 import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.domain.model.DiscoveryAccess
 import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.ProfileKind
+import org.readaloud.app.domain.model.PopularRanking
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import org.readaloud.app.data.local.toEntity
@@ -109,6 +112,10 @@ class HomeViewModel @Inject constructor(
         val interestGenres: List<String> = emptyList(),
         val favourites: List<DiscoveryFavourite> = emptyList(),
         val profiles: org.readaloud.app.domain.model.DiscoveryProfiles = org.readaloud.app.domain.model.DiscoveryProfiles(),
+        val unavailableRatings: Set<ExternalProviderId> = emptySet(),
+        val loadingRatings: Set<ExternalProviderId> = emptySet(),
+        // A browsing filter shared by the Home preview and See all, separate from saved sources.
+        val ratingFilters: Map<String, String> = emptyMap(),
         val profileItems: Map<String, List<org.readaloud.app.domain.model.ShelfItem>> = emptyMap(),
         /** The interests invitation was completed (Save or explicit Skip). */
         val interestSetupDone: Boolean = false,
@@ -168,6 +175,7 @@ class HomeViewModel @Inject constructor(
     private var completedBooks = emptyList<Book>()
     private var finishedWorks: Set<String> = emptySet()
     private var profileSources: Set<BookSource> = emptySet()
+    private var ratingLists = emptyMap<ExternalProviderId, List<PopularRanking.Ranked.ChartRanked>>()
     private var nativeCharts: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
     private var feedbackWeights: Map<String, Double> = emptyMap()
     private var interestCandidates: List<Book> = emptyList()
@@ -289,6 +297,38 @@ class HomeViewModel @Inject constructor(
             }
         }
         profileStore?.let { store ->
+            viewModelScope.launch {
+                combine(store.profiles, settingsRepository.settings) { profiles, settings ->
+                    val sources = profiles.profiles.filter {
+                        it.kind == ProfileKind.TOP_RATED &&
+                            (it.id in profiles.pinnedIds || it.id == profiles.activeId) &&
+                            it.allowsExternal(settings.includeExternalInRecommendations) && it.maxMinutes == null
+                    }.flatMap { it.ratingProviders }.toSet() - ExternalProviderId.AUDIBLE
+                    val market = org.readaloud.app.ui.screens.search.ExternalSearchController
+                        .resolveStorefront(settings, java.util.Locale.getDefault().country)
+                    (if (market == "US") "US" else "GB") to sources
+                }.distinctUntilChanged().collectLatest { (market, sources) ->
+                    ratingLists = emptyMap()
+                    _uiState.update { it.copy(
+                        loadingRatings = sources + it.loadingRatings.intersect(setOf(ExternalProviderId.AUDIBLE)),
+                        unavailableRatings = it.unavailableRatings.intersect(setOf(ExternalProviderId.AUDIBLE)),
+                    ) }
+                    recomputeShelves()
+                    coroutineScope {
+                        for (provider in sources) launch {
+                            val rows = catching { chartsLoader.loadRatings(provider, market) }.getOrDefault(emptyList())
+                            ratingLists = ratingLists + (provider to rows.mapIndexed { index, listing ->
+                                PopularRanking.Ranked.ChartRanked(listing, PopularRanking.Measure.RATING, index)
+                            })
+                            _uiState.update { it.copy(
+                                loadingRatings = it.loadingRatings - provider,
+                                unavailableRatings = if (rows.isEmpty()) it.unavailableRatings + provider else it.unavailableRatings,
+                            ) }
+                            recomputeShelves()
+                        }
+                    }
+                }
+            }
             viewModelScope.launch {
                 store.likes.collect { likes ->
                     _uiState.update { it.copy(likes = likes) }
@@ -481,9 +521,19 @@ class HomeViewModel @Inject constructor(
                     chartsJob?.cancel()
                     nativeCharts = emptyList()
                     chartMatches = emptyMap()
-                    _uiState.update { it.copy(partialAvailability = false) }
+                    _uiState.update { state ->
+                        state.copy(partialAvailability = false,
+                            loadingRatings = if (chartsEnabled) state.loadingRatings + ExternalProviderId.AUDIBLE
+                                else state.loadingRatings - ExternalProviderId.AUDIBLE,
+                            unavailableRatings = state.unavailableRatings - ExternalProviderId.AUDIBLE)
+                    }
                     if (chartsEnabled) chartsJob = viewModelScope.launch {
                         nativeCharts = catching { chartsLoader.loadNative(chartMarket) }.getOrDefault(emptyList())
+                        _uiState.update { state ->
+                            state.copy(loadingRatings = state.loadingRatings - ExternalProviderId.AUDIBLE,
+                                unavailableRatings = if (nativeCharts.none { it.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED })
+                                    state.unavailableRatings + ExternalProviderId.AUDIBLE else state.unavailableRatings)
+                        }
                         recomputeShelves()
                         availability?.check(
                             nativeCharts, nextScope.second, localBooks + _uiState.value.newReleases,
@@ -618,6 +668,13 @@ class HomeViewModel @Inject constructor(
         // the first instead of racing it.
         pinnedRetryJobs.remove(id)?.cancel()
         pinnedRetryJobs[id] = viewModelScope.launch { runPinnedSearch(pinned) }
+    }
+
+    fun filterRatings(profileId: String, source: String?) {
+        _uiState.update { state ->
+            state.copy(ratingFilters = if (source == null) state.ratingFilters - profileId
+                else state.ratingFilters + (profileId to source))
+        }
     }
 
     /** F8.5 (H25): Retry refetches the candidate listings, bypassing the cache. */
@@ -1144,26 +1201,32 @@ class HomeViewModel @Inject constructor(
             )
             val (shelves, recommendations) = buildHomeShelves(inputs)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
-                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts, nowMs(), recommendations, ::reasonLabelFor)
+                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts + ratingLists.values.flatten(), nowMs(), recommendations, ::reasonLabelFor)
             val profilesById = s.profiles.profiles.associateBy { it.id }
             val pinned = s.profiles.pinnedIds.mapNotNull { id ->
                 val profile = profilesById[id] ?: return@mapNotNull null
                 val ranked = profileItems[id].orEmpty()
-                val items = if (profile.sortByTitle && profile.kind != org.readaloud.app.domain.model.ProfileKind.BESTSELLERS) {
+                val items = if (profile.sortByTitle && profile.kind !in setOf(ProfileKind.BESTSELLERS, ProfileKind.TOP_RATED)) {
                     ranked.sortedBy { it.book?.title?.lowercase(java.util.Locale.ROOT) }
                 } else ranked
                 org.readaloud.app.domain.model.Shelf(
                     type = org.readaloud.app.domain.model.ShelfType.DISCOVERY_PROFILE,
                     items = items.take(10),
-                    state = if (items.isEmpty()) org.readaloud.app.domain.model.ShelfState.EMPTY
-                    else org.readaloud.app.domain.model.ShelfState.SUCCESS,
+                    state = when {
+                        items.isNotEmpty() -> org.readaloud.app.domain.model.ShelfState.SUCCESS
+                        profile.kind == ProfileKind.TOP_RATED && profile.allowsExternal(includeExternalInRecommendations) &&
+                            profile.maxMinutes == null && profile.ratingProviders.any { it in s.loadingRatings } ->
+                            org.readaloud.app.domain.model.ShelfState.LOADING
+                        else -> org.readaloud.app.domain.model.ShelfState.EMPTY
+                    },
                     profile = profile, seeAll = true,
                 )
             }
-            val charts = nativeCharts.groupBy { it.measure }.map { (measure, rows) ->
+            // The loader supplies the same rating order used by Charts and the bestseller profile.
+            val charts = nativeCharts.filterNot { it.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED }.groupBy { it.measure }.map { (measure, rows) ->
                 Shelf(
                     type = org.readaloud.app.domain.model.ShelfType.NATIVE_CHART,
-                    items = rows.sortedBy { it.feedPosition }.take(10).map {
+                    items = rows.take(10).map {
                         org.readaloud.app.domain.model.ShelfItem(
                             book = null, externalListing = it.listing, providerRank = it.feedPosition + 1,
                             chartMeasure = measure,

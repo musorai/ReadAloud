@@ -43,6 +43,9 @@ internal object AudibleListingMapper {
             price = null, // price response group unverified anonymously — never invented
             currency = null,
             rating = audRating,
+            releaseDate = dto.releaseDate?.let {
+                try { java.time.LocalDate.parse(it) } catch (_: java.time.format.DateTimeParseException) { null }
+            },
             language = dto.language?.normalizedLanguageTag(),
             series = dto.series.orEmpty().mapNotNull { series ->
                 val id = series.asin?.takeIf { it.matches(Regex("[A-Z0-9]{10}")) } ?: return@mapNotNull null

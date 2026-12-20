@@ -381,11 +381,11 @@ class DiscoveryBookViewModel @Inject constructor(
             currency = null,
             rating = payload.ratingScore?.let { score ->
                 AttributedRating(
-                    provider = providerDisplayLabel(key.provider),
+                    provider = key.provider.displayName,
                     score = score,
                     scale = payload.ratingScale ?: 5.0,
                     voteCount = payload.ratingVotes,
-                    scope = RatingScope.RECORDING,
+                    scope = if (key.provider == ExternalProviderId.GOODREADS) RatingScope.WORK else RatingScope.RECORDING,
                 ).takeIf(AttributedRating::isPublished)
             },
             language = null,
@@ -404,13 +404,6 @@ class DiscoveryBookViewModel @Inject constructor(
             org.readaloud.app.domain.model.PopularRanking.Measure.AUDIBLE_TOP_RATED.name ->
                 org.readaloud.app.R.string.popular_measure_audible_top
             else -> null
-        }
-
-    /** The provider's display label for a retained listing's rating. */
-    private fun providerDisplayLabel(provider: org.readaloud.app.domain.model.ExternalProviderId): String =
-        when (provider) {
-            org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
-            org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
         }
 
     @kotlinx.serialization.Serializable

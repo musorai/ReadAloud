@@ -58,18 +58,25 @@ fun DiscoveryPicksScreen(
     saved.SaveableStateProvider(profile.id) {
         val labels = profileLabels()
         val nativeChart = profile.kind == ProfileKind.BESTSELLERS
+        val topRated = profile.kind == ProfileKind.TOP_RATED
+        val fixedOrder = nativeChart || topRated
+        val externalRatings = topRated && profile.maxMinutes == null &&
+            profile.allowsExternal(homeState.includeExternalInRecommendations)
+        val loading = externalRatings && homeState.loadingRatings.any { it in profile.ratingProviders }
         var temporarySort by rememberSaveable(profile.id) { mutableStateOf<Boolean?>(null) }
         val alphabetic = temporarySort ?: profile.sortByTitle
         var filterText by rememberSaveable(profile.id) { mutableStateOf("") }
         var shortOnly by rememberSaveable(profile.id) { mutableStateOf(false) }
-        val ranked = homeState.profileItems[profile.id].orEmpty().filter { item ->
+        val profileItems = homeState.profileItems[profile.id].orEmpty()
+        val sourceFilter = homeState.ratingFilters[profile.id]
+        val ranked = profileItems.fromRatingSource(sourceFilter).filter { item ->
             val book = item.book
             val listing = item.externalListing
             val names = listOfNotNull(book?.title, book?.author, book?.narrator, listing?.title, listing?.author, listing?.narrator)
             (filterText.isBlank() || names.any { it.contains(filterText.trim(), ignoreCase = true) }) &&
                 (!shortOnly || book?.durationMs?.let { it <= 600 * 60_000L } == true)
         }
-        val visible = if (alphabetic && !nativeChart) {
+        val visible = if (alphabetic && !fixedOrder) {
             ranked.sortedBy { it.book?.title?.lowercase(java.util.Locale.ROOT) }
         } else ranked
 
@@ -90,6 +97,17 @@ fun DiscoveryPicksScreen(
                         Text(stringResource(R.string.profiles_manage))
                     }
                 }
+                if (fixedOrder) {
+                    Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (topRated) {
+                    RatingSourceFilters(profileItems, sourceFilter, { home.filterRatings(profile.id, it) })
+                    if (loading) Text(stringResource(R.string.profile_loading_ratings))
+                    val missing = homeState.unavailableRatings.intersect(profile.ratingProviders)
+                    if (externalRatings && missing.isNotEmpty()) Text(stringResource(R.string.profile_missing_ratings,
+                        missing.joinToString { it.displayName }), style = MaterialTheme.typography.bodySmall)
+                }
                 if (!nativeChart && (homeState.partialCatalogue || homeState.partialAvailability || homeState.newReleasesError)) {
                     Text(stringResource(R.string.profile_incomplete), style = MaterialTheme.typography.bodySmall)
                 }
@@ -109,12 +127,12 @@ fun DiscoveryPicksScreen(
                         }
                     }
                 }
-                if (!nativeChart) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!fixedOrder) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(!alphabetic, { temporarySort = false }, label = { Text(stringResource(R.string.profile_sort_ranked)) })
                     FilterChip(alphabetic, { temporarySort = true }, label = { Text(stringResource(R.string.profile_sort_title)) })
                 }
             }
-            if (visible.isEmpty()) item(key = "profile_empty") {
+            if (visible.isEmpty() && !loading) item(key = "profile_empty") {
                 Text(stringResource(if (nativeChart) R.string.profile_no_chart else R.string.profile_no_picks),
                     modifier = Modifier.testTag("picks.empty"))
             }
@@ -131,9 +149,9 @@ fun DiscoveryPicksScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BookCover(book?.coverUrl ?: listing?.coverUrl, Modifier.size(54.dp, 76.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(result.providerRank?.let { stringResource(R.string.chart_position, it, name) } ?: name,
+                        Text(name,
                             style = MaterialTheme.typography.titleMedium)
-                        val source = book?.let { stringResource(sourceLabelRes(it.source)) } ?: listing?.provider?.name.orEmpty()
+                        val source = book?.let { stringResource(sourceLabelRes(it.source)) } ?: listing?.provider?.displayName.orEmpty()
                         val author = book?.author ?: listing?.author.orEmpty()
                         Text(listOf(source, author).filter(String::isNotBlank).joinToString(" · "))
                         book?.let { SeriesLink(it) }
@@ -152,6 +170,36 @@ fun DiscoveryPicksScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun ShelfItem.ratingSource() = externalListing?.provider?.name ?: "catalogues"
+
+internal fun List<ShelfItem>.fromRatingSource(source: String?): List<ShelfItem> =
+    if (source == null) this else filter { it.ratingSource() == source }.ifEmpty { this }
+
+/** Count the full profile, even where Home only has room for the first ten. */
+@Composable
+internal fun RatingSourceFilters(
+    items: List<ShelfItem>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val counts = items.groupingBy { it.ratingSource() }.eachCount()
+    if (counts.size < 2) return
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected !in counts, { onSelect(null) },
+            label = { Text(stringResource(R.string.search_external_all_sources)) },
+            modifier = Modifier.testTag("ratings.all"))
+        val providers = org.readaloud.app.domain.model.ExternalProviderId.entries
+        for (key in providers.map { it.name } + "catalogues") {
+            val count = counts[key] ?: continue
+            val label = providers.firstOrNull { it.name == key }?.displayName
+                ?: stringResource(R.string.profile_rating_catalogues)
+            FilterChip(selected == key, { onSelect(if (selected == key) null else key) },
+                label = { Text("$label ($count)") }, modifier = Modifier.testTag("ratings.$key"))
         }
     }
 }

@@ -2,6 +2,8 @@ package org.readaloud.app.ui.screens.home
 
 import androidx.compose.material.icons.filled.MoreVert
 import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.ui.screens.discovery.RatingSourceFilters
+import org.readaloud.app.ui.screens.discovery.fromRatingSource
 import org.readaloud.app.util.catching
 import org.readaloud.app.ui.components.SeriesLink
 import androidx.compose.foundation.layout.Row
@@ -164,6 +166,9 @@ fun HomeScreen(
                     items(state.shelves, key = { it.key }) { shelf ->
                         ShelfLane(
                             shelf = shelf,
+                            profileItems = state.profileItems[shelf.profile?.id].orEmpty(),
+                            ratingFilter = state.ratingFilters[shelf.profile?.id],
+                            onRatingFilter = { source -> shelf.profile?.let { viewModel.filterRatings(it.id, source) } },
                             partial = state.partialCatalogue || state.partialAvailability || state.newReleasesError,
                             cardActions = { item ->
                                 FeedbackMenu(item, state, item.feedbackKey() in state.hiddenFeedback) { action ->
@@ -323,6 +328,9 @@ private fun InterestInvitation(onOpen: () -> Unit, modifier: Modifier = Modifier
 @Composable
 private fun ShelfLane(
     shelf: Shelf,
+    profileItems: List<ShelfItem>,
+    ratingFilter: String?,
+    onRatingFilter: (String?) -> Unit,
     partial: Boolean,
     cardActions: @Composable (ShelfItem) -> Unit,
     continueItems: List<ContinueItem>,
@@ -339,7 +347,11 @@ private fun ShelfLane(
     onSeriesGap: (String, String, Int) -> Unit,
 ) {
     var expanded by rememberSaveable(shelf.key) { mutableStateOf(false) }
-    val rowState = rememberLazyListState()
+    // Each source finishes independently. A keyed LazyRow would otherwise keep
+    // the first arriving card in view even after higher-rated titles precede it.
+    val topRated = shelf.profile?.kind == org.readaloud.app.domain.model.ProfileKind.TOP_RATED
+    val firstRating = if (topRated) profileItems.fromRatingSource(ratingFilter).firstOrNull()?.feedbackKey() else null
+    val rowState = androidx.compose.runtime.key(ratingFilter, firstRating) { rememberLazyListState() }
     val canExpand = shelf.items.size > 1 &&
         (shelf.type == ShelfType.CONTINUE_LISTENING || shelf.type == ShelfType.CONTINUE_SERIES)
     val expandedNow = canExpand && expanded
@@ -387,6 +399,15 @@ private fun ShelfLane(
             Text(stringResource(if (market == "US") R.string.chart_market_us else R.string.chart_market_gb),
                 Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall)
         }
+        if (topRated) {
+            RatingSourceFilters(profileItems, ratingFilter, onRatingFilter, Modifier.padding(horizontal = 16.dp))
+        }
+        if (topRated || shelf.type == ShelfType.NATIVE_CHART ||
+            shelf.profile?.kind == org.readaloud.app.domain.model.ProfileKind.BESTSELLERS
+        ) {
+            Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES),
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
+        }
         if (partial && shelf.profile != null && shelf.profile.kind != org.readaloud.app.domain.model.ProfileKind.BESTSELLERS) {
             Text(stringResource(R.string.profile_incomplete), Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.bodySmall)
@@ -419,7 +440,11 @@ private fun ShelfLane(
                     R.string.profile_no_chart else R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
             }
             ShelfState.SUCCESS -> {
-                val visible = if (shelf.type == ShelfType.POPULAR) shelf.items.take(10) else shelf.items
+                val visible = when {
+                    ratingFilter != null -> profileItems.fromRatingSource(ratingFilter).take(10)
+                    shelf.type == ShelfType.POPULAR -> shelf.items.take(10)
+                    else -> shelf.items
+                }
                 val card: @Composable (org.readaloud.app.domain.model.ShelfItem) -> Unit = { item ->
                     val feedback: @Composable () -> Unit = {
                         if (shelf.type != ShelfType.CONTINUE_LISTENING && item.missingSeriesVolume == null) {
@@ -433,7 +458,6 @@ private fun ShelfLane(
                             feedback = feedback,
                             listing = external,
                             measureLabelRes = item.reasonLabelRes,
-                            providerRank = item.providerRank,
                             showMissingRating = item.chartMeasure != null,
                             onClick = { if (item.chartMeasure != null) onChartListing(item) else onListingClick(external) },
                             modifier = Modifier.testTag(
@@ -533,7 +557,6 @@ private fun ExternalShelfCard(
     feedback: @Composable () -> Unit,
     listing: org.readaloud.app.domain.model.ExternalListing,
     measureLabelRes: Int?,
-    providerRank: Int? = null,
     showMissingRating: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -550,7 +573,7 @@ private fun ExternalShelfCard(
                 .height(200.dp),
         )
         Text(
-            text = providerRank?.let { stringResource(R.string.chart_position, it, listing.title) } ?: listing.title,
+            text = listing.title,
             style = MaterialTheme.typography.bodyMedium,
             minLines = 2,
             maxLines = 2,
@@ -601,19 +624,13 @@ private fun ExternalShelfCard(
             )
         }
         Text(
-            text = providerLabelOf(listing.provider),
+            text = listing.provider.displayName,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(top = 2.dp),
         )
     }
 }
-
-private fun providerLabelOf(provider: org.readaloud.app.domain.model.ExternalProviderId): String =
-    when (provider) {
-        org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> "Audible"
-        org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> "Apple Books"
-    }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

@@ -16,12 +16,15 @@ package org.readaloud.app.domain.model
  */
 
 /** External (non-playable) catalogue providers, separate from [BookSource]. */
-enum class ExternalProviderId {
-    AUDIBLE,
-    APPLE_BOOKS,
-    ;
+enum class ExternalProviderId(val displayName: String) {
+    AUDIBLE("Audible"),
+    APPLE_BOOKS("Apple Books"),
+    GOODREADS("Goodreads");
 
     companion object {
+        // Goodreads supplies a public list only. It must never receive a search.
+        val searchable = setOf(AUDIBLE, APPLE_BOOKS)
+
         fun fromStored(value: String?): ExternalProviderId? =
             entries.firstOrNull { it.name == value }
     }

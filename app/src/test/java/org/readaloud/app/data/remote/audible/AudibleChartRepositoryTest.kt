@@ -87,6 +87,20 @@ class AudibleChartRepositoryTest {
     }
 
     @Test
+    fun keepsReleaseDatesAndOriginalPositionsDespiteUnmappableProducts() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"products":[
+            {"asin":"skipped"},
+            {"asin":"next","title":"In High Places","release_date":"2027-07-06"},
+            {"asin":"unknown","title":"Missing date","release_date":"2025-02-31"}
+        ]}"""))
+        server.enqueue(MockResponse().setBody(chartBody()))
+        val chart = repository.charts("GB").single()
+        assertEquals(1, chart.sourcePositions["next"])
+        assertEquals(java.time.LocalDate.of(2027, 7, 6), chart.listings.first().releaseDate)
+        assertNull(chart.listings.last().releaseDate)
+    }
+
+    @Test
     fun chartRequestsAreQuerylessSortParameterizedAndCookieFree() = runBlocking {
         server.enqueue(MockResponse().setBody(chartBody("A")))
         server.enqueue(MockResponse().setBody(chartBody("B")))
@@ -95,10 +109,11 @@ class AudibleChartRepositoryTest {
 
         val first = server.takeRequest()
         assertTrue(first.path!!.contains("products_sort_by=BestSellers"))
-        assertTrue(first.path!!.contains("num_results=25"))
+        assertTrue(first.path!!.contains("num_results=50"))
         assertTrue(!first.path!!.contains("keywords"))
         val second = server.takeRequest()
         assertTrue(second.path!!.contains("products_sort_by=AvgRating"))
+        assertTrue(second.path!!.contains("num_results=25"))
         assertNull(first.getHeader("Cookie"))
         assertNull(second.getHeader("Cookie"))
     }

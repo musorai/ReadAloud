@@ -26,6 +26,20 @@ data class ProfileRank(val book: Book, val score: Double, val reason: ProfileRea
 fun Book.personalRatingKey(): String =
     workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: "recording:${source.name}:$id"
 
+// Use the same hundredths shown on the card. Providers may send many
+// more digits, which would otherwise silently decide a visible tie.
+internal fun AttributedRating.displayScore(): Double =
+    java.math.BigDecimal.valueOf(score).setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
+
+// The Top rated profile compares published averages. Count breaks ties before
+// any deterministic fallback. Never blend editions, personal stars or chart positions.
+internal fun AttributedRating.qualifiesForTopRated() = isPublished() &&
+    (voteCount ?: 0) >= PopularRanking.MIN_VOTES
+
+internal fun <T> byPublishedRating(rating: (T) -> AttributedRating): Comparator<T> =
+    compareByDescending<T> { rating(it).let { r -> r.displayScore() / r.scale } }
+        .thenByDescending { rating(it).voteCount ?: 0 }
+
 object ProfileRanking {
     fun rank(
         profile: DiscoveryProfile,
@@ -61,6 +75,13 @@ object ProfileRanking {
                     ProfileKind.FREE -> book.source in DiscoveryAccess.STRUCTURAL_FULL && candidate.access == AccessKind.FULL
                     else -> true
                 }
+        }
+        if (profile.kind == ProfileKind.TOP_RATED) {
+            if (!profile.includeCatalogueRatings) return emptyList()
+            return eligible.filter { it.rating?.qualifiesForTopRated() == true }
+                .sortedWith(byPublishedRating { checkNotNull(it.rating) })
+                .map { ProfileRank(it.book, checkNotNull(it.rating).score, ProfileReason.QUALITY, it.access) }
+                .take(limit)
         }
         val listenerMax = eligible.groupBy { it.book.source }.mapValues { (_, group) ->
             group.mapNotNull { it.book.listenersCount }.maxOrNull()?.takeIf { it > 0L }

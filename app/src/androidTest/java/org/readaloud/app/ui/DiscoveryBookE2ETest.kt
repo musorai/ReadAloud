@@ -1,5 +1,8 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -110,6 +113,9 @@ class DiscoveryBookE2ETest {
         composeRule.awaitTag(DiscoveryBookTags.FIND_COPY)
         composeRule.onNodeWithTag(DiscoveryBookTags.FIND_COPY).performClick()
         composeRule.awaitTag(DiscoveryBookTags.CANDIDATE_ROW)
+        composeRule.onNodeWithTag(DiscoveryBookTags.CANDIDATE_ROW, useUnmergedTree = true)
+            .assert(hasAnyDescendant(hasText("LibriVox")))
+            .assert(hasAnyDescendant(hasText("Dune — Frank Herbert")))
 
         assertTrue(FakeHolder.bookRepository.searchQueries.drop(before).any {
             it.query == "Dune" && it.source == BookSource.LIBRIVOX

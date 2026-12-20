@@ -354,7 +354,11 @@ class PlaybackService : MediaSessionService() {
         retriedCurrentItem = false
         consecutiveErrors = 0
         recoveryPositionMs = C.TIME_UNSET
+        saveCurrentPosition(player, force = true)
         loadJob?.cancel()
+        rebuildJob?.cancel()
+        ++loadGeneration
+        userLoadInFlight = false
         positionSaveJob?.cancel()
         positionSaveJob = null
         playbackSessionHolder.clear()
@@ -442,10 +446,17 @@ class PlaybackService : MediaSessionService() {
                     return@launch
                 }
                 if (items == null) {
-                    // Empty chapters (continue-listing plan R1.2): pressing
-                    // play changes nothing - nothing restored, no session
-                    // held. Stop only when the service was started for this
-                    // book alone.
+                    // Files or access can disappear between the detail check and
+                    // this fresh load. Keep the previous queue intact and tell
+                    // the listener why this explicit request could not start.
+                    if (playWhenReady) {
+                        playbackErrorHolder.publish(
+                            PlaybackErrorHolder.PlaybackError(
+                                bookId, source, PlaybackErrorHolder.Kind.NO_AUDIO,
+                                canRetry = true, at = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
                     if (player.mediaItemCount == 0) {
                         stopSelf()
                     }
@@ -665,6 +676,12 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val player = mediaSession?.player ?: return
+            // The detail screen observes preview errors directly. Never rebuild
+            // a full-book queue or leave a preview error on an unrelated book.
+            if (player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_PREVIEW) == true) {
+                player.pause()
+                return
+            }
             val (action, kind) = classify(error)
             when (action) {
                 ErrorAction.PAUSE_AND_REPORT -> pauseAndReport(kind)
@@ -885,6 +902,7 @@ class PlaybackService : MediaSessionService() {
         // audio NEVER enter a queue (the audioUrl="" sentinel makes the
         // chapterUri remote fallback unreachable for this source).
         val playable = when {
+            source == BookSource.LIBRO_FM && details.requiresDrm == true -> return null
             source == BookSource.LIBRO_FM ->
                 details.chapters.filter { LibroFmPlayback.isPlayable(it) }
             details.chapters.any { it.locked } ->
