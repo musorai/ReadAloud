@@ -93,6 +93,8 @@ class RoomSeriesRepository @Inject constructor(
     override suspend fun getWorkState(workKey: String): WorkState? =
         workStateDao.get(workKey)?.toDomain()
 
+    override suspend fun clearWorkRead(workKey: String) = workStateDao.delete(workKey)
+
     override suspend fun setWorkRead(workKey: String, read: Boolean) {
         workStateDao.upsert(
             WorkStateEntity(workKey = workKey, readElsewhere = read, updatedAt = System.currentTimeMillis()),

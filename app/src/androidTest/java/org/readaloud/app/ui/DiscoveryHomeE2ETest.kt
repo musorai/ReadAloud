@@ -95,12 +95,12 @@ class DiscoveryHomeE2ETest {
             )
         }
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performScrollTo()
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performClick()
-        composeRule.awaitTagGone("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performScrollTo()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performClick()
+        composeRule.awaitTagGone("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
 
         // The dismissal stored ONE event carrying the card's dominant group.
         composeRule.waitUntil(timeoutMillis = 5000) {
@@ -113,7 +113,7 @@ class DiscoveryHomeE2ETest {
         // Undo from the snackbar: the card returns and EXACTLY its event is
         // removed (the weight re-derives from the remaining events).
         composeRule.onNodeWithText("Undo").performClick()
-        composeRule.awaitTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
         composeRule.waitUntil(timeoutMillis = 5000) {
             runBlocking { feedbackDao().all() }.none { it.targetKey == "LIBRIVOX:book1" }
         }

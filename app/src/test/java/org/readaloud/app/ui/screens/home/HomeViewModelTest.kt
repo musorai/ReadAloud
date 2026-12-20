@@ -139,6 +139,7 @@ class HomeViewModelTest {
         override fun observeWorkStates(): Flow<List<WorkState>> =
             kotlinx.coroutines.flow.flowOf(emptyList())
         override suspend fun getWorkState(workKey: String): WorkState? = null
+        override suspend fun clearWorkRead(workKey: String) = Unit
         override suspend fun setWorkRead(workKey: String, read: Boolean) = Unit
     }
 
@@ -169,6 +170,7 @@ class HomeViewModelTest {
         ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) = Unit
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) = Unit
+        override suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) = error("unused")
         override suspend fun setSearchExternalServices(enabled: Boolean) = Unit
         override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) = Unit
         override suspend fun setDiscoveryStorefront(storefront: String) = Unit
@@ -334,19 +336,6 @@ class HomeViewModelTest {
             discoveryRepository = discoveryRepository,
             seriesCrossResolver = resolver,
             feedbackRepository = org.readaloud.app.testing.FakeRecommendationFeedbackRepository(),
-            observations = object : org.readaloud.app.domain.repository.ProviderObservationRepository {
-                override suspend fun put(
-                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
-                    entityId: String, payloadJson: String, matcherVersion: String?, ttlMs: Long?,
-                ) = Unit
-                override suspend fun fresh(
-                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind, entityId: String,
-                ) = null
-                override suspend fun freshPartition(
-                    providerId: String, market: String, kind: org.readaloud.app.domain.repository.ObservationKind,
-                ) = emptyList<org.readaloud.app.domain.repository.ProviderObservation>()
-                override suspend fun purgeExpired(currentMatcherVersion: String) = Unit
-            },
             chartsLoader = chartsLoader,
         )
     }
@@ -970,7 +959,7 @@ class HomeViewModelTest {
         }
 
     @Test
-    fun chartRowsJoinThePopularLaneUnderTheExternalToggle() = runTest {
+    fun nativeRankDoesNotCompeteWithLocalListenerCounts() = runTest {
         chartsLoader.entries = listOf(chartEntry("best1", 0), chartEntry("best2", 1))
         playbackRepository.continueItemsState.value = listOf(
             org.readaloud.app.domain.model.ContinueItem(
@@ -982,8 +971,6 @@ class HomeViewModelTest {
         val viewModel = createViewModel()
         testScheduler.advanceUntilIdle()
 
-        // Toggle on: the loader is queried (storefront recorded) and the
-        // composed chart rows join the lane after the local listeners book.
         settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
         testScheduler.advanceUntilIdle()
         assertTrue(chartsLoader.requestedStorefronts.isNotEmpty())
@@ -993,22 +980,10 @@ class HomeViewModelTest {
             "Book local",
             items.first().book?.title,
         )
-        assertEquals(2, items.count { it.externalListing != null })
-        // Chart rows sit between the concrete local measure and the unproved
-        // local book (feed-level tier above unproved), each labeled with the
-        // provider chart measure.
-        assertEquals(
-            org.readaloud.app.R.string.popular_measure_audible_best,
-            items[1].reasonLabelRes,
-        )
-        assertEquals(
-            org.readaloud.app.R.string.popular_measure_audible_best,
-            items[2].reasonLabelRes,
-        )
-        assertNull(items[2].book)
-        // The unproved local book stays below the chart tier.
-        assertEquals("Hit", items.last().book?.title)
-        assertNull(items.last().reasonLabelRes)
+        assertEquals(1, items.size)
+        val chart = viewModel.uiState.value.shelves.single { it.type == ShelfType.NATIVE_CHART }
+        assertEquals(listOf("best1", "best2"), chart.items.map { it.externalListing?.listingId })
+        assertEquals(listOf(1, 2), chart.items.map { it.providerRank })
     }
 
     @Test
@@ -1022,7 +997,7 @@ class HomeViewModelTest {
 
         settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
         testScheduler.advanceUntilIdle()
-        assertTrue(popularShelf(viewModel)?.items?.any { it.externalListing != null } == true)
+        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
         settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
         testScheduler.advanceUntilIdle()
         assertTrue(viewModel.uiState.value.shelves.any { it.type == ShelfType.NATIVE_CHART })

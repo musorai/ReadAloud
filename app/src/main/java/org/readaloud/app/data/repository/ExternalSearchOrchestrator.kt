@@ -68,7 +68,8 @@ class ExternalSearchOrchestrator @Inject constructor(
      * outcome type.
      */
     private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inFlight = mutableMapOf<String, Deferred<PageOutcome>>()
+    private class Pending(val task: Deferred<PageOutcome>, var subscribers: Int = 0)
+    private val inFlight = mutableMapOf<String, Pending>()
     private val inFlightMutex = Mutex()
 
     private sealed interface PageOutcome {
@@ -80,7 +81,7 @@ class ExternalSearchOrchestrator @Inject constructor(
         coroutineScope {
             val events = Channel<ExternalSearchEvent>(Channel.UNLIMITED)
             val queryKey = normalizedQuery(token.text)
-            val jobs = providers.filter { it.supports(token.storefront) }.map { repo ->
+            val jobs = providers.filter { it.provider in token.providers && it.supports(token.storefront) }.map { repo ->
                 launch {
                     events.send(ExternalSearchEvent.ProviderPending(repo.provider))
                     val cachedNoMatch = observations.fresh(
@@ -130,18 +131,22 @@ class ExternalSearchOrchestrator @Inject constructor(
         queryKey: String,
     ): PageOutcome {
         val key = "${repo.provider.name}|${token.storefront}|$queryKey"
-        inFlightMutex.withLock {
-            inFlight[key]?.let { existing -> return awaitOutcome(existing) }
-            val deferred = sharedScope.async { performSearch(repo, token) }
-            inFlight[key] = deferred
-            deferred.invokeOnCompletion {
-                // Best-effort removal; the next identical caller after
-                // completion rebuilds from the observation caches instead.
-                CoroutineScope(Dispatchers.Default).launch {
-                    inFlightMutex.withLock { inFlight.remove(key) }
+        val pending = inFlightMutex.withLock {
+            inFlight.getOrPut(key) {
+                Pending(sharedScope.async { performSearch(repo, token) })
+            }.also { it.subscribers++ }
+        }
+        try {
+            return awaitOutcome(pending.task)
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                inFlightMutex.withLock {
+                    if (--pending.subscribers == 0) {
+                        inFlight.remove(key)
+                        pending.task.cancel()
+                    }
                 }
             }
-            return awaitOutcome(deferred)
         }
     }
 
@@ -164,6 +169,13 @@ class ExternalSearchOrchestrator @Inject constructor(
             PageOutcome.Failed(e.message)
         }
 
+    suspend fun series(market: String, id: String, page: Int?, origin: String): org.readaloud.app.domain.model.ListingSeriesPage {
+        val repo = providers.single { it.provider == ExternalProviderId.AUDIBLE && it.supports(market) }
+        val result = repo.series(market, id, page, origin)
+        retainListings(repo.provider, market, result.listings)
+        return result
+    }
+
     private suspend fun retainListings(
         provider: ExternalProviderId,
         storefront: String,
@@ -175,18 +187,17 @@ class ExternalSearchOrchestrator @Inject constructor(
                 storefront,
                 ObservationKind.LISTING,
                 listing.listingId,
-                json.encodeToString(ListingPayload.serializer(), ListingPayload(
+                json.encodeToString(DefaultExternalChartsLoader.ChartListingPayload(
                     title = listing.title,
                     author = listing.author,
+                    narrator = listing.narrator, coverUrl = listing.coverUrl, summary = listing.summary,
+                    series = listing.series, ratingScore = listing.rating?.score, ratingScale = listing.rating?.scale,
+                    ratingVotes = listing.rating?.voteCount,
                     detailUrl = listing.detailUrl,
                 )),
             )
         }
     }
-
-    /** Minimal retained payload; the full listing stays in the live stream. */
-    @kotlinx.serialization.Serializable
-    private data class ListingPayload(val title: String, val author: String?, val detailUrl: String)
 
     private fun normalizedQuery(text: String): String =
         text.trim().lowercase().replace(Regex("\\s+"), " ")

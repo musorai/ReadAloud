@@ -1,5 +1,8 @@
 package org.readaloud.app.ui.screens.portability
 
+import androidx.datastore.preferences.core.edit
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -60,7 +63,41 @@ data class BackupUiState(
 )
 
 @HiltViewModel
-class BackupViewModel @Inject constructor(private val portability: DiscoveryPortability) : ViewModel() {
+class BackupViewModel @Inject constructor(
+    private val portability: DiscoveryPortability,
+    private val server: org.readaloud.app.data.portability.PrivateWebDav,
+    private val preferences: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+) : ViewModel() {
+    private val addressKey = androidx.datastore.preferences.core.stringPreferencesKey("manual_webdav_target")
+    private val userKey = androidx.datastore.preferences.core.stringPreferencesKey("manual_webdav_user")
+    data class Destination(val endpoint: String, val username: String)
+    val destination = preferences.data.map { prefs ->
+        prefs[addressKey]?.let { Destination(it, prefs[userKey].orEmpty()) }
+    }.distinctUntilChanged()
+
+    fun test(endpoint: String, username: String, password: String, enable: Boolean) {
+        launch {
+            val target = server.target(endpoint)
+            server.read(target, username, password)
+            if (enable) preferences.edit {
+                it[addressKey] = target.toString()
+                it[userKey] = username
+            }
+            BackupUiState(message = if (enable) R.string.sync_enabled else R.string.sync_read_ok)
+        }
+    }
+
+    fun disconnect() {
+        dismissReview()
+        launch {
+            preferences.edit {
+                it.remove(addressKey)
+                it.remove(userKey)
+            }
+            BackupUiState(message = R.string.sync_disconnected)
+        }
+    }
+
     private val current = MutableStateFlow(BackupUiState())
     val state = current.asStateFlow()
     private var confirmedPassword: CharArray? = null
@@ -149,10 +186,11 @@ class BackupViewModel @Inject constructor(private val portability: DiscoveryPort
 @Composable
 fun BackupScreen(model: BackupViewModel = hiltViewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
+    val saved by model.destination.collectAsStateWithLifecycle(initialValue = null)
     var passphrase by remember { mutableStateOf("") }
     var webDav by remember { mutableStateOf(false) }
-    var endpoint by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
+    var endpoint by remember(saved) { mutableStateOf(saved?.endpoint.orEmpty()) }
+    var username by remember(saved) { mutableStateOf(saved?.username.orEmpty()) }
     var networkPassword by remember { mutableStateOf("") }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { model.reviewFile(uri, passphrase); passphrase = "" }
@@ -178,21 +216,44 @@ fun BackupScreen(model: BackupViewModel = hiltViewModel()) {
             Text(stringResource(R.string.backup_webdav))
         }
         if (webDav) {
+            val editable = !state.busy && state.review == null
+            val ready = editable && endpoint.isNotBlank() && (username.isBlank() || networkPassword.isNotBlank())
             Text(stringResource(R.string.backup_webdav_description))
             OutlinedTextField(endpoint, { endpoint = it.take(2_048) },
-                label = { Text(stringResource(R.string.backup_webdav_url)) }, singleLine = true,
+                enabled = editable && saved == null, label = { Text(stringResource(R.string.backup_webdav_url)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth().testTag("backup.endpoint"))
             OutlinedTextField(username, { username = it.take(256) },
-                label = { Text(stringResource(R.string.backup_webdav_user)) }, singleLine = true,
+                enabled = editable && saved == null, label = { Text(stringResource(R.string.backup_webdav_user)) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth())
             if (username.isNotBlank()) PasswordField(networkPassword, { networkPassword = it.take(512) },
                 R.string.backup_webdav_password, "backup.webdavPassword")
-            Button(onClick = {
+            Text(stringResource(R.string.sync_manual), style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { model.test(endpoint, username, networkPassword.takeIf { username.isNotBlank() }.orEmpty(), false) },
+                    enabled = ready, modifier = Modifier.testTag("backup.test")) {
+                    Text(stringResource(R.string.sync_test))
+                }
+                if (saved == null) {
+                    Button(onClick = { model.test(endpoint, username, networkPassword.takeIf { username.isNotBlank() }.orEmpty(), true) },
+                        enabled = ready, modifier = Modifier.testTag("backup.enable")) {
+                        Text(stringResource(R.string.sync_enable))
+                    }
+                } else {
+                    TextButton(onClick = {
+                        networkPassword = ""
+                        passphrase = ""
+                        model.disconnect()
+                    }, enabled = editable, modifier = Modifier.testTag("backup.disconnect")) {
+                        Text(stringResource(R.string.sync_disconnect))
+                    }
+                }
+            }
+            if (saved != null) Button(onClick = {
                 model.reviewServer(endpoint, username, networkPassword, passphrase)
                 passphrase = ""
                 networkPassword = ""
-            }, enabled = enabled && endpoint.isNotBlank() && (username.isBlank() || networkPassword.isNotBlank()),
+            }, enabled = enabled && ready,
                 modifier = Modifier.testTag("backup.sync")) {
                 Text(stringResource(R.string.backup_prepare_sync))
             }

@@ -102,6 +102,20 @@ class ExternalSearchOrchestratorTest {
         SubmittedQueryToken.of(text, storefront)
 
     @Test
+    fun submittedProvidersRestrictDispatchAndCacheBeforeSearch() = runTest {
+        val audible = FakeProvider(ExternalProviderId.AUDIBLE) { pageOf("A1") }
+        val apple = FakeProvider(ExternalProviderId.APPLE_BOOKS) { pageOf("P1") }
+        val (service, dao) = orchestrator(audible, apple)
+        val events = service.stream(token().restrictTo(setOf(apple.provider)), 1).toList()
+        assertEquals(0, audible.searchCalls)
+        assertEquals(1, apple.searchCalls)
+        assertTrue(events.last() is ExternalSearchEvent.ProviderMatches)
+        assertEquals(1, dao.rows.size)
+        assertTrue(service.stream(token().restrictTo(emptySet()), 2).toList().isEmpty())
+        assertEquals(1, apple.searchCalls)
+    }
+
+    @Test
     fun matchesStreamAndVerifiedListingsAreRetained() = runTest {
         val audible = FakeProvider(ExternalProviderId.AUDIBLE) { pageOf("A1", "A2") }
         val (orchestrator, dao) = orchestrator(audible)

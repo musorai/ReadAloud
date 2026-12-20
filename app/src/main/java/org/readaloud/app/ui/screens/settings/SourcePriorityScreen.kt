@@ -31,7 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -111,7 +111,7 @@ private fun PriorityRow(
     onOpen: (() -> Unit)? = null,
     onMove: (Int) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val view = LocalView.current
     var heightPx by remember { mutableIntStateOf(0) }
     val move by rememberUpdatedState<(Int) -> Unit> { requested ->
@@ -119,7 +119,7 @@ private fun PriorityRow(
         if (index != destination) {
             onMove(destination - index)
             view.announceForAccessibility(
-                context.getString(R.string.source_priority_moved, title, destination + 1, count),
+                resources.getString(R.string.source_priority_moved, title, destination + 1, count),
             )
         }
     }

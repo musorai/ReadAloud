@@ -653,7 +653,8 @@ fun BookDetailScreen(
                 if (viewModel.source == org.readaloud.app.domain.model.BookSource.LIBRO_FM) {
                     item(key = "librofm-seam") {
                         val context = androidx.compose.ui.platform.LocalContext.current
-                        val expired = viewModel.libroFmAuthState.value ==
+                        val auth by viewModel.libroFmAuthState.collectAsStateWithLifecycle()
+                        val expired = auth ==
                             org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.Expired
                         if (expired) {
                             Text(

@@ -108,6 +108,10 @@ class SettingsViewModel @Inject constructor(
 
     // --- Discovery section (discovery design "Settings and migration") ---
 
+    fun toggleSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setSearchProvider(provider, enabled) }
+    }
+
     fun onSearchExternal(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setSearchExternalServices(enabled) }
     }

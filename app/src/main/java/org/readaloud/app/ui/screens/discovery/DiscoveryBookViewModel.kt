@@ -95,6 +95,7 @@ class DiscoveryBookViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
     private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor? = null,
+    private val homeAvailability: org.readaloud.app.data.repository.HomeAvailability? = null,
     private val offlineCatalogue: org.readaloud.app.data.repository.OfflineCatalogue? = null,
 ) : ViewModel() {
 
@@ -186,12 +187,16 @@ class DiscoveryBookViewModel @Inject constructor(
                     return@launch
                 }
                 lookupSources = sources.toSet()
-                val results = catching {
+                val observed = before.externalListing?.let {
+                    homeAvailability?.observed(it, sources)
+                }.orEmpty()
+                val pending = sources.filterNot(observed::containsKey)
+                val results = if (pending.isEmpty()) org.readaloud.app.domain.model.DiscoveryResults() else catching {
                     discoveryRepository.findAvailability(
-                        DiscoveryQuery(text = before.title, sources = sources, includeEntities = false),
+                        DiscoveryQuery(text = before.title, sources = pending, includeEntities = false),
                     )
                 }.getOrNull()
-                val rows = results?.let { it.rawRecordings.ifEmpty { it.books } }.orEmpty()
+                val rows = observed.values.flatten() + results?.let { it.rawRecordings.ifEmpty { it.books } }.orEmpty()
                 val workKey = (before.key as? DiscoveryItemKey.VerifiedWork)?.workId
                     ?: before.recordings.firstOrNull()?.workKey
                 val known = before.recordings.map { it.source to it.id }.toSet()
@@ -206,7 +211,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 val failed = results?.outcomes?.filter {
                     it.status == SourceStatus.FAILED || it.status == SourceStatus.RATE_LIMITED ||
                         it.status == SourceStatus.TIMED_OUT || it.status == SourceStatus.OFFLINE
-                }?.map { it.source }?.toSet() ?: lookupSources
+                }?.map { it.source }?.toSet() ?: pending.toSet()
                 val offers = buildOffers(verified)
                 _state.update {
                     it.copy(
@@ -334,8 +339,9 @@ class DiscoveryBookViewModel @Inject constructor(
         // conservative identity rule agrees. CANDIDATE evidence: they stay
         // ungrouped and unverified-labelled (design section 4).
         val candidates = listing?.let { l ->
-            bookDao.getByTitle(l.title)
-                .map { it.toDomain() }
+            val enabled = DiscoveryScope.enabledSources(settingsRepository.settings.first())
+            (bookDao.getByTitle(l.title).map { it.toDomain() } + homeAvailability?.candidates(l, enabled).orEmpty())
+                .distinctBy { it.source to it.id }
                 .filter { WorkIdentity.matches(l.title, l.author, it.title, it.author) }
         }.orEmpty()
         _state.update {
@@ -383,6 +389,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 ).takeIf(AttributedRating::isPublished)
             },
             language = null,
+            series = payload.series,
             summary = payload.summary,
         )
     } catch (_: Exception) {
@@ -416,6 +423,7 @@ class DiscoveryBookViewModel @Inject constructor(
         // guessed.
         val narrator: String? = null,
         val coverUrl: String? = null,
+        val series: List<org.readaloud.app.domain.model.ListingSeries> = emptyList(),
         val summary: String? = null,
         val measure: String? = null,
         val ratingScore: Double? = null,

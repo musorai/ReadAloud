@@ -62,8 +62,8 @@ object KnigavuheTestStack {
             )
         }
         override suspend fun getById(bookId: String, source: String) = books["$source:$bookId"]
-        override suspend fun getByIds(ids: List<String>, source: String) =
-            ids.mapNotNull { getById(it, source)?.takeIf { book -> book.workKey != null } }
+        override suspend fun getByIds(ids: List<String>, source: String, includeUnkeyed: Boolean) =
+            ids.mapNotNull { getById(it, source)?.takeIf { book -> includeUnkeyed || book.workKey != null } }
         override fun observeBookmarks(): kotlinx.coroutines.flow.Flow<List<org.readaloud.app.data.local.db.entity.BookEntity>> =
             kotlinx.coroutines.flow.flowOf(emptyList())
         override suspend fun setBookmarked(bookId: String, source: String, bookmarked: Boolean) {}

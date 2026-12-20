@@ -126,6 +126,7 @@ class SearchViewModelTest {
         ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) = error("unused")
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) = error("unused")
+        override suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) = error("unused")
         override suspend fun setSearchExternalServices(enabled: Boolean) = error("unused")
         override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) = error("unused")
         override suspend fun setDiscoveryStorefront(storefront: String) = error("unused")

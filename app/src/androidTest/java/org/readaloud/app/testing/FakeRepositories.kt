@@ -510,6 +510,10 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(includeExternalInRecommendations = enabled) }
     }
 
+    override suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) {
+        state.update { it.copy(searchProviders = if (enabled) it.searchProviders + provider else it.searchProviders - provider) }
+    }
+
     override suspend fun setSearchExternalServices(enabled: Boolean) {
         state.update { it.copy(searchExternalServices = enabled) }
     }

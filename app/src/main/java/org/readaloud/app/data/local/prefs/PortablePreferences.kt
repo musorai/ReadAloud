@@ -107,7 +107,7 @@ class PortablePreferences @Inject constructor(private val data: DataStore<Prefer
 
     private fun profiles(prefs: Preferences) = prefs[PROFILES]?.let {
         catching { Json.decodeFromString<DiscoveryProfiles>(it) }.getOrNull()
-    } ?: DiscoveryProfiles()
+    } ?: DiscoveryProfiles.initial()
 
     private fun ratings(prefs: Preferences) = prefs[RATINGS]?.let {
         catching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull()
@@ -119,7 +119,7 @@ class PortablePreferences @Inject constructor(private val data: DataStore<Prefer
         val INTEREST_SETUP = booleanPreferencesKey("discovery_interest_setup_done")
         val FIELDS = setOf(
             "preferred_languages", "shelf_order", "hidden_shelves", "skipped_series",
-            "discovery_interest_genre_ids", "discovery_favourites", "dismissed_recommendations",
+            "discovery_interest_genre_ids", "discovery_favourites", "dismissed_recommendations", "discovery_more_like_this",
         )
     }
 }

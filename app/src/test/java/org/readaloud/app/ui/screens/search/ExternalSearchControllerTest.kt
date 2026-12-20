@@ -211,6 +211,10 @@ class ExternalSearchControllerTest {
         advanceUntilIdle()
         assertTrue(h.state.value.externalListings.isEmpty())
 
+        controller.onSubmitted(token("dune"))
+        advanceUntilIdle()
+        assertTrue(h.state.value.externalScopeConnectedOnly)
+        assertEquals(1, h.streamStarted)
         controller.setConnectedOnly(false)
         advanceUntilIdle()
         // The restore re-runs the query (caches make it cheap in production);

@@ -1,5 +1,6 @@
 package org.readaloud.app.domain.repository
 
+import org.readaloud.app.domain.model.ListingSeriesPage
 import org.readaloud.app.domain.model.ExternalChart
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.ExternalSearchPage
@@ -15,6 +16,10 @@ interface ExternalCatalogRepository {
 
     /** Storefronts this provider verified per the P0 capability matrix. */
     fun supports(storefront: String): Boolean
+
+    /** A null page opens the page containing the selected recording. */
+    suspend fun series(storefront: String, id: String, page: Int?, origin: String? = null): ListingSeriesPage =
+        ListingSeriesPage(emptyList(), 0, false)
 
     /**
      * One page for the submitted query in [storefront]. Page numbering is the

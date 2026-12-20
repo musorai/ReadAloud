@@ -27,7 +27,13 @@ data class ExternalListing(
     val language: String?,
     /** The provider's own short merchandising summary; null when absent. */
     val summary: String? = null,
+    val series: List<ListingSeries> = emptyList(),
 )
+
+data class ListingSeriesPage(val listings: List<ExternalListing>, val page: Int, val hasMore: Boolean)
+
+@kotlinx.serialization.Serializable
+data class ListingSeries(val id: String, val name: String, val position: String? = null)
 
 /**
  * One raw source page of external listings. [hasMore] is the provider's own

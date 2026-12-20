@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -67,12 +68,18 @@ class ShelfPrefsE2ETest {
 
     private fun backToHome() {
         composeRule.onNodeWithTag("nav.back").performClick()
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.awaitTag("home.shelves")
     }
 
-    private fun shelfTop(type: String): Float =
-        composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.$type")
-            .fetchSemanticsNode().boundsInRoot.top
+    // Shelves may not fit on the same screen. Query the actual lazy list
+    // order rather than using the clipped bounds of offscreen cards.
+    private fun assertBefore(first: String, second: String) {
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            val index = composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
+                .config[SemanticsProperties.IndexForKey]
+            index(first) >= 0 && index(first) < index(second)
+        }
+    }
 
     @Test
     fun hideRemovesTheLaneAndRestoreBringsItBack() {
@@ -109,7 +116,7 @@ class ShelfPrefsE2ETest {
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
         // Default order (discovery design 1): Continue Listening first; the
         // For you / Popular lanes sit between it and Recently Available.
-        assertTrue(shelfTop("CONTINUE_LISTENING") < shelfTop("RECENTLY_AVAILABLE"))
+        assertBefore("CONTINUE_LISTENING", "RECENTLY_AVAILABLE")
 
         goToSettings()
         composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performScrollTo()
@@ -135,7 +142,7 @@ class ShelfPrefsE2ETest {
             FakeHolder.settingsRepository.state.value.shelfOrder.firstOrNull() == "RECENTLY_AVAILABLE"
         }
         backToHome()
-        assertTrue(shelfTop("RECENTLY_AVAILABLE") < shelfTop("CONTINUE_LISTENING"))
+        assertBefore("RECENTLY_AVAILABLE", "CONTINUE_LISTENING")
 
         // Restore defaults returns to the shipped order.
         goToSettings()
@@ -145,6 +152,6 @@ class ShelfPrefsE2ETest {
             FakeHolder.settingsRepository.state.value.shelfOrder.isEmpty()
         }
         backToHome()
-        assertTrue(shelfTop("CONTINUE_LISTENING") < shelfTop("RECENTLY_AVAILABLE"))
+        assertBefore("CONTINUE_LISTENING", "RECENTLY_AVAILABLE")
     }
 }

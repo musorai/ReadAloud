@@ -95,6 +95,19 @@ fun DiscoverySourcesScreen(
                 modifier = Modifier.testTag(SettingsTags.DISCOVERY_SOURCES_NONE),
             )
         }
+        org.readaloud.app.domain.model.ExternalProviderId.entries.forEach { provider ->
+            SourceToggleRow(
+                label = stringResource(when (provider) {
+                    org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE -> R.string.search_audible_switch
+                    org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS -> R.string.search_apple_switch
+                }),
+                description = stringResource(R.string.search_provider_summary),
+                tagSuffix = provider.name,
+                enabled = provider in settings.searchProviders,
+                toggleEnabled = true,
+                onToggle = { viewModel.toggleSearchProvider(provider, it) },
+            )
+        }
         val audibleCharts by charts.enabled.collectAsStateWithLifecycle(initialValue = null)
         audibleCharts?.let { enabled ->
             SourceToggleRow(

@@ -4,6 +4,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import org.readaloud.app.domain.model.ExternalCatalogUnavailableException
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.ListingSeriesPage
 import org.readaloud.app.domain.model.ExternalSearchPage
 import org.readaloud.app.domain.repository.ExternalCatalogRepository
 
@@ -24,6 +25,12 @@ class AudibleCatalogRepository @Inject constructor(
 
     override fun supports(storefront: String): Boolean =
         storefront in SUPPORTED_STOREFRONTS
+
+    override suspend fun series(storefront: String, id: String, page: Int?, origin: String?): ListingSeriesPage {
+        require(supports(storefront))
+        val (products, index, more) = api.seriesPage(storefront, id, page, origin)
+        return ListingSeriesPage(products.mapNotNull { AudibleListingMapper.toListing(it, provider, storefront) }, index, more)
+    }
 
     override suspend fun search(
         query: String,

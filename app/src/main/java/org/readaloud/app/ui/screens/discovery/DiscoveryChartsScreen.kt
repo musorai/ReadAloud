@@ -1,9 +1,12 @@
 package org.readaloud.app.ui.screens.discovery
 
+import org.readaloud.app.ui.components.SeriesLink
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -43,6 +47,7 @@ import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.repository.ExternalChartsLoader
+import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.screens.mybooks.libraryDate
 import org.readaloud.app.util.catching
 
@@ -133,14 +138,30 @@ fun DiscoveryChartsScreen(
                     rows.first().observedAt?.let { Text(stringResource(R.string.chart_checked, libraryDate(it))) }
                 }
                 items(rows.take(limit), key = { "${measure.name}:${it.listing.provider.name}:${it.listing.listingId}" }) { row ->
-                    Column(Modifier.fillMaxWidth().clickable { onListing(row) }.padding(vertical = 8.dp)) {
-                        Text(stringResource(R.string.chart_position, row.feedPosition + 1, row.listing.title))
-                        row.listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        row.listing.rating?.takeIf { it.isPublished() }?.let { rating ->
-                            Text(stringResource(
-                                R.string.chart_score, rating.score, rating.scale, rating.provider,
-                            ))
-                            rating.voteCount?.let { Text(stringResource(R.string.chart_votes, it)) }
+                    val listing = row.listing
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onListing(row) }.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BookCover(
+                            coverUrl = listing.coverUrl,
+                            modifier = Modifier.size(width = 54.dp, height = 76.dp)
+                                .testTag("charts.cover.${listing.listingId}"),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(stringResource(R.string.chart_position, row.feedPosition + 1, listing.title),
+                                style = MaterialTheme.typography.titleMedium)
+                            listing.author?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            SeriesLink(listing)
+                            val rating = listing.rating?.takeIf { it.isPublished() }
+                            if (rating != null) {
+                                org.readaloud.app.ui.components.PublishedRating(rating, listing.narrator, detailed = true)
+                            } else {
+                                Text(stringResource(R.string.chart_no_published_rating),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }

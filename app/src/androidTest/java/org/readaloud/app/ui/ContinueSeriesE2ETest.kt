@@ -4,6 +4,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.compose.ui.test.performScrollTo
@@ -240,20 +242,18 @@ class ContinueSeriesE2ETest {
         )
         seedFollow()
 
-        // Let the discovery lane settle first, then assert the series lane
-        // stays hidden through a settle window.
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
-                .fetchSemanticsNodes().isNotEmpty() ||
-                composeRule.onAllNodesWithTag("${HomeTags.SHELF_LOADING}.CONTINUE_SERIES")
-                    .fetchSemanticsNodes().isNotEmpty() ||
-                composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES")
-                    .fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
+            }.isSuccess
         }
+        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
         composeRule.mainClock.advanceTimeBy(3_000)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES").assertDoesNotExist()
+        // An off-screen series would also be absent from the composed nodes.
+        val index = composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
+            .config[SemanticsProperties.IndexForKey]
+        check(index("CONTINUE_SERIES") < 0) { "the current series must not be duplicated" }
     }
 
     @Test
@@ -266,6 +266,7 @@ class ContinueSeriesE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.onNodeWithTag("home.shelves").performScrollToKey("CONTINUE_SERIES")
         // Explicit skip: the row disappears. The interests invitation sits
         // above the lanes; scroll the skip affordance into view first.
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performScrollTo()

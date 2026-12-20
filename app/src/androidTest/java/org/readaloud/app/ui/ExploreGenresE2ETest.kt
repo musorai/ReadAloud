@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performClick
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -56,14 +57,17 @@ class ExploreGenresE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // Home starts reading the feed and charts when the activity is created.
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private lateinit var server: MockWebServer
 
     @Before
     fun setup() {
-        FakeHolder.reset()
         server = MockWebServer()
         server.start()
     }
@@ -74,6 +78,8 @@ class ExploreGenresE2ETest {
     @Test
     fun librivoxGenreChipHandsOffToTheSearchChipBar() {
         // Default resolution on the test device (en locale): LibriVox.
+        composeRule.awaitTag("home.shelves")
+        composeRule.onNodeWithTag("home.shelves").performScrollToKey("explore_genres")
         composeRule.awaitTag(HomeTags.GENRE_LANE)
         composeRule.waitUntil(timeoutMillis = 5000) {
             composeRule.onAllNodesWithTag("${HomeTags.GENRE_CHIP}.Drama")
@@ -157,6 +163,8 @@ class ExploreGenresE2ETest {
             enabledSources = listOf("ABS_SERVER"),
         )
 
+        composeRule.awaitTag("home.shelves")
+        composeRule.onNodeWithTag("home.shelves").performScrollToKey("explore_genres")
         composeRule.awaitTag(HomeTags.GENRE_LANE)
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${HomeTags.GENRE_CHIP}.Fantasy")

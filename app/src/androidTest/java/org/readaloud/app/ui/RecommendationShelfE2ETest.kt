@@ -12,7 +12,6 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,13 +40,12 @@ class RecommendationShelfE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // Home starts reading the feed and charts when the activity is created.
     @get:Rule(order = 1)
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
 
-    @Before
-    fun setup() {
-        FakeHolder.reset()
-    }
+    @get:Rule(order = 2)
+    val composeRule = createAndroidComposeRule<MainActivity>()
 
     private fun followAuthorA() {
         runBlocking {
@@ -58,20 +56,18 @@ class RecommendationShelfE2ETest {
     }
 
     @Test
-    fun coldStartWithoutSignalsShowsNoRecommendations() {
-        // The discovery lane settles first; without any signal the
-        // Recommended lane never appears.
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
-        composeRule.mainClock.advanceTimeBy(2_000)
-        composeRule.waitForIdle()
+    fun coldStartUsesBalancedInsteadOfADuplicateRecommendationShelf() {
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.RECOMMENDED").assertDoesNotExist()
+        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.DISCOVERY_PROFILE.default-balanced").performClick()
+        composeRule.awaitTag("picks.filter")
     }
 
     @Test
     fun followedAuthorDrivesTheLaneWithAGroundedReason() {
         followAuthorA()
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // The reason is the real signal: a followed author.
@@ -112,7 +108,7 @@ class RecommendationShelfE2ETest {
         }
         composeRule.mainClock.advanceTimeBy(2_000)
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+        composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
             .fetchSemanticsNodes().isEmpty().let { assertTrue(it) }
     }
 
@@ -120,22 +116,22 @@ class RecommendationShelfE2ETest {
     fun notInterestedDismissesAndUndoRestores() {
         followAuthorA()
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         // The interests invitation sits above the lanes (discovery design 1);
         // scroll the card's skip affordance fully into view before tapping.
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performScrollTo()
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1.skip").performClick()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performScrollTo()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performClick()
         // Dismissed: the lane row is gone (and persisted in settings).
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isEmpty()
         }
         // Undo at the moment of dismissal restores it.
         composeRule.onNodeWithText("Undo").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECOMMENDED.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }

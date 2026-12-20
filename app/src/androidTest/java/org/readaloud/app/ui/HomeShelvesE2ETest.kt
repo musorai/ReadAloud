@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -126,6 +127,63 @@ class HomeShelvesE2ETest {
         isFinished = false,
     )
 
+    @Test
+    fun preferenceActionsChangeIndependentlyAndUndoRestoresBoth() {
+        val feedback = "feedback.rec:LIBRIVOX:book1"
+        val undo = composeRule.activity.getString(org.readaloud.app.R.string.home_skip_undo)
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag(feedback).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun pick(action: String, expected: Int) {
+            composeRule.onNode(hasTestTag(feedback) and hasAnyAncestor(
+                hasTestTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
+            )).performScrollTo().performClick()
+            composeRule.onNodeWithText(composeRule.activity.getString(expected)).assertExists()
+            composeRule.onNodeWithTag("feedback.$action").performClick()
+            composeRule.waitUntil(5000) { composeRule.onAllNodesWithText(undo).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithText(undo).performClick()
+            composeRule.waitUntil(5000) { composeRule.onAllNodesWithText(undo).fetchSemanticsNodes().isEmpty() }
+        }
+        pick("MORE", org.readaloud.app.R.string.feedback_more)
+        pick("LESS", org.readaloud.app.R.string.feedback_less)
+        composeRule.onNode(hasTestTag(feedback) and hasAnyAncestor(
+                hasTestTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
+            )).performScrollTo().performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(org.readaloud.app.R.string.feedback_more)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(org.readaloud.app.R.string.feedback_less)).assertExists()
+    }
+
+    @Test
+    fun finishedFeedbackAddsARecordingToListenAgainAndReverses() {
+        val feedback = "feedback.rec:LIBRIVOX:book1"
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag(feedback).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(hasTestTag(feedback) and hasAnyAncestor(
+                hasTestTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
+            )).performScrollTo().performClick()
+        composeRule.onNodeWithTag("feedback.FINISHED").performClick()
+        composeRule.awaitTag(HomeTags.SNACKBAR)
+        composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag("home.listenAgain"))
+        composeRule.onNodeWithTag("home.listenAgain").performClick()
+        val row = "listenAgain.LIBRIVOX.book1"
+        composeRule.awaitTag(row)
+        composeRule.onNodeWithText(composeRule.activity.getString(org.readaloud.app.R.string.listen_again_unmark)).performClick()
+        composeRule.waitUntil(5000) { composeRule.onAllNodesWithTag(row).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun listenAgainGroupsOnlyVerifiedAlternativesAndKeepsNarratorsDistinct() {
+        val recorded = continueItem().copy(isFinished = true,
+            book = book1.copy(workKey = "work-verified", narrator = "First"))
+        FakeHolder.playbackRepository.continueItems.value =
+            listOf(recorded, recorded.copy(book = recorded.book.copy(id = "other", narrator = "Second")))
+        composeRule.onNodeWithTag("home.listenAgain").performClick()
+        composeRule.awaitTag("listenAgain.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("listenAgain.LIBRIVOX.other").assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(org.readaloud.app.R.string.listen_again_variants)).assertExists()
+    }
+
     /**
      * Register row: "Lanes render with one shared BookCard; consistent across
      * personal/public". The same book appears in the personal lane (Continue
@@ -142,18 +200,13 @@ class HomeShelvesE2ETest {
         // shared-card tag scheme: CARD.<lane>.<source>.<id>.
         val personalTag = "${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1"
         val publicTag = "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1"
-        composeRule.onNodeWithTag(personalTag).assertExists()
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag(publicTag).fetchSemanticsNodes().isNotEmpty()
+        // The Balanced shelf may separate the two cards by more than one screen.
+        fun showCard(tag: String) {
+            composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag(tag))
+            composeRule.onNode(hasTestTag(tag) and androidx.compose.ui.test.hasText("Test Book One")).assertExists()
         }
-
-        // One shared BookCard: the same title text is rendered by both lanes'
-        // cards (merged tree would fold the text into the clickable card, so
-        // read the unmerged text nodes).
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            composeRule.onAllNodesWithText("Test Book One", useUnmergedTree = true)
-                .fetchSemanticsNodes().size >= 2
-        }
+        showCard(personalTag)
+        showCard(publicTag)
 
         // Consistent behaviour: the public lane's card opens the shared detail.
         composeRule.onNodeWithTag(publicTag).performClick()
@@ -162,7 +215,7 @@ class HomeShelvesE2ETest {
         composeRule.onNodeWithTag("nav.back").performClick()
 
         // ... and the personal lane's card opens the same detail.
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
+        showCard(personalTag)
         composeRule.onNodeWithTag(personalTag).performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
         composeRule.onNodeWithText("Test Book One").assertExists()
@@ -202,11 +255,14 @@ class HomeShelvesE2ETest {
         // view, then await its retry affordance.
         composeRule.waitUntil(timeoutMillis = 5000) {
             runCatching {
-                composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_SERIES").performScrollTo()
+                composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES"))
             }.isSuccess
         }
         composeRule.awaitTag("${HomeTags.SHELF_RETRY}.CONTINUE_SERIES")
         // ... while the personal lane keeps its card ...
+        composeRule.onNodeWithTag("home.shelves").performScrollToNode(
+            hasTestTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
+        )
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
             .assertExists()
         // Scroll the public lane into the smaller viewport before asserting its card.

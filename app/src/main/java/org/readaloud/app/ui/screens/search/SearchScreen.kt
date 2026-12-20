@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.search
 
+import org.readaloud.app.ui.components.SeriesLink
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -348,6 +349,9 @@ fun SearchScreen(
                     onClick = { onBookClick(book, state.displayedRecordingConstraints) },
                     onBookmarkClick = { viewModel.toggleBookmark(book) },
                 )
+                if (!book.seriesName.isNullOrBlank()) {
+                    Box(Modifier.padding(start = 76.dp, end = 16.dp)) { SeriesLink(book) }
+                }
             }
             if (state.focus == DiscoveryFocus.ALL &&
                 state.displayBooks().size > BOOK_PREVIEW_LIMIT
@@ -410,6 +414,9 @@ fun SearchScreen(
                     key = { "ext:${it.provider.name}:${it.listingId}" },
                 ) { listing ->
                     ExternalListingRow(listing, onClick = { onExternalListingClick(listing) })
+                    if (listing.series.isNotEmpty()) {
+                        Column(Modifier.padding(horizontal = 16.dp)) { SeriesLink(listing) }
+                    }
                 }
             }
             if (state.externalPending > 0) {

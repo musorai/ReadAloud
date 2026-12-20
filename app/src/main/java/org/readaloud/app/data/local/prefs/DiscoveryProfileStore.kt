@@ -15,6 +15,19 @@ import org.readaloud.app.util.catching
 
 @Singleton
 class DiscoveryProfileStore @Inject constructor(private val data: DataStore<Preferences>) {
+    val likes = data.dataWithIoFallback().map { decodeLikes(it[LIKES]) }.distinctUntilChanged()
+
+    suspend fun setLike(key: String, favourite: org.readaloud.app.domain.model.DiscoveryFavourite?) {
+        data.edit { prefs ->
+            val current = decodeLikes(prefs[LIKES])
+            prefs[LIKES] = Json.encodeToString(if (favourite == null) current - key else current + (key to favourite))
+        }
+    }
+
+    private fun decodeLikes(value: String?) = value?.let {
+        catching { Json.decodeFromString<Map<String, org.readaloud.app.domain.model.DiscoveryFavourite>>(it) }.getOrNull()
+    }.orEmpty()
+
     val profiles = data.dataWithIoFallback().map { decodeProfiles(it[PROFILES]) }.distinctUntilChanged()
     val ratings = data.dataWithIoFallback().map { decodeRatings(it[RATINGS]) }.distinctUntilChanged()
     val chartsEnabled = data.dataWithIoFallback().map { it[CHARTS] ?: true }.distinctUntilChanged()
@@ -40,13 +53,14 @@ class DiscoveryProfileStore @Inject constructor(private val data: DataStore<Pref
 
     private fun decodeProfiles(value: String?) = value?.let {
         catching { Json.decodeFromString<DiscoveryProfiles>(it) }.getOrNull()
-    }?.takeIf { it.profiles.isNotEmpty() } ?: DiscoveryProfiles()
+    }?.takeIf { it.profiles.isNotEmpty() } ?: DiscoveryProfiles.initial()
 
     private fun decodeRatings(value: String?) = value?.let {
         catching { Json.decodeFromString<Map<String, Int>>(it) }.getOrNull()
     }.orEmpty()
 
     private companion object {
+        val LIKES = stringPreferencesKey("discovery_more_like_this")
         val PROFILES = stringPreferencesKey("discovery_profiles")
         val RATINGS = stringPreferencesKey("private_discovery_ratings")
         val CHARTS = booleanPreferencesKey("discovery_audible_charts_enabled")

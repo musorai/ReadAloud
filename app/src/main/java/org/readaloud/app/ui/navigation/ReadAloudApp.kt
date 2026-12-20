@@ -143,7 +143,7 @@ fun ReadAloudApp(
         backStackEntry?.let { androidx.hilt.navigation.compose.hiltViewModel(it) }
     } else null
     val activeSearchViewModel = seriesSearchViewModel ?: searchViewModel
-    val isMyBooks = currentRoute == Screen.MyBooks.route || currentRoute == Screen.LibraryHolding.route
+    val isMyBooks = currentRoute == Screen.ListenAgain.route || currentRoute == Screen.MyBooks.route || currentRoute == Screen.LibraryHolding.route
     val isImportBooks = currentRoute == Screen.ImportBooks.route
     fun cancelImport() {
         navController.popBackStack()
@@ -277,16 +277,19 @@ fun ReadAloudApp(
                                     Screen.Search.route -> stringResource(R.string.nav_discover)
                                     Screen.ShelfList.route -> {
                                         val shelf = org.readaloud.app.domain.model.ShelfType.entries.firstOrNull {
-                                            it.name == backStackEntry?.arguments?.getString("shelfType")
+                                            it.name == backStackEntry?.arguments?.getString("shelfType")?.substringBefore(':')
                                         }
                                         if (shelf == null) stringResource(R.string.nav_home)
                                         else stringResource(shelf.titleRes())
                                     }
+                                    Screen.ListingSeries.route, Screen.SeriesDetail.route ->
+                                        stringResource(R.string.following_type_series)
                                     Screen.Charts.route -> stringResource(R.string.discover_charts)
                                     Screen.Profiles.route -> stringResource(R.string.profiles_manage)
                                     Screen.ProfileEdit.route -> stringResource(R.string.profiles_edit)
                                     Screen.Picks.route -> stringResource(R.string.discover_picks)
                                     Screen.Library.route -> stringResource(R.string.nav_library)
+                                    Screen.ListenAgain.route -> stringResource(R.string.my_books_listen_again)
                                     Screen.MyBooks.route, Screen.LibraryHolding.route -> stringResource(R.string.library_my_books)
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
@@ -310,6 +313,7 @@ fun ReadAloudApp(
                             isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts || isProfileScreen ||
                             isTrash ||
                             currentRoute == Screen.Entity.route || currentRoute == Screen.SeriesDetail.route ||
+                            currentRoute == Screen.ListingSeries.route ||
                             currentRoute == Screen.ShelfList.route
                         ) {
                             IconButton(
@@ -385,6 +389,9 @@ fun ReadAloudApp(
             }
         },
     ) { innerPadding ->
+        androidx.compose.runtime.CompositionLocalProvider(
+            org.readaloud.app.ui.components.LocalSeriesRoute provides { route -> navController.navigate(route) },
+        ) {
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
@@ -433,6 +440,7 @@ fun ReadAloudApp(
                     },
                     onBrowseClick = { onTabSelected(Screen.Search.route) },
                     onProfiles = { navController.navigate(Screen.Profiles.route) },
+                    onListenAgain = { navController.navigate(Screen.ListenAgain.route) },
                     onProfilePicks = { navController.navigate(Screen.Picks.createRoute(it)) },
                     onSeriesGap = { seriesId, name, volume ->
                         val source = seriesId.substringAfter(':', "").substringBefore(':')
@@ -441,7 +449,7 @@ fun ReadAloudApp(
                         }
                     },
                     onSeeAll = { shelfType ->
-                        navController.navigate(Screen.ShelfList.createRoute(shelfType.name))
+                        navController.navigate(Screen.ShelfList.createRoute(shelfType))
                     },
                     onGenreClick = { genre ->
                         // F7.10: a Home genre tap SELECTS the genre (never
@@ -470,6 +478,7 @@ fun ReadAloudApp(
                     navArgument("profileFilters") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("profileText") { type = NavType.StringType; nullable = true; defaultValue = null },
                     navArgument("profileMaxMinutes") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    navArgument("profileSortByTitle") { type = NavType.StringType; nullable = true; defaultValue = null },
                 ),
             ) { entry ->
                 org.readaloud.app.ui.screens.discovery.DiscoveryProfileEditor(
@@ -478,6 +487,7 @@ fun ReadAloudApp(
                     seedFilters = RecordingConstraints.decode(entry.arguments?.getString("profileFilters")),
                     seedText = entry.arguments?.getString("profileText").orEmpty(),
                     seedMaxMinutes = entry.arguments?.getString("profileMaxMinutes")?.toIntOrNull(),
+                    seedSortByTitle = entry.arguments?.getString("profileSortByTitle")?.toBooleanStrictOrNull(),
                     onDone = { navController.popBackStack() },
                 )
             }
@@ -493,8 +503,8 @@ fun ReadAloudApp(
                     home = home,
                     onProfiles = { navController.navigate(Screen.Profiles.route) },
                     onEdit = { navController.navigate(Screen.ProfileEdit.createRoute(profileId = it)) },
-                    onSaveFilters = { profile, query, maxMinutes ->
-                        navController.navigate(Screen.ProfileEdit.fromPicks(profile, query, maxMinutes))
+                    onSaveFilters = { profile, query, maxMinutes, sortByTitle ->
+                        navController.navigate(Screen.ProfileEdit.fromPicks(profile, query, maxMinutes, sortByTitle))
                     },
                     onBook = { book, check ->
                         if (check) navController.navigate(Screen.DiscoveryBook.createRoute("rec:${book.source.name}:${book.id}"))
@@ -553,8 +563,16 @@ fun ReadAloudApp(
                     onTrashClick = { navController.navigate(Screen.Trash.route) },
                 )
             }
+            composable(Screen.ListenAgain.route) {
+                org.readaloud.app.ui.screens.mybooks.ListenAgainScreen(
+                    onRecording = { book ->
+                        navController.navigate(Screen.BookDetail.createRoute(book.id, book.source.name, checkAccess = true))
+                    },
+                )
+            }
             composable(Screen.MyBooks.route) {
                 org.readaloud.app.ui.screens.mybooks.MyBooksScreen(
+                    onListenAgain = { navController.navigate(Screen.ListenAgain.route) },
                     onImport = { navController.navigate(Screen.ImportBooks.createRoute()) },
                     onBook = { navController.navigate(Screen.LibraryHolding.createRoute(it)) },
                     onManageSources = { navController.navigate(Screen.DiscoverySources.route) },
@@ -644,26 +662,18 @@ fun ReadAloudApp(
                 route = Screen.ShelfList.route,
                 arguments = listOf(navArgument("shelfType") { type = NavType.StringType }),
             ) {
-                if (it.arguments?.getString("shelfType") == org.readaloud.app.domain.model.ShelfType.POPULAR.name) {
+                val shelfKey = it.arguments?.getString("shelfType")
+                if (shelfKey?.substringBefore(':') == org.readaloud.app.domain.model.ShelfType.POPULAR.name) {
                     val home: org.readaloud.app.ui.screens.home.HomeViewModel = androidx.hilt.navigation.compose.hiltViewModel(
                         remember(it) { navController.getBackStackEntry(Screen.Home.route) },
                     )
                     val state by home.uiState.collectAsStateWithLifecycle()
                     val shelf = state.shelves.firstOrNull { shelf ->
-                        shelf.type == org.readaloud.app.domain.model.ShelfType.POPULAR
+                        shelf.key == shelfKey
                     }
                     org.readaloud.app.ui.screens.shelflist.PopularShelfList(
-                        items = shelf?.items.orEmpty(),
+                        shelf = shelf,
                         onBookClick = { book -> openBook(book.id, book.source.name) },
-                        onListing = { item ->
-                            item.externalListing?.let { listing ->
-                                navController.navigate(Screen.DiscoveryBook.createRoute(
-                                    "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
-                                    chartMeasure = item.chartMeasure?.name,
-                                    chartRank = item.providerRank,
-                                ))
-                            }
-                        },
                     )
                 } else {
                     ShelfListScreen(onBookClick = { book -> openBook(book.id, book.source.name) })
@@ -851,6 +861,14 @@ fun ReadAloudApp(
             ) {
                 PlayerScreen(onBack = { navController.popBackStack() })
             }
+            composable(Screen.ListingSeries.route) {
+                org.readaloud.app.ui.screens.discovery.ListingSeriesScreen { listing ->
+                    navController.navigate(Screen.DiscoveryBook.createRoute(
+                        "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                    ))
+                }
+            }
+        }
         }
     }
 }

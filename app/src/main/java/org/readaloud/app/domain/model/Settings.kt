@@ -146,6 +146,7 @@ data class AppSettings(
     val discoveryInterestSetupDone: Boolean = false,
     val includeExternalInRecommendations: Boolean = false,
     val searchExternalServices: Boolean = true,
+    val searchProviders: Set<ExternalProviderId> = ExternalProviderId.entries.toSet(),
     val externalSearchDisclosureSeen: Boolean = false,
     val discoveryStorefront: String = "AUTO",
 ) {

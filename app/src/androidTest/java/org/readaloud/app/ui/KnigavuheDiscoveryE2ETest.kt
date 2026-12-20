@@ -49,7 +49,11 @@ class KnigavuheDiscoveryE2ETest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
+    // Home starts reading the feed and charts when the activity is created.
     @get:Rule(order = 1)
+    val reset = org.readaloud.app.testing.FakeHolderResetRule()
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -67,7 +71,6 @@ class KnigavuheDiscoveryE2ETest {
 
     @Before
     fun setup() {
-        FakeHolder.reset()
         server = MockWebServer()
         server.start()
         // Synthetic pages (the recorded fixtures live in src/test/fixtures,

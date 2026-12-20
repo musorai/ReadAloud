@@ -1,5 +1,6 @@
 package org.readaloud.app.data.remote.audible
 
+import org.readaloud.app.util.await
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +17,7 @@ import org.readaloud.app.data.remote.audible.dto.AudibleSearchResponseDto
  * nothing, there is no credential surface at all, and nothing is ever posted.
  *
  * Verified live (2026-12-13): keyword search with `page` continuation,
- * `num_results` 5-50, `response_groups=product_attrs,contributors,media,rating`
+ * `num_results` 5-50, `response_groups=product_attrs,contributors,media,rating,series`
  * (authors, narrators, images, ratings with vote counts), region hosts
  * api.audible.{com,co.uk}. The German/French hosts follow the same pattern but
  * launch scope is US/GB, so only those two are mapped.
@@ -56,7 +57,7 @@ class AudibleApi(private val json: Json) {
             .addQueryParameter("response_groups", RESPONSE_GROUPS)
             .build()
 
-        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
+        val response = client.newCall(Request.Builder().url(url).get().build()).await()
         response.use {
             val body = it.body?.string()
                 ?: throw IllegalStateException("Audible catalog returned an empty body")
@@ -88,7 +89,7 @@ class AudibleApi(private val json: Json) {
             .addQueryParameter("response_groups", RESPONSE_GROUPS)
             .build()
 
-        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
+        val response = client.newCall(Request.Builder().url(url).get().build()).await()
         response.use {
             val body = it.body?.string()
                 ?: throw IllegalStateException("Audible catalog returned an empty body")
@@ -99,9 +100,36 @@ class AudibleApi(private val json: Json) {
         }
     }
 
+    /** Use the provider's child ASINs. A title search cannot establish membership. */
+    internal suspend fun seriesPage(storefront: String, id: String, requested: Int?, origin: String?) = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("[A-Z0-9]{10}")) && (requested == null || requested in 0..100))
+        val base = (testBaseUrl ?: hostFor(storefront)).toHttpUrl()
+        suspend fun read(url: okhttp3.HttpUrl) =
+            client.newCall(Request.Builder().url(url).build()).await().use {
+                if (!it.isSuccessful) throw AudibleCatalogHttpException("Series unavailable", it.code)
+                checkNotNull(it.body).string()
+            }
+        val root = base.newBuilder().addPathSegments("1.0/catalog/products").build()
+        val detail = root.newBuilder().addPathSegment(id).addQueryParameter("response_groups", "relationships").build()
+        val series = json.decodeFromString<org.readaloud.app.data.remote.audible.dto.AudibleSeriesResponse>(read(detail)).product
+        require(series.asin == id)
+        val ids = series.relationships.filter { it.direction == "child" && it.type == "series" }
+            .sortedBy { it.sort?.toDoubleOrNull() ?: Double.MAX_VALUE }
+            .mapNotNull { it.asin?.takeIf { asin -> asin.matches(Regex("[A-Z0-9]{10}")) } }.distinct()
+        val page = requested ?: (ids.indexOf(origin).coerceAtLeast(0) / 25)
+        val selected = ids.drop(page * 25).take(25)
+        val products = if (selected.isEmpty()) emptyList() else {
+            val lookup = root.newBuilder().addQueryParameter("asins", selected.joinToString(","))
+                .addQueryParameter("num_results", "25").addQueryParameter("response_groups", RESPONSE_GROUPS).build()
+            val byId = json.decodeFromString<AudibleSearchResponseDto>(read(lookup)).products.associateBy { it.asin }
+            selected.mapNotNull { byId[it] }.filter { dto -> dto.series.orEmpty().any { it.asin == id } }
+        }
+        Triple(products, page, ids.size > (page + 1) * 25)
+    }
+
     class AudibleCatalogHttpException(message: String, val code: Int) : Exception(message)
 
     private companion object {
-        const val RESPONSE_GROUPS = "product_attrs,contributors,media,rating"
+        const val RESPONSE_GROUPS = "product_attrs,contributors,media,rating,series"
     }
 }

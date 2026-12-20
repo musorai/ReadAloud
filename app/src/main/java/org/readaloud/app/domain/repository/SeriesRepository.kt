@@ -25,5 +25,6 @@ interface SeriesRepository {
 
     fun observeWorkStates(): Flow<List<WorkState>>
     suspend fun getWorkState(workKey: String): WorkState?
+    suspend fun clearWorkRead(workKey: String)
     suspend fun setWorkRead(workKey: String, read: Boolean)
 }

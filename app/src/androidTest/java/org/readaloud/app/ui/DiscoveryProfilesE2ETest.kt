@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -37,11 +38,11 @@ class DiscoveryProfilesE2ETest {
     fun setup() {
         hiltRule.inject()
         FakeHolder.reset()
-        runBlocking { store.editProfiles { DiscoveryProfiles() } }
+        runBlocking { store.editProfiles { DiscoveryProfiles(pinnedIds = listOf("default-balanced")) } }
     }
 
     @After
-    fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles() } }
+    fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles(pinnedIds = listOf("default-balanced")) } }
 
     @Test
     fun savesTemporaryPicksFilterAsAnIndependentProfile() {
@@ -49,12 +50,16 @@ class DiscoveryProfilesE2ETest {
         compose.awaitTag("discover.picks")
         compose.onNodeWithTag("discover.picks").performClick()
         compose.awaitTag("picks.filter")
+        compose.onNodeWithText(compose.activity.getString(org.readaloud.app.R.string.profile_sort_title)).performClick()
         compose.onNodeWithTag("picks.filter").performTextInput("Mara & tide")
         compose.onNodeWithText(compose.activity.getString(org.readaloud.app.R.string.picks_save_profile)).performClick()
         compose.awaitTag("profiles.name")
         compose.onNodeWithTag("profiles.save").performScrollTo().performClick()
         val profiles = runBlocking { store.profiles.first() }
-        assertEquals(listOf("Mara & tide"), profiles.profiles.single { it.additionalTitleFilters.isNotEmpty() }.additionalTitleFilters)
+        val saved = profiles.profiles.single { it.additionalTitleFilters.isNotEmpty() }
+        assertEquals(listOf("Mara & tide"), saved.additionalTitleFilters)
+        assertEquals(true, saved.sortByTitle)
+        assertEquals(false, profiles.profiles.first().sortByTitle)
         assertEquals("", profiles.profiles.first().titleFilter)
     }
 
@@ -65,6 +70,10 @@ class DiscoveryProfilesE2ETest {
         compose.onNodeWithTag("profiles.new").performClick()
         compose.awaitTag("profiles.name")
         compose.onNodeWithTag("profiles.name").performTextInput("English favourites")
+        compose.onNodeWithTag("profiles.save").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("profiles.language.en").performScrollTo().performClick()
+        compose.onNodeWithTag("profiles.language.en").performClick()
+        compose.onNodeWithTag("profiles.save").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("profiles.language.en").performScrollTo().performClick()
         compose.onNodeWithTag("profiles.editor.pin").performScrollTo().performClick()
         compose.onNodeWithTag("profiles.save").performScrollTo().performClick()
@@ -72,7 +81,7 @@ class DiscoveryProfilesE2ETest {
         compose.awaitTag("profiles.new")
         val saved = runBlocking { store.profiles.first() }
         val id = saved.profiles.single { it.name == "English favourites" }.id
-        assertEquals(listOf(id), saved.pinnedIds)
+        assertEquals(listOf("default-balanced", id), saved.pinnedIds)
         assertEquals(listOf("en"), saved.profiles.single { it.id == id }.languages)
         compose.onNodeWithTag("nav.back").performClick()
         compose.onNodeWithTag("home.shelves").performScrollToNode(hasText("English favourites"))

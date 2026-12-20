@@ -79,7 +79,7 @@ object PopularRanking {
     private fun Book.toRanked(): Ranked = when {
         listenersCount != null && listenersCount > 0 ->
             Ranked.BookRanked(this, Measure.LISTENERS, listenersCount.toDouble())
-        rating != null && (ratingCount ?: 0) >= MIN_VOTES ->
+        rating != null && rating > 0 && rating <= 5 && (ratingCount ?: 0) >= MIN_VOTES ->
             Ranked.BookRanked(this, Measure.RATING, rating)
         // The Litres free-collection feed is POPULARITY-SORTED by the
         // provider itself (LI0.4 addendum, verified live): the feed

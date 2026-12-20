@@ -11,7 +11,11 @@ package org.readaloud.app.domain.model
 class SubmittedQueryToken private constructor(
     val text: String,
     val storefront: String,
+    val providers: Set<ExternalProviderId> = ExternalProviderId.entries.toSet(),
 ) {
+    fun restrictTo(enabled: Set<ExternalProviderId>) =
+        SubmittedQueryToken(text, storefront, providers.intersect(enabled))
+
     companion object {
         /** The one construction route; the caller is the submit handler. */
         fun of(text: String, storefront: String): SubmittedQueryToken =

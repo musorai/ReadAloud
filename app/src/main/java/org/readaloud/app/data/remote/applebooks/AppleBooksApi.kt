@@ -1,5 +1,6 @@
 package org.readaloud.app.data.remote.applebooks
 
+import org.readaloud.app.util.await
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +49,7 @@ class AppleBooksApi(private val json: Json) {
             .addQueryParameter("offset", (page * limit).toString())
             .build()
 
-        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
+        val response = client.newCall(Request.Builder().url(url).get().build()).await()
         response.use {
             val body = it.body?.string()
                 ?: throw IllegalStateException("Apple Books returned an empty body")

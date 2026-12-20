@@ -86,6 +86,10 @@ fun LibraryHoldingScreen(
             Text(stringResource(R.string.my_books_unlink_recording))
         }
         evidence?.options.orEmpty().forEach { recording ->
+            if (!recording.seriesId.isNullOrBlank()) {
+                org.readaloud.app.ui.components.SeriesLink(recording.source, recording.id, recording.seriesName,
+                    recording.seriesId, recording.seriesPosition)
+            }
             TextButton(onClick = { onRecording(recording) }) {
                 Text(listOf(recording.title, stringResource(sourceLabelRes(recording.source)), recording.narrator)
                     .filterNotNull().filter(String::isNotBlank).joinToString(" · "))

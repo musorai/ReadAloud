@@ -46,6 +46,8 @@ data class ShelfItem(
     val missingSeriesVolume: Int? = null,
     val providerRank: Int? = null,
     val chartMeasure: PopularRanking.Measure? = null,
+    val possibleCopy: Boolean = false,
+    val access: AccessKind? = null,
     val needsAccessCheck: Boolean = false,
     /**
      * A verified external offer (discovery design section 1, mixed mode):
@@ -108,7 +110,10 @@ data class Shelf(
     val chartMeasure: PopularRanking.Measure? = null,
     val chartMarket: String? = null,
 ) {
+    // Published measures are separate lists. Keep their destinations stable
+    // even when another provider becomes available first on refresh.
     val key: String get() = when {
+        type == ShelfType.POPULAR && chartMeasure != null -> "$type:${items.firstOrNull()?.book?.source}:$chartMeasure"
         chartMeasure != null -> "$type:$chartMarket:$chartMeasure"
         profile != null -> "$type:${profile.id}"
         savedSearchId != null -> "$type:$savedSearchId"

@@ -61,6 +61,7 @@ data class LibraryAudioOption(
     val seriesId: String? = null,
     val seriesName: String? = null,
     val account: String? = null,
+    val seriesPosition: String? = null,
 ) {
     fun matchesAccount(settings: AppSettings): Boolean =
         source != BookSource.ABS_SERVER || account?.let { it == libraryPersonalOrigin(settings) } == true
@@ -375,4 +376,4 @@ class LibraryAudioRepository @Inject constructor(
 internal fun libraryPersonalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
 
 private fun Book.audioOption(account: String? = null) =
-    LibraryAudioOption(id, source, title, narrator, workKey, seriesId, seriesName, account)
+    LibraryAudioOption(id, source, title, narrator, workKey, seriesId, seriesName, account, seriesPosition)

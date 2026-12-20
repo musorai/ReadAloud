@@ -127,7 +127,53 @@ class DiscoverySettingsE2ETest {
     }
 
     @Test
-    fun mixedModeSurfacesRetainedExternalListingsInTheForYouLane() {
+    fun privateServerSetupTestsWithoutUploadingAndCanDisconnectAfterReopening() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.start()
+            repeat(2) { server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(404)) }
+            goToSettings()
+            fun openServer() {
+                composeRule.onNodeWithTag("settings.backup").performScrollTo().performClick()
+                composeRule.awaitTag("backup.webdav")
+                composeRule.onNodeWithTag("backup.webdav").performScrollTo().performClick()
+            }
+            openServer()
+            composeRule.onNodeWithTag("backup.endpoint").performScrollTo()
+                .performTextInput(server.url("/my-library.backup").toString())
+            composeRule.onNodeWithTag("backup.test").performScrollTo().performClick()
+            composeRule.awaitTag("backup.status")
+            assertEquals("GET", server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)?.method)
+            composeRule.onNodeWithTag("backup.sync").assertDoesNotExist()
+            composeRule.onNodeWithTag("backup.enable").performScrollTo().performClick()
+            composeRule.awaitTag("backup.disconnect")
+            assertEquals("GET", server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)?.method)
+            composeRule.onNodeWithTag("nav.back").performClick()
+            openServer()
+            composeRule.awaitTag("backup.disconnect")
+            composeRule.onNodeWithTag("backup.disconnect").performScrollTo().performClick()
+            composeRule.awaitTag("backup.enable")
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun submittedProviderTogglesAreIndependentOfCharts() {
+        goToSettings()
+        composeRule.onNodeWithTag(SettingsTags.DISCOVERY_SOURCES_ROW).performScrollTo().performClick()
+        val audible = "${SettingsTags.SOURCE_TOGGLE}.AUDIBLE"
+        composeRule.awaitTag(audible)
+        composeRule.onNodeWithTag(audible).performScrollTo().performClick()
+        composeRule.waitUntil(5000) {
+            FakeHolder.settingsRepository.state.value.searchProviders.singleOrNull()?.name == "APPLE_BOOKS"
+        }
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.APPLE_BOOKS").performScrollTo().performClick()
+        composeRule.waitUntil(5000) { FakeHolder.settingsRepository.state.value.searchProviders.isEmpty() }
+        composeRule.onNodeWithTag("${SettingsTags.SOURCE_TOGGLE}.AUDIBLE_CHARTS").assertExists()
+        assertTrue(FakeHolder.settingsRepository.state.value.searchExternalServices)
+    }
+
+    @Test
+    fun mixedModeDoesNotRecommendPreviousSearchesWithoutAnotherSignal() {
         // The retained observation is the ONLY external source: seed it, then
         // flip mixed mode on. NO external request may fire.
         kotlinx.coroutines.runBlocking {
@@ -142,44 +188,14 @@ class DiscoverySettingsE2ETest {
         }
         val requestsBefore = FakeHolder.scriptedExternalCatalog.requests.size
 
-        // Drive the toggle through the settings STATE. The Home tab's
-        // collector (alive beneath the pushed Settings screen) picks the
-        // write up; the lane composition itself is proven by
-        // PopularE2ETest's chart journeys (the SAME ExternalShelfCard +
-        // shared-book-view route render E2E there) and the JVM
-        // HomeViewModelTest lane tests — a Home-render wait here measured
-        // device scheduling under full-suite load, not product logic.
         FakeHolder.settingsRepository.state.value =
             FakeHolder.settingsRepository.state.value.copy(
+                discoveryStorefront = "US",
                 includeExternalInRecommendations = true,
                 externalSearchDisclosureSeen = true,
             )
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.includeExternalInRecommendations
-        }
-
-        // Back on Home: the For-you shelf may sit BELOW the composed viewport
-        // (the lane list can be scrolled or its layout may lag under full-
-        // suite load) — an off-screen LazyRow row is DISPOSED, so the card tag
-        // can never be found by a passive poll. Polling with a scroll-to the
-        // shelf section forces the LazyColumn to compose and lay the lane out;
-        // the state itself (toggle ON, retained row present) is already proven.
-        composeRule.waitUntil(timeoutMillis = 20_000) {
-            runCatching {
-                composeRule.onNodeWithTag(
-                    "${HomeTags.SHELF_SECTION}.RECOMMENDED",
-                ).performScrollTo()
-            }
-            composeRule.onAllNodesWithTag(
-                "${HomeTags.CARD}.RECOMMENDED.EXT.AUDIBLE.B000DUNE",
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onAllNodesWithTag(
-            "${HomeTags.CARD}.RECOMMENDED.EXT.AUDIBLE.B000DUNE",
-        )[0].performClick()
-        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.TITLE)
-
-        // Privacy: the mixed-mode path made NO external request.
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.EXT.AUDIBLE.B000DUNE").assertDoesNotExist()
         assertEquals(requestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
     }
 }

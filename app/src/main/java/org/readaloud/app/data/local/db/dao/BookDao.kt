@@ -121,8 +121,8 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE id = :bookId AND source = :source")
     suspend fun getById(bookId: String, source: String): BookEntity?
 
-    @Query("SELECT * FROM books WHERE source = :source AND id IN (:ids) AND work_key IS NOT NULL")
-    suspend fun getByIds(ids: List<String>, source: String): List<BookEntity>
+    @Query("SELECT * FROM books WHERE source = :source AND id IN (:ids) AND (:includeUnkeyed OR work_key IS NOT NULL)")
+    suspend fun getByIds(ids: List<String>, source: String, includeUnkeyed: Boolean = false): List<BookEntity>
 
     @Query("SELECT * FROM books WHERE is_bookmarked = 1 ORDER BY last_played_at DESC, title ASC")
     fun observeBookmarks(): Flow<List<BookEntity>>

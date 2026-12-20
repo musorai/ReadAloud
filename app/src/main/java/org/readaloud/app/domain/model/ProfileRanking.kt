@@ -14,12 +14,14 @@ data class ProfileCandidate(
     val knownCreator: Boolean? = null,
     val recordedFeedback: Double = 1.0,
     val started: Boolean = false,
+    val localCopy: Boolean = false,
+    val chartPosition: Int? = null,
     val finished: Boolean = false,
 )
 
 enum class ProfileReason { TASTE, SIMILARITY, CREATOR, POPULARITY, QUALITY, ACCESS, RECENCY }
 
-data class ProfileRank(val book: Book, val score: Double, val reason: ProfileReason?, val access: AccessKind)
+data class ProfileRank(val book: Book, val score: Double, val reason: ProfileReason?, val access: AccessKind, val chartSignal: Boolean = false)
 
 fun Book.personalRatingKey(): String =
     workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: "recording:${source.name}:$id"
@@ -46,7 +48,7 @@ object ProfileRanking {
             val book = candidate.book
             val key = RecommendationEngine.key(book)
             book.source in enabled && key != currentRecording && key !in completedRecordings &&
-                key !in dismissed && book.workKey?.let { it in completedWorks } != true &&
+                key !in dismissed && "rec:$key" !in dismissed && book.workKey !in dismissed && book.workKey?.let { it in completedWorks } != true &&
                 candidate.access != AccessKind.UNAVAILABLE &&
                 (!accessibleOnly || candidate.access == AccessKind.FULL) &&
                 (languages.isEmpty() || LanguageTags.primarySubtag(book.language.orEmpty()) in languages) &&
@@ -55,7 +57,7 @@ object ProfileRanking {
                 profile.catalogueFilters.listening.matches(candidate.started, candidate.finished) &&
                 profile.matchesTitle(book.title, book.author, book.narrator) &&
                 when (profile.kind) {
-                    ProfileKind.MY_LIBRARY -> book.source == BookSource.ABS_SERVER && candidate.access == AccessKind.FULL
+                    ProfileKind.MY_LIBRARY -> (candidate.localCopy || book.source == BookSource.ABS_SERVER) && candidate.access == AccessKind.FULL
                     ProfileKind.FREE -> book.source in DiscoveryAccess.STRUCTURAL_FULL && candidate.access == AccessKind.FULL
                     else -> true
                 }
@@ -65,9 +67,13 @@ object ProfileRanking {
         }
         val signals = eligible.map { candidate ->
             val book = candidate.book
-            val popularity = book.listenersCount?.coerceAtLeast(0)?.let { count ->
+            val listeners = book.listenersCount?.coerceAtLeast(0)?.let { count ->
                 listenerMax[book.source]?.let { max -> ln(count.toDouble() + 1) / ln(max.toDouble() + 1) }
             }
+            // Unknown popularity contributes 0.5. Even a lower chart position
+            // supplies positive evidence relative to that neutral value.
+            val chart = candidate.chartPosition?.let { 0.5 + 0.5 / (1.0 + it.coerceAtLeast(0)) }
+            val popularity = listOfNotNull(listeners, chart).maxOrNull()
             val quality = candidate.rating?.takeIf {
                 it.isPublished() &&
                     RatingEligibility.canInfluence(it, RatingEligibility.hasBaseline(it.provider))
@@ -93,38 +99,44 @@ object ProfileRanking {
             val score = if (total == 0) 0.5 else points.sum() / total
             val dominant = covered.indices.filter { measures[it] != null && points[it] > 0.0 }.maxByOrNull { points[it] }
             ProfileRank(candidate.book, score * candidate.recordedFeedback.coerceIn(0.0, 1.0),
-                dominant?.let(ProfileReason.entries::get), candidate.access)
+                dominant?.let(ProfileReason.entries::get), candidate.access, candidate.chartPosition != null)
         }.sortedWith(
             compareByDescending<ProfileRank> { it.score }
                 .thenBy { (RecommendationEngine.key(it.book) + day).hashCode() }
                 .thenBy { RecommendationEngine.key(it.book) },
         )
         val authors = mutableMapOf<Set<String>, Int>()
-        val series = mutableMapOf<Pair<BookSource, String>, Int>()
+        val series = mutableSetOf<Pair<BookSource, String>>()
         val works = mutableSetOf<String>()
         val results = mutableListOf<ProfileRank>()
-        val exploration = (limit * profile.exploration.coerceIn(0, 100) / 100.0).roundToInt()
+        val fraction = profile.exploration.coerceIn(0, 100) / 100.0
+        val exploration = (minOf(limit, ordered.size) * fraction).roundToInt()
         val knownCreators = eligible.filter { it.knownCreator == true }.mapTo(hashSetOf()) { RecommendationEngine.key(it.book) }
         fun append(rank: ProfileRank) {
             val book = rank.book
             val author = SeriesCrossMatcher.authorTokens(book.author)
-            val group = book.seriesId?.let { book.source to it }
+            val group = book.seriesId?.takeIf(String::isNotBlank)?.let { book.source to it }
             val key = book.workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: RecommendationEngine.key(book)
             if (key in works || author.isNotEmpty() && (authors[author] ?: 0) >= 2 ||
-                group != null && (series[group] ?: 0) >= 2
+                group != null && group in series
             ) return
             works += key
             if (author.isNotEmpty()) authors[author] = (authors[author] ?: 0) + 1
-            if (group != null) series[group] = (series[group] ?: 0) + 1
+            if (group != null) series += group
             results += rank
         }
-        ordered.asSequence().takeWhile { results.size < limit - exploration }.forEach(::append)
-        if (exploration > 0) {
-            ordered.asSequence().filterNot { RecommendationEngine.key(it.book) in knownCreators }
-                .takeWhile { results.size < limit }.forEach(::append)
+        // Reserve positions in the visible prefix too. Reserving only the
+        // tail of a 30-book list leaves the ten Home cards unchanged.
+        val unfamiliar = ordered.filterNot { RecommendationEngine.key(it.book) in knownCreators }.iterator()
+        val ranked = ordered.iterator()
+        var fresh = 0
+        while (results.size < limit && ranked.hasNext()) {
+            val target = minOf(exploration, ((results.size + 1) * fraction).roundToInt())
+            val next = if (fresh < target && unfamiliar.hasNext()) unfamiliar.next() else ranked.next()
+            val before = results.size
+            append(next)
+            if (results.size > before && RecommendationEngine.key(next.book) !in knownCreators) fresh++
         }
-        ordered.asSequence().takeWhile { results.size < limit }.forEach(::append)
-        val selected = results.toSet()
-        return ordered.filter { it in selected }
+        return results
     }
 }

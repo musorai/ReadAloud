@@ -58,6 +58,14 @@ import org.readaloud.app.data.repository.SeriesCrossResolver
 import org.readaloud.app.ui.screens.search.SavedSearchMapper
 import org.readaloud.app.util.catching
 import java.util.Locale
+import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.domain.model.DiscoveryAccess
+import org.readaloud.app.domain.model.ExternalListing
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import org.readaloud.app.data.local.toEntity
+import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.domain.model.ShelfType
 import javax.inject.Inject
 
 /**
@@ -78,13 +86,20 @@ class HomeViewModel @Inject constructor(
     private val discoveryRepository: DiscoveryRepository,
     private val seriesCrossResolver: SeriesCrossResolver,
     private val feedbackRepository: org.readaloud.app.domain.repository.RecommendationFeedbackRepository,
-    private val observations: org.readaloud.app.domain.repository.ProviderObservationRepository,
     private val chartsLoader: org.readaloud.app.domain.repository.ExternalChartsLoader,
     private val profileStore: org.readaloud.app.data.local.prefs.DiscoveryProfileStore? = null,
+    private val availability: org.readaloud.app.data.repository.HomeAvailability? = null,
+    private val chapters: org.readaloud.app.data.local.db.dao.ChapterDao? = null,
+    private val bookDao: org.readaloud.app.data.local.db.dao.BookDao? = null,
     private val libraryImports: org.readaloud.app.data.imports.LibraryImportRepository? = null,
 ) : ViewModel() {
 
     data class HomeUiState(
+        val likes: Map<String, DiscoveryFavourite> = emptyMap(),
+        val partialCatalogue: Boolean = false,
+        val partialAvailability: Boolean = false,
+        val hiddenFeedback: Set<String> = emptySet(),
+        val markedRead: Set<String> = emptySet(),
         val continueItems: List<ContinueItem> = emptyList(),
         val newReleases: List<Book> = emptyList(),
         val newReleasesLoading: Boolean = true,
@@ -150,17 +165,21 @@ class HomeViewModel @Inject constructor(
     private val importedHoldings = MutableStateFlow<List<LibraryHolding>>(emptyList())
     private var importedFinishedWorks: Set<String> = emptySet()
     private var importedFinishedRecordings: Set<String> = emptySet()
+    private var completedBooks = emptyList<Book>()
     private var finishedWorks: Set<String> = emptySet()
     private var profileSources: Set<BookSource> = emptySet()
     private var nativeCharts: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
     private var feedbackWeights: Map<String, Double> = emptyMap()
     private var interestCandidates: List<Book> = emptyList()
-    private var interestCandidatesSignature: Set<String> = emptySet()
+    private var interestCandidatesSignature: Pair<Set<String>, Set<BookSource>>? = null
+    private var liveServerIds = emptySet<String>()
     private var includeExternalInRecommendations: Boolean = false
-    private var externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList()
-
-    /** Provider-published chart rows for the Popular lane (audible charts). */
-    private var externalPopular: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
+    private var linkedBooks = emptyList<Book>()
+    private var chartMatches = emptyMap<ExternalListing, List<Book>>()
+    private var localBooks = emptyList<Book>()
+    private var olderFree = emptyList<Book>()
+    private var chartScope: Pair<String?, Set<BookSource>>? = null
+    private var browseJob: Job? = null
 
     /** The in-flight chart load (toggling off cancels it). */
     private var chartsJob: Job? = null
@@ -239,7 +258,7 @@ class HomeViewModel @Inject constructor(
 
     /** Feed change markers: re-run only when the inputs really changed (H21). */
     private var lastFeedSources: List<BookSource>? = null
-    private var lastFeedUrl: String? = null
+    private var lastServer: List<String>? = null
     private var lastFeedLanguages: List<String>? = null
     private var lastExploreSources: List<BookSource>? = null
     private var feedJob: Job? = null
@@ -248,7 +267,34 @@ class HomeViewModel @Inject constructor(
     private var exploreGeneration = 0L
 
     init {
+        chapters?.let { dao ->
+            viewModelScope.launch {
+                dao.observeBooksWithDownloads().collectLatest { rows ->
+                    localBooks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        rows.map { it.toDomain() }.filter { book ->
+                            val parts = dao.getChapters(book.id, book.source.name)
+                            parts.isNotEmpty() && parts.all { part ->
+                                part.isDownloaded && part.localPath?.let { java.io.File(it).length() > 0 } == true
+                            }
+                        }
+                    }
+                    recomputeShelves()
+                }
+            }
+        }
+        viewModelScope.launch {
+            seriesRepository.observeWorkStates().collect { states ->
+                _uiState.update { it.copy(markedRead = states.filter(WorkState::readElsewhere).mapTo(hashSetOf(), WorkState::workKey)) }
+                recomputeShelves()
+            }
+        }
         profileStore?.let { store ->
+            viewModelScope.launch {
+                store.likes.collect { likes ->
+                    _uiState.update { it.copy(likes = likes) }
+                    recomputeShelves()
+                }
+            }
             viewModelScope.launch {
                 combine(store.profiles, store.ratings) { profiles, ratings -> profiles to ratings }.collect { (profiles, ratings) ->
                     personalRatings = ratings
@@ -258,6 +304,23 @@ class HomeViewModel @Inject constructor(
             }
         }
         libraryImports?.let { imports ->
+            // Confirmed import links can reuse cached public recordings locally.
+            // Never submit the imported title or infer a link from a similar name.
+            bookDao?.let { dao ->
+                viewModelScope.launch {
+                    imports.holdings.map { holdings ->
+                        holdings.mapNotNull { it.linkedRecording }.filterNot { it.source == BookSource.ABS_SERVER }
+                            .distinctBy { it.source to it.id }
+                    }.distinctUntilChanged().collectLatest { links ->
+                        linkedBooks = links.groupBy { it.source }.flatMap { (source, group) ->
+                            group.chunked(500).flatMap { batch ->
+                                dao.getByIds(batch.map { it.id }, source.name, includeUnkeyed = true).map { it.toDomain() }
+                            }
+                        }
+                        recomputeShelves()
+                    }
+                }
+            }
             viewModelScope.launch {
                 imports.holdings.collect { holdings ->
                     importedHoldings.value = holdings
@@ -274,7 +337,8 @@ class HomeViewModel @Inject constructor(
             // and the finished-suppression set (F2.8, M18): the JOIN-backed
             // flow is collected once and fans into both states.
             playbackRepository.observeContinueListening(includeFinished = true).collect { items ->
-                finishedWorks = items.filter { it.isFinished }.mapNotNull { it.book.workKey }.toSet()
+                completedBooks = items.filter { it.isFinished }.map { it.book }
+                finishedWorks = completedBooks.mapNotNull { it.workKey }.toSet()
                 finishedKeys = items.filter { it.isFinished }
                     .map { org.readaloud.app.domain.model.RecommendationEngine.key(it.book) }
                     .toSet()
@@ -328,7 +392,7 @@ class HomeViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collect { inputs ->
                     importedFinishedWorks = inputs.finishedWorkKeys
-                    importedFinishedRecordings = inputs.finishedKeys
+                    importedFinishedRecordings = inputs.finishedKeys + inputs.readElsewhereKeys
                     recomputeShelves()
                     val previous = lastSeriesFollows.map(Follow::id)
                     inferredSeries = inputs.inferredSeries
@@ -390,8 +454,10 @@ class HomeViewModel @Inject constructor(
                 // (v0.8.2 debug round: it delayed the mixed-mode toggle's
                 // processing by exactly its backoff). A newer signature
                 // cancels the older fetch.
-                if (interestGenres != interestCandidatesSignature) {
-                    interestCandidatesSignature = interestGenres
+                val interestScope = interestGenres to profileSources
+                if (interestScope != interestCandidatesSignature) {
+                    interestCandidatesSignature = interestScope
+                    interestCandidates = emptyList()
                     val genres = interestGenres
                     val enabledSources = DiscoveryScope.enabledSources(settings)
                     interestCandidatesJob?.cancel()
@@ -408,25 +474,32 @@ class HomeViewModel @Inject constructor(
                 feedbackRepository.importLegacy(settings.dismissedRecommendations)
                 val storefront = org.readaloud.app.ui.screens.search.ExternalSearchController
                     .resolveStorefront(settings, java.util.Locale.getDefault().country)
-                externalForYou = if (includeExternalInRecommendations) loadExternalForYou(settings, storefront)
-                    else emptyList()
                 val chartMarket = storefront.takeIf { it == "GB" || it == "US" } ?: "GB"
-                // Anonymous native charts have their own switch. The mixed
-                // recommendation setting only controls their use in picks.
-                if (!chartsEnabled || nativeCharts.firstOrNull()?.listing?.storefront != chartMarket) {
+                val nextScope = chartMarket.takeIf { chartsEnabled } to profileSources
+                if (chartScope != nextScope) {
+                    chartScope = nextScope
+                    chartsJob?.cancel()
                     nativeCharts = emptyList()
-                }
-                externalPopular = mixedChartEntries()
-                chartsJob?.cancel()
-                if (chartsEnabled) {
-                    chartsJob = viewModelScope.launch {
+                    chartMatches = emptyMap()
+                    _uiState.update { it.copy(partialAvailability = false) }
+                    if (chartsEnabled) chartsJob = viewModelScope.launch {
                         nativeCharts = catching { chartsLoader.loadNative(chartMarket) }.getOrDefault(emptyList())
-                        externalPopular = mixedChartEntries()
                         recomputeShelves()
+                        availability?.check(
+                            nativeCharts, nextScope.second, localBooks + _uiState.value.newReleases,
+                            onChecked = { row, found, incomplete ->
+                                if (incomplete) _uiState.update { it.copy(partialAvailability = true) }
+                                if (found.isNotEmpty()) {
+                                    chartMatches = chartMatches + (row to found)
+                                    recomputeShelves()
+                                }
+                            },
+                        )
                     }
                 }
                 _uiState.update {
                     it.copy(
+                        hiddenFeedback = dismissedKeys,
                         hiddenShelves = settings.hiddenShelves,
                         interestGenres = settings.discoveryInterestGenreIds,
                         favourites = settings.discoveryFavourites,
@@ -892,7 +965,8 @@ class HomeViewModel @Inject constructor(
         val settings = settingsRepository.settings.first()
         if (generation != feedGeneration) return
         val sources = DiscoveryScope.enabledSources(settings)
-        if (sources == lastFeedSources && settings.absUrl == lastFeedUrl &&
+        val server = listOf(settings.absUrl, settings.absUsername, settings.absLibraryId, settings.absFolderId)
+        if (sources == lastFeedSources && server == lastServer &&
             settings.preferredLanguages == lastFeedLanguages &&
             !_uiState.value.newReleasesError
         ) {
@@ -904,12 +978,24 @@ class HomeViewModel @Inject constructor(
         }
         _uiState.update { it.copy(newReleasesLoading = true) }
         recomputeShelves()
+        liveServerIds = emptySet()
+        if (server != lastServer || sources.isEmpty()) {
+            lastExploreSources = null
+            exploreJob?.cancel()
+            exploreGeneration++
+            _uiState.update { it.copy(exploreGenres = emptyList(), exploreLoading = false) }
+            _uiState.update { state -> state.copy(newReleases = state.newReleases.filterNot { it.source == BookSource.ABS_SERVER }) }
+        }
+        browseJob?.cancel()
+        olderFree = emptyList()
         if (sources.isEmpty()) {
+            lastFeedSources = emptyList()
             // Zero enabled sources: the discovery lane hides (the Discover tab
             // carries the manage-sources call to action); nothing is queried.
             _uiState.update {
-                it.copy(newReleases = emptyList(), newReleasesLoading = false, newReleasesError = false)
+                it.copy(newReleases = emptyList(), newReleasesLoading = false, newReleasesError = false, partialCatalogue = false)
             }
+            recomputeShelves()
             return
         }
         // The Explore Genres vocabulary loads in its own job (H21): a slow
@@ -925,15 +1011,35 @@ class HomeViewModel @Inject constructor(
                     page = 0,
                     pageSize = NEW_RELEASES_PAGE_SIZE,
                 ),
-            ).books
+            )
         }
         if (generation != feedGeneration) return
         result
-            .onSuccess { books ->
+            .onSuccess { feed ->
+                val books = feed.books
+                if (!feed.cached && !feed.fromCache && feed.outcomes.any {
+                        it.source == BookSource.ABS_SERVER && it.status == org.readaloud.app.domain.model.SourceStatus.OK
+                    }) {
+                    liveServerIds = books.filter { it.source == BookSource.ABS_SERVER && !it.offlineMetadata }
+                        .mapTo(hashSetOf()) { it.id }
+                }
                 lastFeedSources = sources
-                lastFeedUrl = settings.absUrl
+                lastServer = server
                 lastFeedLanguages = settings.preferredLanguages
-                _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false) }
+                val free = sources.filter { it in DiscoveryAccess.STRUCTURAL_FULL }
+                if (availability != null && free.isNotEmpty()) browseJob = viewModelScope.launch {
+                    // A separate, bounded browse page brings older recordings into the pool.
+                    val more = catching {
+                        discoveryRepository.search(DiscoveryQuery(sources = free, page = 1,
+                            languages = settings.preferredLanguages, pageSize = NEW_RELEASES_PAGE_SIZE,
+                            includeEntities = false)).books
+                    }.getOrDefault(emptyList())
+                    if (sources != lastFeedSources || settings.preferredLanguages != lastFeedLanguages) return@launch
+                    olderFree = more.filter { it.source in free }
+                    recomputeShelves()
+                }
+                _uiState.update { it.copy(newReleases = books, newReleasesLoading = false, newReleasesError = false,
+                    partialCatalogue = feed.partial || feed.partialPages || feed.cached) }
             }
             .onFailure {
                 _uiState.update { it.copy(newReleasesLoading = false, newReleasesError = true) }
@@ -1008,15 +1114,15 @@ class HomeViewModel @Inject constructor(
      * feed through the pure shelf builder; the state keeps the recommendation
      * list alongside the ordered shelves.
      */
-    private fun mixedChartEntries() = if (includeExternalInRecommendations) {
-        nativeCharts.distinctBy { it.listing.provider to it.listing.listingId }
-    } else emptyList()
-
     private fun recomputeShelves() {
         _uiState.update { s ->
             val inputs = HomeShelfInputs(
                     continueItems = s.continueItems,
-                    newReleases = s.newReleases,
+                    newReleases = s.newReleases.filter { it.source in profileSources || profileStore == null },
+                    downloads = localBooks,
+                    completedBooks = completedBooks,
+                    liveServerIds = liveServerIds,
+                    broaderCatalogue = olderFree + chartMatches.values.flatten() + linkedBooks.filter { it.source in profileSources },
                     newReleasesLoading = s.newReleasesLoading,
                     newReleasesError = s.newReleasesError,
                     pinnedShelves = s.pinnedShelves,
@@ -1027,38 +1133,31 @@ class HomeViewModel @Inject constructor(
                     preferredLanguages = preferredLanguages,
                     finishedKeys = finishedKeys + importedFinishedRecordings,
                     currentBookKey = lastCurrentKey,
-                    dismissedKeys = dismissedKeys,
+                    dismissedKeys = dismissedKeys + s.markedRead,
                     hiddenShelves = hiddenShelves,
                     shelfOrder = shelfOrder,
                     interestGenres = interestGenres,
-                    favourites = s.favourites,
+                    favourites = s.favourites + s.likes.values,
                     feedbackWeights = feedbackWeights,
-                    interestCandidates = interestCandidates,
+                    interestCandidates = interestCandidates.filter { it.source in profileSources },
                     includeExternalInRecommendations = includeExternalInRecommendations,
-                    externalForYou = externalForYou,
-                    externalPopular = externalPopular,
             )
-            val (shelves, recommendations) = buildHomeShelves(inputs, reasonLabel = ::reasonLabelFor)
+            val (shelves, recommendations) = buildHomeShelves(inputs)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
-                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts, nowMs())
+                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts, nowMs(), recommendations, ::reasonLabelFor)
             val profilesById = s.profiles.profiles.associateBy { it.id }
             val pinned = s.profiles.pinnedIds.mapNotNull { id ->
                 val profile = profilesById[id] ?: return@mapNotNull null
-                val items = profileItems[id].orEmpty()
+                val ranked = profileItems[id].orEmpty()
+                val items = if (profile.sortByTitle && profile.kind != org.readaloud.app.domain.model.ProfileKind.BESTSELLERS) {
+                    ranked.sortedBy { it.book?.title?.lowercase(java.util.Locale.ROOT) }
+                } else ranked
                 org.readaloud.app.domain.model.Shelf(
                     type = org.readaloud.app.domain.model.ShelfType.DISCOVERY_PROFILE,
                     items = items.take(10),
                     state = if (items.isEmpty()) org.readaloud.app.domain.model.ShelfState.EMPTY
                     else org.readaloud.app.domain.model.ShelfState.SUCCESS,
                     profile = profile, seeAll = true,
-                )
-            }
-            catching {
-                android.util.Log.i(
-                    "SHELVES_DEBUG",
-                    "vm=" + System.identityHashCode(this@HomeViewModel) +
-                        " ext=" + externalForYou.size + " pop=" + externalPopular.size +
-                        " shelves=" + shelves.joinToString("; ") { "${it.type.name}[${it.items.size}]" },
                 )
             }
             val charts = nativeCharts.groupBy { it.measure }.map { (measure, rows) ->
@@ -1068,6 +1167,7 @@ class HomeViewModel @Inject constructor(
                         org.readaloud.app.domain.model.ShelfItem(
                             book = null, externalListing = it.listing, providerRank = it.feedPosition + 1,
                             chartMeasure = measure,
+                            possibleCopy = chartMatches[it.listing]?.isNotEmpty() == true,
                         )
                     },
                     state = org.readaloud.app.domain.model.ShelfState.SUCCESS,
@@ -1076,65 +1176,26 @@ class HomeViewModel @Inject constructor(
                     chartMarket = rows.first().listing.storefront,
                 )
             }
-            val (personal, other) = shelves.partition {
-                it.type == org.readaloud.app.domain.model.ShelfType.CONTINUE_LISTENING ||
-                    it.type == org.readaloud.app.domain.model.ShelfType.CONTINUE_SERIES
-            }
-            val discovery = if (shelfOrder.isEmpty()) personal + charts + pinned + other else {
-                val insertion = shelves.indexOfLast { it in personal } + 1
-                shelves.take(insertion) + charts + pinned + shelves.drop(insertion)
-            }
-            s.copy(shelves = discovery, recommendations = recommendations, profileItems = profileItems)
-        }
-    }
-
-    /**
-     * Mixed-mode For-you candidates (discovery design section 1): the
-     * RETAINED external listing observations per provider in the resolved
-     * storefront. Loads from the observation store ONLY — no external
-     * request is made from the Home path.
-     */
-    private suspend fun loadExternalForYou(
-        settings: org.readaloud.app.domain.model.AppSettings,
-        storefront: String,
-    ): List<org.readaloud.app.domain.model.ExternalListing> {
-        val listings = mutableListOf<org.readaloud.app.domain.model.ExternalListing>()
-        for (provider in listOf("AUDIBLE", "APPLE_BOOKS")) {
-            observations.freshPartition(provider, storefront, org.readaloud.app.domain.repository.ObservationKind.LISTING)
-                .forEach { row ->
-                    try {
-                        val payload = kotlinx.serialization.json.Json.decodeFromString(
-                            ExternalListingPayload.serializer(), row.payloadJson,
-                        )
-                        listings += org.readaloud.app.domain.model.ExternalListing(
-                            provider = org.readaloud.app.domain.model.ExternalProviderId.fromStored(row.providerId)
-                                ?: return@forEach,
-                            storefront = row.market,
-                            listingId = row.entityId,
-                            title = payload.title,
-                            author = payload.author,
-                            narrator = null,
-                            coverUrl = null,
-                            detailUrl = payload.detailUrl,
-                            price = null,
-                            currency = null,
-                            rating = null,
-                            language = null,
-                        )
-                    } catch (_: Exception) {
-                        // A stale/malformed payload drops out; never crashes.
-                    }
+            // Preserve the saved positions and visibility of the two legacy
+            // slots, using one ordered profile block and independent charts.
+            val visible = buildList {
+                addAll(shelves)
+                if (ShelfType.RECOMMENDED.name !in hiddenShelves) addAll(pinned)
+                if (ShelfType.POPULAR.name !in hiddenShelves) addAll(charts)
+            }.sortedBy { shelf ->
+                val slot = when (shelf.type) {
+                    ShelfType.DISCOVERY_PROFILE -> ShelfType.RECOMMENDED
+                    ShelfType.NATIVE_CHART -> ShelfType.POPULAR
+                    else -> shelf.type
                 }
+                val index = if (shelfOrder.isEmpty()) {
+                    org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.indexOf(slot)
+                } else shelfOrder.indexOf(slot.name)
+                if (index < 0) Int.MAX_VALUE else index
+            }
+            s.copy(shelves = visible, recommendations = recommendations, profileItems = profileItems)
         }
-        return listings
     }
-
-    @kotlinx.serialization.Serializable
-    internal data class ExternalListingPayload(
-        val title: String,
-        val author: String?,
-        val detailUrl: String,
-    )
 
     /**
      * Interest-genre candidates (discovery design section 2: "genre browse
@@ -1193,6 +1254,60 @@ class HomeViewModel @Inject constructor(
             is RecommendationReason.PreferredLanguage -> R.string.rec_reason_language
             is RecommendationReason.InterestGenre -> R.string.rec_reason_interest
         }
+
+    suspend fun feedback(item: ShelfItem, action: CardAction): suspend () -> Unit {
+        val key = item.feedbackKey()
+        val book = item.book
+        return when (action) {
+            CardAction.MORE -> {
+                val store = checkNotNull(profileStore)
+                val previous = store.likes.first()[key]
+                val favourite = DiscoveryFavourite(book?.title ?: item.externalListing!!.title,
+                    book?.author ?: item.externalListing?.author.orEmpty())
+                store.setLike(key, if (previous == null) favourite else null)
+                suspend { store.setLike(key, previous) }
+            }
+            CardAction.LESS -> {
+                val hidden = key in settingsRepository.settings.first().dismissedRecommendations
+                val kind = when {
+                    book == null -> FeedbackTargetKind.EXTERNAL_LISTING
+                    book.workKey.isNullOrBlank() -> FeedbackTargetKind.CONNECTED_RECORDING
+                    else -> FeedbackTargetKind.WORK
+                }
+                val author = (book?.author ?: item.externalListing?.author)?.takeIf { it.isNotBlank() }
+                val previous = feedbackRepository.all().filter { it.targetKey == key && !it.legacyImport }
+                if (hidden) {
+                    settingsRepository.removeDismissedRecommendation(key)
+                    previous.forEach { feedbackRepository.remove(it.id) }
+                    suspend {
+                        settingsRepository.addDismissedRecommendation(key)
+                        previous.forEach { feedbackRepository.record(it.targetKind, key, it.reasonGroupId) }
+                    }
+                } else {
+                    val event = feedbackRepository.record(kind, key, author?.let { "author:$it" })
+                    try {
+                        settingsRepository.addDismissedRecommendation(key)
+                    } catch (error: Exception) {
+                        feedbackRepository.remove(event.id)
+                        throw error
+                    }
+                    suspend {
+                        settingsRepository.removeDismissedRecommendation(key)
+                        feedbackRepository.remove(event.id)
+                    }
+                }
+            }
+            CardAction.FINISHED -> {
+                if (book != null) bookDao?.insertOrIgnore(book.toEntity())
+                val previous = seriesRepository.getWorkState(key)
+                seriesRepository.setWorkRead(key, previous?.readElsewhere != true)
+                suspend {
+                    if (previous == null) seriesRepository.clearWorkRead(key)
+                    else seriesRepository.setWorkRead(key, previous.readElsewhere)
+                }
+            }
+        }
+    }
 
     /** Explicit "Not interested": suppresses and persists, undoable at once.
      *  The dismissal is ALSO a feedback event carrying the card's dominant
@@ -1274,3 +1389,10 @@ class HomeViewModel @Inject constructor(
         const val SERIES_LANE_CONCURRENCY = 3
     }
 }
+
+
+enum class CardAction { MORE, LESS, FINISHED }
+
+internal fun ShelfItem.feedbackKey(): String = book?.let {
+    it.workKey?.takeIf(String::isNotBlank) ?: "rec:${it.source.name}:${it.id}"
+} ?: checkNotNull(externalListing).let { "listing:${it.provider.name}:${it.storefront}:${it.listingId}" }

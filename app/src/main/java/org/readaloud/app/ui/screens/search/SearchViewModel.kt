@@ -78,7 +78,7 @@ class SearchViewModel @Inject constructor(
     )
 
     /** Last seen global external-search switch (the OFF flip clears results). */
-    private var lastExternalSwitch: Boolean? = null
+    private var externalPolicy: Pair<Set<org.readaloud.app.domain.model.ExternalProviderId>, String>? = null
 
     private var searchJob: Job? = null
     private var genreOptionsJob: Job? = null
@@ -159,10 +159,10 @@ class SearchViewModel @Inject constructor(
                 val sig = enabled to settings.absUrl
                 // The global external switch turning OFF clears any external
                 // column at once (design 3); turning ON never auto-queries.
-                if (lastExternalSwitch != settings.searchExternalServices) {
-                    externalSearch.onGlobalSwitchChanged(settings.searchExternalServices)
-                    lastExternalSwitch = settings.searchExternalServices
-                }
+                val policy = settings.searchProviders.filterTo(mutableSetOf()) { settings.searchExternalServices } to
+                    ExternalSearchController.resolveStorefront(settings, java.util.Locale.getDefault().country)
+                if (externalPolicy != null && externalPolicy != policy) externalSearch.retire(resetScope = false)
+                externalPolicy = policy
                 if (sig != lastDiscoverySig) {
                     lastDiscoverySig = sig
                     // Neither provider lookup may hold up the settings collector.
@@ -302,6 +302,7 @@ class SearchViewModel @Inject constructor(
         if (query.isNotBlank() && !state.privateOrigin) {
             viewModelScope.launch {
                 val settings = settingsRepository.settings.first()
+                if (_uiState.value.query.trim() != query || _uiState.value.privateOrigin) return@launch
                 externalSearch.onSubmitted(
                     org.readaloud.app.domain.model.SubmittedQueryToken.of(
                         query,

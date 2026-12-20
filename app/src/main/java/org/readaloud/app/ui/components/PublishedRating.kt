@@ -22,7 +22,7 @@ import org.readaloud.app.domain.model.isPublished
 
 /** Opens the published evidence independently of the enclosing book card. */
 @Composable
-internal fun PublishedRating(rating: AttributedRating, narrator: String? = null, modifier: Modifier = Modifier) {
+internal fun PublishedRating(rating: AttributedRating, narrator: String? = null, modifier: Modifier = Modifier, detailed: Boolean = false) {
     if (!rating.isPublished()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val label = stringResource(R.string.discover_rating_details)
@@ -30,7 +30,11 @@ internal fun PublishedRating(rating: AttributedRating, narrator: String? = null,
         modifier.clickable(onClickLabel = label) { expanded = true }.heightIn(min = 48.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
-        Text(
+        if (detailed) {
+            Text(stringResource(R.string.chart_score, rating.score, rating.scale, rating.provider),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            rating.voteCount?.let { Text(stringResource(R.string.chart_votes, it), style = MaterialTheme.typography.bodySmall) }
+        } else Text(
             text = buildString {
                 append(String.format("★ %.1f", rating.score))
                 rating.voteCount?.let { append(" · %,d".format(it)) }

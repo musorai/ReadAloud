@@ -5,6 +5,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -52,6 +54,11 @@ class SavedSearchShelfE2ETest {
             )
         }
         runBlocking { FakeHolder.savedSearchRepository.setPinned(saved.id, pinned = true) }
+        composeRule.waitUntil(8000) {
+            runCatching {
+                composeRule.onNodeWithTag("home.shelves").performScrollToKey("SAVED_SEARCH:${saved.id}")
+            }.isSuccess
+        }
         return saved.id
     }
 
@@ -80,8 +87,8 @@ class SavedSearchShelfE2ETest {
         }
         runBlocking { FakeHolder.savedSearchRepository.setPinned(id, pinned = false) }
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.SAVED_SEARCH.$id")
-                .fetchSemanticsNodes().isEmpty()
+            composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
+                .config[SemanticsProperties.IndexForKey]("SAVED_SEARCH:$id") < 0
         }
     }
 }

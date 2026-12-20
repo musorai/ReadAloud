@@ -10,7 +10,6 @@ import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.Recommendation
 import org.readaloud.app.domain.model.RecommendationEngine
-import org.readaloud.app.domain.model.RecommendationReason
 import org.readaloud.app.domain.model.RecommendationSignals
 import org.readaloud.app.domain.model.SavedSearch
 import org.readaloud.app.domain.model.Shelf
@@ -55,6 +54,10 @@ internal data class HomeShelfInputs(
     val hiddenShelves: List<String>,
     val shelfOrder: List<String>,
     /** Selected canonical interest genre IDs (discovery design section 1). */
+    val liveServerIds: Set<String> = emptySet(),
+    val downloads: List<Book> = emptyList(),
+    val completedBooks: List<Book> = emptyList(),
+    val broaderCatalogue: List<Book> = emptyList(),
     val interestGenres: Set<String> = emptySet(),
     val favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite> = emptyList(),
     /** Dismissal group weights (discovery design section 2). */
@@ -66,16 +69,8 @@ internal data class HomeShelfInputs(
      * filter over the news feed.
      */
     val interestCandidates: List<Book> = emptyList(),
-    /** Mixed mode (design section 1): the For-you lane may append external. */
+    /** Default access policy for profiles that inherit the global choice. */
     val includeExternalInRecommendations: Boolean = false,
-    /** Retained verified external listings (mixed-mode For-you cards). */
-    val externalForYou: List<org.readaloud.app.domain.model.ExternalListing> = emptyList(),
-    /**
-     * Provider-published chart rows (capability matrix chart rows): the
-     * Popular lane's external entries, composed and positioned by the
-     * charts loader.
-     */
-    val externalPopular: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList(),
 )
 
 /**
@@ -89,7 +84,6 @@ internal data class HomeShelfInputs(
  */
 internal fun buildHomeShelves(
     inputs: HomeShelfInputs,
-    reasonLabel: (RecommendationReason) -> Int,
 ): Pair<List<Shelf>, List<Recommendation>> {
     // Recommendation candidates: the accessible catalogue already in
     // state (new releases feed + personal history). The engine is pure;
@@ -120,7 +114,9 @@ internal fun buildHomeShelves(
         emptyList()
     } else {
         RecommendationEngine.plan(
-            recCandidates,
+            recCandidates.filterNot { book ->
+                book.workKey in inputs.dismissedKeys || "rec:${RecommendationEngine.key(book)}" in inputs.dismissedKeys
+            },
             RecommendationSignals(
                 follows = inputs.follows,
                 preferredLanguages = inputs.preferredLanguages,
@@ -135,11 +131,6 @@ internal fun buildHomeShelves(
         )
     }
     val shelves = buildList {
-        // Construction order = the discovery design's DEFAULT Home order
-        // (design section 1): Continue listening, For you (RECOMMENDED),
-        // Popular across services, Continue your series, Recently available,
-        // Saved searches. The settings' explicit order (or hidden shelves)
-        // re-sorts/filters BELOW; an empty stored order keeps THIS sequence.
         if (inputs.continueItems.isNotEmpty()) {
             add(
                 Shelf(
@@ -155,83 +146,26 @@ internal fun buildHomeShelves(
                 ),
             )
         }
-        if (recommendations.isNotEmpty() || (inputs.includeExternalInRecommendations && inputs.externalForYou.isNotEmpty())) {
-            add(
-                Shelf(
-                    type = ShelfType.RECOMMENDED,
-                    items = recommendations.map { rec ->
-                        ShelfItem(
-                            book = rec.book,
-                            reasonLabelRes = reasonLabel(rec.reason),
-                        )
-                    } + inputs.externalForYou.map { listing ->
-                        // Mixed mode (discovery design section 1): verified
-                        // offers that cannot start in ReadAloud yet, labeled
-                        // as an external listing action, opening the shared
-                        // book view.
-                        ShelfItem(
-                            book = null,
-                            externalListing = listing,
-                        )
-                    },
-                    state = ShelfState.SUCCESS,
-                ),
-            )
-        }
-        // Popular across services (discovery design sections 1/6): the
-        // accessible catalogue ordered by PUBLISHED social proof only
-        // (listener counts, attributed ratings with votes), joined by the
-        // provider-published chart rows (AUDIBLE_BESTSELLERS/AUDIBLE_TOP_RATED,
-        // feed-level measures, the provider's own order). A book without
-        // published proof keeps a null measure and sorts last; the measure
-        // label shows what placed the card.
-        val popular = PopularRanking.rank(recCandidates, inputs.externalPopular)
-        if (popular.any { it.measure != null }) {
-            add(
-                Shelf(
-                    type = ShelfType.POPULAR,
-                    items = popular.map { ranked ->
-                        when (ranked) {
-                            is PopularRanking.Ranked.BookRanked -> ShelfItem(
-                                book = ranked.book,
-                                reasonLabelRes = when (ranked.measure) {
-                                    PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
-                                    PopularRanking.Measure.RATING -> R.string.popular_measure_rating
-                                    PopularRanking.Measure.FEED_POPULARITY ->
-                                        if (ranked.book.source == BookSource.LITRES) {
-                                            R.string.popular_measure_litres
-                                        } else {
-                                            R.string.popular_measure_rating
-                                        }
-                                    // Chart measures never place a catalogue book.
-                                    PopularRanking.Measure.AUDIBLE_BESTSELLERS,
-                                    PopularRanking.Measure.AUDIBLE_TOP_RATED,
-                                    -> null
-                                    // Unproved book inside the shown window: no label.
-                                    null -> null
-                                },
-                            )
-                            is PopularRanking.Ranked.ChartRanked -> ShelfItem(
-                                book = null,
-                                externalListing = ranked.listing,
-                                chartMeasure = ranked.measure,
-                                providerRank = ranked.feedPosition + 1,
-                                reasonLabelRes = when (ranked.measure) {
-                                    PopularRanking.Measure.AUDIBLE_BESTSELLERS ->
-                                        R.string.popular_measure_audible_best
-                                    PopularRanking.Measure.AUDIBLE_TOP_RATED ->
-                                        R.string.popular_measure_audible_top
-                                    // Chart rows only ever carry chart measures.
-                                    else -> null
-                                },
-                            )
-                        }
-                    },
-                    state = ShelfState.SUCCESS,
-                    seeAll = true,
-                ),
-            )
-        }
+        // Neither listener counts nor star averages are comparable across
+        // providers. Keep native charts separate and omit titles without proof.
+        PopularRanking.rank(recCandidates)
+            .filterIsInstance<PopularRanking.Ranked.BookRanked>()
+            .filter { it.measure != null }
+            .groupBy { it.book.source to it.measure }
+            .forEach { (_, rows) ->
+                val measure = rows.first().measure
+                val label = when (measure) {
+                    PopularRanking.Measure.LISTENERS -> R.string.popular_measure_listeners
+                    PopularRanking.Measure.RATING -> R.string.popular_measure_rating
+                    PopularRanking.Measure.FEED_POPULARITY -> R.string.popular_measure_litres
+                    else -> return@forEach
+                }
+                add(Shelf(
+                    type = ShelfType.POPULAR, chartMeasure = measure,
+                    items = rows.map { ShelfItem(book = it.book, reasonLabelRes = label) },
+                    state = ShelfState.SUCCESS, seeAll = true,
+                ))
+            }
         if (inputs.continueSeries.isNotEmpty() || inputs.continueSeriesLoading || inputs.continueSeriesError) {
             add(
                 Shelf(

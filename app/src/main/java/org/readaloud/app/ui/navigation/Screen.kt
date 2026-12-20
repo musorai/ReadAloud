@@ -27,16 +27,16 @@ sealed class Screen(val route: String) {
         const val overview = "discover/charts"
     }
     data object Profiles : Screen("discover/profiles")
-    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}&maxMinutes={profileMaxMinutes}") {
+    data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}&maxMinutes={profileMaxMinutes}&sortByTitle={profileSortByTitle}") {
         fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {
             profileId != null -> "discover/edit-profile?id=${encodeRouteArg(profileId)}"
             duplicateId != null -> "discover/edit-profile?copy=${encodeRouteArg(duplicateId)}"
             else -> "discover/edit-profile"
         }
 
-        fun fromPicks(profileId: String, text: String, maxMinutes: Int?): String {
+        fun fromPicks(profileId: String, text: String, maxMinutes: Int?, sortByTitle: Boolean): String {
             val limit = maxMinutes?.let { "&maxMinutes=$it" }.orEmpty()
-            return "discover/edit-profile?copy=${encodeRouteArg(profileId)}&text=${encodeRouteArg(text)}$limit"
+            return "discover/edit-profile?copy=${encodeRouteArg(profileId)}&text=${encodeRouteArg(text)}&sortByTitle=$sortByTitle$limit"
         }
 
         fun fromCatalogue(filters: RecordingConstraints, text: String): String =
@@ -47,6 +47,7 @@ sealed class Screen(val route: String) {
             if (profileId == null) "discover/picks" else "discover/picks?profileId=${encodeRouteArg(profileId)}"
     }
     data object Library : Screen("library")
+    data object ListenAgain : Screen("listen-again")
     data object MyBooks : Screen("my-books")
     data object SeriesSearch : Screen("series-search/{source}/{lookup}") {
         fun createRoute(source: String, lookup: String): String = "series-search/$source/${encodeRouteArg(lookup)}"
@@ -169,6 +170,11 @@ sealed class Screen(val route: String) {
     }
 
     /** Phase 13: series detail; ids are URI-encoded. */
+    data object ListingSeries : Screen("listing-series/{market}/{id}/{origin}/{name}") {
+        fun routeFor(market: String, id: String, origin: String, name: String) =
+            "listing-series/$market/${Uri.encode(id)}/${Uri.encode(origin)}/${Uri.encode(name)}"
+    }
+
     data object SeriesDetail : Screen("series/{source}/{seriesId}/{seriesName}?originBookId={originBookId}") {
         fun createRoute(source: String, seriesId: String, seriesName: String, originBookId: String? = null): String =
             "series/$source/" + Uri.encode(seriesId) + "/" + Uri.encode(seriesName) +

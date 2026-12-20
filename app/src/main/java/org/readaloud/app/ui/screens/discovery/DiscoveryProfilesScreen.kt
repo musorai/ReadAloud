@@ -255,6 +255,7 @@ fun DiscoveryProfileEditor(
     seedFilters: RecordingConstraints,
     seedText: String,
     seedMaxMinutes: Int? = null,
+    seedSortByTitle: Boolean? = null,
     onDone: () -> Unit,
     viewModel: DiscoveryProfilesViewModel = hiltViewModel(),
 ) {
@@ -271,6 +272,7 @@ fun DiscoveryProfileEditor(
             additionalTitleFilters = (source.additionalTitleFilters + listOf(seedText))
                 .filter(String::isNotBlank).distinct(),
             maxMinutes = listOfNotNull(source.maxMinutes, seedMaxMinutes).minOrNull(),
+            sortByTitle = seedSortByTitle ?: source.sortByTitle,
         )
         else -> DiscoveryProfile(
             id = newId, catalogueFilters = seedFilters.copy(languages = emptyList()), languages = seedFilters.languages,
@@ -281,6 +283,9 @@ fun DiscoveryProfileEditor(
         save = { value: DiscoveryProfile -> Json.encodeToString(value) },
         restore = { Json.decodeFromString<DiscoveryProfile>(it) },
     )) { mutableStateOf(initial) }
+    // Legacy unrestricted profiles keep their explicit All languages selection.
+    var allLanguages by rememberSaveable { mutableStateOf(initial.languages.isEmpty() && source != null) }
+    val languageSelected = allLanguages || draft.languages.isNotEmpty()
     var name by rememberSaveable { mutableStateOf(if (profileId != null) displayName(initial, labels) else initial.name) }
     var pinned by rememberSaveable { mutableStateOf(profileId != null && profileId in model.pinnedIds) }
     val error by viewModel.error.collectAsStateWithLifecycle()
@@ -301,14 +306,15 @@ fun DiscoveryProfileEditor(
         }
         Text(stringResource(R.string.profile_languages), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(draft.languages.isEmpty(), { draft = draft.copy(languages = emptyList()) },
+            FilterChip(allLanguages, { allLanguages = !allLanguages; draft = draft.copy(languages = emptyList()) },
                 label = { Text(stringResource(R.string.profile_all_languages)) })
             listOf("en" to R.string.profile_english, "ru" to R.string.profile_russian).forEach { (tag, label) ->
                 val active = tag in draft.languages
-                FilterChip(active, { draft = draft.copy(languages = if (active) draft.languages - tag else draft.languages + tag) },
+                FilterChip(active, { allLanguages = false; draft = draft.copy(languages = if (active) draft.languages - tag else draft.languages + tag) },
                     label = { Text(stringResource(label)) }, modifier = Modifier.testTag("profiles.language.$tag"))
             }
         }
+        if (!languageSelected) Text(stringResource(R.string.choose_language), color = MaterialTheme.colorScheme.error)
         Text(stringResource(R.string.profile_access), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProfileAccess.entries.forEach { access ->
@@ -325,6 +331,14 @@ fun DiscoveryProfileEditor(
             TextButton(onClick = { draft = draft.copy(catalogueFilters = RecordingConstraints(),
                 titleFilter = "", additionalTitleFilters = emptyList()) }) {
                 Text(stringResource(R.string.my_books_clear_filters))
+            }
+        }
+        if (draft.kind != ProfileKind.BESTSELLERS) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(!draft.sortByTitle, { draft = draft.copy(sortByTitle = false) },
+                    label = { Text(stringResource(R.string.profile_sort_ranked)) })
+                FilterChip(draft.sortByTitle, { draft = draft.copy(sortByTitle = true) },
+                    label = { Text(stringResource(R.string.profile_sort_title)) })
             }
         }
         Text(stringResource(R.string.profile_weights), style = MaterialTheme.typography.titleSmall)
@@ -357,7 +371,7 @@ fun DiscoveryProfileEditor(
                 if (name.isBlank()) return@Button
                 val persistedName = if (profileId != null && initial.name.isEmpty() && name.trim() == labels[initial.kind]) "" else name
                 viewModel.save(draft.copy(name = persistedName), profileId, pinned, labels, onDone)
-            }, enabled = name.isNotBlank(), modifier = Modifier.testTag("profiles.save")) {
+            }, enabled = name.isNotBlank() && languageSelected, modifier = Modifier.testTag("profiles.save")) {
                 Text(stringResource(R.string.profile_save))
             }
             TextButton(onClick = onDone) { Text(stringResource(R.string.common_cancel)) }

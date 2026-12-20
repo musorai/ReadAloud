@@ -44,6 +44,11 @@ internal object AudibleListingMapper {
             currency = null,
             rating = audRating,
             language = dto.language?.normalizedLanguageTag(),
+            series = dto.series.orEmpty().mapNotNull { series ->
+                val id = series.asin?.takeIf { it.matches(Regex("[A-Z0-9]{10}")) } ?: return@mapNotNull null
+                val name = series.title?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+                org.readaloud.app.domain.model.ListingSeries(id, name, series.sequence?.trim()?.ifEmpty { null })
+            }.distinctBy { it.id },
             summary = dto.merchandisingSummary?.trim()?.takeIf { it.isNotEmpty() },
         )
     }

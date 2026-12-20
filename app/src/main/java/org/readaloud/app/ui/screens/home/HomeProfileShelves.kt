@@ -16,6 +16,8 @@ import org.readaloud.app.domain.model.ProfileKind
 import org.readaloud.app.domain.model.ProfileRanking
 import org.readaloud.app.domain.model.ProfileReason
 import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.Recommendation
+import org.readaloud.app.domain.model.RecommendationReason
 import org.readaloud.app.domain.model.SeriesCrossMatcher
 import org.readaloud.app.domain.model.ShelfItem
 import org.readaloud.app.domain.model.personalRatingKey
@@ -29,34 +31,59 @@ internal fun buildProfileItems(
     completedWorks: Set<String>,
     charts: List<PopularRanking.Ranked.ChartRanked>,
     now: Long,
+    recommendations: List<Recommendation> = emptyList(),
+    label: (RecommendationReason) -> Int? = { null },
 ): Map<String, List<ShelfItem>> {
-    val candidates = (inputs.newReleases + inputs.interestCandidates + inputs.continueItems.map { it.book })
+    val candidates = (inputs.newReleases + inputs.interestCandidates + inputs.downloads + inputs.broaderCatalogue + inputs.continueItems.map { it.book })
         .distinctBy { it.source to it.id }
-    val recentCreators = inputs.continueItems.map { it.book.author } + inputs.follows.map { it.displayName }
+    val reasons = recommendations.associate { (it.book.source to it.book.id) to it.reason }
+    // A start or an abandoned session alone says nothing about affinity.
+    // An explicit low rating also overrides the implicit completion signal.
+    val history = (inputs.completedBooks + candidates).filter { it.source in enabled }.distinctBy { it.personalRatingKey() }
+    val rated = history.mapNotNull { book ->
+        ratings[book.personalRatingKey()]?.let { SeriesCrossMatcher.authorTokens(book.author) to it }
+    }.filter { it.first.isNotEmpty() }.groupBy({ it.first }, { it.second })
     val chosenAuthors = (inputs.favourites + positiveAuthors).map { SeriesCrossMatcher.authorTokens(it.author) }
         .filter(Set<String>::isNotEmpty).toSet()
-    val familiar = recentCreators.map(SeriesCrossMatcher::authorTokens).filter(Set<String>::isNotEmpty).toSet()
+    val familiar = inputs.completedBooks.filter { it.source in enabled }
+        .map { SeriesCrossMatcher.authorTokens(it.author) }.filter(Set<String>::isNotEmpty).toSet()
     val activeRecordings = inputs.continueItems.mapTo(hashSetOf()) { it.book.source to it.book.id }
+    val downloads = inputs.downloads.mapTo(hashSetOf()) { it.source to it.id }
+    // A public chart can be a popularity clue for an accessible recording.
+    // Title/author agreement never transfers a score, identity or entitlement.
+    val chartByTitle = charts.filter { it.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS &&
+        !it.listing.author.isNullOrBlank() }.groupBy { org.readaloud.app.domain.model.WorkIdentity.normalizeTitle(it.listing.title) }
     val owned = candidates.map { book ->
         val tokens = SeriesCrossMatcher.authorTokens(book.author)
-        val authorMatch = tokens.isNotEmpty() && tokens in chosenAuthors
+        val authorStars = rated[tokens]?.average()
+        val authorMatch = tokens in chosenAuthors || (authorStars ?: 0.0) >= 4.0
+        val reason = reasons[book.source to book.id]
         val historyMatch = tokens.isNotEmpty() && tokens in familiar
+        val followed = reason is RecommendationReason.FollowedAuthor || reason is RecommendationReason.FollowedNarrator
         val rating = ratings[book.personalRatingKey()]
         ProfileCandidate(
             book = book,
             access = DiscoveryAccess.classify(book, DiscoveryAccess.Inputs(
-                reachableServerLibrary = book.source == BookSource.ABS_SERVER && book.source in enabled,
+                completeLocalDownload = (book.source to book.id) in downloads,
+                reachableServerLibrary = book.source == BookSource.ABS_SERVER && book.id in inputs.liveServerIds,
             )).kind,
+            localCopy = (book.source to book.id) in downloads,
+            chartPosition = chartByTitle[org.readaloud.app.domain.model.WorkIdentity.normalizeTitle(book.title)]
+                ?.firstOrNull { tokens.isNotEmpty() && tokens == SeriesCrossMatcher.authorTokens(it.listing.author) }
+                ?.feedPosition,
             rating = book.attributedRating(),
             taste = when {
                 rating != null -> (rating - 1) / 4.0
+                authorStars != null && authorStars <= 2.0 -> 0.15
                 authorMatch -> 1.0
+                followed -> 0.95
+                reason != null && reason !is RecommendationReason.PreferredLanguage -> 0.85
                 historyMatch -> 0.7
                 else -> null
             },
             similarity = 0.7.takeIf { authorMatch },
-            knownCreator = authorMatch || historyMatch,
-            recordedFeedback = inputs.feedbackWeights["author:${book.author}"] ?: 1.0,
+            knownCreator = (authorMatch || historyMatch || followed) && (authorStars == null || authorStars > 2.0),
+            recordedFeedback = inputs.feedbackWeights[reason?.groupKey ?: "author:${book.author}"] ?: 1.0,
             started = (book.source to book.id) in activeRecordings,
             finished = "${book.source.name}:${book.id}" in inputs.finishedKeys,
         )
@@ -65,6 +92,7 @@ internal fun buildProfileItems(
         val languages = profile.languages.mapNotNull(LanguageTags::primarySubtag).toSet()
         val items = if (profile.kind == ProfileKind.BESTSELLERS) {
             charts.filter {
+                ShelfItem(book = null, externalListing = it.listing).feedbackKey() !in inputs.dismissedKeys &&
                 (profile.access == ProfileAccess.INCLUDE_EXTERNAL ||
                     (profile.access == ProfileAccess.INHERIT && inputs.includeExternalInRecommendations)) &&
                     profile.maxMinutes == null && it.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS &&
@@ -85,7 +113,11 @@ internal fun buildProfileItems(
                 completedWorks, inputs.currentBookKey, inputs.dismissedKeys, now,
             )
             ranked.map { row ->
-                ShelfItem(book = row.book, reasonLabelRes = row.reason?.label(),
+                ShelfItem(book = row.book, access = row.access, reasonLabelRes =
+                    if (row.reason == ProfileReason.POPULARITY && row.chartSignal) R.string.chart_similar_title
+                    else if (row.reason == ProfileReason.TASTE || row.reason == ProfileReason.CREATOR)
+                        reasons[row.book.source to row.book.id]?.let(label) ?: row.reason.label()
+                    else row.reason?.label(),
                     needsAccessCheck = row.access != AccessKind.FULL)
             }
         }

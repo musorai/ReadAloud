@@ -54,13 +54,17 @@ class ExternalSearchController(
 
     /** Called from SearchViewModel.onSearchSubmitted ONLY (the token factory). */
     fun onSubmitted(token: SubmittedQueryToken) {
-        externalJob?.cancel()
-        generation++
-        pendingToken = null
+        retire(resetScope = false)
+        if (state.value.externalScopeConnectedOnly) {
+            activeToken = token
+            return
+        }
+        val submitted = generation
         scope.launch {
             val settings = settingsRepository.settings.first()
+            if (generation != submitted) return@launch
             when {
-                !settings.searchExternalServices -> {
+                !settings.searchExternalServices || settings.searchProviders.isEmpty() -> {
                     // Global switch off: external stays out of the query entirely.
                     applyOutcomes(token, notQueried = true)
                     state.update { it.copy(externalDisclosureVisible = false) }
@@ -70,7 +74,7 @@ class ExternalSearchController(
                     state.update {
                         it.copy(
                             externalDisclosureVisible = true,
-                            externalOutcomes = orchestrator.initialOutcomes(token.storefront),
+                            externalOutcomes = orchestrator.initialOutcomes(token.storefront).filter { it.provider in settings.searchProviders },
                             externalListings = emptyList(),
                         )
                     }
@@ -82,14 +86,15 @@ class ExternalSearchController(
 
     /** "Search external services": acknowledge and start the held submission. */
     fun onDisclosureAccept() {
+        val token = pendingToken ?: return
+        val accepted = generation
         scope.launch {
             settingsRepository.setExternalSearchDisclosureSeen(true)
-            val token = pendingToken
+            val settings = settingsRepository.settings.first()
+            if (generation != accepted || token !== pendingToken) return@launch
             pendingToken = null
             state.update { it.copy(externalDisclosureVisible = false) }
-            if (token != null) {
-                run(token, settingsRepository.settings.first())
-            }
+            run(token, settings)
         }
     }
 
@@ -132,7 +137,7 @@ class ExternalSearchController(
             }
         } else {
             activeToken?.let { token ->
-                scope.launch { run(token, settingsRepository.settings.first()) }
+                restart(token)
             }
         }
     }
@@ -140,14 +145,14 @@ class ExternalSearchController(
     /** Partial failure retry: re-run the active query (caches make it cheap). */
     fun retryExternal() {
         val token = activeToken ?: return
-        scope.launch { run(token, settingsRepository.settings.first()) }
+        restart(token)
     }
 
     /**
      * A new query/facet/close replaces any external work: cancelled, dropped,
      * generation bumped. No external call here — retiring never queries.
      */
-    fun retire() {
+    fun retire(resetScope: Boolean = true) {
         pendingToken = null
         activeToken = null
         externalJob?.cancel()
@@ -157,7 +162,7 @@ class ExternalSearchController(
                 externalDisclosureVisible = false,
                 externalListings = emptyList(),
                 externalOutcomes = emptyList(),
-                externalScopeConnectedOnly = false,
+                externalScopeConnectedOnly = !resetScope && it.externalScopeConnectedOnly,
             )
         }
     }
@@ -167,18 +172,29 @@ class ExternalSearchController(
         if (!enabled) retire()
     }
 
+    private fun restart(token: SubmittedQueryToken) {
+        val expected = generation
+        scope.launch {
+            val settings = settingsRepository.settings.first()
+            if (expected == generation && activeToken === token) run(token, settings)
+        }
+    }
+
     private fun run(token: SubmittedQueryToken, settings: AppSettings) {
+        if (!settings.searchExternalServices || settings.searchProviders.isEmpty() ||
+            !settings.externalSearchDisclosureSeen || state.value.externalScopeConnectedOnly
+        ) return
         activeToken = token
         externalJob?.cancel()
-        val currentGeneration = generation
+        val currentGeneration = ++generation
         state.update {
             it.copy(
                 externalListings = emptyList(),
-                externalOutcomes = orchestrator.initialOutcomes(token.storefront),
+                externalOutcomes = orchestrator.initialOutcomes(token.storefront).filter { it.provider in settings.searchProviders },
             )
         }
         externalJob = scope.launch {
-            stream(token, currentGeneration).collect { event ->
+            stream(token.restrictTo(settings.searchProviders), currentGeneration).collect { event ->
                 // Generation guard: a stale emission never lands.
                 if (generation != currentGeneration) return@collect
                 when (event) {

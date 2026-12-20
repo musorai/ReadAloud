@@ -110,6 +110,7 @@ class ExpandedDiscoveryTest {
         ) = Unit
         override suspend fun setDiscoveryInterestSetupDone(done: Boolean) {}
         override suspend fun setIncludeExternalInRecommendations(enabled: Boolean) {}
+        override suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) = error("unused")
         override suspend fun setSearchExternalServices(enabled: Boolean) {}
         override suspend fun setExternalSearchDisclosureSeen(seen: Boolean) {}
         override suspend fun setDiscoveryStorefront(storefront: String) {}

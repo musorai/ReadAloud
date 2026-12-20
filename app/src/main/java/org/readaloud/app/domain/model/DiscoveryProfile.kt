@@ -50,6 +50,7 @@ data class DiscoveryProfile(
     val catalogueFilters: RecordingConstraints = RecordingConstraints(),
     val titleFilter: String = "",
     val additionalTitleFilters: List<String> = emptyList(),
+    val sortByTitle: Boolean = false,
 ) {
     fun matchesTitle(title: String, author: String?, narrator: String?): Boolean {
         val labels = listOfNotNull(title, author, narrator)
@@ -92,6 +93,10 @@ data class DiscoveryProfiles(
     }
 
     companion object {
+        // Only used when there is no stored profile configuration. An explicit
+        // empty pin list is a user choice and must survive restart and backup.
+        fun initial() = DiscoveryProfiles(pinnedIds = listOf(ProfileKind.BALANCED.defaultId))
+
         fun defaults() = ProfileKind.entries.map { kind ->
             DiscoveryProfile(
                 id = kind.defaultId, kind = kind,

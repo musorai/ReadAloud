@@ -61,6 +61,7 @@ fun BookCard(
     skipLabelRes: Int = R.string.home_skip_series,
     onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    feedback: (@Composable () -> Unit)? = null,
     testTag: String? = null,
 ) {
     // The external-card variant never renders through BookCard (the lane
@@ -114,6 +115,7 @@ fun BookCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        feedback?.invoke()
                         // Dismiss (X): continue-listing removal design 2.1.
                         // Lives beside the title (the card's labeled-action
                         // shape) - an overlay on the cover broke the card's
@@ -139,6 +141,22 @@ fun BookCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val access = item.access ?: org.readaloud.app.domain.model.DiscoveryAccess.classify(
+                        book, org.readaloud.app.domain.model.DiscoveryAccess.Inputs(),
+                    ).kind
+                    Text(stringResource(when (access) {
+                        org.readaloud.app.domain.model.AccessKind.FULL -> R.string.profile_reason_access
+                        org.readaloud.app.domain.model.AccessKind.PREVIEW -> R.string.card_preview
+                        org.readaloud.app.domain.model.AccessKind.UNAVAILABLE -> R.string.card_unavailable
+                        org.readaloud.app.domain.model.AccessKind.UNKNOWN -> R.string.card_check
+                    }), style = MaterialTheme.typography.labelSmall)
+                    SeriesLink(book)
+                    if (item.reasonLabelRes == R.string.popular_measure_listeners) {
+                        book.listenersCount?.takeIf { it > 0 }?.let {
+                            Text("%,d".format(it) + " " + stringResource(R.string.detail_listeners),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                     book.rating?.let { score ->
                         PublishedRating(
                             rating = org.readaloud.app.domain.model.AttributedRating(
@@ -149,7 +167,9 @@ fun BookCard(
                             narrator = book.narrator,
                         )
                     }
-                    item.reasonLabelRes?.let { reasonRes ->
+                    item.reasonLabelRes?.takeUnless {
+                        it == R.string.profile_reason_access && access == org.readaloud.app.domain.model.AccessKind.FULL
+                    }?.let { reasonRes ->
                         Text(
                             text = stringResource(reasonRes),
                             style = MaterialTheme.typography.labelSmall,

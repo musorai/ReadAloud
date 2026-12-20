@@ -104,6 +104,8 @@ interface SettingsRepository {
     suspend fun setIncludeExternalInRecommendations(enabled: Boolean)
 
     /** The single external-search switch for submitted searches (default on). */
+    suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean)
+
     suspend fun setSearchExternalServices(enabled: Boolean)
 
     /** Set only by an explicit search-scope choice (design settings table). */

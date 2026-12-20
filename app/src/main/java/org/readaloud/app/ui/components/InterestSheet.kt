@@ -23,7 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -85,9 +85,9 @@ fun InterestSheet(
     onDismiss: () -> Unit,
     onSkip: (() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val labelOf: (String) -> String = { genreId ->
-        GENRE_LABEL_RES[genreId]?.let { context.getString(it) } ?: genreId
+        GENRE_LABEL_RES[genreId]?.let { resources.getString(it) } ?: genreId
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,

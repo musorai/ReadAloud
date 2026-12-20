@@ -81,6 +81,22 @@ class LibraryImportE2ETest {
     }
 
     @Test
+    fun importedSeriesOpensLocallyAndReturnsToTheSameRow() = importSharedFile(
+        "text/csv",
+        "title,author,id,series,series_position\nThe Glass Observatory,Mira Vale,one,Starlight,2",
+        afterImport = {
+            composeRule.onNodeWithText("Starlight · 2").performClick()
+            composeRule.onNodeWithText("Selected volume").assertExists()
+            composeRule.onNodeWithText("2 · The Glass Observatory · Mira Vale").performClick()
+            composeRule.awaitTag("myBooks.detail")
+            composeRule.onNodeWithTag("nav.back").performClick()
+            composeRule.onNodeWithText("Selected volume").assertExists()
+            composeRule.onNodeWithText("OK").performClick()
+            composeRule.awaitTag("myBooks.row")
+        },
+    )
+
+    @Test
     fun collectionFiltersCombineAndEditsSurviveReturningFromBook() = importSharedFile(
         "text/csv",
         "title,author,id,format,status\nThe Glass Observatory,Mira Vale,one,ebook,unread",

@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.discovery
 
+import org.readaloud.app.ui.components.SeriesLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -155,6 +156,8 @@ fun DiscoveryBookScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        primary?.let { SeriesLink(it) }
+                        state.externalListing?.let { SeriesLink(it) }
                         primary?.description?.takeIf { it.isNotBlank() }?.let { synopsis ->
                             Text(
                                 text = synopsis,
@@ -204,6 +207,11 @@ fun DiscoveryBookScreen(
                                     )
                                 }
                                 state.measureLabelRes?.let { res ->
+                                    if (listing.rating == null) {
+                                        Text(stringResource(R.string.chart_no_published_rating),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     Text(
                                         text = stringResource(res),
                                         style = MaterialTheme.typography.labelLarge,

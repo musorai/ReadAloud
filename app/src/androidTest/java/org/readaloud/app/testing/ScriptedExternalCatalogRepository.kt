@@ -44,6 +44,10 @@ class ScriptedExternalCatalogRepository : ExternalCatalogRepository {
         return ExternalSearchPage(listings = listings, hasMore = false)
     }
 
+    override suspend fun series(storefront: String, id: String, page: Int?, origin: String?) =
+        org.readaloud.app.domain.model.ListingSeriesPage(listings.filter { row -> row.series.any { it.id == id } }
+            .map { it.copy(storefront = storefront) }, 0, false)
+
     fun reset() {
         requests.clear()
         failNext = false

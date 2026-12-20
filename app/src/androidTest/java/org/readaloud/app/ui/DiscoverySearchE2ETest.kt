@@ -58,6 +58,34 @@ class DiscoverySearchE2ETest {
     }
 
     @Test
+    fun disablingStorefrontWhileWaitingDropsTheReplyAndDoesNotResubmit() {
+        val provider = FakeHolder.scriptedExternalCatalog
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        provider.gate = gate
+        goToSearch()
+        openSearchFieldAndType()
+        submit()
+        composeRule.awaitTag(SearchTags.EXTERNAL_DISCLOSURE)
+        composeRule.onNodeWithTag(SearchTags.EXTERNAL_ACCEPT).performClick()
+        composeRule.waitUntil(5000) { provider.requests.size == 1 }
+        val settings = FakeHolder.settingsRepository
+        val audible = org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE
+        kotlinx.coroutines.runBlocking { settings.setSearchProvider(audible, false) }
+        composeRule.waitForIdle()
+        gate.complete(Unit)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SearchTags.EXTERNAL_ROW).assertDoesNotExist()
+        kotlinx.coroutines.runBlocking { settings.setSearchProvider(audible, true) }
+        composeRule.waitForIdle()
+        assertEquals(1, provider.requests.size)
+        submitSecondQuery()
+        composeRule.awaitTag(SearchTags.EXTERNAL_ROW)
+        kotlinx.coroutines.runBlocking { settings.setSearchProvider(audible, false) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SearchTags.EXTERNAL_ROW).assertDoesNotExist()
+    }
+
+    @Test
     fun typingNeverQueriesExternalProviders() {
         goToSearch()
         openSearchFieldAndType()

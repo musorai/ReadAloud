@@ -1,5 +1,9 @@
 package org.readaloud.app.ui.screens.home
 
+import androidx.compose.material.icons.filled.MoreVert
+import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.util.catching
+import org.readaloud.app.ui.components.SeriesLink
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +56,7 @@ import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCard
 import org.readaloud.app.ui.components.BookCover
 import kotlinx.coroutines.launch
@@ -92,9 +97,10 @@ fun HomeScreen(
     onBrowseClick: () -> Unit,
     onGenreClick: (genre: String) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit = { _, _, _ -> },
+    onListenAgain: () -> Unit = {},
     onProfiles: () -> Unit = {},
     onProfilePicks: (String) -> Unit = {},
-    onSeeAll: (shelfType: ShelfType) -> Unit = {},
+    onSeeAll: (String) -> Unit = {},
     onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit = { _, _ -> },
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit = {
@@ -108,6 +114,8 @@ fun HomeScreen(
     val skippedMessage = stringResource(R.string.home_skipped_series)
     val dismissedMessage = stringResource(R.string.rec_dismissed)
     val undoLabel = stringResource(R.string.home_skip_undo)
+    val updated = stringResource(R.string.feedback_updated)
+    val failed = stringResource(R.string.feedback_failed)
     val removedMessage = stringResource(R.string.home_removed)
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -128,6 +136,9 @@ fun HomeScreen(
                     FlowRow(Modifier.padding(horizontal = 12.dp)) {
                         TextButton(onClick = onProfiles, modifier = Modifier.testTag("home.profiles")) {
                             Text(stringResource(R.string.profiles_manage))
+                        }
+                        TextButton(onClick = onListenAgain, modifier = Modifier.testTag("home.listenAgain")) {
+                            Text(stringResource(R.string.my_books_listen_again))
                         }
                         TextButton(onClick = viewModel::openInterestSheet) {
                             Text(stringResource(R.string.settings_discovery_edit_interests))
@@ -153,6 +164,19 @@ fun HomeScreen(
                     items(state.shelves, key = { it.key }) { shelf ->
                         ShelfLane(
                             shelf = shelf,
+                            partial = state.partialCatalogue || state.partialAvailability || state.newReleasesError,
+                            cardActions = { item ->
+                                FeedbackMenu(item, state, item.feedbackKey() in state.hiddenFeedback) { action ->
+                                    scope.launch {
+                                        val undo = catching { viewModel.feedback(item, action) }.getOrNull()
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        if (undo == null) snackbarHostState.showSnackbar(failed)
+                                        else if (snackbarHostState.showSnackbar(updated, undoLabel) == SnackbarResult.ActionPerformed) {
+                                            catching { undo() }.onFailure { snackbarHostState.showSnackbar(failed) }
+                                        }
+                                    }
+                                }
+                            },
                             continueItems = state.continueItems,
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
@@ -195,7 +219,7 @@ fun HomeScreen(
                                 else -> viewModel::onRetryNewReleases
                             },
                             onSkipItem = when (shelf.type) {
-                                ShelfType.CONTINUE_SERIES, ShelfType.RECOMMENDED -> {
+                                ShelfType.CONTINUE_SERIES, ShelfType.DISCOVERY_PROFILE -> {
                                     val isSeriesLane = shelf.type == ShelfType.CONTINUE_SERIES
                                     { item ->
                                         val seriesId = item.seriesId
@@ -233,19 +257,19 @@ fun HomeScreen(
                             },
                         )
                     }
-                    // Explore Genres: a chip lane, not book cards - the genres
-                    // the resolved source can actually filter on. Hidden when the
-                    // source has no vocabulary.
-                    if ((state.exploreGenres.isNotEmpty() || state.exploreLoading) &&
-                        "EXPLORE_GENRES" !in state.hiddenShelves
-                    ) {
-                        item(key = "explore_genres") {
-                            ExploreGenresLane(
-                                genres = state.exploreGenres,
-                                loading = state.exploreLoading,
-                                onGenreClick = onGenreClick,
-                            )
-                        }
+                }
+                // Explore Genres: a chip lane, not book cards - the genres
+                // the resolved source can actually filter on. Hidden when the
+                // source has no vocabulary.
+                if ((state.exploreGenres.isNotEmpty() || state.exploreLoading) &&
+                    "EXPLORE_GENRES" !in state.hiddenShelves
+                ) {
+                    item(key = "explore_genres") {
+                        ExploreGenresLane(
+                            genres = state.exploreGenres,
+                            loading = state.exploreLoading,
+                            onGenreClick = onGenreClick,
+                        )
                     }
                 }
             }
@@ -299,13 +323,15 @@ private fun InterestInvitation(onOpen: () -> Unit, modifier: Modifier = Modifier
 @Composable
 private fun ShelfLane(
     shelf: Shelf,
+    partial: Boolean,
+    cardActions: @Composable (ShelfItem) -> Unit,
     continueItems: List<ContinueItem>,
     onBookClick: (Book) -> Unit,
     onResumeBook: (ContinueItem) -> Unit,
     onRetry: () -> Unit,
     onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
     onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
-    onSeeAll: (ShelfType) -> Unit = {},
+    onSeeAll: (String) -> Unit = {},
     onProfilePicks: (String) -> Unit,
     onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit,
     onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit,
@@ -320,13 +346,15 @@ private fun ShelfLane(
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         // Saved-search lanes carry the search name and a per-search tag suffix
         // so several pinned shelves never collide in tests or semantics.
-        val tagSuffix = (shelf.profile?.id ?: shelf.savedSearchId ?: shelf.chartMeasure?.name)?.let { ".$it" }.orEmpty()
+        val tagSuffix = if (shelf.type == ShelfType.POPULAR) "" else (shelf.profile?.id ?: shelf.savedSearchId ?: shelf.chartMeasure?.name)?.let { ".$it" }.orEmpty()
         val profileTitle = shelf.profile?.let {
             org.readaloud.app.ui.screens.discovery.displayName(it, org.readaloud.app.ui.screens.discovery.profileLabels())
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = profileTitle ?: shelf.chartMeasure?.let {
+                text = profileTitle ?: if (shelf.type == ShelfType.POPULAR) {
+                    catalogueChartTitle(shelf)
+                } else shelf.chartMeasure?.let {
                     stringResource(org.readaloud.app.ui.screens.discovery.chartTitle(it))
                 } ?: shelf.titleOverride ?: stringResource(shelf.type.titleRes()),
                 style = MaterialTheme.typography.titleMedium,
@@ -344,7 +372,7 @@ private fun ShelfLane(
                             shelf.chartMeasure != null && shelf.chartMarket != null ->
                                 onChart(shelf.chartMarket, shelf.chartMeasure)
                             shelf.profile != null -> onProfilePicks(shelf.profile.id)
-                            else -> onSeeAll(shelf.type)
+                            else -> onSeeAll(shelf.key)
                         }
                     },
                     modifier = Modifier
@@ -358,6 +386,10 @@ private fun ShelfLane(
         shelf.chartMarket?.let { market ->
             Text(stringResource(if (market == "US") R.string.chart_market_us else R.string.chart_market_gb),
                 Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        if (partial && shelf.profile != null && shelf.profile.kind != org.readaloud.app.domain.model.ProfileKind.BESTSELLERS) {
+            Text(stringResource(R.string.profile_incomplete), Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodySmall)
         }
         when (shelf.state) {
             ShelfState.LOADING -> Box(
@@ -383,17 +415,26 @@ private fun ShelfLane(
                 }
             }
             ShelfState.EMPTY -> if (shelf.profile != null) {
-                Text(stringResource(R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
+                Text(stringResource(if (shelf.profile.kind == org.readaloud.app.domain.model.ProfileKind.BESTSELLERS)
+                    R.string.profile_no_chart else R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
             }
             ShelfState.SUCCESS -> {
                 val visible = if (shelf.type == ShelfType.POPULAR) shelf.items.take(10) else shelf.items
                 val card: @Composable (org.readaloud.app.domain.model.ShelfItem) -> Unit = { item ->
+                    val feedback: @Composable () -> Unit = {
+                        if (shelf.type != ShelfType.CONTINUE_LISTENING && item.missingSeriesVolume == null) {
+                            cardActions(item)
+                        }
+                    }
                     val external = item.externalListing
                     if (external != null) {
                         ExternalShelfCard(
+                            possibleCopy = item.possibleCopy,
+                            feedback = feedback,
                             listing = external,
                             measureLabelRes = item.reasonLabelRes,
                             providerRank = item.providerRank,
+                            showMissingRating = item.chartMeasure != null,
                             onClick = { if (item.chartMeasure != null) onChartListing(item) else onListingClick(external) },
                             modifier = Modifier.testTag(
                                 "${HomeTags.CARD}.${shelf.type.name}$tagSuffix.EXT." +
@@ -436,7 +477,7 @@ private fun ShelfLane(
                             } else {
                                 null
                             },
-                            skipLabelRes = if (shelf.type == ShelfType.RECOMMENDED) {
+                            skipLabelRes = if (shelf.type == ShelfType.DISCOVERY_PROFILE) {
                                 R.string.rec_not_interested
                             } else {
                                 R.string.home_skip_series
@@ -446,6 +487,7 @@ private fun ShelfLane(
                             } else {
                                 null
                             },
+                            feedback = feedback,
                             testTag = cardTag,
                         )
                     }
@@ -487,9 +529,12 @@ private fun ShelfLane(
  */
 @Composable
 private fun ExternalShelfCard(
+    possibleCopy: Boolean,
+    feedback: @Composable () -> Unit,
     listing: org.readaloud.app.domain.model.ExternalListing,
     measureLabelRes: Int?,
     providerRank: Int? = null,
+    showMissingRating: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -507,13 +552,14 @@ private fun ExternalShelfCard(
         Text(
             text = providerRank?.let { stringResource(R.string.chart_position, it, listing.title) } ?: listing.title,
             style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
+            minLines = 2,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp),
         )
         if (!listing.author.isNullOrBlank()) {
             Text(
-                text = listing.author!!,
+                text = listing.author,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -522,16 +568,29 @@ private fun ExternalShelfCard(
         }
         if (!listing.narrator.isNullOrBlank()) {
             Text(
-                text = listing.narrator!!,
+                text = listing.narrator,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        listing.rating?.let {
-            org.readaloud.app.ui.components.PublishedRating(it, listing.narrator)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                val rating = listing.rating?.takeIf { it.isPublished() }
+                if (rating != null) {
+                    org.readaloud.app.ui.components.PublishedRating(rating, listing.narrator)
+                } else if (showMissingRating) {
+                    Text(stringResource(R.string.chart_no_published_rating),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            feedback()
         }
+        Text(stringResource(if (possibleCopy) R.string.card_possible_copy else R.string.card_check),
+            style = MaterialTheme.typography.labelSmall)
+        SeriesLink(listing)
         measureLabelRes?.let { labelRes ->
             Text(
                 text = stringResource(labelRes),
@@ -651,4 +710,39 @@ internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.POPULAR -> R.string.home_popular
     ShelfType.DISCOVERY_PROFILE -> R.string.profiles_manage
     ShelfType.NATIVE_CHART -> R.string.discover_charts
+}
+
+@Composable
+private fun FeedbackMenu(item: ShelfItem, state: HomeViewModel.HomeUiState, hidden: Boolean, choose: (CardAction) -> Unit) {
+    val id = item.feedbackKey()
+    var open by remember(id) { mutableStateOf(false) }
+    val title = item.book?.title ?: item.externalListing?.title.orEmpty()
+    Box {
+        androidx.compose.material3.IconButton(onClick = { open = true }, modifier = Modifier.testTag("feedback.$id")) {
+            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.MoreVert,
+                stringResource(R.string.feedback_actions, title))
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            CardAction.entries.forEach { action ->
+                val label = when (action) {
+                    CardAction.MORE -> if (id in state.likes) R.string.feedback_remove_like else R.string.feedback_more
+                    CardAction.LESS -> if (hidden) R.string.feedback_restore else R.string.feedback_less
+                    CardAction.FINISHED -> if (id in state.markedRead) R.string.series_read_elsewhere_on else R.string.feedback_finished
+                }
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(label)) }, modifier = Modifier.testTag("feedback.${action.name}"),
+                    onClick = { open = false; choose(action) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun catalogueChartTitle(shelf: Shelf): String {
+    val source = shelf.items.first().book!!.source
+    val measure = requireNotNull(shelf.chartMeasure)
+    val title = stringResource(org.readaloud.app.ui.screens.discovery.chartTitle(measure))
+    if (measure == org.readaloud.app.domain.model.PopularRanking.Measure.FEED_POPULARITY) return title
+    return "$title · " + stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(source))
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -43,6 +44,7 @@ class ShelfListE2ETest {
     @Test
     fun seeAllOpensTheFullFeedList() {
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.RECENTLY_AVAILABLE").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${ShelfListTags.ROW}.LIBRIVOX.book1")

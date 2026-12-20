@@ -150,6 +150,7 @@ class SeriesDetailViewModelTest {
         override suspend fun bookEntry(seriesId: String, bookId: String, bookSource: String) = null
         override fun observeWorkStates(): Flow<List<WorkState>> = workStates
         override suspend fun getWorkState(workKey: String) = null
+        override suspend fun clearWorkRead(workKey: String) = Unit
         override suspend fun setWorkRead(workKey: String, read: Boolean) = Unit
     }
 

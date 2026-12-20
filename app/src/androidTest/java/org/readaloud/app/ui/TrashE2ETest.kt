@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -193,13 +195,14 @@ class TrashE2ETest {
         composeRule.onNodeWithTag("${LibraryTags.ROW}.LIBRIVOX.book1").assertExists()
         composeRule.onNodeWithTag("nav.home").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("home.shelfSection.RECENTLY_AVAILABLE").fetchSemanticsNodes()
-                .isNotEmpty()
+            runCatching {
+                composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
+            }.isSuccess
         }
-        composeRule.onAllNodesWithTag("home.shelfSection.CONTINUE_LISTENING")
-            .fetchSemanticsNodes().isEmpty().let {
-                check(it) { "a finished book must not return to the continue lane" }
-            }
+        composeRule.awaitTag("home.shelfSection.RECENTLY_AVAILABLE")
+        val index = composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
+            .config[SemanticsProperties.IndexForKey]
+        check(index("CONTINUE_LISTENING") < 0) { "a finished book must not return to the continue lane" }
     }
 
     @Test

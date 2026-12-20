@@ -57,6 +57,44 @@ class AudibleCatalogRepositoryTest {
     """.trimIndent()
 
     @Test
+    fun seriesStartsWithTheSelectedVolumeBeyondPageOne() = runBlocking {
+        val relations = (1..38).joinToString { number ->
+            val asin = "B" + number.toString().padStart(9, '0')
+            """{"asin":"$asin","relationship_to_product":"child","relationship_type":"series","sort":"$number"}"""
+        }
+        server.enqueue(MockResponse().setBody("""{"product":{"asin":"B00PG20IJ0","relationships":[$relations]}}"""))
+        server.enqueue(MockResponse().setBody("""{"products":[
+            {"asin":"B000000038","title":"Selected","series":[{"asin":"B00PG20IJ0","title":"Rivers"}]}
+        ]}"""))
+        val page = repository.series("GB", "B00PG20IJ0", null, "B000000038")
+        assertEquals(1, page.page)
+        assertEquals("Selected", page.listings.single().title)
+        assertFalse(page.hasMore)
+        server.takeRequest()
+        val requested = server.takeRequest().requestUrl!!.queryParameter("asins")!!.split(',')
+        assertEquals("B000000026", requested.first())
+        assertEquals("B000000038", requested.last())
+    }
+
+    @Test
+    fun seriesChecksBothSidesAndPreservesUnknownPositions() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"product":{"asin":"B00PG20IJ0","relationships":[
+            {"asin":"B000000002","relationship_to_product":"child","relationship_type":"series","sort":"2"},
+            {"asin":"B000000001","relationship_to_product":"child","relationship_type":"series","sort":"1"},
+            {"asin":"B000000003","relationship_to_product":"child","relationship_type":"series","sort":"3"}
+        ]}}"""))
+        server.enqueue(MockResponse().setBody("""{"products":[
+            {"asin":"B000000002","title":"Two","series":[{"asin":"B00PG20IJ0","title":"Rivers","sequence":""}]},
+            {"asin":"B000000001","title":"One","series":[{"asin":"B00PG20IJ0","title":"Rivers","sequence":"1"}]},
+            {"asin":"B000000003","title":"Unrelated","series":[]}
+        ]}"""))
+        val page = repository.series("GB", "B00PG20IJ0", 0)
+        assertEquals(listOf("One", "Two"), page.listings.map { it.title })
+        assertEquals(listOf("1", null), page.listings.map { it.series.single().position })
+        assertFalse(page.hasMore)
+    }
+
+    @Test
     fun decodesTheLiveShapeWithAttributedRating() = runBlocking {
         server.enqueue(MockResponse().setBody(successBody()))
 

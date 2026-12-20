@@ -28,6 +28,22 @@ class SettingsRepositoryImplTest {
     private fun repository() = SettingsRepositoryImpl(InMemoryPreferencesDataStore())
 
     @Test
+    fun disabledStorefrontsPersistSeparatelyFromTheGlobalSwitch() = runBlocking {
+        val data = InMemoryPreferencesDataStore()
+        val repo = SettingsRepositoryImpl(data)
+        val audible = org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE
+        val apple = org.readaloud.app.domain.model.ExternalProviderId.APPLE_BOOKS
+        repo.setSearchProvider(audible, false)
+        repo.setSearchExternalServices(false)
+        repo.setSearchExternalServices(true)
+        assertEquals(setOf(apple), SettingsRepositoryImpl(data).settings.first().searchProviders)
+        repo.setSearchProvider(apple, false)
+        assertTrue(SettingsRepositoryImpl(data).settings.first().searchProviders.isEmpty())
+        repo.setSearchProvider(audible, true)
+        assertEquals(setOf(audible), SettingsRepositoryImpl(data).settings.first().searchProviders)
+    }
+
+    @Test
     fun concurrentLanguageTogglesAllSurvive() = runBlocking {
         val repository = repository()
         // Two rapid concurrent toggles: with a read-then-whole-write each

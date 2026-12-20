@@ -20,6 +20,7 @@ data class AudibleSearchResponseDto(
 data class AudibleProductDto(
     val asin: String,
     val title: String? = null,
+    val series: List<AudibleSeriesDto>? = null,
     val subtitle: String? = null,
     val authors: List<AudibleContributorDto> = emptyList(),
     val narrators: List<AudibleNarratorDto> = emptyList(),
@@ -56,4 +57,21 @@ data class AudibleRatingDto(
 data class AudibleDistributionDto(
     @SerialName("average_rating") val averageRating: Double? = null,
     @SerialName("num_ratings") val numRatings: Int? = null,
+)
+
+@Serializable
+data class AudibleSeriesDto(val asin: String? = null, val title: String? = null, val sequence: String? = null)
+
+@Serializable
+data class AudibleSeriesResponse(val product: AudibleSeriesProduct)
+
+@Serializable
+data class AudibleSeriesProduct(val asin: String, val relationships: List<AudibleRelation> = emptyList())
+
+@Serializable
+data class AudibleRelation(
+    val asin: String? = null,
+    @SerialName("relationship_to_product") val direction: String? = null,
+    @SerialName("relationship_type") val type: String? = null,
+    val sort: String? = null,
 )

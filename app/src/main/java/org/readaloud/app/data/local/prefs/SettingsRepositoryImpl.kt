@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BrowseSort
 import org.readaloud.app.domain.model.BookSource
@@ -120,6 +121,9 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             }.orEmpty(),
             discoveryInterestSetupDone = prefs[KEY_DISCOVERY_INTEREST_SETUP] ?: false,
             includeExternalInRecommendations = prefs[KEY_DISCOVERY_EXTERNAL_IN_RECS] ?: false,
+            searchProviders = ExternalProviderId.entries.filterTo(mutableSetOf()) {
+                it.name !in prefs[DISABLED_SEARCH_PROVIDERS].orEmpty()
+            },
             searchExternalServices = prefs[KEY_DISCOVERY_SEARCH_EXTERNAL] ?: true,
             externalSearchDisclosureSeen = prefs[KEY_DISCOVERY_DISCLOSURE_SEEN] ?: false,
             discoveryStorefront = prefs[KEY_DISCOVERY_STOREFRONT] ?: "AUTO",
@@ -412,6 +416,13 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_DISCOVERY_EXTERNAL_IN_RECS] = enabled }
     }
 
+    override suspend fun setSearchProvider(provider: org.readaloud.app.domain.model.ExternalProviderId, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val disabled = prefs[DISABLED_SEARCH_PROVIDERS].orEmpty()
+            prefs[DISABLED_SEARCH_PROVIDERS] = if (enabled) disabled - provider.name else disabled + provider.name
+        }
+    }
+
     override suspend fun setSearchExternalServices(enabled: Boolean) {
         dataStore.edit { it[KEY_DISCOVERY_SEARCH_EXTERNAL] = enabled }
     }
@@ -456,6 +467,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_DISCOVERY_FAVOURITES = stringPreferencesKey("discovery_favourites")
         val KEY_DISCOVERY_INTEREST_SETUP = booleanPreferencesKey("discovery_interest_setup_done")
         val KEY_DISCOVERY_EXTERNAL_IN_RECS = booleanPreferencesKey("include_external_in_recommendations")
+        val DISABLED_SEARCH_PROVIDERS = androidx.datastore.preferences.core.stringSetPreferencesKey("disabled_search_providers")
         val KEY_DISCOVERY_SEARCH_EXTERNAL = booleanPreferencesKey("search_external_services")
         val KEY_DISCOVERY_DISCLOSURE_SEEN = booleanPreferencesKey("external_search_disclosure_seen")
         val KEY_DISCOVERY_STOREFRONT = stringPreferencesKey("discovery_storefront")

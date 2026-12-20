@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -35,6 +36,7 @@ import org.readaloud.app.data.imports.LibraryReadingStatus
 
 @Composable
 fun MyBooksScreen(
+    onListenAgain: () -> Unit,
     onImport: () -> Unit,
     onBook: (String) -> Unit,
     onManageSources: () -> Unit,
@@ -48,6 +50,7 @@ fun MyBooksScreen(
     val latest by viewModel.latestImport.collectAsStateWithLifecycle()
     val failed by viewModel.writeFailed.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
+    var seriesOrigin by rememberSaveable { mutableStateOf<String?>(null) }
     var undoBatch by rememberSaveable { mutableStateOf<Long?>(null) }
     var source by rememberSaveable { mutableStateOf<LibraryFileFormat?>(null) }
     var format by rememberSaveable { mutableStateOf<LibraryFormatGroup?>(null) }
@@ -62,8 +65,35 @@ fun MyBooksScreen(
             (stars == null || (holding.rating ?: 0) == stars) &&
             (audio == null || (evidence[holding.key.routeId]?.state ?: LibraryAudioState.UNCHECKED) == audio) &&
             (!listenAgain || holding.status == LibraryReadingStatus.FINISHED && evidence[holding.key.routeId]?.state == LibraryAudioState.FOUND) &&
-            holding.matches(search)
+            (holding.matches(search) || holding.book.series.equals(search.trim(), ignoreCase = true))
     }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.book.title })
+    // Imported names are private. Show the source library's matching entries
+    // locally and keep the author visible when different series share a name.
+    holdings.firstOrNull { it.key.routeId == seriesOrigin }?.let { origin ->
+        val volumes = holdings.filter {
+            it.key.source == origin.key.source && it.key.library == origin.key.library &&
+                it.book.series.trim().equals(origin.book.series.trim(), ignoreCase = true)
+        }.sortedWith(compareBy({ it.book.seriesPosition.toDoubleOrNull() ?: Double.MAX_VALUE }, { it.book.title }))
+        AlertDialog(
+            onDismissRequest = { seriesOrigin = null },
+            title = { Text(origin.book.series) },
+            text = {
+                LazyColumn {
+                    item { Text(stringResource(R.string.series_imported_matches)) }
+                    items(volumes, key = { it.key.routeId }) { volume ->
+                        TextButton(onClick = { onBook(volume.key.routeId) }) {
+                            Column(Modifier.fillMaxWidth()) {
+                                if (volume.key == origin.key) Text(stringResource(R.string.series_selected_origin))
+                                Text(listOf(volume.book.seriesPosition, volume.book.title, volume.book.author)
+                                    .filter(String::isNotBlank).joinToString(" · "))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { seriesOrigin = null }) { Text(stringResource(R.string.common_ok)) } },
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -72,6 +102,9 @@ fun MyBooksScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onImport, modifier = Modifier.testTag("myBooks.import")) {
                     Text(stringResource(R.string.library_import_books))
+                }
+                TextButton(onClick = onListenAgain, modifier = Modifier.testTag("myBooks.listenAgain")) {
+                    Text(stringResource(R.string.my_books_listen_again))
                 }
                 TextButton(onClick = onBackup, modifier = Modifier.testTag("myBooks.backup")) {
                     Text(stringResource(R.string.backup_title))
@@ -121,7 +154,7 @@ fun MyBooksScreen(
                     LibraryAudioState.entries.forEach { value -> item(stringResource(value.label())) { audio = value } }
                 }
                 FilterChip(selected = listenAgain, onClick = { listenAgain = !listenAgain },
-                    label = { Text(stringResource(R.string.my_books_listen_again)) })
+                    label = { Text(stringResource(R.string.my_books_finished_with_audio)) })
                 if (search.isNotBlank() || source != null || format != null || status != null || stars != null ||
                     audio != null || listenAgain
                 ) {
@@ -153,6 +186,20 @@ fun MyBooksScreen(
             Column(Modifier.fillMaxWidth().clickable { onBook(holding.key.routeId) }
                 .padding(vertical = 8.dp).testTag("myBooks.row")) {
                 Text(holding.book.title, style = MaterialTheme.typography.titleMedium)
+                val linked = holding.linkedRecording
+                if (linked != null && evidence[holding.key.routeId]?.options?.any {
+                        it.source == linked.source && it.id == linked.id && it.account == linked.account
+                    } == true && !linked.seriesId.isNullOrBlank()
+                ) {
+                    org.readaloud.app.ui.components.SeriesLink(linked.source, linked.id, linked.seriesName,
+                        linked.seriesId, linked.seriesPosition)
+                } else if (holding.book.series.isNotBlank()) {
+                    TextButton(onClick = { seriesOrigin = holding.key.routeId }) {
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.List,
+                            stringResource(R.string.following_type_series))
+                        Text(listOf(holding.book.series, holding.book.seriesPosition).filter(String::isNotBlank).joinToString(" · "))
+                    }
+                }
                 if (holding.book.author.isNotEmpty()) Text(holding.book.author)
                 Text(
                     listOf(stringResource(holding.key.source.label()), stringResource(holding.format.label()),
