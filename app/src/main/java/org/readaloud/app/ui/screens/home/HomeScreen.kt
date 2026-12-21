@@ -1,67 +1,71 @@
 package org.readaloud.app.ui.screens.home
 
-import androidx.compose.material.icons.filled.MoreVert
-import org.readaloud.app.domain.model.ShelfItem
-import org.readaloud.app.ui.screens.discovery.RatingSourceFilters
-import org.readaloud.app.ui.screens.discovery.fromRatingSource
-import org.readaloud.app.util.catching
-import org.readaloud.app.ui.components.SeriesLink
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.ProfileKind
 import org.readaloud.app.domain.model.Shelf
+import org.readaloud.app.domain.model.ShelfItem
 import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
-import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCard
-import org.readaloud.app.ui.components.BookCover
-import kotlinx.coroutines.launch
+import org.readaloud.app.ui.components.CoverAction
+import org.readaloud.app.ui.components.SeriesMenuItems
+import org.readaloud.app.util.catching
 
 object HomeTags {
     const val EMPTY = "home.empty"
@@ -103,9 +107,8 @@ fun HomeScreen(
     onProfiles: () -> Unit = {},
     onProfilePicks: (String) -> Unit = {},
     onSeeAll: (String) -> Unit = {},
-    onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit = { _, _ -> },
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
-    onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit = {
+    onChartListing: (ShelfItem) -> Unit = {
         it.externalListing?.let(onExternalListingClick)
     },
     viewModel: HomeViewModel = hiltViewModel(),
@@ -127,51 +130,21 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .testTag("home.shelves"),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
             ) {
-                item(key = "manage_profiles") {
-                    if (state.profiles.pinnedIds.isEmpty()) {
-                        Text(stringResource(R.string.home_pin_profiles_hint),
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    FlowRow(Modifier.padding(horizontal = 12.dp)) {
-                        TextButton(onClick = onProfiles, modifier = Modifier.testTag("home.profiles")) {
-                            Text(stringResource(R.string.profiles_manage))
-                        }
-                        TextButton(onClick = onListenAgain, modifier = Modifier.testTag("home.listenAgain")) {
-                            Text(stringResource(R.string.my_books_listen_again))
-                        }
-                        TextButton(onClick = viewModel::openInterestSheet) {
-                            Text(stringResource(R.string.settings_discovery_edit_interests))
-                        }
-                    }
-                }
+                // Keep the top anchored when history arrives after the first recommendations.
+                // Away from the top, lazy list keys preserve the reader's current shelf.
+                item(key = "home.top") { Spacer(Modifier.height(8.dp)) }
                 if (state.shelves.isEmpty()) {
                     item(key = "coldstart") {
                         ColdStartDiscovery(onBrowseClick = onBrowseClick)
                     }
                 } else {
-                    // The interests invitation (discovery design section 1):
-                    // offered on Home while taste setup has never been shown;
-                    // opening it is voluntary.
-                    if (!state.interestSetupDone) {
-                        item(key = "interest_invitation") {
-                            InterestInvitation(
-                                onOpen = viewModel::openInterestSheet,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
                     items(state.shelves, key = { it.key }) { shelf ->
                         ShelfLane(
                             shelf = shelf,
-                            profileItems = state.profileItems[shelf.profile?.id].orEmpty(),
-                            ratingFilter = state.ratingFilters[shelf.profile?.id],
-                            onRatingFilter = { source -> shelf.profile?.let { viewModel.filterRatings(it.id, source) } },
-                            partial = state.partialCatalogue || state.partialAvailability || state.newReleasesError,
-                            cardActions = { item ->
-                                FeedbackMenu(item, state, item.feedbackKey() in state.hiddenFeedback) { action ->
+                            cardActions = { item, tag, skip, skipLabel ->
+                                FeedbackMenu(item, state, tag, skip, skipLabel) { action ->
                                     scope.launch {
                                         val undo = catching { viewModel.feedback(item, action) }.getOrNull()
                                         snackbarHostState.currentSnackbarData?.dismiss()
@@ -186,7 +159,6 @@ fun HomeScreen(
                             onBookClick = onBookClick,
                             onResumeBook = onResumeBook,
                             onSeeAll = onSeeAll,
-                            onChart = onChart,
                             onChartListing = onChartListing,
                             onProfilePicks = onProfilePicks,
                             onListingClick = onExternalListingClick,
@@ -263,6 +235,15 @@ fun HomeScreen(
                         )
                     }
                 }
+                item(key = "manage_profiles") {
+                    HomeShortcuts(
+                        hasPins = state.profiles.pinnedIds.isNotEmpty(),
+                        interestsSet = state.interestSetupDone,
+                        onProfiles = onProfiles,
+                        onInterests = viewModel::openInterestSheet,
+                        onListenAgain = onListenAgain,
+                    )
+                }
                 // Explore Genres: a chip lane, not book cards - the genres
                 // the resolved source can actually filter on. Hidden when the
                 // source has no vocabulary.
@@ -295,63 +276,72 @@ fun HomeScreen(
     }
 }
 
-/** The voluntary first-setup invitation (discovery design section 1). */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun InterestInvitation(onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun HomeShortcuts(
+    hasPins: Boolean,
+    interestsSet: Boolean,
+    onProfiles: () -> Unit,
+    onInterests: () -> Unit,
+    onListenAgain: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Text(
-            text = stringResource(R.string.interests_invitation),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            onClick = onOpen,
-            modifier = Modifier.testTag(HomeTags.INTEREST_INVITATION),
-        ) {
-            Text(stringResource(R.string.interests_open))
+        Column {
+            Shortcut(Icons.Default.Tune, R.string.profiles_manage, "home.profiles", onProfiles,
+                if (hasPins) null else R.string.home_pin_profiles_hint)
+            HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Shortcut(Icons.Default.FavoriteBorder,
+                if (interestsSet) R.string.settings_discovery_edit_interests else R.string.interests_open,
+                if (interestsSet) "home.interests" else HomeTags.INTEREST_INVITATION, onInterests)
+            HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            Shortcut(Icons.Default.History, R.string.my_books_listen_again, "home.listenAgain", onListenAgain)
         }
     }
 }
 
-/**
- * The interests sheet (discovery design section 1): localized genre chips
- * (canonical IDs from [DiscoveryGenres]), Save interests, and Skip on first
- * setup. Back/outside dismissal discards the draft without recording a
- * decision — the invitation re-offers.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun Shortcut(icon: ImageVector, label: Int, tag: String, onClick: () -> Unit, hint: Int? = null) {
+    Row(
+        Modifier.fillMaxWidth().testTag(tag).clickable(onClick = onClick).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+            if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 @Composable
 private fun ShelfLane(
     shelf: Shelf,
-    profileItems: List<ShelfItem>,
-    ratingFilter: String?,
-    onRatingFilter: (String?) -> Unit,
-    partial: Boolean,
-    cardActions: @Composable (ShelfItem) -> Unit,
+    cardActions: @Composable (ShelfItem, String, (() -> Unit)?, Int) -> Unit,
     continueItems: List<ContinueItem>,
     onBookClick: (Book) -> Unit,
     onResumeBook: (ContinueItem) -> Unit,
     onRetry: () -> Unit,
-    onSkipItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
-    onRemoveItem: ((org.readaloud.app.domain.model.ShelfItem) -> Unit)? = null,
+    onSkipItem: ((ShelfItem) -> Unit)? = null,
+    onRemoveItem: ((ShelfItem) -> Unit)? = null,
     onSeeAll: (String) -> Unit = {},
     onProfilePicks: (String) -> Unit,
-    onChart: (String, org.readaloud.app.domain.model.PopularRanking.Measure) -> Unit,
-    onChartListing: (org.readaloud.app.domain.model.ShelfItem) -> Unit,
+    onChartListing: (ShelfItem) -> Unit,
     onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit,
 ) {
     var expanded by rememberSaveable(shelf.key) { mutableStateOf(false) }
     // Each source finishes independently. A keyed LazyRow would otherwise keep
     // the first arriving card in view even after higher-rated titles precede it.
-    val topRated = shelf.profile?.kind == org.readaloud.app.domain.model.ProfileKind.TOP_RATED
-    val firstRating = if (topRated) profileItems.fromRatingSource(ratingFilter).firstOrNull()?.feedbackKey() else null
-    val rowState = androidx.compose.runtime.key(ratingFilter, firstRating) { rememberLazyListState() }
+    val ranked = shelf.profile?.kind == ProfileKind.TOP_RATED || shelf.profile?.kind == ProfileKind.BESTSELLERS
+    val firstRating = if (ranked) shelf.items.firstOrNull()?.feedbackKey() else null
+    val rowState = androidx.compose.runtime.key(firstRating) { rememberLazyListState() }
     val canExpand = shelf.items.size > 1 &&
         (shelf.type == ShelfType.CONTINUE_LISTENING || shelf.type == ShelfType.CONTINUE_SERIES)
     val expandedNow = canExpand && expanded
@@ -381,8 +371,6 @@ private fun ShelfLane(
                     onClick = {
                         when {
                             canExpand -> expanded = !expanded
-                            shelf.chartMeasure != null && shelf.chartMarket != null ->
-                                onChart(shelf.chartMarket, shelf.chartMeasure)
                             shelf.profile != null -> onProfilePicks(shelf.profile.id)
                             else -> onSeeAll(shelf.key)
                         }
@@ -398,19 +386,6 @@ private fun ShelfLane(
         shelf.chartMarket?.let { market ->
             Text(stringResource(if (market == "US") R.string.chart_market_us else R.string.chart_market_gb),
                 Modifier.padding(start = 16.dp, bottom = 6.dp), style = MaterialTheme.typography.bodySmall)
-        }
-        if (topRated) {
-            RatingSourceFilters(profileItems, ratingFilter, onRatingFilter, Modifier.padding(horizontal = 16.dp))
-        }
-        if (topRated || shelf.type == ShelfType.NATIVE_CHART ||
-            shelf.profile?.kind == org.readaloud.app.domain.model.ProfileKind.BESTSELLERS
-        ) {
-            Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES),
-                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall)
-        }
-        if (partial && shelf.profile != null && shelf.profile.kind != org.readaloud.app.domain.model.ProfileKind.BESTSELLERS) {
-            Text(stringResource(R.string.profile_incomplete), Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodySmall)
         }
         when (shelf.state) {
             ShelfState.LOADING -> Box(
@@ -436,85 +411,43 @@ private fun ShelfLane(
                 }
             }
             ShelfState.EMPTY -> if (shelf.profile != null) {
-                Text(stringResource(if (shelf.profile.kind == org.readaloud.app.domain.model.ProfileKind.BESTSELLERS)
-                    R.string.profile_no_chart else R.string.profile_no_picks), Modifier.padding(horizontal = 16.dp))
+                Text(
+                    stringResource(R.string.home_no_matches), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             ShelfState.SUCCESS -> {
-                val visible = when {
-                    ratingFilter != null -> profileItems.fromRatingSource(ratingFilter).take(10)
-                    shelf.type == ShelfType.POPULAR -> shelf.items.take(10)
-                    else -> shelf.items
-                }
-                val card: @Composable (org.readaloud.app.domain.model.ShelfItem) -> Unit = { item ->
-                    val feedback: @Composable () -> Unit = {
-                        if (shelf.type != ShelfType.CONTINUE_LISTENING && item.missingSeriesVolume == null) {
-                            cardActions(item)
-                        }
-                    }
+                val visible = if (shelf.type == ShelfType.POPULAR) shelf.items.take(10) else shelf.items
+                val card: @Composable (ShelfItem) -> Unit = { item ->
+                    val book = item.book
                     val external = item.externalListing
-                    if (external != null) {
-                        ExternalShelfCard(
-                            possibleCopy = item.possibleCopy,
-                            feedback = feedback,
-                            listing = external,
-                            measureLabelRes = item.reasonLabelRes,
-                            showMissingRating = item.chartMeasure != null,
-                            onClick = { if (item.chartMeasure != null) onChartListing(item) else onListingClick(external) },
-                            modifier = Modifier.testTag(
-                                "${HomeTags.CARD}.${shelf.type.name}$tagSuffix.EXT." +
-                                    "${external.provider.name}.${external.listingId}",
-                            ),
-                        )
-                    } else {
-                        val book = item.book!!
-                        // Tag includes the shelf type (and the saved-search id): the
-                        // same book can appear in more than one lane.
-                        val cardTag =
-                            "${HomeTags.CARD}.${shelf.type.name}${tagSuffix}." +
-                                "${book.source.name}.${book.id}"
-                        BookCard(
-                            item = item,
-                            onClick = {
-                                val missing = item.missingSeriesVolume
-                                val seriesId = item.seriesId
-                                val seriesName = item.seriesLabel
-                                if (missing != null && seriesId != null && seriesName != null) {
-                                    onSeriesGap(seriesId, seriesName, missing)
-                                } else {
-                                    onBookClick(book)
-                                }
-                            },
-                            onResume = if (item.isResume) {
-                                {
-                                    // Resume needs the saved position, which lives on the
-                                    // ContinueItem; look it up by book identity.
-                                    val ci = continueItems.firstOrNull {
-                                        it.book.id == book.id && it.book.source == book.source
-                                    }
-                                    if (ci != null) onResumeBook(ci) else onBookClick(book)
-                                }
-                            } else {
-                                null
-                            },
-                            onSkip = if (onSkipItem != null) {
-                                { onSkipItem(item) }
-                            } else {
-                                null
-                            },
-                            skipLabelRes = if (shelf.type == ShelfType.DISCOVERY_PROFILE) {
-                                R.string.rec_not_interested
-                            } else {
-                                R.string.home_skip_series
-                            },
-                            onRemove = if (onRemoveItem != null) {
-                                { onRemoveItem(item) }
-                            } else {
-                                null
-                            },
-                            feedback = feedback,
-                            testTag = cardTag,
-                        )
-                    }
+                    val identity = if (external != null) "EXT.${external.provider.name}.${external.listingId}"
+                        else "${requireNotNull(book).source.name}.${book.id}"
+                    val tag = "${HomeTags.CARD}.${shelf.type.name}$tagSuffix.$identity"
+                    val skip = if (book != null && onSkipItem != null) ({ onSkipItem(item) }) else null
+                    val saved = if (item.isResume && book != null) continueItems.firstOrNull {
+                        it.book.id == book.id && it.book.source == book.source
+                    } else null
+                    BookCard(
+                        remainingMs = saved?.remainingMs,
+                        item = item,
+                        testTag = tag,
+                        onClick = {
+                            when {
+                                external != null && item.chartMeasure != null -> onChartListing(item)
+                                external != null -> onListingClick(external)
+                                item.missingSeriesVolume != null && item.seriesId != null && item.seriesLabel != null ->
+                                    onSeriesGap(item.seriesId, item.seriesLabel, item.missingSeriesVolume)
+                                else -> onBookClick(requireNotNull(book))
+                            }
+                        },
+                        onResume = saved?.let { { onResumeBook(it) } },
+                        onRemove = onRemoveItem?.let { remove -> { remove(item) } },
+                        actions = {
+                            cardActions(item, tag, skip, if (shelf.type == ShelfType.DISCOVERY_PROFILE)
+                                R.string.rec_not_interested else R.string.home_skip_series)
+                        },
+                    )
                 }
                 if (expandedNow) {
                     FlowRow(
@@ -541,94 +474,6 @@ private fun ShelfLane(
                 }
             }
         }
-    }
-}
-
-/**
- * One mixed-mode external card (discovery design section 1 + the Popular
- * chart rows): a verified offer that cannot start in ReadAloud yet, rendered
- * with its real cover, published rating (when the provider exposes one —
- * never a fabricated score), narrator, the measure label that placed it, and
- * the provider label. Opens the shared book view.
- */
-@Composable
-private fun ExternalShelfCard(
-    possibleCopy: Boolean,
-    feedback: @Composable () -> Unit,
-    listing: org.readaloud.app.domain.model.ExternalListing,
-    measureLabelRes: Int?,
-    showMissingRating: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clickable { onClick() }
-            .width(150.dp),
-    ) {
-        BookCover(
-            coverUrl = listing.coverUrl,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp),
-        )
-        Text(
-            text = listing.title,
-            style = MaterialTheme.typography.bodyMedium,
-            minLines = 2,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        if (!listing.author.isNullOrBlank()) {
-            Text(
-                text = listing.author,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (!listing.narrator.isNullOrBlank()) {
-            Text(
-                text = listing.narrator,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                val rating = listing.rating?.takeIf { it.isPublished() }
-                if (rating != null) {
-                    org.readaloud.app.ui.components.PublishedRating(rating, listing.narrator)
-                } else if (showMissingRating) {
-                    Text(stringResource(R.string.chart_no_published_rating),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            feedback()
-        }
-        Text(stringResource(if (possibleCopy) R.string.card_possible_copy else R.string.card_check),
-            style = MaterialTheme.typography.labelSmall)
-        SeriesLink(listing)
-        measureLabelRes?.let { labelRes ->
-            Text(
-                text = stringResource(labelRes),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(
-            text = listing.provider.displayName,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 2.dp),
-        )
     }
 }
 
@@ -722,25 +567,39 @@ internal fun ShelfType.titleRes(): Int = when (this) {
     ShelfType.NEW_FROM_FAVOURITES -> R.string.home_new_releases
     ShelfType.RECOMMENDED -> R.string.home_recommended
     ShelfType.NEW_IN_FAVOURITE_GENRES -> R.string.home_new_releases
-    ShelfType.EXPLORE_GENRES -> R.string.home_new_releases
-    ShelfType.SAVED_SEARCH -> R.string.home_new_releases
+    ShelfType.EXPLORE_GENRES -> R.string.home_explore_genres
+    ShelfType.SAVED_SEARCH -> R.string.saved_searches_title
     ShelfType.POPULAR -> R.string.home_popular
     ShelfType.DISCOVERY_PROFILE -> R.string.profiles_manage
-    ShelfType.NATIVE_CHART -> R.string.discover_charts
 }
 
 @Composable
-private fun FeedbackMenu(item: ShelfItem, state: HomeViewModel.HomeUiState, hidden: Boolean, choose: (CardAction) -> Unit) {
+private fun FeedbackMenu(
+    item: ShelfItem,
+    state: HomeViewModel.HomeUiState,
+    tag: String,
+    skip: (() -> Unit)?,
+    skipLabel: Int,
+    choose: (CardAction) -> Unit,
+) {
     val id = item.feedbackKey()
+    val hidden = id in state.hiddenFeedback
     var open by remember(id) { mutableStateOf(false) }
     val title = item.book?.title ?: item.externalListing?.title.orEmpty()
     Box {
-        androidx.compose.material3.IconButton(onClick = { open = true }, modifier = Modifier.testTag("feedback.$id")) {
-            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.MoreVert,
-                stringResource(R.string.feedback_actions, title))
-        }
+        CoverAction(Icons.Default.MoreVert, stringResource(R.string.feedback_actions, title),
+            "feedback.$id") { open = true }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
-            CardAction.entries.forEach { action ->
+            if (item.missingSeriesVolume == null) {
+                SeriesMenuItems(item) { open = false }
+            }
+            if (skip != null) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(skipLabel)) }, modifier = Modifier.testTag("$tag.skip"),
+                    onClick = { open = false; skip() },
+                )
+            }
+            if (item.missingSeriesVolume == null) CardAction.entries.forEach { action ->
                 val label = when (action) {
                     CardAction.MORE -> if (id in state.likes) R.string.feedback_remove_like else R.string.feedback_more
                     CardAction.LESS -> if (hidden) R.string.feedback_restore else R.string.feedback_less

@@ -1,8 +1,11 @@
 package org.readaloud.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,22 +16,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
-import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.model.displayScore
+import org.readaloud.app.domain.model.isPublished
 
 /** Opens the published evidence independently of the enclosing book card. */
 @Composable
-internal fun PublishedRating(rating: AttributedRating, narrator: String? = null, modifier: Modifier = Modifier, detailed: Boolean = false) {
+internal fun PublishedRating(
+    rating: AttributedRating,
+    narrator: String? = null,
+    modifier: Modifier = Modifier,
+    detailed: Boolean = false,
+    badge: Boolean = false,
+) {
     if (!rating.isPublished()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val label = stringResource(R.string.discover_rating_details)
+    val locale = LocalConfiguration.current.locales[0]
+    val summary = if (badge) {
+        val score = stringResource(R.string.chart_score, rating.displayScore(), rating.scale, rating.provider)
+        val votes = rating.voteCount?.let { stringResource(R.string.chart_votes, it) }
+        listOfNotNull(score, votes).joinToString(", ")
+    } else null
     Column(
-        modifier.clickable(onClickLabel = label) { expanded = true }.heightIn(min = 48.dp),
+        modifier.then(if (summary != null) Modifier.semantics { contentDescription = summary } else Modifier)
+            .clickable(onClickLabel = label) { expanded = true }.heightIn(min = 48.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
         if (detailed) {
@@ -38,16 +58,25 @@ internal fun PublishedRating(rating: AttributedRating, narrator: String? = null,
         } else Text(
             text = buildString {
                 append("★ ")
-                append(java.text.NumberFormat.getNumberInstance().apply {
+                append(java.text.NumberFormat.getNumberInstance(locale).apply {
                     minimumFractionDigits = 1
                     maximumFractionDigits = 2
                 }.format(rating.displayScore()))
-                rating.voteCount?.let { append(" · %,d".format(it)) }
+                rating.voteCount?.let { count ->
+                    append(" · ")
+                    if (badge && count >= 100_000) {
+                        append(android.icu.text.CompactDecimalFormat.getInstance(
+                            locale, android.icu.text.CompactDecimalFormat.CompactStyle.SHORT,
+                        ).apply { maximumSignificantDigits = 3 }.format(count.toLong()))
+                    } else append("%,d".format(locale, count))
+                }
             },
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (badge) Color.White else MaterialTheme.colorScheme.primary,
+            modifier = if (badge) Modifier.background(Color.Black.copy(alpha = 0.78f), CircleShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp) else Modifier,
         )
-        if (rating.scope == RatingScope.WORK) {
+        if (!badge && rating.scope == RatingScope.WORK) {
             Text(stringResource(R.string.rating_work_scope), style = MaterialTheme.typography.labelSmall)
         }
     }

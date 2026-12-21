@@ -28,6 +28,7 @@ class TopRatedFeedsTest {
 
     @Test fun goodreadsUsesBookRatingsAndIgnoresListVotes() {
         val row = """<tr><td><a class="bookTitle" href="/book/show/42.Book">A book</a>
+            <img class="bookCover" src="https://i.gr-assets.com/images/books/42._SY75_.jpg">
             <a class="authorName">An author</a>
             <span class="minirating">4.47 avg rating — 10,000 ratings</span>
             score: 920, and 100 people voted</td></tr>"""
@@ -35,7 +36,9 @@ class TopRatedFeedsTest {
             "${row.replace("/book/","https://example.org/book/")}</table>"
         val listing = WebsiteRatingFeeds.goodreads(html).single()
         assertEquals(ExternalProviderId.GOODREADS, listing.provider)
+        assertEquals("https://i.gr-assets.com/images/books/42._SY600_.jpg", listing.coverUrl)
         assertEquals("https://www.goodreads.com/book/show/42", listing.detailUrl)
+        assertEquals(listing.coverUrl, WebsiteRatingFeeds.goodreads(html.replace("_SY75_", "_SX50_")).single().coverUrl)
         assertEquals(RatingScope.WORK, listing.rating!!.scope)
         assertEquals(4.47, listing.rating.score, 0.0)
         assertEquals(10000, listing.rating.voteCount)

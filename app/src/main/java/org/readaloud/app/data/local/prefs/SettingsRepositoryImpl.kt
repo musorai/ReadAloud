@@ -94,13 +94,14 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
+            // New releases now lives in the pinned profile block. Don't leave an invisible reorder slot.
             shelfOrder = PopularShelfMigration.apply(
                 prefs[KEY_SHELF_ORDER]
                     ?.split(',')
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     .orEmpty(),
-            ),
+            ).filterNot { it == "RECENTLY_AVAILABLE" },
             sourcePriority = decodeSourcePriority(prefs),
             updateNotificationsEnabled = prefs[KEY_UPDATE_NOTIFICATIONS] ?: false,
             mutedUpdateTypes = prefs[KEY_MUTED_UPDATE_TYPES]

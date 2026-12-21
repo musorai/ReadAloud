@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,6 +23,7 @@ import org.readaloud.app.MainActivity
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.testing.awaitTagGone
+import org.readaloud.app.testing.scrollToHomeShelf
 import org.readaloud.app.ui.screens.home.HomeTags
 
 /**
@@ -50,11 +53,13 @@ class DiscoveryHomeE2ETest {
 
     @Test
     fun invitationIsOfferedOnAColdStart() {
+        composeRule.scrollToHomeShelf("manage_profiles")
         composeRule.awaitTag(HomeTags.INTEREST_INVITATION)
     }
 
     @Test
     fun savePersistsGenresAndCompletesSetup() {
+        composeRule.scrollToHomeShelf("manage_profiles")
         composeRule.awaitTag(HomeTags.INTEREST_INVITATION)
         composeRule.onNodeWithTag(HomeTags.INTEREST_INVITATION).performClick()
         composeRule.awaitTag(HomeTags.INTEREST_SHEET)
@@ -73,6 +78,7 @@ class DiscoveryHomeE2ETest {
 
     @Test
     fun skipCompletesSetupWithoutRecordingSelections() {
+        composeRule.scrollToHomeShelf("manage_profiles")
         composeRule.awaitTag(HomeTags.INTEREST_INVITATION)
         composeRule.onNodeWithTag(HomeTags.INTEREST_INVITATION).performClick()
         composeRule.awaitTag(HomeTags.INTEREST_SHEET)
@@ -98,7 +104,8 @@ class DiscoveryHomeE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performScrollTo()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")) and
+            hasTestTag("feedback.rec:LIBRIVOX:book1")).performScrollTo().performClick()
         composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performClick()
         composeRule.awaitTagGone("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
 

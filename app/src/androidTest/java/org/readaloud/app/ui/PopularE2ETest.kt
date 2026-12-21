@@ -2,14 +2,16 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -22,11 +24,11 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.R
 import org.readaloud.app.domain.model.AttributedRating
-import org.readaloud.app.domain.model.ExternalProviderId
-import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
+import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.home.HomeTags
@@ -60,7 +62,7 @@ class PopularE2ETest {
             override fun evaluate() {
                 FakeHolder.reset()
                 FakeHolder.scriptedExternalCharts.seedSampleCharts()
-                if (description.methodName == "topRatedProfileCombinesSourcesAndBreaksTiesByRatingCount") {
+                if (description.methodName == "topRatedProfileWeightsAveragesByRatingCount") {
                     val repo = FakeHolder.scriptedExternalCharts
                     repo.ratings = { provider, market ->
                         val book = provider == ExternalProviderId.GOODREADS
@@ -70,7 +72,7 @@ class PopularE2ETest {
                             storefront = if (book) "GLOBAL" else market,
                             narrator = null, detailUrl = if (book) "https://www.goodreads.com/book/show/31"
                                 else "https://books.apple.com/gb/audiobook/id32",
-                            rating = AttributedRating(provider.displayName, 5.0, 5.0, if (book) 10000 else 100,
+                            rating = AttributedRating(provider.displayName, if (book) 4.6 else 5.0, 5.0, if (book) 10000 else 100,
                                 if (book) RatingScope.WORK else RatingScope.RECORDING),
                         ))
                     }
@@ -82,6 +84,7 @@ class PopularE2ETest {
                     val repo = FakeHolder.scriptedExternalCharts
                     val origin = repo.charts.first().listings.first().copy(series = listOf(
                         org.readaloud.app.domain.model.ListingSeries("B00PG20IJ0", "Rivers of London", "1"),
+                        org.readaloud.app.domain.model.ListingSeries("B00PG20IJ1", "Rivers of London", "1"),
                     ))
                     repo.charts = listOf(repo.charts.first().copy(listings = listOf(origin)))
                     FakeHolder.scriptedExternalCatalog.listings = listOf(origin, origin.copy(
@@ -148,14 +151,19 @@ class PopularE2ETest {
     private val ratedCard = "${HomeTags.CARD}.POPULAR.AKNINGA.rated"
     private val unprovedCard = "${HomeTags.CARD}.POPULAR.LIBRIVOX.unp"
 
-    private fun scrollToChart(measure: String) {
-        composeRule.waitUntil(timeoutMillis = 8_000) {
-            listOf("GB", "US").any { market ->
-                runCatching {
-                    composeRule.onNodeWithTag("home.shelves").performScrollToKey("NATIVE_CHART:$market:$measure")
-                }.isSuccess
+    private fun pinBestsellers() {
+        kotlinx.coroutines.runBlocking {
+            store.editProfiles { profiles ->
+                val best = profiles.profiles.single { it.id == "default-bestsellers" }
+                profiles.edited(best.copy(access = org.readaloud.app.domain.model.ProfileAccess.INCLUDE_EXTERNAL), true)
             }
         }
+        scrollToHomeLane("DISCOVERY_PROFILE:default-bestsellers")
+    }
+
+    @org.junit.After
+    fun restoreProfiles() = kotlinx.coroutines.runBlocking {
+        store.editProfiles { org.readaloud.app.domain.model.DiscoveryProfiles.initial() }
     }
 
     private fun scrollToHomeLane(key: String) {
@@ -185,8 +193,8 @@ class PopularE2ETest {
     @Test
     fun popularHidesWhenNothingCarriesPublishedProof() {
         seedFeed(listOf(book("unp1", BookSource.LIBRIVOX), book("unp2", BookSource.AKNINGA)))
-        scrollToHomeLane("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        scrollToHomeLane("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         composeRule.waitUntil(timeoutMillis = 5000) {
             composeRule.onAllNodesWithTag("${HomeTags.SHELF_SECTION}.POPULAR")
                 .fetchSemanticsNodes().isEmpty()
@@ -195,7 +203,7 @@ class PopularE2ETest {
 
     // --- Provider-published chart rows (English popularity, Audible charts) ---
 
-    private val chartBestCard = "${HomeTags.CARD}.NATIVE_CHART.AUDIBLE_BESTSELLERS.EXT.AUDIBLE.B0BEST001"
+    private val chartBestCard = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-bestsellers.EXT.AUDIBLE.B0BEST001"
     private val chartTopCard = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-top_rated.EXT.AUDIBLE.B0TOPR001"
 
     private fun enableExternalCharts() {
@@ -216,7 +224,7 @@ class PopularE2ETest {
     }
 
     @Test
-    fun nativeChartsKeepSeparateMeasureLabelsAndRatings() {
+    fun pinnedChartsKeepSourceLabelsAndRatings() {
         seedFeed(
             listOf(
                 book("listened", BookSource.YANDEX_BOOKS, listeners = 914_000),
@@ -228,9 +236,9 @@ class PopularE2ETest {
 
         scrollToHomeLane("POPULAR:YANDEX_BOOKS:LISTENERS")
         composeRule.awaitTag(listenedCard)
-        scrollToChart("AUDIBLE_BESTSELLERS")
+        pinBestsellers()
         composeRule.awaitTag(chartBestCard)
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.popular_measure_audible_best)).assertExists()
+        composeRule.onNode(hasTestTag(chartBestCard) and hasText("Audible")).assertExists()
         composeRule.onAllNodesWithText(
             String.format("★ %.1f", 4.7) + " · " + String.format("%,d", 8321),
         ).fetchSemanticsNodes().also { assertTrue(it.isNotEmpty()) }
@@ -248,9 +256,15 @@ class PopularE2ETest {
         seedFeed(listOf(book("unp", BookSource.LIBRIVOX)))
         enableExternalCharts()
 
-        scrollToChart("AUDIBLE_BESTSELLERS")
+        pinBestsellers()
         composeRule.awaitTag(chartBestCard)
-        composeRule.onNodeWithTag(chartBestCard).performClick()
+        // The badge is a separate action on the lower right of the cover.
+        composeRule.onNodeWithText("★ %.1f · %,d".format(4.7, 8321)).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 8321)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.common_ok)).performClick()
+        composeRule.onNodeWithTag(chartBestCard).performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(centerX, centerX))
+        }
 
         // The shared view renders the retained chart row's published
         // evidence: cover frame, narrator, rating, measure label, summary.
@@ -305,15 +319,17 @@ class PopularE2ETest {
     }
 
     @Test
-    fun topRatedProfileCombinesSourcesAndBreaksTiesByRatingCount() {
+    fun topRatedProfileWeightsAveragesByRatingCount() {
         scrollToHomeLane("DISCOVERY_PROFILE:default-top_rated")
         val goodreads = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-top_rated.EXT.GOODREADS.31"
         composeRule.awaitTag(goodreads)
-        composeRule.onNodeWithTag("ratings.APPLE_BOOKS").performClick()
-        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-top_rated.EXT.APPLE_BOOKS.32")
-        composeRule.onNodeWithTag(goodreads).assertDoesNotExist()
+        composeRule.onNodeWithTag("ratings.APPLE_BOOKS").assertDoesNotExist()
+        composeRule.onNodeWithTag("ratings.all").assertDoesNotExist()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.profile_incomplete)).assertDoesNotExist()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.card_check)).assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.DISCOVERY_PROFILE.default-top_rated").performClick()
         composeRule.awaitTag("ratings.all")
+        composeRule.onNodeWithTag("ratings.APPLE_BOOKS").performClick()
         composeRule.onNodeWithText("Apple favourite").assertExists()
         composeRule.onNodeWithText("Goodreads favourite").assertDoesNotExist()
         composeRule.onNodeWithTag("ratings.all").performClick()
@@ -322,8 +338,9 @@ class PopularE2ETest {
         composeRule.onNodeWithText("Apple Books (1)").assertExists()
         composeRule.onNodeWithText("Goodreads (1)").assertExists()
         val first = composeRule.onNodeWithText("Goodreads favourite").fetchSemanticsNode().boundsInRoot.top
-        val second = composeRule.onNodeWithText("Apple favourite").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(first < second)
+        val second = composeRule.onNodeWithText("The Top Rated").fetchSemanticsNode().boundsInRoot.top
+        val third = composeRule.onNodeWithText("Apple favourite").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(first < second && second < third)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 10000)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 100)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.rating_work_scope)).assertExists()
@@ -336,7 +353,10 @@ class PopularE2ETest {
 
     @Test
     fun chartSeriesOpensSelectedVolumeAndReturns() {
-        scrollToChart("AUDIBLE_BESTSELLERS")
+        pinBestsellers()
+        composeRule.awaitTag(chartBestCard)
+        composeRule.onNodeWithTag("series.link").assertDoesNotExist()
+        composeRule.onNodeWithTag("feedback.listing:AUDIBLE:US:B0BEST001").performClick()
         composeRule.awaitTag("series.link")
         composeRule.onNodeWithTag("series.link").performClick()
         val selected = composeRule.activity.getString(R.string.series_selected_origin)
@@ -349,28 +369,34 @@ class PopularE2ETest {
     }
 
     @Test
-    fun bestsellersRankReleasedRatedTitlesAndKeepSourcePositionInDetail() {
-        composeRule.waitUntil(timeoutMillis = 8_000) {
-            listOf("GB", "US").any { market ->
-                runCatching {
-                    composeRule.onNodeWithTag("home.shelves")
-                        .performScrollToKey("NATIVE_CHART:$market:AUDIBLE_BESTSELLERS")
-                }.isSuccess
-            }
+    fun discoverStillShowsTheBestsellerChartWithCoversWhenUnpinned() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag("discover.charts")
+        composeRule.onNodeWithTag("discover.charts").performClick()
+        composeRule.waitUntil(5000) {
+            composeRule.onAllNodesWithTag("charts.cover.B0BEST001", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
         }
-        val card = "${HomeTags.CARD}.NATIVE_CHART.AUDIBLE_BESTSELLERS.EXT.AUDIBLE"
+        composeRule.onNodeWithTag("charts.cover.B0BEST001", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("The Bestseller").assertIsDisplayed()
+    }
+
+    @Test
+    fun bestsellersRankReleasedRatedTitlesAndKeepSourcePositionInDetail() {
+        pinBestsellers()
+        val card = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-bestsellers.EXT.AUDIBLE"
         composeRule.awaitTag("$card.Large")
         assertTrue(composeRule.onNodeWithTag("$card.Large").fetchSemanticsNode().boundsInRoot.left <
             composeRule.onNodeWithTag("$card.Small").fetchSemanticsNode().boundsInRoot.left)
-        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.NATIVE_CHART.AUDIBLE_BESTSELLERS").performClick()
+        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.DISCOVERY_PROFILE.default-bestsellers").performClick()
         composeRule.waitUntil(8_000) { composeRule.onAllNodesWithText("Large").fetchSemanticsNodes().size == 1 }
         composeRule.onNodeWithText("Unrated chart entry").assertDoesNotExist()
         composeRule.onNodeWithText("Preorder").assertDoesNotExist()
-        composeRule.onNodeWithTag("charts.cover.Large", useUnmergedTree = true).assertIsDisplayed()
-        val titles = listOf("Large", "Small", "The Bestseller")
+        composeRule.onNodeWithText("Large").assertIsDisplayed()
+        val titles = listOf("Large", "The Bestseller", "Small")
         val positions = titles.map { composeRule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
-        composeRule.onNodeWithText("Large").performClick()
+        composeRule.onNodeWithText("Large", useUnmergedTree = true).performTouchInput { click() }
         composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.RATING_ROW)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_native_rank, 5)).assertExists()
     }

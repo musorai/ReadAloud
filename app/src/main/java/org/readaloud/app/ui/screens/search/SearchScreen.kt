@@ -76,6 +76,7 @@ fun SearchScreen(
     onWorkClick: (MetadataWork) -> Unit = {},
     onManageSources: () -> Unit = {},
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
+    onOpenReleases: (() -> Unit)? = null,
     onOpenCharts: (() -> Unit)? = null,
     onOpenPicks: (() -> Unit)? = null,
     onSaveProfile: ((RecordingConstraints, String) -> Unit)? = null,
@@ -124,12 +125,17 @@ fun SearchScreen(
                 .testTag(SEARCH_LIST_TAG),
         ) {
             if (onOpenCharts != null && !state.privateOrigin && state.query.isBlank()) item(key = "open_charts") {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (onOpenPicks != null) TextButton(onClick = onOpenPicks, modifier = Modifier.testTag("discover.picks")) {
                         Text(stringResource(R.string.discover_picks))
                     }
                     TextButton(onClick = onOpenCharts, modifier = Modifier.testTag("discover.charts")) {
                         Text(stringResource(R.string.discover_charts))
+                    }
+                    if (onOpenReleases != null && state.enabledSources.isNotEmpty()) {
+                        TextButton(onClick = onOpenReleases, modifier = Modifier.testTag("discover.releases")) {
+                            Text(stringResource(R.string.home_new_releases))
+                        }
                     }
                 }
             }

@@ -41,9 +41,9 @@ class FollowingE2ETest {
     }
 
     private fun openBook1Detail() {
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").performClick()
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
     }
 
@@ -71,8 +71,8 @@ class FollowingE2ETest {
 
     @Test
     fun followingEmptyStateShowsWhenNothingFollowed() {
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
         composeRule.onNodeWithTag("nav.library").performClick()
         composeRule.onNodeWithTag(LibraryTags.FOLLOWING).performClick()
         composeRule.awaitTag(FollowingTags.EMPTY)

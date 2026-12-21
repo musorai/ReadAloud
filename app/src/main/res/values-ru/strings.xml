@@ -20,6 +20,10 @@
     <string name="home_browse_books">Выбрать книгу</string>
     <string name="home_continue_listening">Продолжить прослушивание</string>
     <string name="home_new_releases">Новинки</string>
+    <string name="home_no_matches">Пока нет подходящих книг</string>
+    <string name="home_available">Доступно</string>
+    <string name="home_hours_left">Осталось %1$d ч %2$d мин</string>
+    <string name="home_minutes_left">Осталось %1$d мин</string>
     <string name="home_resume">Продолжить</string>
     <string name="home_see_all">Все</string>
     <string name="home_retry">Повторить</string>
@@ -339,7 +343,7 @@
     <string name="series_finished">Прослушано</string>
     <string name="series_read_elsewhere_on">Прочитано вне приложения - нажмите, чтобы отменить</string>
     <string name="series_read_elsewhere_off">Отметить прочитанным вне приложения</string>
-    <string name="home_continue_series">Продолжить серю</string>
+    <string name="home_continue_series">Продолжить серию</string>
     <string name="home_skip_series">Пропустить</string>
     <string name="home_skipped_series">Серия пропущена</string>
     <string name="home_skip_undo">Отменить</string>
@@ -621,7 +625,7 @@
     <string name="profile_filters">Фильтры</string>
     <string name="profile_sort_ranked">По рекомендации</string>
     <string name="profile_sort_title">По названию</string>
-    <string name="profile_no_chart">Для этого профиля нет доступного чарта продаж с указанным источником.</string>
+    <string name="profile_no_chart">Нет подходящих бестселлеров. Проверьте, что включены чарты Audible и профиль разрешает внешние книги.</string>
     <string name="profile_no_picks">Пока нет подборок, подходящих под эти фильтры.</string>
     <string name="profile_reason_taste">По вашим предпочтениям</string>
     <string name="profile_reason_similarity">Похоже на любимые книги</string>
@@ -813,7 +817,7 @@
     </string-array>
     <string name="home_pin_profiles_hint">Закрепите профиль рекомендаций, чтобы видеть его подборку на главной.</string>
     <string name="settings_audible_charts">Чарты Audible</string>
-    <string name="settings_audible_charts_summary">Показывать бестселлеры и аудиокниги с высокими оценками Audible на главной и в рекомендациях. Вход не требуется.</string>
+    <string name="settings_audible_charts_summary">Использовать открытые чарты Audible в поиске и закреплённых профилях. Аккаунт не нужен.</string>
     <string name="discover_rating_details">Показать сведения об оценке</string>
     <string name="rating_recording_scope">Оценка этой записи аудиокниги</string>
     <string name="rating_work_scope">Оценка книги</string>
@@ -834,7 +838,7 @@
     <string name="sync_disconnected">Соединение отключено. Файл на сервере сохранён.</string>
     <string name="series_selected_origin">Выбранная книга</string>
     <string name="series_partial_catalog">Доступные книги на Audible. Некоторые издания могут отсутствовать.</string>
-    <string name="feedback_actions">Рекомендации для «%1$s»</string>
+    <string name="feedback_actions">Действия с книгой «%1$s»</string>
     <string name="feedback_more">Больше похожих</string>
     <string name="feedback_remove_like">Убрать предпочтение</string>
     <string name="feedback_less">Меньше похожих</string>
@@ -855,7 +859,7 @@
     <string name="series_earlier">Показать предыдущие книги</string>
     <string name="profile_incomplete">Не все источники удалось проверить полностью. Подборка составлена по доступным результатам.</string>
     <string name="profile_top_rated">С высоким рейтингом</string>
-    <string name="profile_top_order">Сначала по оценке, затем по числу оценок · От %1$d оценок</string>
+    <string name="profile_top_order">Средняя оценка × число оценок · От %1$d оценок</string>
     <string name="profile_rating_sources">Источники оценок</string>
     <string name="profile_rating_catalogues">Включённые каталоги</string>
     <string name="profile_rating_scope">Goodreads оценивает книгу, Apple Books и Audible — аудиокнигу. Для этих списков разрешите внешние источники. Фильтры исключают записи без данных о языке или длительности.</string>

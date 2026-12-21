@@ -151,6 +151,9 @@ class RoomPlaybackRepository @Inject constructor(
             chapterCount = chapterCount,
             progressFraction = progressFraction,
             isFinished = isFinished,
+            remainingMs = fromCurrentMs?.let { total ->
+                (total - position.positionMs.coerceIn(0L, currentChapterDurationMs ?: total)).coerceAtLeast(0)
+            },
         )
     }
 

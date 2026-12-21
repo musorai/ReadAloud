@@ -34,6 +34,7 @@ internal fun buildProfileItems(
     now: Long,
     recommendations: List<Recommendation> = emptyList(),
     label: (RecommendationReason) -> Int? = { null },
+    possibleCopies: Set<org.readaloud.app.domain.model.ExternalListing> = emptySet(),
 ): Map<String, List<ShelfItem>> {
     val candidates = (inputs.newReleases + inputs.interestCandidates + inputs.downloads + inputs.broaderCatalogue + inputs.continueItems.map { it.book })
         .distinctBy { it.source to it.id }
@@ -109,7 +110,7 @@ internal fun buildProfileItems(
                     (languages.isEmpty() || LanguageTags.primarySubtag(it.listing.language.orEmpty()) in languages) &&
                     profile.matchesTitle(it.listing.title, it.listing.author, it.listing.narrator)
             }.map {
-                ShelfItem(book = null, externalListing = it.listing,
+                ShelfItem(book = null, externalListing = it.listing, possibleCopy = it.listing in possibleCopies,
                     reasonLabelRes = if (isTop) null else R.string.popular_measure_audible_best,
                     providerRank = if (isTop) null else it.feedPosition + 1, chartMeasure = it.measure)
             }

@@ -114,35 +114,15 @@ class ShelfPrefsE2ETest {
     fun reorderChangesTheLaneSequence() {
         seedContinueLane()
         composeRule.awaitTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING")
-        // Default order (discovery design 1): Continue Listening first; the
-        // For you / Popular lanes sit between it and Recently Available.
-        assertBefore("CONTINUE_LISTENING", "RECENTLY_AVAILABLE")
-
+        val balanced = "DISCOVERY_PROFILE:default-balanced"
+        assertBefore("CONTINUE_LISTENING", balanced)
         goToSettings()
-        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performScrollTo()
-        // Moves up one slot per click. From the discovery default order
-        // [CL, REC, POPULAR, CS, RA, SS, EG] THREE moves put Recently
-        // Available directly below Continue Listening.
-        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performClick()
+        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECOMMENDED").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.shelfOrder.getOrNull(3) == "RECENTLY_AVAILABLE"
-        }
-        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.shelfOrder.getOrNull(2) == "RECENTLY_AVAILABLE"
-        }
-        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.shelfOrder.firstOrNull() == "CONTINUE_LISTENING" &&
-                FakeHolder.settingsRepository.state.value.shelfOrder.getOrNull(1) == "RECENTLY_AVAILABLE"
-        }
-        // A fourth move puts Recently Available ABOVE Continue Listening.
-        composeRule.onNodeWithTag("${SettingsTags.SHELF_UP}.RECENTLY_AVAILABLE").performClick()
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            FakeHolder.settingsRepository.state.value.shelfOrder.firstOrNull() == "RECENTLY_AVAILABLE"
+            FakeHolder.settingsRepository.state.value.shelfOrder.firstOrNull() == "RECOMMENDED"
         }
         backToHome()
-        assertBefore("RECENTLY_AVAILABLE", "CONTINUE_LISTENING")
+        assertBefore(balanced, "CONTINUE_LISTENING")
 
         // Restore defaults returns to the shipped order.
         goToSettings()
@@ -152,6 +132,6 @@ class ShelfPrefsE2ETest {
             FakeHolder.settingsRepository.state.value.shelfOrder.isEmpty()
         }
         backToHome()
-        assertBefore("CONTINUE_LISTENING", "RECENTLY_AVAILABLE")
+        assertBefore("CONTINUE_LISTENING", balanced)
     }
 }

@@ -106,19 +106,28 @@ class SettingsRepositoryImplTest {
     }
 
     @Test
+    fun legacyNewReleasesSlotNoLongerConsumesAReorderStep() = runBlocking {
+        val repository = repository()
+        repository.setShelfOrder(listOf("SAVED_SEARCH", "RECENTLY_AVAILABLE", "RECOMMENDED", "POPULAR"))
+        assertEquals(listOf("SAVED_SEARCH", "RECOMMENDED", "POPULAR"), repository.settings.first().shelfOrder)
+        repository.moveShelf("RECOMMENDED", up = true)
+        assertEquals(listOf("RECOMMENDED", "SAVED_SEARCH", "POPULAR"), repository.settings.first().shelfOrder)
+    }
+
+    @Test
     fun shelfMovePersistsInsideOneEdit() = runBlocking {
         val repository = repository()
-        // Default order (discovery design 1): CL, REC, POPULAR, CS, RA, SS, EG.
+        // Default order (discovery design 1): CL, REC, POPULAR, CS, SS, EG.
         // The decode also applies the idempotent POPULAR migration to every
         // explicit order.
         repository.moveShelf("EXPLORE_GENRES", up = true)
         assertEquals(
-            listOf("CONTINUE_LISTENING", "RECOMMENDED", "POPULAR", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            listOf("CONTINUE_LISTENING", "RECOMMENDED", "POPULAR", "CONTINUE_SERIES", "EXPLORE_GENRES", "SAVED_SEARCH"),
             repository.settings.first().shelfOrder,
         )
         repository.moveShelf("CONTINUE_LISTENING", up = false)
         assertEquals(
-            listOf("RECOMMENDED", "CONTINUE_LISTENING", "POPULAR", "CONTINUE_SERIES", "RECENTLY_AVAILABLE", "EXPLORE_GENRES", "SAVED_SEARCH"),
+            listOf("RECOMMENDED", "CONTINUE_LISTENING", "POPULAR", "CONTINUE_SERIES", "EXPLORE_GENRES", "SAVED_SEARCH"),
             repository.settings.first().shelfOrder,
         )
     }

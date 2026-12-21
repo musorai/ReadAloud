@@ -1,12 +1,14 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.compose.ui.test.performScrollTo
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
 import androidx.test.platform.app.InstrumentationRegistry
@@ -244,8 +246,8 @@ class ContinueSeriesE2ETest {
         )
         seedFollow()
 
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
         composeRule.mainClock.advanceTimeBy(3_000)
         composeRule.waitForIdle()
         // An off-screen series would also be absent from the composed nodes.
@@ -263,9 +265,9 @@ class ContinueSeriesE2ETest {
             composeRule.onAllNodesWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        // Explicit skip: the row disappears. The interests invitation sits
-        // above the lanes; scroll the skip affordance into view first.
-        composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performScrollTo()
+        // Skip is available in the series card menu.
+        composeRule.onNode(hasAnyAncestor(hasTestTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1")) and
+            hasTestTag("feedback.rec:ABS_SERVER:li1")).performScrollTo().performClick()
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_SERIES.ABS_SERVER.li1.skip").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             !composeRule.hasHomeShelf("CONTINUE_SERIES")

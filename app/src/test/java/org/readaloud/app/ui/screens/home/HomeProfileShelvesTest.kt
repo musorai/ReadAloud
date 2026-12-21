@@ -82,7 +82,7 @@ class HomeProfileShelvesTest {
     }
 
     @Test
-    fun topRatedComparesAveragesThenCountsAcrossProvidersWithoutMixingScores() {
+    fun topRatedMultipliesEachProvidersAverageByItsOwnCount() {
         val profile = DiscoveryProfiles.initial().profiles.single { it.kind == ProfileKind.TOP_RATED }.copy(id = "p")
         fun row(provider: ExternalProviderId, id: String, score: Double, count: Int?) = bestseller.copy(
             listing = bestseller.listing.copy(provider = provider, listingId = id,
@@ -102,7 +102,7 @@ class HomeProfileShelvesTest {
         )
         val data = input.copy(broaderCatalogue = listOf(older.copy(rating = 5.0, ratingCount = 500)))
         val ranked = picks(data, profile, charts)
-        assertEquals(listOf("book", "older", "apple", "audible", "rounded"),
+        assertEquals(listOf("audible", "book", "older", "rounded", "apple"),
             ranked.map { it.book?.id ?: it.externalListing?.listingId })
         assertEquals(ranked, picks(data, profile, charts.reversed() + charts))
         assertTrue(ranked.all { it.providerRank == null })

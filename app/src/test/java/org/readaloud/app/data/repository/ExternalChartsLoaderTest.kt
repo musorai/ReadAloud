@@ -138,7 +138,7 @@ class ExternalChartsLoaderTest {
     }
 
     @Test
-    fun bestsellersRequireAReleasedRecordingAndUseRatingThenCountBeforeChartPosition() = runBlocking {
+    fun bestsellersRequireAReleasedRecordingAndUseRatingTimesCountBeforeChartPosition() = runBlocking {
         val repo = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
         val today = java.time.LocalDate.of(2026, 12, 20)
         fun entry(id: String, votes: Int?, score: Double = 5.0) = listing(id, id).copy(
@@ -148,15 +148,16 @@ class ExternalChartsLoaderTest {
             listOf(entry("preorder", 20000).copy(releaseDate = today.plusDays(1)),
                 entry("unknownDate", 30000).copy(releaseDate = null),
                 entry("unrated", null).copy(rating = null), entry("few", 19), entry("unknown", null),
-                entry("lower", 50000, 4.99), entry("small", 100), entry("large", 10000), entry("minimum", 20))))
+                entry("lower", 50000, 4.99), entry("small", 100), entry("large", 10000), entry("minimum", 20),
+                entry("One Bad Night", 41, 4.95), entry("Last Ride", 210, 4.94), entry("low", 215, 3.0))))
         val instant = today.atStartOfDay(java.time.ZoneId.of("America/Los_Angeles")).toInstant()
         val clock = MutableClock(instant.toEpochMilli() - 1)
         val loader = DefaultExternalChartsLoader(setOf(repo), clock, RecordingObservations(), json)
         assertTrue(loader.loadNative("US").isEmpty())
         clock.now++
         val rows = loader.loadNative("US")
-        assertEquals(listOf("large", "small", "minimum", "lower"), rows.map { it.listing.listingId })
-        assertEquals(listOf(7, 6, 8, 5), rows.map { it.feedPosition })
+        assertEquals(listOf("lower", "large", "Last Ride", "low", "small", "One Bad Night", "minimum"), rows.map { it.listing.listingId })
+        assertEquals(listOf(5, 7, 10, 11, 6, 9, 8), rows.map { it.feedPosition })
     }
 
     @Test

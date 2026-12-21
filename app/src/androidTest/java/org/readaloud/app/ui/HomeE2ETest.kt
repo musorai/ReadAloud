@@ -31,7 +31,7 @@ import org.readaloud.app.ui.screens.miniplayer.MiniPlayerTags
 
 /**
  * E2E: Home tab (Phase 11 shelf redesign). The hero card is gone; Home is a stack
- * of lanes (Continue Listening, Recently Available) rendered with the shared book
+ * of lanes (Continue Listening, Balanced) rendered with the shared book
  * card, and the mini-player is the persistent control surface for the current book.
  */
 @RunWith(AndroidJUnit4::class)
@@ -89,25 +89,25 @@ class HomeE2ETest {
     }
 
     @Test
-    fun coldStartShowsRecentlyAvailableLane() {
-        // No history: the discovery lane (Recently Available) appears, not a
+    fun coldStartShowsBalancedLane() {
+        // No history: the discovery lane (Balanced) appears, not a
         // "nothing playing" hero. The federated feed serves book1 on page 0.
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         // The lane renders while loading; wait for the federated feed to land.
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag(
-                "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1",
+                "${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1",
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1").assertExists()
     }
 
     @Test
-    fun recentlyAvailableTapOpensDetail() {
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").performClick()
+    fun balancedTapOpensDetail() {
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)
     }
 
@@ -115,8 +115,8 @@ class HomeE2ETest {
     fun continueLaneHiddenWithoutProgress() {
         // Wait for the discovery lane so the feed has settled, then assert the
         // Continue Listening lane is absent with no saved progress.
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         check(!composeRule.hasHomeShelf("CONTINUE_LISTENING"))
         composeRule.onNodeWithTag("${HomeTags.SHELF_SECTION}.CONTINUE_LISTENING").assertDoesNotExist()
     }
@@ -284,8 +284,8 @@ class HomeE2ETest {
     }
 
     @Test
-    fun recentlyAvailableFeedIsFederated() {
-        // Unified catalogue design 4: the Recently Available lane composes the
+    fun balancedFeedIsFederated() {
+        // Unified catalogue design 4: the Balanced lane composes the
         // enabled sources - one browse query merges both feeds. The feed loads
         // at launch; an enablement change re-runs it against the seeded maps.
         val iaBook = fakeBooks[1].copy(id = "ia1", source = BookSource.INTERNET_ARCHIVE)
@@ -298,13 +298,13 @@ class HomeE2ETest {
                 listOf("LIBRIVOX", "INTERNET_ARCHIVE"),
             )
         }
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE", timeoutMs = 8000)
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced", timeoutMs = 8000)
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag(
-                "${HomeTags.CARD}.RECENTLY_AVAILABLE.INTERNET_ARCHIVE.ia1",
+                "${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.INTERNET_ARCHIVE.ia1",
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1").assertExists()
+        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1").assertExists()
     }
 
     @Test

@@ -196,10 +196,10 @@ class TrashE2ETest {
         composeRule.onNodeWithTag("nav.home").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             runCatching {
-                composeRule.onNodeWithTag("home.shelves").performScrollToKey("RECENTLY_AVAILABLE")
+                composeRule.onNodeWithTag("home.shelves").performScrollToKey("DISCOVERY_PROFILE:default-balanced")
             }.isSuccess
         }
-        composeRule.awaitTag("home.shelfSection.RECENTLY_AVAILABLE")
+        composeRule.awaitTag("home.shelfSection.DISCOVERY_PROFILE.default-balanced")
         val index = composeRule.onNodeWithTag("home.shelves").fetchSemanticsNode()
             .config[SemanticsProperties.IndexForKey]
         check(index("CONTINUE_LISTENING") < 0) { "a finished book must not return to the continue lane" }

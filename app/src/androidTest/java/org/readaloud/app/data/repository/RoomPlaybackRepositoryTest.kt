@@ -93,6 +93,22 @@ class RoomPlaybackRepositoryTest {
     )
 
     @Test
+    fun remainingTimeUsesTheSavedOffsetAndOnlyKnownChapterLengths() = runTest {
+        repository.savePosition(position())
+        val first = ChapterEntity(
+            id = "c1", bookId = "b1", bookSource = "LIBRIVOX", position = 1, title = "One",
+            audioUrl = "https://example.test/c1.mp3", durationMs = 100_000,
+        )
+        suspend fun remaining(secondDuration: Long?): Long? {
+            val second = first.copy(id = "c2", position = 2, durationMs = secondDuration)
+            database.chapterDao().cacheChapters("b1", "LIBRIVOX", listOf(first, second))
+            return repository.observeContinueListening(false).first().single().remainingMs
+        }
+        assertEquals(85_000L, remaining(45_000L))
+        assertNull(remaining(null))
+    }
+
+    @Test
     fun savePathPreservesTheRemovalMark() = runTest {
         // The blocker's test: remove, save (the periodic 5s path), assert the
         // book is STILL removed and the position moved.

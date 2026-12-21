@@ -29,6 +29,8 @@ data class ContinueItem(
     val chapterCount: Int,
     val progressFraction: Float?,
     val isFinished: Boolean,
+    /** Only known if every chapter from the resume point onward has a duration. */
+    val remainingMs: Long? = null,
 )
 
 /** UI-facing playback state, observed from the playback service (Phase 3). */

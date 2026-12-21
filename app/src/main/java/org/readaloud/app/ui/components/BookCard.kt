@@ -1,234 +1,168 @@
 package org.readaloud.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.AccessKind
+import org.readaloud.app.domain.model.AttributedRating
+import org.readaloud.app.domain.model.DiscoveryAccess
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.ShelfItem
+import org.readaloud.app.ui.screens.search.sourceLabelRes
 
-/**
- * The single cover-first book card shared by every Home shelf, personal and
- * public alike (product doc section 3.3). Same cover frame, dimensions, and
- * title/author placement across all lanes; optional decorations (progress, an
- * explicit resume action, a recommendation reason, a series label) are additive
- * and never change the base card size.
- *
- * Progress uses the book-relative playback model; an unknown progress renders no
- * bar rather than a fabricated 0%. Missing artwork uses the designed placeholder
- * via [BookCover].
- *
- * [onRemove] (continue-listing removal design 2.1) adds two removal entry
- * points, wired ONLY for the Continue Listening lane: a dismiss (X) button
- * overlaid on the cover, and a long-press menu with "Remove from Continue
- * Listening" - the accessible path next to the X (the Library rows carry the
- * swipe fast path plus the same menu).
- */
+/** One cover-first layout for both recordings and external listings. */
 @Composable
-fun BookCard(
+internal fun BookCard(
     item: ShelfItem,
+    testTag: String,
     onClick: () -> Unit,
-    onResume: (() -> Unit)? = null,
-    onSkip: (() -> Unit)? = null,
-    skipLabelRes: Int = R.string.home_skip_series,
-    onRemove: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    feedback: (@Composable () -> Unit)? = null,
-    testTag: String? = null,
+    remainingMs: Long?,
+    onResume: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+    actions: @Composable () -> Unit,
 ) {
-    // The external-card variant never renders through BookCard (the lane
-    // branches before), so a ShelfItem here always carries its Book.
-    val book = requireNotNull(item.book) {
-        "BookCard requires a Book item; external listings render via the lane branch"
+    val book = item.book
+    val listing = item.externalListing
+    val title = book?.title ?: requireNotNull(listing).title
+    val rating = listing?.rating ?: book?.rating?.let { score ->
+        AttributedRating(
+            provider = stringResource(sourceLabelRes(book.source)),
+            score = score, scale = 5.0, voteCount = book.ratingCount, scope = RatingScope.RECORDING,
+        )
     }
-    var removeMenuVisible by remember { mutableStateOf(false) }
+    var removeMenu by remember(testTag) { mutableStateOf(false) }
     val removeLabel = stringResource(R.string.home_remove_from_continue)
-    Card(modifier = modifier.width(160.dp)) {
-        Column(
-            modifier = Modifier
-                .then(
-                    if (onRemove != null) {
-                        Modifier.combinedClickable(
-                            onClick = onClick,
-                            onLongClick = { removeMenuVisible = true },
+    // Let the badge, byline and actions grow with accessibility text.
+    val width = 144.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    Column(
+        Modifier.width(width).testTag(testTag).then(
+            if (onRemove == null) Modifier.clickable(onClick = onClick)
+            else Modifier.combinedClickable(
+                onClick = onClick, onLongClickLabel = removeLabel, onLongClick = { removeMenu = true },
+            ),
+        ),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))) {
+            BookCover(book?.coverUrl ?: listing?.coverUrl, Modifier.matchParentSize())
+            Box(Modifier.align(Alignment.TopEnd)) {
+                if (onRemove != null) {
+                    CoverAction(Icons.Default.Close, removeLabel, "$testTag.dismiss", onRemove)
+                    DropdownMenu(removeMenu, { removeMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(removeLabel) }, modifier = Modifier.testTag("$testTag.removeMenu"),
+                            onClick = { removeMenu = false; onRemove() },
                         )
-                    } else {
-                        Modifier.clickable(onClick = onClick)
-                    },
-                )
-                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        ) {
-                Box {
-                    BookCover(
-                        coverUrl = book.coverUrl,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2f / 3f),
+                    }
+                } else actions()
+            }
+            if (onResume != null) {
+                item.progressFraction?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     )
-                    val progress = item.progressFraction
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(),
-                        )
-                    }
                 }
-                Column(
-                    modifier = Modifier.padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = book.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        feedback?.invoke()
-                        // Dismiss (X): continue-listing removal design 2.1.
-                        // Lives beside the title (the card's labeled-action
-                        // shape) - an overlay on the cover broke the card's
-                        // measurement in the lane's LazyRow context.
-                        if (onRemove != null) {
-                            IconButton(
-                                onClick = onRemove,
-                                modifier = Modifier.testTag(
-                                    if (testTag != null) "$testTag.dismiss" else "bookCard.dismiss",
-                                ),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = removeLabel,
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = book.author,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val access = item.access ?: org.readaloud.app.domain.model.DiscoveryAccess.classify(
-                        book, org.readaloud.app.domain.model.DiscoveryAccess.Inputs(),
-                    ).kind
-                    Text(stringResource(when (access) {
-                        org.readaloud.app.domain.model.AccessKind.FULL -> R.string.profile_reason_access
-                        org.readaloud.app.domain.model.AccessKind.PREVIEW -> R.string.card_preview
-                        org.readaloud.app.domain.model.AccessKind.UNAVAILABLE -> R.string.card_unavailable
-                        org.readaloud.app.domain.model.AccessKind.UNKNOWN -> R.string.card_check
-                    }), style = MaterialTheme.typography.labelSmall)
-                    SeriesLink(book)
-                    if (item.reasonLabelRes == R.string.popular_measure_listeners) {
-                        book.listenersCount?.takeIf { it > 0 }?.let {
-                            Text("%,d".format(it) + " " + stringResource(R.string.detail_listeners),
-                                style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                    book.rating?.let { score ->
-                        PublishedRating(
-                            rating = org.readaloud.app.domain.model.AttributedRating(
-                                provider = stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(book.source)),
-                                score = score, scale = 5.0, voteCount = book.ratingCount,
-                                scope = org.readaloud.app.domain.model.RatingScope.RECORDING,
-                            ),
-                            narrator = book.narrator,
-                        )
-                    }
-                    item.reasonLabelRes?.takeUnless {
-                        it == R.string.profile_reason_access && access == org.readaloud.app.domain.model.AccessKind.FULL
-                    }?.let { reasonRes ->
-                        Text(
-                            text = stringResource(reasonRes),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    item.seriesLabel?.let { label ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (onResume != null) {
-                        TextButton(
-                            onClick = onResume,
-                            modifier = Modifier.testTag(
-                                if (testTag != null) "$testTag.resume" else "bookCard.resume",
-                            ),
-                        ) {
-                            Text(text = stringResource(R.string.home_resume))
-                        }
-                    }
-                    // Phase 13: explicit, reversible skip for the series lane.
-                    if (onSkip != null) {
-                        TextButton(
-                            onClick = onSkip,
-                            modifier = Modifier.testTag(
-                                if (testTag != null) "$testTag.skip" else "bookCard.skip",
-                            ),
-                        ) {
-                            Text(text = stringResource(skipLabelRes))
-                        }
-                    }
-                    // Long-press menu (continue-listing removal design 2.1):
-                    // the accessible removal path next to the X overlay;
-                    // TalkBack exposes long-press.
-                    if (onRemove != null) {
-                        DropdownMenu(
-                            expanded = removeMenuVisible,
-                            onDismissRequest = { removeMenuVisible = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(removeLabel) },
-                                modifier = Modifier.testTag(
-                                    if (testTag != null) "$testTag.removeMenu" else "bookCard.removeMenu",
-                                ),
-                                onClick = {
-                                    removeMenuVisible = false
-                                    onRemove()
-                                },
-                            )
-                        }
-                    }
-                }
+            } else if (rating != null) {
+                PublishedRating(rating, book?.narrator ?: listing?.narrator,
+                    Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp), badge = true)
             }
         }
+        Text(
+            title, style = MaterialTheme.typography.titleSmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            book?.author ?: listing?.author.orEmpty(), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (onResume != null) {
+            remainingMs?.takeIf { it > 0 }?.let {
+                val minutes = (it - 1) / 60_000 + 1
+                Text(
+                    if (minutes >= 60) stringResource(R.string.home_hours_left, minutes / 60, minutes % 60)
+                    else stringResource(R.string.home_minutes_left, minutes),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            FilledTonalButton(
+                onClick = onResume, modifier = Modifier.fillMaxWidth().testTag("$testTag.resume"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.home_resume))
+            }
+        } else {
+            CardCaption(item)
+        }
+    }
+}
+
+@Composable
+private fun CardCaption(item: ShelfItem) {
+    val book = item.book
+    val access = item.access ?: book?.let { DiscoveryAccess.classify(it, DiscoveryAccess.Inputs()).kind }
+    val label = when {
+        access == AccessKind.PREVIEW -> R.string.card_preview
+        access == AccessKind.UNAVAILABLE -> R.string.card_unavailable
+        access == AccessKind.FULL && item.missingSeriesVolume == null -> R.string.home_available
+        else -> null
+    }
+    val caption = label?.let { stringResource(it) } ?: item.externalListing?.provider?.displayName
+    if (caption != null) {
+        Text(
+            caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(top = 5.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+    val reason = when (val reason = item.reasonLabelRes) {
+        R.string.popular_measure_listeners -> book?.listenersCount?.takeIf { it > 0 }?.let {
+            "%,d".format(it) + " " + stringResource(R.string.detail_listeners)
+        }
+        R.string.series_fill_gap -> item.missingSeriesVolume?.let { stringResource(R.string.series_fill_specific_gap, it) }
+        null, R.string.popular_measure_audible_best -> when {
+            item.possibleCopy -> stringResource(R.string.card_possible_copy)
+            item.seriesLabel != null -> listOfNotNull(
+                item.seriesLabel, book?.seriesPosition?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            else -> null
+        }
+        R.string.profile_reason_access -> null
+        else -> stringResource(reason)
+    }
+    if (reason != null) Text(
+        reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Small visible control with a full touch target against arbitrary artwork. */
+@Composable
+internal fun CoverAction(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag(tag)) {
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(30.dp)
+            .background(Color.Black.copy(alpha = 0.72f), CircleShape).padding(5.dp))
+    }
 }

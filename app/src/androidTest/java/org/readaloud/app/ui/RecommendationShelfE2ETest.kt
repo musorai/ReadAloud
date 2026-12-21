@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -102,10 +104,10 @@ class RecommendationShelfE2ETest {
         followAuthorA()
         // Let the discovery lane settle first (the feed is what seeds the
         // candidate), then assert book1 is never recommended.
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1")
+            composeRule.onAllNodesWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.AKNINGA.book2")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.mainClock.advanceTimeBy(2_000)
@@ -124,7 +126,8 @@ class RecommendationShelfE2ETest {
         }
         // The interests invitation sits above the lanes (discovery design 1);
         // scroll the card's skip affordance fully into view before tapping.
-        composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performScrollTo()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1")) and
+            hasTestTag("feedback.rec:LIBRIVOX:book1")).performScrollTo().performClick()
         composeRule.onNodeWithTag("${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1.skip").performClick()
         // Dismissed: the lane row is gone (and persisted in settings).
         composeRule.waitUntil(timeoutMillis = 8000) {

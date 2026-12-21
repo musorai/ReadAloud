@@ -99,7 +99,15 @@ class WebsiteRatingFeeds @Inject constructor(base: OkHttpClient) : PublicRatingF
                 val rating = AttributedRating("Goodreads", score.toDouble(), 5.0,
                     count.replace(",", "").toIntOrNull() ?: return@mapNotNull null, RatingScope.WORK)
                 if (!rating.isPublished()) return@mapNotNull null
-                val art = row.selectFirst("img.bookCover")?.attr("src")
+                // Listopia embeds 50px or 75px thumbnails. Request the same cover at display size.
+                val art = row.selectFirst("img.bookCover")?.attr("src")?.let { url ->
+                    when {
+                        !url.startsWith("https://i.gr-assets.com/") -> url
+                        url.endsWith("._SY75_.jpg") -> url.removeSuffix("._SY75_.jpg") + "._SY600_.jpg"
+                        url.endsWith("._SX50_.jpg") -> url.removeSuffix("._SX50_.jpg") + "._SY600_.jpg"
+                        else -> url
+                    }
+                }
                 ExternalListing(ExternalProviderId.GOODREADS, "GLOBAL", id, title,
                     row.selectFirst("a.authorName")?.text(), null, art?.takeIf { it.startsWith("https://") },
                     "https://www.goodreads.com/book/show/$id", null, null, rating, null)

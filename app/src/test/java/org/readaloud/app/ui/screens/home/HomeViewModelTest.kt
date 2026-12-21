@@ -981,27 +981,24 @@ class HomeViewModelTest {
             items.first().book?.title,
         )
         assertEquals(1, items.size)
-        val chart = viewModel.uiState.value.shelves.single { it.type == ShelfType.NATIVE_CHART }
-        assertEquals(listOf("best1", "best2"), chart.items.map { it.externalListing?.listingId })
-        assertEquals(listOf(1, 2), chart.items.map { it.providerRank })
+        val chart = viewModel.uiState.value.profileItems.getValue("default-bestsellers")
+        assertEquals(listOf("best1", "best2"), chart.map { it.externalListing?.listingId })
+        assertEquals(listOf(1, 2), chart.map { it.providerRank })
     }
 
     @Test
-    fun nativeChartsAreIndependentOfMixedRecommendations() = runTest {
+    fun unpinnedFeedsNeverAddShelvesEvenWhenChartsAreLoaded() = runTest {
         chartsLoader.entries = listOf(chartEntry("best1", 0))
         val viewModel = createViewModel()
-        testScheduler.advanceUntilIdle()
-        assertTrue(chartsLoader.requestedStorefronts.isNotEmpty())
-        assertTrue(viewModel.uiState.value.shelves.any { it.type == ShelfType.NATIVE_CHART })
-        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
-
-        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = true)
-        testScheduler.advanceUntilIdle()
-        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
-        settingsRepository.state.value = AppSettings(includeExternalInRecommendations = false)
-        testScheduler.advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.shelves.any { it.type == ShelfType.NATIVE_CHART })
-        assertTrue(popularShelf(viewModel)?.items?.all { it.externalListing == null } ?: true)
+        for (mixed in listOf(false, true, false)) {
+            settingsRepository.state.value = AppSettings(includeExternalInRecommendations = mixed)
+            testScheduler.advanceUntilIdle()
+            assertTrue(chartsLoader.requestedStorefronts.isNotEmpty())
+            val state = viewModel.uiState.value
+            assertEquals(mixed, state.profileItems.getValue("default-bestsellers").isNotEmpty())
+            assertTrue(state.shelves.none { it.type == ShelfType.RECENTLY_AVAILABLE || it.profile != null })
+            assertTrue(state.shelves.flatMap { it.items }.none { it.externalListing != null })
+        }
     }
 
     @Test

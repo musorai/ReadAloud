@@ -1,6 +1,8 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -26,6 +28,8 @@ import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.domain.model.DiscoveryProfiles
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.hasHomeShelf
+import org.readaloud.app.testing.scrollToHomeShelf
 
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -45,8 +49,39 @@ class DiscoveryProfilesE2ETest {
     fun resetProfiles() = runBlocking { store.editProfiles { DiscoveryProfiles(pinnedIds = listOf("default-balanced")) } }
 
     @Test
+    fun onlyPinnedProfilesAppearOnHome() {
+        val ids = listOf("default-bestsellers", "default-new_releases")
+        fun checkPins(pinned: Boolean) {
+            compose.awaitTag("home.shelves")
+            compose.waitUntil(5000) {
+                compose.hasHomeShelf("DISCOVERY_PROFILE:default-balanced") &&
+                    ids.all { compose.hasHomeShelf("DISCOVERY_PROFILE:$it") == pinned }
+            }
+            check(!compose.hasHomeShelf("RECENTLY_AVAILABLE"))
+            for (market in listOf("GB", "US")) {
+                check(!compose.hasHomeShelf("NATIVE_CHART:$market:AUDIBLE_BESTSELLERS"))
+            }
+        }
+        checkPins(false)
+        for (pin in listOf(true, false)) {
+            compose.scrollToHomeShelf("manage_profiles")
+            compose.onNodeWithTag("home.profiles").performClick()
+            compose.awaitTag("profiles.new")
+            for (id in ids) {
+                val tag = "profiles.pin.$id"
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performScrollTo().performClick()
+                compose.waitUntil(5000) { (id in runBlocking { store.profiles.first() }.pinnedIds) == pin }
+            }
+            compose.onNodeWithTag("nav.back").performClick()
+            checkPins(pin)
+        }
+    }
+
+    @Test
     fun topRatedIsEditableAndCanBePinnedWithSpecificSources() {
         runBlocking { store.editProfiles { DiscoveryProfiles.initial() } }
+        compose.scrollToHomeShelf("manage_profiles")
         compose.onNodeWithTag("home.profiles").performClick()
         compose.awaitTag("profiles.edit.default-top_rated")
         compose.onNodeWithTag("profiles.edit.default-top_rated").performScrollTo().performClick()
@@ -82,6 +117,7 @@ class DiscoveryProfilesE2ETest {
 
     @Test
     fun createPinAndOpenTheSameProfileFromHomeAndDiscover() {
+        compose.scrollToHomeShelf("manage_profiles")
         compose.onNodeWithTag("home.profiles").performClick()
         compose.awaitTag("profiles.new")
         compose.onNodeWithTag("profiles.new").performClick()

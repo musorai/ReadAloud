@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import org.readaloud.app.testing.scrollToHomeShelf
+import androidx.compose.ui.test.hasText
 import android.content.Context
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -178,6 +180,7 @@ class HomeShelvesE2ETest {
             book = book1.copy(workKey = "work-verified", narrator = "First"))
         FakeHolder.playbackRepository.continueItems.value =
             listOf(recorded, recorded.copy(book = recorded.book.copy(id = "other", narrator = "Second")))
+        composeRule.scrollToHomeShelf("manage_profiles")
         composeRule.onNodeWithTag("home.listenAgain").performClick()
         composeRule.awaitTag("listenAgain.LIBRIVOX.book1")
         composeRule.onNodeWithTag("listenAgain.LIBRIVOX.other").assertExists()
@@ -187,7 +190,7 @@ class HomeShelvesE2ETest {
     /**
      * Register row: "Lanes render with one shared BookCard; consistent across
      * personal/public". The same book appears in the personal lane (Continue
-     * Listening) and the public lane (Recently Available); both render the
+     * Listening) and the public lane (Balanced); both render the
      * shared card - same tag scheme, same title - and both open the SAME
      * book detail on tap.
      */
@@ -199,7 +202,7 @@ class HomeShelvesE2ETest {
         // The personal lane's card and the public lane's card carry the same
         // shared-card tag scheme: CARD.<lane>.<source>.<id>.
         val personalTag = "${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1"
-        val publicTag = "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1"
+        val publicTag = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1"
         // The Balanced shelf may separate the two cards by more than one screen.
         fun showCard(tag: String) {
             composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag(tag))
@@ -266,7 +269,7 @@ class HomeShelvesE2ETest {
         composeRule.onNodeWithTag("${HomeTags.CARD}.CONTINUE_LISTENING.LIBRIVOX.book1")
             .assertExists()
         // Scroll the public lane into the smaller viewport before asserting its card.
-        val publicCard = "${HomeTags.CARD}.RECENTLY_AVAILABLE.LIBRIVOX.book1"
+        val publicCard = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-balanced.LIBRIVOX.book1"
         composeRule.waitUntil(timeoutMillis = 8000) {
             runCatching {
                 composeRule.onNodeWithTag("home.shelves").performScrollToNode(hasTestTag(publicCard))

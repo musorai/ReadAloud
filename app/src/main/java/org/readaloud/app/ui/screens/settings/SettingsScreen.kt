@@ -481,7 +481,6 @@ internal fun ChipRow(content: @Composable () -> Unit) {
 private val SHELF_PREF_TYPES = listOf(
     org.readaloud.app.domain.model.ShelfType.CONTINUE_LISTENING,
     org.readaloud.app.domain.model.ShelfType.CONTINUE_SERIES,
-    org.readaloud.app.domain.model.ShelfType.RECENTLY_AVAILABLE,
     org.readaloud.app.domain.model.ShelfType.RECOMMENDED,
     org.readaloud.app.domain.model.ShelfType.POPULAR,
     org.readaloud.app.domain.model.ShelfType.SAVED_SEARCH,

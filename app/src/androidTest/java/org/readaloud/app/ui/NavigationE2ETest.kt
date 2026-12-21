@@ -52,11 +52,11 @@ class NavigationE2ETest {
     @Test
     fun startsOnHomeScreen() {
         composeRule.awaitTag("nav.home")
-        // Phase 11 shelf Home: the discovery lane (Recently Available) renders on
+        // Phase 11 shelf Home: the discovery lane (Balanced) renders on
         // start. The old hero card and "nothing playing" empty state are gone.
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
         composeRule.awaitTag(
-            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
+            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced",
         )
     }
 
@@ -77,9 +77,9 @@ class NavigationE2ETest {
         composeRule.onNodeWithTag("nav.search").assertDoesNotExist()
         composeRule.onNodeWithTag("nav.back").performClick()
         // Back on Home: the discovery lane renders (the old hero empty state is gone).
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
         composeRule.awaitTag(
-            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE",
+            "${org.readaloud.app.ui.screens.home.HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced",
         )
     }
 

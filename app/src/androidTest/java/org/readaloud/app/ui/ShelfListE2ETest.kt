@@ -22,9 +22,7 @@ import org.readaloud.app.ui.screens.home.HomeTags
 import org.readaloud.app.ui.screens.shelflist.ShelfListTags
 
 /**
- * E2E: the See all destination (product doc section 3.4). The paginated
- * Recently Available lane exposes See all; the destination lists the full
- * feed and rows open the book.
+ * The unfiltered New releases feed is available from Discover without a Home pin.
  */
 @RunWith(AndroidJUnit4::class)
 @HiltAndroidTest
@@ -43,10 +41,10 @@ class ShelfListE2ETest {
     }
 
     @Test
-    fun seeAllOpensTheFullFeedList() {
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
-        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.RECENTLY_AVAILABLE").performClick()
+    fun discoverOpensTheFullFeedList() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag("discover.releases")
+        composeRule.onNodeWithTag("discover.releases").performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${ShelfListTags.ROW}.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()
@@ -58,8 +56,8 @@ class ShelfListE2ETest {
     @Test
     fun lanesWithoutPaginationDoNotOfferSeeAll() {
         // No history means no Continue Listening lane or See all link for it.
-        composeRule.scrollToHomeShelf("RECENTLY_AVAILABLE")
-        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.RECENTLY_AVAILABLE")
+        composeRule.scrollToHomeShelf("DISCOVERY_PROFILE:default-balanced")
+        composeRule.awaitTag("${HomeTags.SHELF_SECTION}.DISCOVERY_PROFILE.default-balanced")
         check(!composeRule.hasHomeShelf("CONTINUE_LISTENING"))
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.CONTINUE_LISTENING").assertDoesNotExist()
     }

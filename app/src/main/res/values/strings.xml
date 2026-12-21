@@ -28,6 +28,10 @@
     <string name="home_browse_books">Browse books</string>
     <string name="home_continue_listening">Continue listening</string>
     <string name="home_new_releases">New releases</string>
+    <string name="home_no_matches">No matching titles yet</string>
+    <string name="home_available">Available</string>
+    <string name="home_hours_left">%1$d h %2$d min left</string>
+    <string name="home_minutes_left">%1$d min left</string>
     <string name="home_resume">Resume</string>
     <string name="home_see_all">See all</string>
     <string name="home_retry">Retry</string>
@@ -625,7 +629,7 @@
     <string name="profile_filters">Filters</string>
     <string name="profile_sort_ranked">Recommended</string>
     <string name="profile_sort_title">Title</string>
-    <string name="profile_no_chart">No attributed sales chart is available for this profile.</string>
+    <string name="profile_no_chart">No matching bestsellers. Check that Audible charts are on and this profile allows external titles.</string>
     <string name="profile_no_picks">No picks match these filters yet.</string>
     <string name="profile_reason_taste">Based on your taste</string>
     <string name="profile_reason_similarity">Similar to your favourites</string>
@@ -815,7 +819,7 @@
     </string-array>
     <string name="home_pin_profiles_hint">Pin a recommendation profile to show its picks on Home.</string>
     <string name="settings_audible_charts">Audible charts</string>
-    <string name="settings_audible_charts_summary">Show public Audible bestsellers and top-rated audiobooks on Home and in Discover. No account required.</string>
+    <string name="settings_audible_charts_summary">Use public Audible charts in Discover and pinned profiles. No account required.</string>
     <string name="discover_rating_details">Show rating details</string>
     <string name="rating_recording_scope">Rating for this audiobook recording</string>
     <string name="rating_work_scope">Rating for the book</string>
@@ -836,7 +840,7 @@
     <string name="sync_disconnected">Disconnected. The remote file is unchanged.</string>
     <string name="series_selected_origin">Selected volume</string>
     <string name="series_partial_catalog">Available volumes on Audible. Some editions may be missing.</string>
-    <string name="feedback_actions">Recommendations for %1$s</string>
+    <string name="feedback_actions">More actions for %1$s</string>
     <string name="feedback_more">More like this</string>
     <string name="feedback_remove_like">Remove preference</string>
     <string name="feedback_less">Show less like this</string>
@@ -857,7 +861,7 @@
     <string name="series_earlier">Show earlier volumes</string>
     <string name="profile_incomplete">Some sources could not be fully checked. Picks use the available results.</string>
     <string name="profile_top_rated">Top rated</string>
-    <string name="profile_top_order">Highest score first · Most ratings break ties · %1$d+ ratings</string>
+    <string name="profile_top_order">Average rating × number of ratings · %1$d+ ratings</string>
     <string name="profile_rating_sources">Rating sources</string>
     <string name="profile_rating_catalogues">Enabled catalogues</string>
     <string name="profile_rating_scope">Goodreads rates the book. Apple Books and Audible rate the audiobook. External lists require external access. Filters exclude unknown languages and durations.</string>

@@ -198,6 +198,9 @@ fun ReadAloudApp(
     val searchContent: @Composable (SearchViewModel) -> Unit = { model ->
         SearchScreen(
             viewModel = model,
+            onOpenReleases = if (isSeriesSearch) null else { {
+                navController.navigate(Screen.ShelfList.createRoute(org.readaloud.app.domain.model.ShelfType.RECENTLY_AVAILABLE.name))
+            } },
             onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.overview) } },
             onOpenPicks = if (isSeriesSearch) null else { { navController.navigate(Screen.Picks.createRoute()) } },
             onSaveProfile = if (isSeriesSearch) null else { filters, title ->
@@ -408,9 +411,6 @@ fun ReadAloudApp(
                                 "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
                             ),
                         )
-                    },
-                    onChart = { market, measure ->
-                        navController.navigate(Screen.Charts.createRoute(market, measure.name))
                     },
                     onChartListing = { item ->
                         item.externalListing?.let { listing ->

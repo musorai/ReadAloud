@@ -18,7 +18,6 @@ enum class ShelfType {
     /** Popular across services (discovery design sections 1/6). */
     POPULAR,
     DISCOVERY_PROFILE,
-    NATIVE_CHART,
     ;
 
     /** Stable string-resource key for the lane title; resolved in the UI. */
@@ -70,7 +69,6 @@ val DEFAULT_SHELF_ORDER = listOf(
     ShelfType.RECOMMENDED,
     ShelfType.POPULAR,
     ShelfType.CONTINUE_SERIES,
-    ShelfType.RECENTLY_AVAILABLE,
     ShelfType.SAVED_SEARCH,
     ShelfType.EXPLORE_GENRES,
 )
@@ -114,7 +112,6 @@ data class Shelf(
     // even when another provider becomes available first on refresh.
     val key: String get() = when {
         type == ShelfType.POPULAR && chartMeasure != null -> "$type:${items.firstOrNull()?.book?.source}:$chartMeasure"
-        chartMeasure != null -> "$type:$chartMarket:$chartMeasure"
         profile != null -> "$type:${profile.id}"
         savedSearchId != null -> "$type:$savedSearchId"
         else -> type.name

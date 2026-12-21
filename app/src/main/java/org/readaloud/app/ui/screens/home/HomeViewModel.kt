@@ -1201,7 +1201,7 @@ class HomeViewModel @Inject constructor(
             )
             val (shelves, recommendations) = buildHomeShelves(inputs)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
-                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts + ratingLists.values.flatten(), nowMs(), recommendations, ::reasonLabelFor)
+                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts + ratingLists.values.flatten(), nowMs(), recommendations, ::reasonLabelFor, chartMatches.keys)
             val profilesById = s.profiles.profiles.associateBy { it.id }
             val pinned = s.profiles.pinnedIds.mapNotNull { id ->
                 val profile = profilesById[id] ?: return@mapNotNull null
@@ -1220,37 +1220,16 @@ class HomeViewModel @Inject constructor(
                         else -> org.readaloud.app.domain.model.ShelfState.EMPTY
                     },
                     profile = profile, seeAll = true,
+                    chartMarket = items.firstOrNull()?.externalListing?.storefront
+                        ?.takeIf { profile.kind == ProfileKind.BESTSELLERS },
                 )
             }
-            // The loader supplies the same rating order used by Charts and the bestseller profile.
-            val charts = nativeCharts.filterNot { it.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED }.groupBy { it.measure }.map { (measure, rows) ->
-                Shelf(
-                    type = org.readaloud.app.domain.model.ShelfType.NATIVE_CHART,
-                    items = rows.take(10).map {
-                        org.readaloud.app.domain.model.ShelfItem(
-                            book = null, externalListing = it.listing, providerRank = it.feedPosition + 1,
-                            chartMeasure = measure,
-                            possibleCopy = chartMatches[it.listing]?.isNotEmpty() == true,
-                        )
-                    },
-                    state = org.readaloud.app.domain.model.ShelfState.SUCCESS,
-                    seeAll = true,
-                    chartMeasure = measure,
-                    chartMarket = rows.first().listing.storefront,
-                )
-            }
-            // Preserve the saved positions and visibility of the two legacy
-            // slots, using one ordered profile block and independent charts.
+            // Chart and release feeds supply candidates. Only pinned profiles add their rows.
             val visible = buildList {
                 addAll(shelves)
                 if (ShelfType.RECOMMENDED.name !in hiddenShelves) addAll(pinned)
-                if (ShelfType.POPULAR.name !in hiddenShelves) addAll(charts)
             }.sortedBy { shelf ->
-                val slot = when (shelf.type) {
-                    ShelfType.DISCOVERY_PROFILE -> ShelfType.RECOMMENDED
-                    ShelfType.NATIVE_CHART -> ShelfType.POPULAR
-                    else -> shelf.type
-                }
+                val slot = if (shelf.profile != null) ShelfType.RECOMMENDED else shelf.type
                 val index = if (shelfOrder.isEmpty()) {
                     org.readaloud.app.domain.model.DEFAULT_SHELF_ORDER.indexOf(slot)
                 } else shelfOrder.indexOf(slot.name)

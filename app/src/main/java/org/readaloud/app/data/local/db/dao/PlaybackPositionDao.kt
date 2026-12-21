@@ -125,6 +125,9 @@ interface PlaybackPositionDao {
                 WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0) AS chapter_count,
             cur.position AS cur_position,
             cur.duration_ms AS cur_duration_ms,
+            (SELECT CASE WHEN MIN(COALESCE(c.duration_ms, 0)) > 0 THEN SUM(c.duration_ms) END
+                FROM chapters c WHERE c.book_id = p.book_id AND c.book_source = p.book_source
+                    AND c.is_stale = 0 AND c.position >= cur.position AND cur.is_stale = 0) AS from_current_ms,
             (SELECT MAX(c.position) FROM chapters c
                 WHERE c.book_id = p.book_id AND c.book_source = p.book_source AND c.is_stale = 0) AS last_position,
             (SELECT SUM(c.duration_ms) FROM chapters c
@@ -161,6 +164,7 @@ data class ContinueRow(
      * count and the max (F2 review findings 5/6).
      */
     @androidx.room.ColumnInfo(name = "last_position") val lastChapterPosition: Int?,
+    @androidx.room.ColumnInfo(name = "from_current_ms") val fromCurrentMs: Long?,
     @androidx.room.ColumnInfo(name = "total_duration_ms") val totalDurationMs: Long?,
     @androidx.room.ColumnInfo(name = "before_duration_ms") val beforeDurationMs: Long?,
 )

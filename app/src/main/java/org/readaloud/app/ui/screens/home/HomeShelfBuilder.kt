@@ -187,26 +187,6 @@ internal fun buildHomeShelves(
                 ),
             )
         }
-        val recentState = when {
-            inputs.newReleases.isNotEmpty() -> ShelfState.SUCCESS
-            inputs.newReleasesError -> ShelfState.ERROR
-            inputs.newReleasesLoading -> ShelfState.LOADING
-            else -> ShelfState.EMPTY
-        }
-        // Show the lane while loading/errored/empty too, so its state is
-        // visible and retryable; hide only a genuinely empty success.
-        if (inputs.newReleases.isNotEmpty() || inputs.newReleasesLoading || inputs.newReleasesError) {
-            add(
-                Shelf(
-                    type = ShelfType.RECENTLY_AVAILABLE,
-                    items = inputs.newReleases.map { ShelfItem(book = it) },
-                    state = recentState,
-                    // The feed is paginated; the lane shows a bounded
-                    // page, so it is the one lane with a See all target.
-                    seeAll = true,
-                ),
-            )
-        }
         inputs.pinnedShelves.forEach { pinned ->
             add(
                 Shelf(

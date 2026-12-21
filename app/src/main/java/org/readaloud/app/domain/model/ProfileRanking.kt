@@ -26,18 +26,20 @@ data class ProfileRank(val book: Book, val score: Double, val reason: ProfileRea
 fun Book.personalRatingKey(): String =
     workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: "recording:${source.name}:$id"
 
-// Use the same hundredths shown on the card. Providers may send many
-// more digits, which would otherwise silently decide a visible tie.
+// Cards and the weighted order use the same published hundredths.
 internal fun AttributedRating.displayScore(): Double =
     java.math.BigDecimal.valueOf(score).setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
 
-// The Top rated profile compares published averages. Count breaks ties before
-// any deterministic fallback. Never blend editions, personal stars or chart positions.
+// Compare each provider's own evidence. Keep personal stars and chart positions separate.
 internal fun AttributedRating.qualifiesForTopRated() = isPublished() &&
     (voteCount ?: 0) >= PopularRanking.MIN_VOTES
 
+// Put all provider averages on a five-star scale before weighting by audience size.
+private fun AttributedRating.weightedScore(): Double =
+    displayScore() * (voteCount ?: 0) * (5.0 / scale)
+
 internal fun <T> byPublishedRating(rating: (T) -> AttributedRating): Comparator<T> =
-    compareByDescending<T> { rating(it).let { r -> r.displayScore() / r.scale } }
+    compareByDescending<T> { rating(it).weightedScore() }
         .thenByDescending { rating(it).voteCount ?: 0 }
 
 object ProfileRanking {
@@ -80,7 +82,7 @@ object ProfileRanking {
             if (!profile.includeCatalogueRatings) return emptyList()
             return eligible.filter { it.rating?.qualifiesForTopRated() == true }
                 .sortedWith(byPublishedRating { checkNotNull(it.rating) })
-                .map { ProfileRank(it.book, checkNotNull(it.rating).score, ProfileReason.QUALITY, it.access) }
+                .map { ProfileRank(it.book, checkNotNull(it.rating).weightedScore(), ProfileReason.QUALITY, it.access) }
                 .take(limit)
         }
         val listenerMax = eligible.groupBy { it.book.source }.mapValues { (_, group) ->
