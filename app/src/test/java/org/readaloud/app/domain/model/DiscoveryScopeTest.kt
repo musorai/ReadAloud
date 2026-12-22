@@ -31,7 +31,7 @@ class DiscoveryScopeTest {
         // the opt-in Knigavuhe never joins the default (review finding 6).
         val sources = DiscoveryScope.enabledSources(settings())
         assertEquals(
-            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES).toSet(),
+            (BookSource.entries - BookSource.ABS_SERVER - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES - BookSource.YOUTUBE).toSet(),
             sources.toSet(),
         )
     }
@@ -58,7 +58,7 @@ class DiscoveryScopeTest {
             settings(preferredSource = SourcePreference.AKNINGA, absUrl = "http://abs.example"),
         )
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES).toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES - BookSource.YOUTUBE).toSet(),
             sources.toSet(),
         )
     }
@@ -76,11 +76,21 @@ class DiscoveryScopeTest {
     fun eligibleNamesDriveTheToggleCollapse() {
         val eligible = DiscoveryScope.eligibleNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES - BookSource.YOUTUBE).map { it.name }.toSet(),
             eligible,
         )
         val withoutAbs = DiscoveryScope.eligibleNames(settings())
         assertFalse(BookSource.ABS_SERVER.name in withoutAbs)
+    }
+
+    @Test
+    fun youtubeIsOptInOnly() {
+        assertFalse(BookSource.YOUTUBE in DiscoveryScope.enabledSources(settings()))
+        assertFalse(BookSource.YOUTUBE in DiscoveryScope.enabledSources(settings(absUrl = "http://abs.example")))
+        assertEquals(
+            listOf(BookSource.YOUTUBE),
+            DiscoveryScope.enabledSources(settings(enabled = listOf(BookSource.YOUTUBE.name))),
+        )
     }
 
     @Test
@@ -140,7 +150,7 @@ class DiscoveryScopeTest {
         // source is excluded.
         val defaults = DiscoveryScope.defaultEnabledNames(settings(absUrl = "http://abs.example"))
         assertEquals(
-            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES).map { it.name }.toSet(),
+            (BookSource.entries - BookSource.KNIGAVUHE - BookSource.YANDEX_BOOKS - BookSource.LIBRO_FM - BookSource.LITRES - BookSource.YOUTUBE).map { it.name }.toSet(),
             defaults,
         )
         val defaultsNoAbs = DiscoveryScope.defaultEnabledNames(settings())

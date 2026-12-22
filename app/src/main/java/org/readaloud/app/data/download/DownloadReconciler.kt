@@ -59,6 +59,7 @@ class DownloadReconcilerWorker @AssistedInject constructor(
     private val okHttpClient: OkHttpClient,
     private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
     private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
+    private val youtubeHttpClient: org.readaloud.app.data.remote.youtube.YouTubeHttpClient,
     private val reporter: DownloadReconcileReporter,
 ) : CoroutineWorker(appContext, workerParams) {
 
@@ -209,10 +210,12 @@ class DownloadReconcilerWorker @AssistedInject constructor(
             // rows) - so this verify is entitlement-backed by construction,
             // and the Litres media client resolves the link URL with the
             // session credential. Never an unentitled audio probe.
-            val total = if (details.book.source == BookSource.LITRES) {
-                verifyRemoteTotal(freshChapter.audioUrl, litresClient = litresHttpClient.mediaClient)
-            } else {
-                verifyRemoteTotal(freshChapter.audioUrl)
+            val total = when (details.book.source) {
+                BookSource.LITRES ->
+                    verifyRemoteTotal(freshChapter.audioUrl, litresClient = litresHttpClient.mediaClient)
+                BookSource.YOUTUBE ->
+                    verifyRemoteTotal(freshChapter.audioUrl, youtubeHttpClient.mediaClient)
+                else -> verifyRemoteTotal(freshChapter.audioUrl)
             }
             if (total == null) {
                 // Verification cannot run (offline, server down, captive

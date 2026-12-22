@@ -149,6 +149,13 @@ data class AppSettings(
     val searchProviders: Set<ExternalProviderId> = ExternalProviderId.searchable,
     val externalSearchDisclosureSeen: Boolean = false,
     val discoveryStorefront: String = "AUTO",
+    /**
+     * Separate opt-in gate for copying YouTube audio to the user's Audiobookshelf
+     * server (owner decision 2026-12-22). Default OFF: copy buttons/workers refuse
+     * YouTube copies until the user explicitly enables this in Settings. Requires
+     * a configured ABS server to take effect. Stored in DataStore (no Room migration).
+     */
+    val youtubeCopyToServerEnabled: Boolean = false,
 ) {
     companion object {
         // M30: decimal gigabytes, the SAME unit the Settings chips use, so the

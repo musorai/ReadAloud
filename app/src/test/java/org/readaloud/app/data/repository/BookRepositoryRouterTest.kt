@@ -91,6 +91,7 @@ class BookRepositoryRouterTest {
         StubRepository(throwOnDetails = RuntimeException("unused")),
         StubRepository(throwOnDetails = RuntimeException("unused")),
         monitor,
+        StubRepository(throwOnDetails = RuntimeException("unused")),
     )
 
     @Test
@@ -243,6 +244,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
         )
 
         val details = router.getBookDetails("b1", BookSource.KNIGAVUHE)
@@ -277,6 +279,7 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
         )
 
         val details = router.getBookDetails("b1", BookSource.KNIGAVUHE)
@@ -316,6 +319,7 @@ class BookRepositoryRouterTest {
             libroFm,
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
         )
 
         val details = router.getBookDetails("b1", BookSource.LIBRO_FM)
@@ -341,6 +345,7 @@ class BookRepositoryRouterTest {
             libroFm,
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
         )
 
         val details = router.getBookDetails("ghost", BookSource.LIBRO_FM)
@@ -364,10 +369,22 @@ class BookRepositoryRouterTest {
             StubRepository(throwOnDetails = RuntimeException("unused")),
             StubRepository(throwOnDetails = RuntimeException("unused")),
             FakeNetworkMonitor(online = true),
+            StubRepository(throwOnDetails = RuntimeException("unused")),
         )
 
         val details = router.getBookDetails("ghost", BookSource.KNIGAVUHE)
         assertTrue(details.chapters.isEmpty())
         assertFalse(details.fromCache)
+    }
+    @Test
+    fun youtubeRoutesToYoutubeDelegate() = runTest {
+        val book = Book("ytv_u1LVuksdknk", BookSource.YOUTUBE, "YT book", "Channel")
+        val details = BookDetails(book = book, chapters = listOf(
+            Chapter("ytv_u1LVuksdknk:0", book.id, BookSource.YOUTUBE, 1, "Full", "https://www.youtube.com/readaloud-link/u1LVuksdknk/140", 1000),
+        ))
+        val ytStub = StubRepository(details = details)
+        val unused = StubRepository(throwOnDetails = RuntimeException("unused"))
+        val r = BookRepositoryRouter(unused, unused, unused, unused, unused, unused, unused, unused, FakeNetworkMonitor(online = true), ytStub)
+        assertEquals(details, r.getBookDetails(book.id, BookSource.YOUTUBE))
     }
 }

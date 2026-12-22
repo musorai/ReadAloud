@@ -27,6 +27,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.readaloud.app.R
@@ -115,6 +116,7 @@ class AbsCopyWorker @AssistedInject constructor(
     private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
     private val litresAuthManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
     private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
+    private val youtubeHttpClient: org.readaloud.app.data.remote.youtube.YouTubeHttpClient,
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -140,6 +142,7 @@ class AbsCopyWorker @AssistedInject constructor(
         // failure can never overwrite a marker row.
         val isLitres = source == org.readaloud.app.domain.model.BookSource.LITRES.name
         val isLibroFm = source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name
+        val isYoutube = source == org.readaloud.app.domain.model.BookSource.YOUTUBE.name
         if (isLitres) {
             val litresMarker = serverCopyRepository.get(bookKey)
             val litresMarkerBearing = litresMarker?.status == CopyStatus.UPLOAD_SENT ||
@@ -190,6 +193,20 @@ class AbsCopyWorker @AssistedInject constructor(
             }
         }
 
+        // YouTube separate opt-in gate (owner decision 2026-12-22): default OFF.
+        // MARKER-FIRST ordering like Litres: rows already marked UPLOAD_SENT or
+        // FAILED_PENDING_SCAN never re-upload and skip the pre-upload gate to run
+        // poll-only (`uploadAlreadySent` below) — turning the setting back off
+        // must never strand a pending server scan or cause a re-upload.
+        if (isYoutube) {
+            val marker = serverCopyRepository.get(bookKey)
+            val markerBearing = marker?.status == CopyStatus.UPLOAD_SENT ||
+                marker?.status == CopyStatus.FAILED_PENDING_SCAN
+            if (!markerBearing && !settingsRepository.settings.first().youtubeCopyToServerEnabled) {
+                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+            }
+        }
+
         // F3.1 (H10): restore the stored session in this process before the
         // first ABS request; no-op when the app process already did it.
         absSessionBootstrap.awaitReady()
@@ -230,6 +247,10 @@ class AbsCopyWorker @AssistedInject constructor(
             // re-cache marker) never stage, fetch or upload.
             val chapters = chapterDao.getVisibleChapters(bookId, source)
             val isAkniga = source == BookSource.AKNINGA.name
+            // Single-video timestamp chapters share one file -> post offset marks like Akniga.
+            // Playlists of distinct videos upload one file per video; ABS tracks each file itself.
+            val postChapterMarks = isAkniga ||
+                (isYoutube && chapters.map { it.audioUrl }.distinct().size < chapters.size)
 
             if (uploadAlreadySent) {
                 // POLL-ONLY MODE (M1) - BEFORE the visible-chapters check (the
@@ -238,7 +259,7 @@ class AbsCopyWorker @AssistedInject constructor(
                 // re-upload on the next Retry); the akniga offsets simply
                 // cannot be posted without chapter rows.
                 val result = awaitScannedOrPendingScan(
-                    bookKey, bookId, title, author, source, isAkniga, chapters,
+                    bookKey, bookId, title, author, source, postChapterMarks, chapters,
                 )
                 // The poll ends in success or a terminal failure only - a
                 // reschedule never comes back from it.
@@ -334,10 +355,10 @@ class AbsCopyWorker @AssistedInject constructor(
                         staged = File(stagingDir, "${AbsUrls.sanitizeFileNamePart(chapter.id)}.audio")
                         val stagedAlready = staged.exists() && staged.length() > 0
                         if (!stagedAlready &&
-                            (if (isLitres) {
-                                fetchToFile(chapter.audioUrl, staged, litresHttpClient.mediaClient)
-                            } else {
-                                fetchToFile(chapter.audioUrl, staged)
+                            (when {
+                                isLitres -> fetchToFile(chapter.audioUrl, staged, litresHttpClient.mediaClient)
+                                isYoutube -> fetchToFile(chapter.audioUrl, staged, youtubeHttpClient.mediaClient)
+                                else -> fetchToFile(chapter.audioUrl, staged)
                             }) == null) {
                             val result = retryOrFail(bookKey, title, author, bookId, source)
                             // A cap-out is a terminal state (the staging goes);
@@ -346,7 +367,8 @@ class AbsCopyWorker @AssistedInject constructor(
                             return@withContext result
                         }
                     }
-                    files.add(uploadFileName(index, chapter.title, chapter.audioUrl) to staged)
+                    val extHint = deviceFile?.extension ?: if (isYoutube) "m4a" else null
+                    files.add(uploadFileName(index, chapter.title, chapter.audioUrl, extHint) to staged)
                 }
                 if (isLibroFm) {
                     // The staged-count assert (plan L3.6/P4): every visible
@@ -381,7 +403,7 @@ class AbsCopyWorker @AssistedInject constructor(
             when (response.code()) {
                 200 -> {
                     val result = awaitScannedOrPendingScan(
-                        bookKey, bookId, title, author, source, isAkniga, chapters,
+                        bookKey, bookId, title, author, source, postChapterMarks, chapters,
                     )
                     // The poll ends in success or a terminal failure only - a
                     // reschedule never comes back from it.
@@ -417,7 +439,7 @@ class AbsCopyWorker @AssistedInject constructor(
                     // 2.38 "exists" 500 is not an "exists" verdict).
                     response.body()?.close()
                     val result = awaitScannedOrPendingScan(
-                        bookKey, bookId, title, author, source, isAkniga, chapters,
+                        bookKey, bookId, title, author, source, postChapterMarks, chapters,
                     )
                     // The poll ends in success or a terminal failure only - a
                     // reschedule never comes back from it.
@@ -587,9 +609,17 @@ class AbsCopyWorker @AssistedInject constructor(
      * comes from the audio URL's path, defaulting to `mp3` (a staged fetch's
      * internal `.audio` suffix and a device file's name never leak into it).
      */
-    private fun uploadFileName(index: Int, title: String, audioUrl: String): String {
+    private fun uploadFileName(
+        index: Int,
+        title: String,
+        audioUrl: String,
+        extensionHint: String? = null,
+    ): String {
         val number = "%03d".format(java.util.Locale.US, index + 1)
-        val extension = urlExtension(audioUrl) ?: "mp3"
+        val safeHint = extensionHint?.lowercase()?.takeIf {
+            it.length in 2..4 && it.all(Char::isLetterOrDigit) && it != "part"
+        }
+        val extension = urlExtension(audioUrl) ?: safeHint ?: "mp3"
         val safeTitle = AbsUrls.sanitizeFileNamePart(title.ifBlank { "chapter-${index + 1}" })
         return "$number - $safeTitle.$extension"
     }
@@ -620,6 +650,22 @@ class AbsCopyWorker @AssistedInject constructor(
      */
     private suspend fun fetchToFile(audioUrl: String, target: File, client: OkHttpClient = okHttpClient): File? =
         catching {
+            // YouTube link URLs fetch through bounded-Range chunks (plain open-ended GETs stall on googlevideo).
+            if (audioUrl.toHttpUrlOrNull()?.encodedPath?.startsWith(
+                    org.readaloud.app.data.remote.youtube.YouTubeLinks.LINK_PATH_PREFIX,
+                ) == true
+            ) {
+                val out = youtubeHttpClient.chunkDownloader.downloadToFinal(
+                    linkUrl = audioUrl,
+                    targetFile = target,
+                    isStopped = { isStopped },
+                )
+                return@catching if (out.status == org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE) {
+                    target
+                } else {
+                    null
+                }
+            }
             val part = File(target.parentFile, target.name + ".part")
             try {
                 client.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->

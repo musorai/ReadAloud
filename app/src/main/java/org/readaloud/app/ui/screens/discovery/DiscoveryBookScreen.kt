@@ -494,6 +494,7 @@ internal fun sourceLabel(source: org.readaloud.app.domain.model.BookSource): Str
         org.readaloud.app.domain.model.BookSource.LIBRO_FM -> "libro.fm"
         org.readaloud.app.domain.model.BookSource.LITRES -> "Литрес"
         org.readaloud.app.domain.model.BookSource.ABS_SERVER -> "Audiobookshelf"
+        org.readaloud.app.domain.model.BookSource.YOUTUBE -> "YouTube"
     }
 
 private val accountSources = setOf(BookSource.ABS_SERVER, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM, BookSource.LITRES)

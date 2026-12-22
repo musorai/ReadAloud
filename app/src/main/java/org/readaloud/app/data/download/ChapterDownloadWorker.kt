@@ -98,6 +98,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private val yandexBookRepository: org.readaloud.app.data.repository.YandexBookRepository,
     private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
     private val litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient,
+    private val youtubeHttpClient: org.readaloud.app.data.remote.youtube.YouTubeHttpClient,
     private val downloadRepository: DownloadRepository,
     private val downloadLocks: DownloadLocks,
     private val foregroundStarter: DownloadForegroundStarter,
@@ -300,7 +301,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private suspend fun probeRecoveryComplete(recovery: File, audioUrl: String): Boolean {
         val request = buildRequest(audioUrl, recovery.length())
         val response = try {
-            okHttpClient.newCall(request).execute()
+            mediaClientFor(source = null, audioUrl = audioUrl).newCall(request).execute()
         } catch (e: IOException) {
             return false
         }
@@ -330,15 +331,38 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (source == BookSource.YANDEX_BOOKS.name && url.endsWith(".m3u8")) {
             url = resolveYandexVariantM4a(url) ?: return FetchOutcome(FetchResult.FAIL, null)
         }
+        // YouTube (verified live 2026-12-22): googlevideo throttles/drops open-ended
+        // plain GETs and `bytes=0-`; download in bounded sequential Range chunks
+        // via the chunked transport. It writes the complete file AT `part` and the
+        // existing rename-to-.m4a + markUnitDownloaded finalize below runs unchanged.
+        if (source == BookSource.YOUTUBE.name) {
+            val outcome = youtubeHttpClient.chunkDownloader.downloadToPart(
+                linkUrl = url,
+                partFile = part,
+                isStopped = { isStopped },
+                onProgress = { written, total -> reportProgress(written, total, unit.key) },
+            )
+            return FetchOutcome(
+                result = when (outcome.status) {
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE ->
+                        FetchResult.DOWNLOADED
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.STOPPED ->
+                        FetchResult.STOPPED
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.FAILED ->
+                        FetchResult.FAIL
+                },
+                contentType = if (outcome.status == org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE) {
+                    "audio/mp4"
+                } else {
+                    null
+                },
+            )
+        }
         // LITRES (plan LI5.2, design 7): the chapter `audioUrl` is the LINK
         // ENDPOINT - the litres media client resolves it to the signed
         // content URL transparently (the session-id header rides the link
         // fetch; the signed fetch is credential-free).
-        val client = if (source == BookSource.LITRES.name) {
-            litresHttpClient.mediaClient
-        } else {
-            okHttpClient
-        }
+        val client = mediaClientFor(source = source, audioUrl = url)
         var rangeStart: Long? = if (part.exists()) part.length() else null
         var reRequestedWithoutRange = false
         var rotationRefreshed = false
@@ -352,6 +376,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
             // resumes from it with a Range header.
             val response = try {
                 client.newCall(request).execute()
+            } catch (e: org.readaloud.app.data.remote.youtube.YouTubeStreamUnavailableException) {
+                // Link resolution failed (no progressive M4A / bot challenge / refused):
+                // deterministic failure, never a blind byte-0 retry loop.
+                return FetchOutcome(FetchResult.FAIL, null)
             } catch (e: IOException) {
                 return FetchOutcome(FetchResult.RETRY, null)
             }
@@ -542,6 +570,15 @@ class ChapterDownloadWorker @AssistedInject constructor(
             .firstOrNull { it.isNotBlank() } ?: return null
         val base = masterUrl.substringBeforeLast('/')
         return "$base/$variant".replace(Regex("\\.m3u8(\\?.*)?$"), ".m4a")
+    }
+
+    private fun mediaClientFor(source: String?, audioUrl: String): OkHttpClient = when {
+        source == BookSource.YOUTUBE.name ||
+            audioUrl.toHttpUrlOrNull()?.encodedPath?.startsWith(
+                org.readaloud.app.data.remote.youtube.YouTubeLinks.LINK_PATH_PREFIX,
+            ) == true -> youtubeHttpClient.mediaClient
+        source == BookSource.LITRES.name -> litresHttpClient.mediaClient
+        else -> okHttpClient
     }
 
     private fun buildRequest(audioUrl: String, rangeStart: Long?): Request =

@@ -493,5 +493,6 @@ class DiscoveryBookViewModel @Inject constructor(
         BookSource.LIBRO_FM -> "libro.fm"
         BookSource.LITRES -> "Литрес"
         BookSource.ABS_SERVER -> "Audiobookshelf"
+        BookSource.YOUTUBE -> "YouTube"
     }
 }

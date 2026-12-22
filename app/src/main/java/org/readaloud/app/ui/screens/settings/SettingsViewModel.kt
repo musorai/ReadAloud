@@ -182,6 +182,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setSourceEnabled(source.name, enabled) }
     }
 
+    /** Separate opt-in switch for YouTube -> ABS copies (default off). */
+    fun onYoutubeCopyToServerToggled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setYoutubeCopyToServerEnabled(enabled) }
+    }
+
     /** Toggle a language in the preferred set; empty set means all languages. */
     fun onToggleLanguage(tag: String) {
         viewModelScope.launch {

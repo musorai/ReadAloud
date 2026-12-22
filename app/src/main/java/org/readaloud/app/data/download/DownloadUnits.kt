@@ -79,6 +79,7 @@ fun contentTypeExtension(contentType: String?): String? {
     return when (type) {
         "audio/mpeg", "audio/mp3", "audio/x-mpeg", "application/octet-stream" -> "mp3"
         "audio/mp4", "audio/m4a", "audio/x-m4a", "video/mp4" -> "m4a"
+        "audio/webm" -> "webm"
         "audio/aac", "audio/x-hx-aac-adts", "audio/aacp" -> "aac"
         "audio/ogg", "application/ogg", "audio/vorbis", "audio/opus" -> "ogg"
         "audio/flac", "audio/x-flac" -> "flac"

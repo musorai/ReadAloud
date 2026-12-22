@@ -142,8 +142,8 @@ Requirements: JDK 17, Android SDK with platform 37.2 (Android Studio installs th
 ## Tech stack
 
 Kotlin, Jetpack Compose (Material 3, dynamic color), Hilt, Room, Media3/ExoPlayer,
-WorkManager, Retrofit/OkHttp, Coil, Jsoup. Architecture: MVVM + Repository with
-per-source data implementations behind a router.
+WorkManager, Retrofit/OkHttp, Coil, Jsoup, NewPipeExtractor (YouTube source only).
+Architecture: MVVM + Repository with per-source data implementations behind a router.
 
 ## Data sources
 
@@ -184,6 +184,20 @@ source from hiding the others.
   REST API (login, libraries, items, covers, progress, upload). The server password
   is stored encrypted with an AndroidKeyStore key; the auth header is only sent to
   the host you configured.
+- **YouTube** - free audiobook videos and playlists on YouTube, **opt-in** (off by
+  default in Settings). Anonymous extraction via [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor)
+  (no Google account, no cookies): a single long video becomes one book (using the
+  uploader's YouTube chapter markers when present), a playlist representing a book
+  becomes one book with its videos as chapters, and pasting a YouTube video or
+  playlist URL into source search resolves it directly. Streams and downloads use
+  progressive M4A audio only (itag 140 preferred, 139 fallback — never a dubbed
+  auto-audio track when an original track exists); downloads write `.m4a` files in
+  bounded byte ranges and play offline. Playback, downloads and background listening
+  require a public, playable upload (age-restricted, removed or bot-blocked uploads
+  offer an "open in browser" link-out). YouTube Terms apply: personal use only, and
+  rights on free uploads vary by uploader. Copying to an Audiobookshelf server is
+  **disabled by default** behind its own separate opt-in switch in the YouTube
+  settings block (enable only for audio you have rights to upload).
 - **Open Library** - enrichment, not a source: an opt-in metadata lookup that
   links a book to its work and surfaces other recordings of the same work.
   With the setting off (default) no request is ever made; when on, only the

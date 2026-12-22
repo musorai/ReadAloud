@@ -142,4 +142,5 @@ private fun org.readaloud.app.domain.model.BookSource.labelRes(): Int = when (th
     org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS -> R.string.search_source_yandex_books
     org.readaloud.app.domain.model.BookSource.LITRES -> R.string.search_source_litres
     org.readaloud.app.domain.model.BookSource.LIBRO_FM -> R.string.search_source_libro_fm
+    org.readaloud.app.domain.model.BookSource.YOUTUBE -> R.string.search_source_youtube
 }

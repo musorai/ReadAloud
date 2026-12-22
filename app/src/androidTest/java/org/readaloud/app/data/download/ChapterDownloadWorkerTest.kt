@@ -205,6 +205,7 @@ class ChapterDownloadWorkerTest {
             org.readaloud.app.testing.FakePlaybackRepository(),
             litres.bookRepository,
             litres.sessionBootstrap,
+            org.readaloud.app.testing.DormantYoutubeStack.over(database),
             context,
         )
     }

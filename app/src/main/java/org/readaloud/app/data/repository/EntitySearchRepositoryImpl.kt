@@ -166,6 +166,7 @@ class EntitySearchRepositoryImpl @Inject constructor(
         // display vocabulary until a verified lane query lands). Explicit
         // branch (plan LI1.1): the `else` below must never silently stand in.
         BookSource.LIBRO_FM -> emptyList()
+        BookSource.YOUTUBE -> emptyList() // supportsEntitySearch=false; explicit branch (never route to ABS)
         // No genre vocabulary: the lane hides rather than inventing one.
         else -> emptyList()
     }

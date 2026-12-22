@@ -17,6 +17,15 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // NewPipeExtractor + its nanojson build are published on JitPack only.
+        // Scope the repository strictly to those group IDs (supply-chain hygiene).
+        maven("https://jitpack.io") {
+            name = "jitpackNewPipe"
+            content {
+                includeGroup("com.github.teamnewpipe")
+                includeGroup("com.github.TeamNewPipe")
+            }
+        }
     }
 }
 

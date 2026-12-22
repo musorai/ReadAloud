@@ -175,5 +175,22 @@ object SourceCapabilityRegistry {
                 "unverified outside the documented LibriVox public-domain subset. " +
                 "See the eligibility manifest for evidence and scope.",
         )
+        BookSource.YOUTUBE -> SourceCapabilities(
+            source = source,
+            // StreamInfo language/audioLocale fields are often null and YouTube search
+            // `hl` is a UI locale, not a strict language filter — never simulated.
+            supportsLanguageFilter = false,
+            supportsSeries = false,
+            supportsAuthorBrowse = false, // uploader channel != author browse
+            supportsNarratorBrowse = false,
+            supportsGenreBrowse = false,
+            supportsEntitySearch = false,
+            supportsDownload = true, // progressive M4A only; runtime gate in DetailAudio/DownloadRepositoryImpl
+            // Static capability only: runtime gate is youtubeCopyToServerEnabled
+            // (default OFF) in BookDetailViewModel.copyAllowed and AbsCopyWorker.
+            supportsCopyToServer = true,
+            licenseNote = "YouTube (youtube.com): personal use subject to YouTube Terms; " +
+                "uploader rights vary by video, anonymous streaming via NewPipeExtractor, no redistribution.",
+        )
     }
 }

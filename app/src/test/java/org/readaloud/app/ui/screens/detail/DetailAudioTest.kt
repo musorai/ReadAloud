@@ -53,4 +53,17 @@ class DetailAudioTest {
         assertEquals(DetailAudio(setOf("one"), canDownload = true),
             BookDetails(yandex, listOf(first, second)).detailAudio())
     }
+    @Test fun youtubeGatesPlayableAndDownloadByFreshDetails() {
+        val ytBook = Book("ytv_u1LVuksdknk", BookSource.YOUTUBE, "YT Book", "Channel")
+        val c1 = Chapter("ytv_u1LVuksdknk:0", ytBook.id, BookSource.YOUTUBE, 1, "Full", "https://www.youtube.com/readaloud-link/u1LVuksdknk/140", 1000)
+        val localOnly = Chapter("ytv_u1LVuksdknk:10", ytBook.id, BookSource.YOUTUBE, 2, "Local", "", 1000, localPath = "/files/a.m4a")
+        val invalid = Chapter("bad", ytBook.id, BookSource.YOUTUBE, 3, "Blank", "")
+        val fresh = BookDetails(ytBook, listOf(c1, localOnly, invalid), fromCache = false)
+        assertEquals(setOf(c1.id, localOnly.id), fresh.detailAudio().playableIds)
+        assertTrue(fresh.detailAudio().canDownload)
+        // Offline cache read: downloaded local files stay playable, downloads blocked:
+        assertEquals(setOf(c1.id, localOnly.id), fresh.copy(fromCache = true).detailAudio().playableIds)
+        assertFalse(fresh.copy(fromCache = true).detailAudio().canDownload)
+        assertFalse(fresh.copy(chapters = emptyList()).detailAudio().canDownload)
+    }
 }

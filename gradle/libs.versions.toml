@@ -20,6 +20,8 @@ serializationJson = "1.12.0"
 serializationConverter = "1.0.0"
 coil = "2.7.0"
 jsoup = "1.24.1"
+newpipeExtractor = "v0.27.2"
+desugarJdkLibsNio = "2.1.5"
 coroutines = "1.10.2"
 junit = "4.13.2"
 androidxTestJunit = "1.2.1"
@@ -76,6 +78,8 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+newpipe-extractor = { group = "com.github.teamnewpipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
+desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugarJdkLibsNio" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestJunit" }

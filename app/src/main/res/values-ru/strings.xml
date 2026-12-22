@@ -79,6 +79,12 @@
     <string name="detail_error_libro_fm_session_expired">Сессия libro.fm истекла - войдите снова в настройках. Скачанные книги продолжают играть.</string>
     <string name="search_source_litres">Литрес</string>
     <string name="settings_source_litres_note">Опциональный источник; по умолчанию выключен</string>
+    <string name="search_source_youtube">YouTube</string>
+    <string name="settings_source_youtube_note">Опциональный источник; по умолчанию выключен. Потоковое воспроизведение и скачивание видео и плейлистов YouTube как аудиокниг.</string>
+    <string name="settings_youtube_rights_note">Действуют условия YouTube. Права на бесплатные загрузки различаются у авторов каналов; только личное использование, без распространения.</string>
+    <string name="settings_youtube_copy_switch">Разрешить копирование YouTube на Audiobookshelf</string>
+    <string name="settings_youtube_copy_note">По умолчанию выключено. Включайте только для аудио, на загрузку которого у вас есть права. Требуется подключённый сервер.</string>
+    <string name="detail_error_youtube">YouTube не смог загрузить эту аудиокнигу. Возможно, она удалена, ограничена по возрасту или действует лимит запросов.</string>
     <string name="detail_error_litres">Литрес временно недоступен.</string>
     <string name="detail_error_litres_session_expired">Сессия Литрес истекла - войдите снова. Скачанные книги продолжают играть.</string>
     <string name="card_badge_fragment">Отрывок</string>

@@ -212,4 +212,5 @@ private fun BookSource.labelRes(): Int = when (this) {
     BookSource.YANDEX_BOOKS -> R.string.search_source_yandex_books
     BookSource.LITRES -> R.string.search_source_litres
     BookSource.LIBRO_FM -> R.string.search_source_libro_fm
+    BookSource.YOUTUBE -> R.string.search_source_youtube
 }

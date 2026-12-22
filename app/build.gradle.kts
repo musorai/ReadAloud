@@ -163,6 +163,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // NewPipeExtractor URL helpers use Java 10 Charset overloads only added to Android in API 33;
+        // core library NIO desugaring supplies them on minSdk 29-32.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -279,6 +282,13 @@ dependencies {
 
     // HTML parsing (akniga.org)
     implementation(libs.jsoup)
+
+    // YouTube in-process extraction (anonymous InnerTube + player cipher deobfuscation).
+    // Uses the app's Kotlin stdlib rather than NPE's newer 2.5.0 stdlib.
+    implementation(libs.newpipe.extractor) {
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+    }
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

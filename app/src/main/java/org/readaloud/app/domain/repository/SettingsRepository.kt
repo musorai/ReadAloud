@@ -82,6 +82,9 @@ interface SettingsRepository {
     suspend fun addDismissedRecommendation(key: String)
     suspend fun removeDismissedRecommendation(key: String)
     suspend fun setEnrichmentEnabled(enabled: Boolean)
+
+    /** Opt-in gate for YouTube -> ABS copies (default false). Default body keeps legacy test fakes source-compatible. */
+    suspend fun setYoutubeCopyToServerEnabled(enabled: Boolean) = Unit
     suspend fun setExpansionDisclosureAccepted(accepted: Boolean)
     suspend fun setShelfOrder(types: List<String>)
     suspend fun setUpdateNotificationsEnabled(enabled: Boolean)

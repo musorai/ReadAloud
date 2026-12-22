@@ -467,6 +467,7 @@ object FakeHolder {
     )
 
     fun reset() {
+        YoutubeTestClientHolder.client = null
         // The digest scheduler's scope goes first: cancel and JOIN it, so no
         // reschedule coroutine of an earlier test survives into this test
         // (it would read the just-reset settings and touch this test's fresh

@@ -100,6 +100,9 @@ class PlaybackService : MediaSessionService() {
     @Inject
     lateinit var litresHttpClient: org.readaloud.app.data.remote.litres.LitresHttpClient
 
+    @Inject
+    lateinit var youtubeHttpClient: org.readaloud.app.data.remote.youtube.YouTubeHttpClient
+
     @Inject lateinit var absClient: AbsClient
 
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
@@ -201,7 +204,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(this)
                     .setDataSourceFactory(
-                        ReadAloudDataSourceFactory(this, absOkHttpClient, litresHttpClient.mediaClient),
+                        ReadAloudDataSourceFactory(this, absOkHttpClient, litresHttpClient.mediaClient, youtubeHttpClient.mediaClient),
                     ),
             )
             .build()
@@ -902,6 +905,10 @@ class PlaybackService : MediaSessionService() {
         // audio NEVER enter a queue (the audioUrl="" sentinel makes the
         // chapterUri remote fallback unreachable for this source).
         val playable = when {
+            // YouTube: filter playability explicitly — NEVER mark interior items locked
+            // (the `takeWhile { !it.locked }` arm below would truncate everything after it).
+            source == BookSource.YOUTUBE ->
+                details.chapters.filter { !it.locked && (it.audioUrl.isNotBlank() || it.localPath != null) }
             source == BookSource.LIBRO_FM && details.requiresDrm == true -> return null
             source == BookSource.LIBRO_FM ->
                 details.chapters.filter { LibroFmPlayback.isPlayable(it) }
@@ -927,13 +934,21 @@ class PlaybackService : MediaSessionService() {
                 // book's chapters share one file (F4.1).
                 // LibriVox chapters are separate files - natural
                 // end-of-item works there, no clipping needed.
-                if (source == BookSource.AKNINGA) {
+                if (source == BookSource.AKNINGA || source == BookSource.YOUTUBE) {
+                    // YouTube timestamp chapters share one video's audioUrl with startOffsetMs
+                    // (Akniga pattern); playlist chapters have startOffsetMs=0 and their own URL.
+                    // end = start + duration keeps playback from bleeding into the next chapter.
                     val clipBuilder = MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(chapter.startOffsetMs)
                     if (chapter.durationMs != null && chapter.durationMs > 0) {
                         clipBuilder.setEndPositionMs(chapter.startOffsetMs + chapter.durationMs)
                     }
                     setClippingConfiguration(clipBuilder.build())
+                    if (source == BookSource.YOUTUBE) {
+                        // Explicit progressive MP4 MIME: link URLs have no file extension and
+                        // downloaded YouTube files are always M4A (DASH/SABR never emitted).
+                        setMimeType(androidx.media3.common.MimeTypes.AUDIO_MP4)
+                    }
                 }
                 // Yandex PARTIAL chapters (fullDurationMs set, plan R3): the
                 // served media overshoots the stated preview by up to one 10s

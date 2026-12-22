@@ -46,6 +46,7 @@ internal fun sourceLabelRes(source: BookSource): Int = when (source) {
     BookSource.YANDEX_BOOKS -> R.string.search_source_yandex_books
     BookSource.LIBRO_FM -> R.string.search_source_libro_fm
     BookSource.LITRES -> R.string.search_source_litres
+    BookSource.YOUTUBE -> R.string.search_source_youtube
 }
 
 @Composable

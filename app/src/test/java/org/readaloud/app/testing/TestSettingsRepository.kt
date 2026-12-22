@@ -19,6 +19,10 @@ class TestSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
 
     override val settings: Flow<AppSettings> = state.map { it }
 
+    override suspend fun setYoutubeCopyToServerEnabled(enabled: Boolean) {
+        state.update { it.copy(youtubeCopyToServerEnabled = enabled) }
+    }
+
     override suspend fun setEnabledSources(sources: List<String>) {
         state.update { it.copy(enabledSources = sources) }
     }

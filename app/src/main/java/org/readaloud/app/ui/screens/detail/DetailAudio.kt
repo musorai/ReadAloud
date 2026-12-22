@@ -31,6 +31,14 @@ internal fun BookDetails.detailAudio(): DetailAudio {
             },
         )
     }
+    if (source == BookSource.YOUTUBE) {
+        val playable = chapters.filter { !it.locked && (it.localPath != null || it.audioUrl.isNotBlank()) }
+        return DetailAudio(
+            playableIds = playable.mapTo(mutableSetOf()) { it.id },
+            // Downloads are gated on fresh online details (progressive M4A verified at detail load).
+            canDownload = !fromCache && playable.isNotEmpty() && playable.any { it.audioUrl.isNotBlank() },
+        )
+    }
     val remote = source != BookSource.LITRES || LitresPlayback.canPlayRemotely(litresEntitled == true)
     val playable = chapters.takeWhile { !it.locked }.filter { remote || LitresPlayback.canPlayLocally(it) }
     return DetailAudio(

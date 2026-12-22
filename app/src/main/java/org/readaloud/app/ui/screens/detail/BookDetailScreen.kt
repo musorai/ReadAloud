@@ -121,6 +121,7 @@ fun BookDetailScreen(
                             DetailErrorKind.LIBROFM_SESSION_EXPIRED -> R.string.detail_error_libro_fm_session_expired
                             DetailErrorKind.LITRES_UNAVAILABLE -> R.string.detail_error_litres
                             DetailErrorKind.LITRES_SESSION_EXPIRED -> R.string.detail_error_litres_session_expired
+                            DetailErrorKind.YOUTUBE_UNAVAILABLE -> R.string.detail_error_youtube
                             else -> R.string.detail_error_generic
                         }
                     ),
@@ -884,6 +885,13 @@ private fun SourceAttributionCard(book: Book) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (book.source == BookSource.YOUTUBE) {
+                Text(
+                    text = stringResource(R.string.settings_youtube_rights_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             val meta = buildString {
                 book.rating?.let { rating ->
                     append(formatRatingStars(rating))

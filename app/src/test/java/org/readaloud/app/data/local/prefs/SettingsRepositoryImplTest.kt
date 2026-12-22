@@ -346,4 +346,15 @@ class SettingsRepositoryImplTest {
             org.readaloud.app.domain.model.DiscoveryScope.enabledSources(nonEmptySettings),
         )
     }
+    @Test
+    fun youtubeCopyToServerDefaultsOffAndPersistsToggle() = runBlocking {
+        val data = InMemoryPreferencesDataStore()
+        val repo = SettingsRepositoryImpl(data)
+        assertEquals(false, repo.settings.first().youtubeCopyToServerEnabled)
+        repo.setYoutubeCopyToServerEnabled(true)
+        assertEquals(true, repo.settings.first().youtubeCopyToServerEnabled)
+        assertEquals(true, SettingsRepositoryImpl(data).settings.first().youtubeCopyToServerEnabled)
+        repo.setYoutubeCopyToServerEnabled(false)
+        assertEquals(false, repo.settings.first().youtubeCopyToServerEnabled)
+    }
 }

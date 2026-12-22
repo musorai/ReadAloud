@@ -349,7 +349,8 @@ class LibraryAudioRepository @Inject constructor(
     }
 
     private fun personalOrigin(prefs: AppSettings) = libraryPersonalOrigin(prefs)
-    private fun publicSources(prefs: AppSettings) = DiscoveryScope.enabledSources(prefs).filter { it != BookSource.ABS_SERVER }
+    private fun publicSources(prefs: AppSettings) = DiscoveryScope.enabledSources(prefs)
+        .filter { it != BookSource.ABS_SERVER && it != BookSource.YOUTUBE } // YouTube uploader != author: never library-match
     private fun sourceNames(sources: Collection<BookSource>) = sources.sortedBy(BookSource::ordinal).joinToString(",", transform = BookSource::name)
     private fun parseSources(names: String) = BookSource.entries.filterTo(mutableSetOf()) { it.name in names.split(',') }
     private fun LibraryAudioResult.isFreshFor(source: BookSource, fingerprint: String, now: Long): Boolean {

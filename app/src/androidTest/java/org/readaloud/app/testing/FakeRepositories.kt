@@ -530,6 +530,10 @@ class FakeSettingsRepository : SettingsRepository {
         state.update { it.copy(enabledSources = sources) }
     }
 
+    override suspend fun setYoutubeCopyToServerEnabled(enabled: Boolean) {
+        state.update { it.copy(youtubeCopyToServerEnabled = enabled) }
+    }
+
     override suspend fun setSourceEnabled(sourceName: String, enabled: Boolean) {
         state.update { settings ->
             // Mirror the real repository (M29): the toggle modifies the

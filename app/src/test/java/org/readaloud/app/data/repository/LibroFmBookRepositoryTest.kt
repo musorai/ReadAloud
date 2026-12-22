@@ -428,6 +428,7 @@ class LibroFmBookRepositoryTest {
             repository,
             ThrowingRepository(),
             networkMonitor,
+            ThrowingRepository(),
         )
         val details = router.getBookDetails("9781427201447", BookSource.LIBRO_FM)
         assertEquals(false, details.owned) // the fresh tier stands
