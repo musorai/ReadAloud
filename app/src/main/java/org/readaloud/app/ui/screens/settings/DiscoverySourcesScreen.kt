@@ -248,30 +248,6 @@ fun DiscoverySourcesScreen(
                 },
             )
         }
-        // YouTube audiobook source: opt-in, anonymous (no account accordion).
-        // Owner decisions 2026-12-22: in-app NPE streaming + downloads on by opt-in;
-        // ABS copy behind its own separate default-off switch.
-        SourceToggleRow(
-            label = stringResource(R.string.search_source_youtube),
-            tagSuffix = BookSource.YOUTUBE.name,
-            description = stringResource(R.string.settings_source_youtube_note),
-            enabled = DiscoveryScope.isEnabled(BookSource.YOUTUBE, settings),
-            toggleEnabled = true,
-            onToggle = { viewModel.onSourceToggled(BookSource.YOUTUBE, it) },
-        )
-        Text(
-            text = stringResource(R.string.settings_youtube_rights_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SourceToggleRow(
-            label = stringResource(R.string.settings_youtube_copy_switch),
-            tagSuffix = "YOUTUBE_COPY_TO_ABS",
-            description = stringResource(R.string.settings_youtube_copy_note),
-            enabled = settings.youtubeCopyToServerEnabled && settings.absUrl.isNotBlank(),
-            toggleEnabled = settings.absUrl.isNotBlank(),
-            onToggle = { viewModel.onYoutubeCopyToServerToggled(it) },
-        )
         SourceToggleRow(
             label = stringResource(R.string.search_source_abs),
             tagSuffix = BookSource.ABS_SERVER.name,
@@ -303,7 +279,30 @@ fun DiscoverySourcesScreen(
                 absConnection.status == org.readaloud.app.data.remote.abs.AbsConnectionStatus.CONNECTED,
             onToggleExpand = { absManualExpand = !absManualExpand },
         )
-
+        // YouTube audiobook source: opt-in, anonymous (no account accordion).
+        // Owner decisions 2026-12-22: in-app NPE streaming + downloads on by opt-in;
+        // ABS copy behind its own separate default-off switch.
+        SourceToggleRow(
+            label = stringResource(R.string.search_source_youtube),
+            tagSuffix = BookSource.YOUTUBE.name,
+            description = stringResource(R.string.settings_source_youtube_note),
+            enabled = DiscoveryScope.isEnabled(BookSource.YOUTUBE, settings),
+            toggleEnabled = true,
+            onToggle = { viewModel.onSourceToggled(BookSource.YOUTUBE, it) },
+        )
+        Text(
+            text = stringResource(R.string.settings_youtube_rights_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SourceToggleRow(
+            label = stringResource(R.string.settings_youtube_copy_switch),
+            tagSuffix = "YOUTUBE_COPY_TO_ABS",
+            description = stringResource(R.string.settings_youtube_copy_note),
+            enabled = settings.youtubeCopyToServerEnabled && settings.absUrl.isNotBlank(),
+            toggleEnabled = settings.absUrl.isNotBlank(),
+            onToggle = { viewModel.onYoutubeCopyToServerToggled(it) },
+        )
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     }
 }

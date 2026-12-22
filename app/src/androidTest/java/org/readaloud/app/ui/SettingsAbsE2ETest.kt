@@ -169,7 +169,7 @@ class SettingsAbsE2ETest {
         // The configured accordion COLLAPSES once connected (needs-attention
         // is gone); expand it through the status chip to reach the
         // destination chips.
-        composeRule.onNodeWithTag(SettingsTags.ABS_STATUS).performClick()
+        composeRule.onNodeWithTag(SettingsTags.ABS_STATUS).performScrollTo().performClick()
         // The Wi-Fi control renders in the configured section (asserted by
         // configuredSectionRendersConnectedState); here we verify the
         // destination chip persists, which shares the same settings path.
