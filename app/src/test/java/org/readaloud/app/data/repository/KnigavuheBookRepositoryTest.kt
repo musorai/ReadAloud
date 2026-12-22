@@ -110,7 +110,10 @@ class KnigavuheBookRepositoryTest {
                             ?.groupValues?.get(1)?.toIntOrNull() ?: 1
                         searchPages[page] ?: defaultSearchPage
                     }
-                    path.startsWith("/rss/") -> fixture("rss.xml")
+                    // Rebase absolute RSS <link> URLs onto MockWebServer — otherwise validation
+                    // bypasses MockWebServer and hits live knigavuhe.org (non-hermetic unit test
+                    // that failed whenever the live site rate-limited/challenged the machine IP).
+                    path.startsWith("/rss/") -> fixture("rss.xml").replace("https://knigavuhe.org", base)
                     path.contains("gospodin-zima") -> fixture("book_intro_only.html")
                     // Details fetch /book/<slug>/ even for paid cards; map the
                     // paid slug to its fixture.
