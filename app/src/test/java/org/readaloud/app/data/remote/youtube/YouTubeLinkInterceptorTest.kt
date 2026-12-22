@@ -104,19 +104,30 @@ class YouTubeLinkInterceptorTest {
     }
 
     @Test
-    fun second403DoesNotLoop() {
+    fun second403DoesNotLoopAndInvalidatesForNextOpen() {
         val u1 = server.url("/cdn/1").toString()
         val u2 = server.url("/cdn/2").toString()
-        val gw = QueueGateway(listOf(u1, u2))
+        val u3 = server.url("/cdn/3").toString()
+        val gw = QueueGateway(listOf(u1, u2, u3))
         val client = mediaClient(gw)
         server.enqueue(MockResponse().setResponseCode(403))
         server.enqueue(MockResponse().setResponseCode(403))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("fresh-ok"))
 
         val link = server.url("/readaloud-link/u1LVuksdknk/140")
         client.newCall(Request.Builder().url(link).build()).execute().use { r ->
             assertEquals(403, r.code)
         }
         assertEquals(2, server.requestCount)
+        assertEquals(2, gw.calls.get())
+
+        // A later open on the SAME client/resolver (e.g. player queue rebuild) must NOT reuse the failed u2:
+        client.newCall(Request.Builder().url(link).build()).execute().use { r ->
+            assertEquals(200, r.code)
+            assertEquals("fresh-ok", r.body!!.string())
+        }
+        assertEquals(3, gw.calls.get())
+        assertEquals(3, server.requestCount)
     }
 
     @Test

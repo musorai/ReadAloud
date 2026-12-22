@@ -51,6 +51,11 @@ class YouTubeHttpClient constructor(
         mediaClientFor(base, resolver)
     }
 
+    /** Bounded-Range downloader for worker downloads and copy staging (open-ended GETs are throttled by googlevideo). */
+    val chunkDownloader: YouTubeChunkedDownloader by lazy {
+        YouTubeChunkedDownloader(resolver, base)
+    }
+
     class OkHttpNpeDownloader(private val client: OkHttpClient) : Downloader() {
         @Throws(IOException::class)
         override fun execute(request: Request): Response {
@@ -140,7 +145,13 @@ class YouTubeHttpClient constructor(
                 )
                 checkExpectedSize(link, refreshed)
                 // At most ONE transparent retry per open; the second response is returned verbatim.
-                return@Interceptor chain.proceed(rewrittenMediaRequest(request, refreshed))
+                val second = chain.proceed(rewrittenMediaRequest(request, refreshed))
+                // If the fresh URL ALSO failed, invalidate it so the player's queue rebuild
+                // (which re-opens the same link URL) doesn't reuse the failing cached URL.
+                if (second.code == 401 || second.code == 403) {
+                    resolver.invalidate(link.videoId, refreshed.url)
+                }
+                return@Interceptor second
             }
             firstResponse
         }

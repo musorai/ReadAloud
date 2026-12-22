@@ -117,9 +117,7 @@ class YouTubeStreamResolver(
         } catch (e: Exception) {
             throw YouTubeStreamUnavailableException("Stream resolution failed for $videoId: ${e.message}", e)
         }
-        val progressiveM4a = info.audioStreams
-            .filter { it.isM4a && it.isProgressive && !it.contentUrl.isNullOrBlank() }
-            .associateBy { it.itag }
+        val progressiveM4a = preferredM4aVariants(info.audioStreams).associateBy { it.itag }
         if (progressiveM4a.isEmpty()) {
             throw YouTubeStreamUnavailableException("Video $videoId has no progressive M4A audio stream")
         }
@@ -155,6 +153,31 @@ class YouTubeStreamResolver(
 
     companion object {
         private const val EXPIRY_SAFETY_MARGIN_MS = 5 * 60_000L
+
+        /**
+         * YouTube multi-dub uploads return ONE `AudioStream` per (itag, audioTrack)
+         * pair — e.g. 12 itag-140 entries where 11 are auto-dubbed languages
+         * (German, Spanish, …) and one is `ORIGINAL`. Deduping by itag alone picks
+         * an arbitrary language track AND mismatches byte sizes (dubs are padded
+         * differently from the original).
+         *
+         * Select ONE track group (prefer `ORIGINAL` audioTrackType, else non-auto-dubbed,
+         * else first group) and return its progressive M4A formats. Both the detail
+         * mapper and the stream resolver MUST use this exact selector so link URLs
+         * and resolved streams always refer to the same track and byte length.
+         * Null `audioTrackId` (single-track videos) forms one shared group.
+         */
+        fun preferredM4aVariants(streams: List<YouTubeAudioVariant>): List<YouTubeAudioVariant> {
+            val m4a = streams.filter { it.isM4a && it.isProgressive && !it.contentUrl.isNullOrBlank() }
+            if (m4a.isEmpty()) return emptyList()
+            val groups = LinkedHashMap<String, MutableList<YouTubeAudioVariant>>()
+            m4a.forEach { v -> groups.getOrPut(v.audioTrackId ?: "__default__") { mutableListOf() }.add(v) }
+            val preferred = groups.values.firstOrNull { g -> g.any { it.audioTrackType == "ORIGINAL" } }
+                ?: groups.values.firstOrNull { g -> g.none { it.isAutoDubbed } }
+                ?: groups.values.first()
+            // Within one track group keep at most one variant per itag (prefer first).
+            return preferred.distinctBy { it.itag }
+        }
         private const val MIN_CACHE_TTL_MS = 60_000L
         private const val DEFAULT_CACHE_TTL_MS = 4 * 60 * 60_000L
         private const val MAX_CACHE_TTL_MS = 5 * 60 * 60_000L

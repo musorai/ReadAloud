@@ -23,6 +23,7 @@ import org.readaloud.app.data.remote.youtube.YouTubeLinks
 import org.readaloud.app.data.remote.youtube.YouTubeListItem
 import org.readaloud.app.data.remote.youtube.YouTubeListKind
 import org.readaloud.app.data.remote.youtube.YouTubePlaylistPage
+import org.readaloud.app.data.remote.youtube.YouTubeStreamResolver
 import org.readaloud.app.data.remote.youtube.YouTubeStreamUnavailableException
 import org.readaloud.app.data.remote.youtube.YouTubeVideoInfo
 import org.readaloud.app.domain.model.Book
@@ -323,7 +324,9 @@ class YouTubeBookRepository @Inject constructor(
         if (!info.isVod || info.isShortForm || info.durationSec <= 0) {
             throw YouTubeStreamUnavailableException("Video $videoId is not a completed on-demand video")
         }
-        val m4a = info.audioStreams.filter { it.isM4a && it.isProgressive && !it.contentUrl.isNullOrBlank() }
+        // Same track-group selector as YouTubeStreamResolver: guarantees the pinned itag's
+        // byteLength matches the stream the resolver later returns (never a dub track).
+        val m4a = YouTubeStreamResolver.preferredM4aVariants(info.audioStreams)
         val chosen = YouTubeLinks.PREFERRED_M4A_ITAGS.firstNotNullOfOrNull { preferred ->
             m4a.firstOrNull { it.itag == preferred }
         } ?: throw YouTubeStreamUnavailableException("Video $videoId has no progressive M4A audio")

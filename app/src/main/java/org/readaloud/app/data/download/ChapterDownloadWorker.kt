@@ -331,6 +331,33 @@ class ChapterDownloadWorker @AssistedInject constructor(
         if (source == BookSource.YANDEX_BOOKS.name && url.endsWith(".m3u8")) {
             url = resolveYandexVariantM4a(url) ?: return FetchOutcome(FetchResult.FAIL, null)
         }
+        // YouTube (verified live 2026-12-22): googlevideo throttles/drops open-ended
+        // plain GETs and `bytes=0-`; download in bounded sequential Range chunks
+        // via the chunked transport. It writes the complete file AT `part` and the
+        // existing rename-to-.m4a + markUnitDownloaded finalize below runs unchanged.
+        if (source == BookSource.YOUTUBE.name) {
+            val outcome = youtubeHttpClient.chunkDownloader.downloadToPart(
+                linkUrl = url,
+                partFile = part,
+                isStopped = { isStopped },
+                onProgress = { written, total -> reportProgress(written, total, unit.key) },
+            )
+            return FetchOutcome(
+                result = when (outcome.status) {
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE ->
+                        FetchResult.DOWNLOADED
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.STOPPED ->
+                        FetchResult.STOPPED
+                    org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.FAILED ->
+                        FetchResult.FAIL
+                },
+                contentType = if (outcome.status == org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE) {
+                    "audio/mp4"
+                } else {
+                    null
+                },
+            )
+        }
         // LITRES (plan LI5.2, design 7): the chapter `audioUrl` is the LINK
         // ENDPOINT - the litres media client resolves it to the signed
         // content URL transparently (the session-id header rides the link

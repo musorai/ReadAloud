@@ -14,6 +14,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.io.File
 import java.util.UUID
+import kotlin.math.min
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import kotlinx.coroutines.runBlocking
@@ -101,11 +102,16 @@ class YoutubeDownloadAndCopyWorkerTest {
                 val path = request.path ?: return MockResponse().setResponseCode(404)
                 return when {
                     path.startsWith("/m4a/") -> {
+                        val range = request.getHeader("Range") ?: return MockResponse().setResponseCode(400)
+                        val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                        val end = minOf(range.substringAfter('-').toIntOrNull() ?: (mediaBytes.size - 1), mediaBytes.size - 1)
+                        val slice = mediaBytes.copyOfRange(start, end + 1)
                         audioHits.incrementAndGet()
-                        MockResponse().setResponseCode(200)
+                        MockResponse().setResponseCode(206)
                             .setHeader("Content-Type", "audio/mp4")
-                            .setHeader("Content-Length", mediaBytes.size.toString())
-                            .setBody(Buffer().write(mediaBytes))
+                            .setHeader("Content-Range", "bytes $start-$end/${mediaBytes.size}")
+                            .setHeader("Content-Length", slice.size.toString())
+                            .setBody(Buffer().write(slice))
                     }
                     path.startsWith("/login") -> MockResponse().setResponseCode(200).setBody("""{"user":{"token":"test-token"}}""")
                     path.contains("/search?q=") -> {

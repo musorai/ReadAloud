@@ -336,4 +336,26 @@ class YouTubeBookRepositoryTest {
         assertTrue(nr.books.isEmpty())
         assertFalse(nr.fullPage)
     }
+    @Test
+    fun multiDubStreamsPickOriginalTrackConsistentlyForLinkAndResolver(): Unit = runBlocking {
+        val vid = "ddddddddddd"
+        val variants = listOf(
+            YouTubeAudioVariant(140, true, 128, true, "https://cdn.example/de140", 11_744_200, audioTrackId = "de-DE.10", audioTrackType = "DUBBED", isAutoDubbed = true),
+            YouTubeAudioVariant(139, true, 48, true, "https://cdn.example/de139", 5_000_000, audioTrackId = "de-DE.10", audioTrackType = "DUBBED", isAutoDubbed = true),
+            YouTubeAudioVariant(140, true, 128, true, "https://cdn.example/en140", 11_743_449, audioTrackId = "en-US.4", audioTrackType = "ORIGINAL", isAutoDubbed = false),
+            YouTubeAudioVariant(139, true, 48, true, "https://cdn.example/en139", 4_900_000, audioTrackId = "en-US.4", audioTrackType = "ORIGINAL", isAutoDubbed = false),
+        )
+        gateway.videos[vid] = YouTubeVideoInfo(vid, "Multi dub", "Chan", null, 726, 10, true, false, emptyList(), variants)
+        val d = repo.getBookDetails("ytv_$vid", BookSource.YOUTUBE)
+        assertEquals(1, d.chapters.size)
+        val linkUrl = d.chapters[0].audioUrl
+        assertTrue("link pins original itag and size: $linkUrl", linkUrl.contains("/140?size=11743449"))
+
+        // Resolve through the SAME resolver the media link interceptor uses:
+        val resolved = YouTubeStreamResolver(gateway).resolve(vid, 140)
+        assertEquals("https://cdn.example/en140", resolved.url)
+        assertEquals(11_743_449L, resolved.contentLength)
+        // And auto itag=0 also picks original track's 140, never a dub:
+        assertEquals("https://cdn.example/en140", YouTubeStreamResolver(gateway).resolve(vid, 0).url)
+    }
 }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.readaloud.app.R
@@ -649,6 +650,22 @@ class AbsCopyWorker @AssistedInject constructor(
      */
     private suspend fun fetchToFile(audioUrl: String, target: File, client: OkHttpClient = okHttpClient): File? =
         catching {
+            // YouTube link URLs fetch through bounded-Range chunks (plain open-ended GETs stall on googlevideo).
+            if (audioUrl.toHttpUrlOrNull()?.encodedPath?.startsWith(
+                    org.readaloud.app.data.remote.youtube.YouTubeLinks.LINK_PATH_PREFIX,
+                ) == true
+            ) {
+                val out = youtubeHttpClient.chunkDownloader.downloadToFinal(
+                    linkUrl = audioUrl,
+                    targetFile = target,
+                    isStopped = { isStopped },
+                )
+                return@catching if (out.status == org.readaloud.app.data.remote.youtube.YouTubeChunkedDownloader.Status.COMPLETE) {
+                    target
+                } else {
+                    null
+                }
+            }
             val part = File(target.parentFile, target.name + ".part")
             try {
                 client.newCall(Request.Builder().url(audioUrl).build()).execute().use { response ->
