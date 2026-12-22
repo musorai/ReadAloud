@@ -3,7 +3,6 @@ package org.readaloud.app.data.remote.youtube
 import java.io.IOException
 import java.util.TreeMap
 import java.util.concurrent.TimeUnit
-import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.CookieJar
 import okhttp3.Interceptor
@@ -29,14 +28,10 @@ import org.schabi.newpipe.extractor.downloader.Response
  *   from the rewritten media request.
  */
 @Singleton
-class YouTubeHttpClient private constructor(
-    val resolver: YouTubeStreamResolver,
-    private val customBase: OkHttpClient?,
+class YouTubeHttpClient constructor(
+    val resolver: YouTubeStreamResolver = defaultResolver(),
+    private val customBase: OkHttpClient? = null,
 ) {
-
-    @Inject constructor() : this(defaultResolver(), null)
-
-    internal constructor(resolver: YouTubeStreamResolver) : this(resolver, null)
 
     private val base: OkHttpClient = customBase ?: OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
@@ -94,7 +89,7 @@ class YouTubeHttpClient private constructor(
     }
 
     companion object {
-        private fun defaultResolver(): YouTubeStreamResolver {
+        internal fun defaultResolver(): YouTubeStreamResolver {
             val client = OkHttpClient.Builder()
                 .cookieJar(CookieJar.NO_COOKIES)
                 .connectTimeout(15, TimeUnit.SECONDS)
