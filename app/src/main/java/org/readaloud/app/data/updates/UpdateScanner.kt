@@ -377,6 +377,7 @@ class UpdateScanner @Inject constructor(
         // (plan L1.6/L0.4) - the scan window never sees additions: NONE keeps
         // the scanner from inventing precision (the Yandex reasoning).
         BookSource.LIBRO_FM -> AddedAtPrecision.NONE
+        BookSource.YOUTUBE -> AddedAtPrecision.NONE
         BookSource.ABS_SERVER -> AddedAtPrecision.FULL
     }
 

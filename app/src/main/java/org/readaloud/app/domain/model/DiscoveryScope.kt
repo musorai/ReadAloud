@@ -26,7 +26,7 @@ object DiscoveryScope {
     // Litres joins the opt-in set (LITRES_PROVIDER_DESIGN 4): never part
     // of the empty-list default; the toggle gates the anonymous tier alone.
     val OPT_IN_SOURCES: Set<BookSource> =
-        setOf(BookSource.KNIGAVUHE, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM, BookSource.LITRES)
+        setOf(BookSource.KNIGAVUHE, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM, BookSource.LITRES, BookSource.YOUTUBE)
 
     val optInNames: Set<String> get() = OPT_IN_SOURCES.map { it.name }.toSet()
 

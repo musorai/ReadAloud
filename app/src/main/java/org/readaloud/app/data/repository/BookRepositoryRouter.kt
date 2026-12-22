@@ -6,6 +6,7 @@ import org.readaloud.app.di.AknigaRepository
 import org.readaloud.app.di.InternetArchiveRepository
 import org.readaloud.app.di.KnigavuheRepository
 import org.readaloud.app.di.LibriVoxRepository
+import org.readaloud.app.di.YoutubeRepository
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
@@ -47,6 +48,7 @@ class BookRepositoryRouter @Inject constructor(
     @org.readaloud.app.di.LibroFmRepository private val libroFm: BookRepository,
     @org.readaloud.app.di.LitresRepository private val litres: BookRepository,
     private val networkMonitor: NetworkMonitor,
+    @YoutubeRepository private val youtube: BookRepository,
 ) : BookRepository {
 
     private fun repo(source: BookSource): BookRepository = when (source) {
@@ -58,6 +60,7 @@ class BookRepositoryRouter @Inject constructor(
         BookSource.YANDEX_BOOKS -> yandexBooks
         BookSource.LIBRO_FM -> libroFm
         BookSource.LITRES -> litres
+        BookSource.YOUTUBE -> youtube
     }
 
     override suspend fun search(query: SearchQuery): SourcePage = repo(query.source).search(query)

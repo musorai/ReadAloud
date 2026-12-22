@@ -64,6 +64,7 @@ class DownloadRepositoryImpl @Inject constructor(
     private val playbackRepository: org.readaloud.app.domain.repository.PlaybackRepository,
     private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
     private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
+    private val youtubeBookRepository: org.readaloud.app.data.repository.YouTubeBookRepository,
     @ApplicationContext private val context: Context,
 ) : DownloadRepository {
 
@@ -98,6 +99,18 @@ class DownloadRepositoryImpl @Inject constructor(
             if (fresh.litresEntitled != true) return
             effectiveChapters = fresh.chapters
         }
+        var effectiveCopyAfter = copyAfter
+        if (source == BookSource.YOUTUBE) {
+            // Fresh-tier gate (Litres pattern): only a live detail load that verified
+            // progressive M4A availability may enqueue YouTube rows/units.
+            val fresh = catching { youtubeBookRepository.getBookDetails(bookId, BookSource.YOUTUBE) }.getOrNull() ?: return
+            if (fresh.fromCache || fresh.chapters.isEmpty()) return
+            effectiveChapters = fresh.chapters
+            // Copy after download must ALSO pass the separate YouTube->ABS opt-in gate.
+            if (effectiveCopyAfter && !settingsRepository.settings.first().youtubeCopyToServerEnabled) {
+                effectiveCopyAfter = false
+            }
+        }
         if (effectiveChapters.isEmpty()) return
         // Rows only, never rewrites: an existing row keeps its state (the
         // book's chapters come from the persisted details, so they exist).
@@ -114,7 +127,7 @@ class DownloadRepositoryImpl @Inject constructor(
         val firstUnit = downloadUnits(chapters.filter { !it.locked }).firstOrNull() ?: return
         // The chain starts at the first unit; the worker walks forward past
         // units that are already complete (F4.1). KEY_CHAIN = true (H13).
-        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true, copyAfter = copyAfter)
+        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true, copyAfter = effectiveCopyAfter)
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
@@ -129,6 +142,17 @@ class DownloadRepositoryImpl @Inject constructor(
             litresSessionBootstrap.awaitReady()
             val fresh = litresBookRepository.getBookDetails(chapter.bookId, BookSource.LITRES)
             if (fresh.litresEntitled != true) return
+        }
+        if (chapter.bookSource == BookSource.YOUTUBE) {
+            val fresh = catching { youtubeBookRepository.getBookDetails(chapter.bookId, BookSource.YOUTUBE) }.getOrNull() ?: return
+            val freshChapter = fresh.chapters.firstOrNull { it.id == chapter.id && !it.locked && it.audioUrl.isNotBlank() } ?: return
+            chapterDao.insertOrIgnore(freshChapter.toEntity())
+            val rows = chapterDao.getVisibleChapters(freshChapter.bookId, freshChapter.bookSource.name)
+            val unit = downloadUnits(rows.map { it.toDomain() }).containing(freshChapter.id) ?: return
+            ChapterDownloadWorker.enqueueUnit(
+                context, freshChapter.bookId, freshChapter.bookSource.name, unit.key, chain = false,
+            )
+            return
         }
         chapterDao.insertOrIgnore(chapter.toEntity())
         // H13: a single-chapter download never chains. The unit key comes from

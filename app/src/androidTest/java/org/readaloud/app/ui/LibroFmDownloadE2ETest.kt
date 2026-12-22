@@ -96,6 +96,7 @@ class LibroFmDownloadE2ETest {
             playbackRepository,
             litres.bookRepository,
             litres.sessionBootstrap,
+            org.readaloud.app.testing.DormantYoutubeStack.over(database),
             appContext,
         )
     }

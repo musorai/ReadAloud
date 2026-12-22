@@ -88,6 +88,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
             enrichmentEnabled = prefs[KEY_ENRICHMENT_ENABLED] ?: false,
+            youtubeCopyToServerEnabled = prefs[KEY_YOUTUBE_COPY_TO_SERVER] ?: false,
             expansionDisclosureAccepted = prefs[KEY_EXPANSION_DISCLOSURE] ?: false,
             hiddenShelves = prefs[KEY_HIDDEN_SHELVES]
                 ?.split(',')
@@ -368,6 +369,10 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         dataStore.edit { it[KEY_ENRICHMENT_ENABLED] = enabled }
     }
 
+    override suspend fun setYoutubeCopyToServerEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_YOUTUBE_COPY_TO_SERVER] = enabled }
+    }
+
     override suspend fun setExpansionDisclosureAccepted(accepted: Boolean) {
         dataStore.edit { it[KEY_EXPANSION_DISCLOSURE] = accepted }
     }
@@ -456,6 +461,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_SKIPPED_SERIES = stringPreferencesKey("skipped_series")
         val KEY_DISMISSED_RECS = stringPreferencesKey("dismissed_recommendations")
         val KEY_ENRICHMENT_ENABLED = booleanPreferencesKey("enrichment_enabled")
+        val KEY_YOUTUBE_COPY_TO_SERVER = booleanPreferencesKey("youtube_copy_to_server_enabled")
         val KEY_EXPANSION_DISCLOSURE = booleanPreferencesKey("expansion_disclosure_accepted")
         val KEY_HIDDEN_SHELVES = stringPreferencesKey("hidden_shelves")
         val KEY_LISTENING_CATEGORIES = stringPreferencesKey("listening_priority_categories")

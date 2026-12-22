@@ -87,6 +87,12 @@
     <string name="detail_error_libro_fm_session_expired">Your libro.fm session has expired - sign in again from Settings. Downloaded books keep playing.</string>
     <string name="search_source_litres">Литрес</string>
     <string name="settings_source_litres_note">Opt-in source; off by default</string>
+    <string name="search_source_youtube">YouTube</string>
+    <string name="settings_source_youtube_note">Opt-in source; off by default. Streams and downloads free YouTube videos and playlists as audiobooks.</string>
+    <string name="settings_youtube_rights_note">YouTube Terms apply. Rights on free uploads vary by uploader; personal use only, no redistribution.</string>
+    <string name="settings_youtube_copy_switch">Allow copying YouTube to Audiobookshelf</string>
+    <string name="settings_youtube_copy_note">Off by default. Enable only for audio you have rights to upload. Requires a configured server.</string>
+    <string name="detail_error_youtube">YouTube could not load this audiobook. It may have been removed, age-restricted, or rate-limited.</string>
     <string name="detail_error_litres">Litres is unavailable right now.</string>
     <string name="detail_error_litres_session_expired">Your Litres session has expired - sign in again. Downloaded books keep playing.</string>
     <string name="card_badge_fragment">Fragment</string>

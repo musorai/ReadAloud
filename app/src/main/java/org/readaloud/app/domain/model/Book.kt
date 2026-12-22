@@ -50,6 +50,11 @@ enum class BookSource {
     // cookies. Appended after LIBRO_FM: entry order drives firstEnabled,
     // fan-out order and the round-robin merge position.
     LITRES,
+    // YouTube audiobook source (anonymous NewPipeExtractor extraction, OPT-IN only):
+    // one video = one Book (offset timestamp chapters), one playlist = one Book
+    // with chapters. Progressive M4A streaming + on-device downloads; ABS copy
+    // only behind its separate opt-in setting. Appended last per source contract.
+    YOUTUBE,
     ;
 
     companion object {

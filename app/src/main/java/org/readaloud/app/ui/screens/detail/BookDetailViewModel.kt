@@ -34,7 +34,7 @@ enum class SampleState { Idle, Loading, Playing, Paused, Failed }
 enum class DetailStatus { Loading, Success, Error }
 
 /** Error kinds mapped to localized strings in the UI. */
-enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE, LIBROFM_SESSION_EXPIRED, LITRES_UNAVAILABLE, LITRES_SESSION_EXPIRED }
+enum class DetailErrorKind { NETWORK, GENERIC, AKNINGA_UNAVAILABLE, KNIGAVUHE_UNAVAILABLE, YANDEX_BOOKS_UNAVAILABLE, YANDEX_SESSION_EXPIRED, LIBROFM_UNAVAILABLE, LIBROFM_SESSION_EXPIRED, LITRES_UNAVAILABLE, LITRES_SESSION_EXPIRED, YOUTUBE_UNAVAILABLE }
 
 data class BookDetailUiState(
     val status: DetailStatus = DetailStatus.Loading,
@@ -52,6 +52,8 @@ data class BookDetailUiState(
     val fallbackUrl: String? = null,
     /** A server URL is configured; copy-to-server becomes available. */
     val serverConfigured: Boolean = false,
+    /** Separate opt-in setting for YouTube -> ABS copies (default false). */
+    val youtubeCopyToServerEnabled: Boolean = false,
     /** LI6 (LITRES_PROVIDER_DESIGN 3, decision 2.4): the customer-reviews
      *  section - lazy first page on expand, cursor load-more, bounded at
      *  5 pages per session (review finding 7: a real seam, not a wish). */
@@ -159,7 +161,12 @@ class BookDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             settingsRepository.settings.collect { settings ->
-                _uiState.update { it.copy(serverConfigured = settings.absUrl.isNotBlank()) }
+                _uiState.update {
+                    it.copy(
+                        serverConfigured = settings.absUrl.isNotBlank(),
+                        youtubeCopyToServerEnabled = settings.youtubeCopyToServerEnabled,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -418,6 +425,9 @@ class BookDetailViewModel @Inject constructor(
         // The deny must exist from the first Litres commit: the generic
         // `else -> true` would expose copy on the anonymous tier.
         BookSource.LITRES -> false
+        // Separate opt-in setting (default OFF); never the permissive `else -> true`.
+        BookSource.YOUTUBE -> _uiState.value.youtubeCopyToServerEnabled &&
+            (_uiState.value.details?.chapters?.isNotEmpty() == true)
         else -> true
     }
 
@@ -670,9 +680,15 @@ class BookDetailViewModel @Inject constructor(
                     // carry the canonical URL (finding 12: without this branch
                     // a Knigavuhe outage renders a bare network error).
                     val fallback = if (source == BookSource.AKNINGA || source == BookSource.KNIGAVUHE ||
-                        source == BookSource.YANDEX_BOOKS || source == BookSource.LITRES
+                        source == BookSource.YANDEX_BOOKS || source == BookSource.LITRES ||
+                        source == BookSource.YOUTUBE
                     ) {
                         catching { bookRepository.getCachedBook(bookId, source) }.getOrNull()?.url
+                            ?: if (source == BookSource.YOUTUBE) {
+                                org.readaloud.app.data.remote.youtube.YouTubeLinks.canonicalUrlForBookId(bookId)
+                            } else {
+                                null
+                            }
                     } else {
                         null
                     }
@@ -703,6 +719,8 @@ class BookDetailViewModel @Inject constructor(
                                     libroFmAuthManager.markExpired()
                                     DetailErrorKind.LIBROFM_SESSION_EXPIRED
                                 }
+                                e is org.readaloud.app.data.remote.youtube.YouTubeStreamUnavailableException ->
+                                    DetailErrorKind.YOUTUBE_UNAVAILABLE
                                 e is java.io.IOException -> DetailErrorKind.NETWORK
                                 else -> DetailErrorKind.GENERIC
                             },

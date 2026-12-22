@@ -33,22 +33,27 @@ class ReadAloudDataSourceFactory(
      *  the JSON and rewrites the request to the signed content URL
      *  (~19-min TTL) transparently, with the Range header preserved. */
     private val litresMediaClient: OkHttpClient? = null,
+    /** YouTube media client: resolves `/readaloud-link/` link URLs to fresh progressive M4A. */
+    private val youtubeMediaClient: OkHttpClient? = null,
 ) : DataSource.Factory {
 
     private val defaultFactory = DefaultDataSource.Factory(context)
     private val okHttpFactory = OkHttpDataSource.Factory(okHttpClient)
     private val litresFactory = litresMediaClient?.let { OkHttpDataSource.Factory(it) }
+    private val youtubeFactory = youtubeMediaClient?.let { OkHttpDataSource.Factory(it) }
 
     override fun createDataSource(): DataSource = DispatchingDataSource(
         defaultFactory.createDataSource(),
         okHttpFactory.createDataSource(),
         litresFactory?.createDataSource(),
+        youtubeFactory?.createDataSource(),
     )
 
     private class DispatchingDataSource(
         private val delegate: DataSource,
         private val okHttp: DataSource,
         private val litres: DataSource?,
+        private val youtube: DataSource?,
     ) : DataSource {
         private var active: DataSource = delegate
         private var pendingListener: TransferListener? = null
@@ -68,9 +73,16 @@ class ReadAloudDataSourceFactory(
             val isLitresChapter = litres != null &&
                 dataSpec.uri.host?.endsWith("litres.ru") == true &&
                 dataSpec.uri.encodedPath?.endsWith("/link") == true
+            val isYoutubeLink = youtube != null &&
+                (dataSpec.uri.scheme == "https" || dataSpec.uri.scheme == "http") &&
+                dataSpec.uri.host == "www.youtube.com" &&
+                dataSpec.uri.encodedPath?.startsWith(
+                    org.readaloud.app.data.remote.youtube.YouTubeLinks.LINK_PATH_PREFIX,
+                ) == true
             active = when {
                 isFile -> delegate
                 isLitresChapter -> litres!!
+                isYoutubeLink -> youtube!!
                 else -> okHttp
             }
             pendingListener?.let { active.addTransferListener(it) }

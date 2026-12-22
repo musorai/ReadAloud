@@ -29,9 +29,16 @@ import org.schabi.newpipe.extractor.downloader.Response
  *   from the rewritten media request.
  */
 @Singleton
-class YouTubeHttpClient @Inject constructor() {
+class YouTubeHttpClient private constructor(
+    val resolver: YouTubeStreamResolver,
+    private val customBase: OkHttpClient?,
+) {
 
-    private val base: OkHttpClient = OkHttpClient.Builder()
+    @Inject constructor() : this(defaultResolver(), null)
+
+    internal constructor(resolver: YouTubeStreamResolver) : this(resolver, null)
+
+    private val base: OkHttpClient = customBase ?: OkHttpClient.Builder()
         .cookieJar(CookieJar.NO_COOKIES)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -42,10 +49,6 @@ class YouTubeHttpClient @Inject constructor() {
     val apiClient: OkHttpClient = base.newBuilder()
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
-
-    val resolver: YouTubeStreamResolver = YouTubeStreamResolver(
-        NewPipeYouTubeGateway(OkHttpNpeDownloader(apiClient)),
-    )
 
     val gateway: YouTubeExtractorGateway get() = resolver.gateway
 
@@ -91,6 +94,18 @@ class YouTubeHttpClient @Inject constructor() {
     }
 
     companion object {
+        private fun defaultResolver(): YouTubeStreamResolver {
+            val client = OkHttpClient.Builder()
+                .cookieJar(CookieJar.NO_COOKIES)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+            return YouTubeStreamResolver(NewPipeYouTubeGateway(OkHttpNpeDownloader(client)))
+        }
+
         /**
          * Builds a media client whose link interceptor resolves `/readaloud-link/`
          * URLs on open. Pure factory so JVM tests pass MockWebServer URLs and fake
