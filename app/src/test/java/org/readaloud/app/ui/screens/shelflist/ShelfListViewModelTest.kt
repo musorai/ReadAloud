@@ -105,14 +105,15 @@ class ShelfListViewModelTest {
         /** Parks the next search() on this gate instead of returning. */
         val gates = ArrayDeque<CompletableDeferred<DiscoveryResults>>()
 
-        /** The result a non-parked search returns. */
+        /** The result a non-parked search returns when [queuedResults] is empty. */
         var nextResult = DiscoveryResults()
+        val queuedResults = ArrayDeque<DiscoveryResults>()
 
         override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
             searchCalls.add(query)
             val gate = gates.removeFirstOrNull()
             if (gate != null) return gate.await()
-            return nextResult
+            return queuedResults.removeFirstOrNull() ?: nextResult
         }
 
         override suspend fun enabledSources(): List<BookSource> = listOf(BookSource.LIBRIVOX)
@@ -215,5 +216,50 @@ class ShelfListViewModelTest {
         assertFalse(viewModel.uiState.value.canLoadMore)
         assertFalse(viewModel.uiState.value.loading)
         assertFalse(viewModel.uiState.value.error)
+    }
+
+    @Test
+    fun appendPassesSourceCursorsAndFreshLoadResetsThem() = runTest {
+        discoveryRepository.queuedResults.add(
+            DiscoveryResults(
+                books = listOf(book("b1")), hasMore = true,
+                continuations = mapOf(BookSource.LIBRIVOX to "3"),
+            ),
+        )
+        discoveryRepository.queuedResults.add(
+            DiscoveryResults(
+                books = listOf(book("b2")), hasMore = false,
+                continuations = mapOf(BookSource.LIBRIVOX to ""),
+            ),
+        )
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertTrue(discoveryRepository.searchCalls.first().cursors.isEmpty())
+        assertFalse(discoveryRepository.searchCalls.first().includeEntities)
+
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+        assertEquals(mapOf(BookSource.LIBRIVOX to "3"), discoveryRepository.searchCalls[1].cursors)
+        assertFalse(discoveryRepository.searchCalls[1].includeEntities)
+        assertEquals(listOf("b1", "b2"), viewModel.uiState.value.books.map { it.id })
+
+        viewModel.retry()
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, discoveryRepository.searchCalls.last().page)
+        assertTrue(discoveryRepository.searchCalls.last().cursors.isEmpty())
+    }
+
+    @Test
+    fun zeroEnabledSourcesFinishLoadingWithoutQuerying() = runTest {
+        settingsRepository.state.value = org.readaloud.app.domain.model.AppSettings(
+            enabledSources = emptyList(),
+            discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+        )
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.loading)
+        assertTrue(viewModel.uiState.value.books.isEmpty())
+        assertFalse(viewModel.uiState.value.canLoadMore)
+        assertTrue(discoveryRepository.searchCalls.isEmpty())
     }
 }

@@ -30,6 +30,7 @@ internal object SavedSearchMapper {
         // "all enabled" persists as null and resolves at run time (design 8).
         source = state.sourceScope.singleOrNull(),
         genres = state.activeGenres.toList(),
+        canonicalGenreIds = state.activeCanonicalGenreIds.toList(),
         sort = state.browseSort,
         // The saved search stores the effective query semantics (design 8):
         // mode, facets, narration, focus, IA audio type, language and sorts.
@@ -65,12 +66,14 @@ internal object SavedSearchMapper {
         val languages = query.languages.ifEmpty {
             query.language?.let { listOf(it) } ?: emptyList()
         }
-        val genres = query.genres.toSet()
+        val canonicalIds = query.canonicalGenreIds.toSet()
+        val genres = if (canonicalIds.isNotEmpty()) emptySet() else query.genres.toSet()
         return {
             it.copy(
                 searchVisible = true,
-                query = if (genres.isEmpty()) query.text else "",
+                query = if (genres.isEmpty() && canonicalIds.isEmpty()) query.text else "",
                 activeGenres = genres,
+                activeCanonicalGenreIds = canonicalIds,
                 // An explicit saved scope stays scoped (design 8).
                 sourceScope = listOfNotNull(query.source),
                 privateOrigin = query.source == BookSource.ABS_SERVER,
@@ -113,7 +116,8 @@ internal object SavedSearchMapper {
     ): DiscoveryQuery = DiscoveryQuery(
         text = query.text,
         sources = listOfNotNull(query.source),
-        genres = query.genres,
+        genres = if (query.canonicalGenreIds.isNotEmpty()) emptyList() else query.genres,
+        canonicalGenreIds = query.canonicalGenreIds,
         languages = query.languages.ifEmpty {
             query.language?.let { listOf(it) }
                 ?: if (query.languagesAll) emptyList() else preferredLanguages

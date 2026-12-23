@@ -129,11 +129,13 @@ internal fun buildProfileItems(
                     else row.reason?.label(),
                     needsAccessCheck = row.access != AccessKind.FULL)
             }
-            if (!isTop) catalogue else (catalogue + external)
-                .distinctBy { it.feedbackKey() }
-                .sortedWith(byPublishedRating<ShelfItem> {
+            if (!isTop) catalogue else {
+                val merged = (catalogue + external).distinctBy { it.feedbackKey() }
+                val itemRating: (ShelfItem) -> AttributedRating = {
                     checkNotNull(it.externalListing?.rating ?: it.book?.attributedRating())
-                }.thenBy { it.feedbackKey() })
+                }
+                merged.sortedWith(byPublishedRating(itemRating).thenBy { it.feedbackKey() })
+            }
         }
         profile.id to items
     }

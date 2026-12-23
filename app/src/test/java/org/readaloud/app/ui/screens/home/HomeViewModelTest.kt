@@ -284,6 +284,18 @@ class HomeViewModelTest {
     }
 
     private class StubBookRepository : BookRepository {
+        val popularFreeFeedCalls = mutableListOf<Pair<BookSource, Int>>()
+        var popularFreeFeedBooks: Map<BookSource, List<Book>> = emptyMap()
+        var throwOnPopularFreeFeed: Boolean = false
+        var popularFreeFeedGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+        override suspend fun getPopularFreeFeed(source: BookSource, page: Int): org.readaloud.app.domain.model.SourcePage {
+            popularFreeFeedCalls += source to page
+            popularFreeFeedGate?.await()
+            if (throwOnPopularFreeFeed) throw IOException("scripted popular feed outage")
+            return org.readaloud.app.domain.model.SourcePage(books = popularFreeFeedBooks[source].orEmpty())
+        }
+
         override suspend fun search(query: org.readaloud.app.domain.model.SearchQuery): org.readaloud.app.domain.model.SourcePage =
             org.readaloud.app.domain.model.SourcePage(books = emptyList())
         override suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails =
@@ -307,6 +319,7 @@ class HomeViewModelTest {
     private val entitySearchRepository = StubEntitySearchRepository()
     private val savedSearchRepository = StubSavedSearchRepository()
     private val discoveryRepository = StubDiscoveryRepository()
+    private val bookRepository = StubBookRepository()
 
     private fun createViewModel(): HomeViewModel {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
@@ -337,6 +350,7 @@ class HomeViewModelTest {
             seriesCrossResolver = resolver,
             feedbackRepository = org.readaloud.app.testing.FakeRecommendationFeedbackRepository(),
             chartsLoader = chartsLoader,
+            bookRepository = bookRepository,
         )
     }
 
@@ -1021,5 +1035,111 @@ class HomeViewModelTest {
         val items = shelf?.items ?: emptyList()
         assertTrue(items.isNotEmpty())
         assertTrue(items.all { it.externalListing == null })
+    }
+
+    // --- Litres popularity-sorted free feed (explicit provenance, separate from New releases) ---
+
+    private fun litresBook(id: String, title: String) =
+        Book(id = id, source = BookSource.LITRES, title = title, author = "Author")
+
+    private fun litresPopularShelves(viewModel: HomeViewModel) =
+        viewModel.uiState.value.shelves.filter {
+            it.type == ShelfType.POPULAR &&
+                it.chartMeasure == org.readaloud.app.domain.model.PopularRanking.Measure.FEED_POPULARITY
+        }
+
+    @Test
+    fun litresPopularFeedRendersInFeedOrderWithoutTouchingNewReleases() = runTest {
+        bookRepository.popularFreeFeedBooks = mapOf(
+            BookSource.LITRES to listOf(
+                litresBook("z", "Zebra title"),
+                litresBook("a", "Alpha title"),
+                litresBook("m", "Middle title"),
+            ),
+        )
+        val release = Book(id = "nr1", source = BookSource.LIBRIVOX, title = "Fresh release", author = "A")
+        discoveryRepository.results = DiscoveryResults(books = listOf(release))
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LITRES"))
+
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(BookSource.LITRES to 0), bookRepository.popularFreeFeedCalls)
+        val state = viewModel.uiState.value
+        assertEquals(listOf("z", "a", "m"), state.popularFreeFeeds[BookSource.LITRES]?.map { it.id })
+        assertEquals(listOf("nr1"), state.newReleases.map { it.id })
+        assertFalse(state.newReleasesError)
+
+        val shelves = litresPopularShelves(viewModel)
+        assertEquals(1, shelves.size)
+        assertEquals(1, state.shelves.count { it.type == ShelfType.POPULAR })
+        val shelf = shelves.single()
+        assertEquals(listOf("z", "a", "m"), shelf.items.map { it.book?.id })
+        assertEquals("POPULAR:LITRES:FEED_POPULARITY", shelf.key)
+        assertTrue(shelf.items.all { it.reasonLabelRes == org.readaloud.app.R.string.popular_measure_litres })
+    }
+
+    @Test
+    fun disabledLitresMakesNoPopularFreeFeedCallAndClearsFeedWhenDisabledLater() = runTest {
+        bookRepository.popularFreeFeedBooks = mapOf(
+            BookSource.LITRES to listOf(litresBook("z", "Zebra"), litresBook("a", "Alpha")),
+        )
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue("LITRES is opt-in and off by default", bookRepository.popularFreeFeedCalls.isEmpty())
+        assertTrue(litresPopularShelves(viewModel).isEmpty())
+
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LITRES"))
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf(BookSource.LITRES to 0), bookRepository.popularFreeFeedCalls)
+        assertEquals(1, litresPopularShelves(viewModel).size)
+
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LIBRIVOX"))
+        testScheduler.advanceUntilIdle()
+        assertTrue(litresPopularShelves(viewModel).isEmpty())
+        assertTrue(viewModel.uiState.value.popularFreeFeeds.isEmpty())
+        assertEquals(1, bookRepository.popularFreeFeedCalls.size)
+    }
+
+    @Test
+    fun litresPopularFeedOutageIsIsolatedFromNewReleases() = runTest {
+        bookRepository.throwOnPopularFreeFeed = true
+        val release = Book(id = "nr1", source = BookSource.LIBRIVOX, title = "Fresh release", author = "A")
+        discoveryRepository.results = DiscoveryResults(books = listOf(release))
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LITRES"))
+
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf("nr1"), state.newReleases.map { it.id })
+        assertFalse(state.newReleasesError)
+        assertFalse(state.newReleasesLoading)
+        assertTrue(state.popularFreeFeeds.isEmpty())
+        assertTrue(litresPopularShelves(viewModel).isEmpty())
+    }
+
+    @Test
+    fun stalePopularFreeFeedCompletionAfterDisableNeverRepublishes() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        bookRepository.popularFreeFeedGate = gate
+        bookRepository.popularFreeFeedBooks = mapOf(
+            BookSource.LITRES to listOf(litresBook("z", "Zebra")),
+        )
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LITRES"))
+
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, bookRepository.popularFreeFeedCalls.size)
+
+        settingsRepository.state.value = AppSettings(enabledSources = listOf("LIBRIVOX"))
+        testScheduler.advanceUntilIdle()
+        gate.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.popularFreeFeeds.isEmpty())
+        assertTrue(litresPopularShelves(viewModel).isEmpty())
+        assertEquals(1, bookRepository.popularFreeFeedCalls.size)
     }
 }

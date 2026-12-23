@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import javax.inject.Inject
@@ -38,6 +39,7 @@ class ShelfListViewModel @Inject constructor(
     val uiState: StateFlow<ShelfListUiState> = _uiState.asStateFlow()
 
     private var page = 0
+    private var sourceCursors: Map<BookSource, String> = emptyMap()
 
     /**
      * F7.1 (H16): every load belongs to a generation. A newer request
@@ -50,10 +52,13 @@ class ShelfListViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
-            // Zero enabled sources: the list stays empty and nothing is
-            // queried (the Discover tab carries the manage-sources action).
+            // Zero enabled sources: empty non-loading state and zero requests
+            // (never leave the spinner up forever).
             val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
-            if (enabled.isEmpty()) return@launch
+            if (enabled.isEmpty()) {
+                _uiState.update { it.copy(loading = false, canLoadMore = false) }
+                return@launch
+            }
             loadPage(append = false)
         }
     }
@@ -70,6 +75,7 @@ class ShelfListViewModel @Inject constructor(
 
     private fun loadPage(append: Boolean) {
         val target = if (append) page + 1 else 0
+        if (!append) sourceCursors = emptyMap()
         val generation = ++loadGeneration
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
@@ -79,7 +85,13 @@ class ShelfListViewModel @Inject constructor(
             }
             org.readaloud.app.util.catching {
                 discoveryRepository.search(
-                    org.readaloud.app.domain.model.DiscoveryQuery(page = target),
+                    org.readaloud.app.domain.model.DiscoveryQuery(
+                        page = target,
+                        // UnifiedDiscoveryRepository derives online source pages from
+                        // per-source cursors; omitting them re-fetches page 0 forever.
+                        cursors = if (append) sourceCursors else emptyMap(),
+                        includeEntities = false,
+                    ),
                 )
             }
                 .onSuccess { results ->
@@ -87,6 +99,7 @@ class ShelfListViewModel @Inject constructor(
                     // writes, not even a books merge.
                     if (generation != loadGeneration) return@onSuccess
                     page = target
+                    sourceCursors = sourceCursors + results.continuations
                     _uiState.update { s ->
                         val merged = if (append) {
                             (s.books + results.books).distinctBy { "${it.source.name}:${it.id}" }

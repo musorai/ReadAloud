@@ -138,7 +138,7 @@ sealed class Screen(val route: String) {
 
     /** Phase 11 completion: a lane's full list ("See all"), pushed from Home. */
     data object ShelfList : Screen("shelf-list/{shelfType}") {
-        fun createRoute(shelfType: String): String = "shelf-list/$shelfType"
+        fun createRoute(shelfType: String): String = "shelf-list/${encodeRouteArg(shelfType)}"
     }
 
     /** Phase 12: entity page (author/series/narrator/genre); ids are URI-encoded. */

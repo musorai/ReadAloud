@@ -175,4 +175,74 @@ class SavedSearchMapperTest {
             ).sort,
         )
     }
+
+    // --- Canonical genre IDs in SavedSearchQuery ---
+
+    private val json = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+    @Test
+    fun legacyJsonWithoutCanonicalGenreIdsDecodesToEmptyAndKeepsGenres() {
+        val legacyJson = """
+            {"text":"old text","entityType":"BOOKS","genres":["Drama","fantasy"],"discoveryMode":"AVAILABLE"}
+        """.trimIndent()
+        val decoded = json.decodeFromString(SavedSearchQuery.serializer(), legacyJson)
+        assertTrue(decoded.canonicalGenreIds.isEmpty())
+        assertEquals(listOf("Drama", "fantasy"), decoded.genres)
+        assertEquals("old text", decoded.text)
+    }
+
+    @Test
+    fun canonicalGenreIdsRoundTripJsonAndFlowThroughMapperDirections() {
+        val state = SearchUiState(
+            query = "",
+            activeGenres = emptySet(),
+            activeCanonicalGenreIds = setOf("fantasy_scifi", "classics"),
+        )
+        val saved = SavedSearchMapper.toQuery(state)
+        assertEquals(setOf("fantasy_scifi", "classics"), saved.canonicalGenreIds.toSet())
+        assertTrue(saved.genres.isEmpty())
+
+        val encoded = json.encodeToString(SavedSearchQuery.serializer(), saved)
+        val decoded = json.decodeFromString(SavedSearchQuery.serializer(), encoded)
+        assertEquals(saved.canonicalGenreIds.toSet(), decoded.canonicalGenreIds.toSet())
+
+        val restored = SavedSearchMapper.stateUpdate(decoded)(
+            SearchUiState(query = "stale text", activeGenres = setOf("Drama")),
+        )
+        assertEquals(setOf("fantasy_scifi", "classics"), restored.activeCanonicalGenreIds)
+        assertTrue(restored.activeGenres.isEmpty())
+        assertEquals("", restored.query)
+
+        val discoveryQuery = SavedSearchMapper.toDiscoveryQuery(decoded, pageSize = 20)
+        assertEquals(saved.canonicalGenreIds.toSet(), discoveryQuery.canonicalGenreIds.toSet())
+        assertTrue(discoveryQuery.genres.isEmpty())
+    }
+
+    @Test
+    fun conflictingGenreFieldsPreferCanonicalWithoutMixingModes() {
+        val both = SavedSearchQuery(genres = listOf("Drama"), canonicalGenreIds = listOf("fantasy_scifi"))
+        val restored = SavedSearchMapper.stateUpdate(both)(SearchUiState())
+        assertTrue(restored.activeGenres.isEmpty())
+        assertEquals(setOf("fantasy_scifi"), restored.activeCanonicalGenreIds)
+        val dq = SavedSearchMapper.toDiscoveryQuery(both, pageSize = 20)
+        assertTrue(dq.genres.isEmpty())
+        assertEquals(listOf("fantasy_scifi"), dq.canonicalGenreIds)
+    }
+
+    @Test
+    fun legacyStateUpdateKeepsGenresIdentically() {
+        val legacy = SavedSearchQuery(text = "ignored when genres set", genres = listOf("Drama", "fantasy"))
+        val restored = SavedSearchMapper.stateUpdate(legacy)(SearchUiState())
+        assertEquals(setOf("Drama", "fantasy"), restored.activeGenres)
+        assertTrue(restored.activeCanonicalGenreIds.isEmpty())
+        assertEquals("", restored.query)
+
+        val textOnly = SavedSearchMapper.stateUpdate(SavedSearchQuery(text = "plain"))(SearchUiState())
+        assertEquals("plain", textOnly.query)
+        assertTrue(textOnly.activeGenres.isEmpty())
+        assertTrue(textOnly.activeCanonicalGenreIds.isEmpty())
+    }
 }

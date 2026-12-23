@@ -63,6 +63,12 @@ data class SavedSearchQuery(
     val focus: DiscoveryFocus? = null,
     /** IA audio-type preference stored with the search; null keeps ALL. */
     val iaAudioType: IaAudioType? = null,
+    /**
+     * Canonical [DiscoveryGenres] IDs for a saved genre-only browse. Defaulted
+     * so legacy JSON without this key decodes to empty and [genres] keeps its
+     * legacy provider-token meaning verbatim.
+     */
+    val canonicalGenreIds: List<String> = emptyList(),
 )
 
 /**

@@ -115,6 +115,9 @@ class BookRepositoryRouter @Inject constructor(
     ): SourcePage =
         repo(source).getNewReleases(source, page, languageOverride)
 
+    override suspend fun getPopularFreeFeed(source: BookSource, page: Int): SourcePage =
+        repo(source).getPopularFreeFeed(source, page)
+
     override fun getBookmarks(): Flow<List<Book>> = librivox.getBookmarks()
 
     override suspend fun setBookmarked(book: Book, bookmarked: Boolean) =

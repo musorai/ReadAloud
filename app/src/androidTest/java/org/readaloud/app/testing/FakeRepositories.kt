@@ -129,6 +129,9 @@ class FakeBookRepository : BookRepository {
      */
     var perSourceBrowsePages: Map<BookSource, org.readaloud.app.domain.model.SourcePage>? = null
 
+    /** Explicit Litres popularity free feed pages by 0-based page index (default empty). */
+    var popularFreeFeedPages: Map<Int, org.readaloud.app.domain.model.SourcePage> = emptyMap()
+
     /** Sources whose search throws: partial-failure isolation tests. */
     var throwOnSources: Set<BookSource> = emptySet()
 
@@ -154,6 +157,7 @@ class FakeBookRepository : BookRepository {
         throwOnBrowseSources = emptySet()
         throwOnSourcesFromPage = emptyMap()
         searchEmptyFromPage = null
+        popularFreeFeedPages = emptyMap()
     }
 
     override suspend fun search(query: SearchQuery): SourcePage {
@@ -237,6 +241,11 @@ class FakeBookRepository : BookRepository {
         } else {
             SourcePage(books = emptyList(), fullPage = true)
         }
+    }
+
+    override suspend fun getPopularFreeFeed(source: BookSource, page: Int): SourcePage {
+        if (source != BookSource.LITRES) return SourcePage(books = emptyList())
+        return popularFreeFeedPages[page] ?: SourcePage(books = emptyList())
     }
 
     override fun getBookmarks(): Flow<List<Book>> = bookmarkedBooks

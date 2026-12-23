@@ -97,8 +97,11 @@ fun DiscoveryPicksScreen(
                         Text(stringResource(R.string.profiles_manage))
                     }
                 }
-                if (fixedOrder) {
+                if (topRated) {
                     Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES),
+                        style = MaterialTheme.typography.bodySmall)
+                } else if (nativeChart) {
+                    Text(stringResource(R.string.chart_bestsellers_order),
                         style = MaterialTheme.typography.bodySmall)
                 }
                 if (topRated) {

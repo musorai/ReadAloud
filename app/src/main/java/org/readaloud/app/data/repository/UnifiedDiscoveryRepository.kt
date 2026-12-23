@@ -18,6 +18,7 @@ import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
@@ -291,7 +292,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
             else -> filteredAll // RELEVANCE keeps the merge order
         }
         val entityRefs = entity?.refs.orEmpty()
-        val textMode = query.text.isNotBlank() || query.genres.isNotEmpty()
+        val textMode = query.text.isNotBlank() || query.genres.isNotEmpty() || query.canonicalGenreIds.isNotEmpty()
         return DiscoveryResults(
             books = filtered,
             rawRecordings = rawRecordings,
@@ -503,10 +504,21 @@ class UnifiedDiscoveryRepository @Inject constructor(
     ): SourceFetch {
         // Genre mode: only sources whose own vocabulary contains a selected
         // genre can enforce it; others are reported, never silently unfiltered.
-        if (query.genres.isNotEmpty() && query.text.isBlank()) {
-            val vocabulary = catching { entitySearchRepository.genreSuggestions(source) }
-                .getOrDefault(emptyList())
-            val enforced = query.genres.filter { g ->
+        // Canonical IDs resolve through DiscoveryGenres.action per source;
+        // legacy query.genres stays verbatim raw provider tokens.
+        if (query.text.isBlank() && (query.canonicalGenreIds.isNotEmpty() || query.genres.isNotEmpty())) {
+            val requested = if (query.canonicalGenreIds.isNotEmpty()) {
+                query.canonicalGenreIds.mapNotNull { DiscoveryGenres.action(it, source) }.distinct()
+            } else {
+                query.genres
+            }
+            val vocabulary = if (requested.isEmpty()) {
+                emptyList()
+            } else {
+                catching { entitySearchRepository.genreSuggestions(source) }
+                    .getOrDefault(emptyList())
+            }
+            val enforced = requested.filter { g ->
                 vocabulary.any { it.equals(g, ignoreCase = true) }
             }
             if (enforced.isEmpty()) {
@@ -646,7 +658,7 @@ class UnifiedDiscoveryRepository @Inject constructor(
 
     /** Honest coverage line when a facet cannot be enforced everywhere. */
     private fun coverageNote(fetches: List<SourceFetch>, query: DiscoveryQuery): String? {
-        if (query.genres.isNotEmpty() && query.text.isBlank() &&
+        if ((query.genres.isNotEmpty() || query.canonicalGenreIds.isNotEmpty()) && query.text.isBlank() &&
             fetches.any { it.outcome.status == SourceStatus.UNSUPPORTED &&
                 it.outcome.detail == "genre-unsupported" }
         ) {

@@ -111,9 +111,11 @@ class AudibleChartRepositoryTest {
         assertTrue(first.path!!.contains("products_sort_by=BestSellers"))
         assertTrue(first.path!!.contains("num_results=50"))
         assertTrue(!first.path!!.contains("keywords"))
+        assertTrue(!first.path!!.contains("page="))
         val second = server.takeRequest()
         assertTrue(second.path!!.contains("products_sort_by=AvgRating"))
         assertTrue(second.path!!.contains("num_results=25"))
+        assertTrue(!second.path!!.contains("page="))
         assertNull(first.getHeader("Cookie"))
         assertNull(second.getHeader("Cookie"))
     }

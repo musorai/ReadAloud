@@ -50,6 +50,8 @@ data class SearchUiState(
     val query: String = "",
     /** Selected genres (multi-select). Empty = text search / browse mode. */
     val activeGenres: Set<String> = emptySet(),
+    /** Selected canonical DiscoveryGenres IDs (mutually exclusive with activeGenres). */
+    val activeCanonicalGenreIds: Set<String> = emptySet(),
     val status: SearchStatus = SearchStatus.Idle,
     val books: List<Book> = emptyList(),
     val errorKind: SearchErrorKind? = null,
@@ -165,7 +167,7 @@ data class SearchUiState(
         var n = 0
         if (languageMode != LanguageFacetMode.PREFERRED) n++
         if (sourceScope.isNotEmpty()) n++
-        if (activeGenres.isNotEmpty()) n++
+        if (activeGenres.isNotEmpty() || activeCanonicalGenreIds.isNotEmpty()) n++
         if (durationFacet != DurationFacet.ANY) n++
         if (listeningFacet != ListeningFacet.ANY) n++
         if (narrationFacet != null) n++

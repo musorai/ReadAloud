@@ -62,7 +62,7 @@ class PopularE2ETest {
             override fun evaluate() {
                 FakeHolder.reset()
                 FakeHolder.scriptedExternalCharts.seedSampleCharts()
-                if (description.methodName == "topRatedProfileWeightsAveragesByRatingCount") {
+                if (description.methodName == "topRatedProfileUsesShrinkageScoreWithVoteTieBreak") {
                     val repo = FakeHolder.scriptedExternalCharts
                     repo.ratings = { provider, market ->
                         val book = provider == ExternalProviderId.GOODREADS
@@ -92,7 +92,7 @@ class PopularE2ETest {
                         series = listOf(origin.series.first().copy(position = "2")),
                     ))
                 }
-                if (description.methodName == "bestsellersRankReleasedRatedTitlesAndKeepSourcePositionInDetail") {
+                if (description.methodName == "bestsellersKeepNativeReleasedOrderAndSourcePositionInDetail") {
                     val repository = FakeHolder.scriptedExternalCharts
                     val unrated = repository.charts.last().listings.first()
                     repository.charts = repository.charts.map { chart ->
@@ -319,7 +319,7 @@ class PopularE2ETest {
     }
 
     @Test
-    fun topRatedProfileWeightsAveragesByRatingCount() {
+    fun topRatedProfileUsesShrinkageScoreWithVoteTieBreak() {
         scrollToHomeLane("DISCOVERY_PROFILE:default-top_rated")
         val goodreads = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-top_rated.EXT.GOODREADS.31"
         composeRule.awaitTag(goodreads)
@@ -337,9 +337,12 @@ class PopularE2ETest {
         composeRule.onNodeWithText("Audible (1)").assertExists()
         composeRule.onNodeWithText("Apple Books (1)").assertExists()
         composeRule.onNodeWithText("Goodreads (1)").assertExists()
-        val first = composeRule.onNodeWithText("Goodreads favourite").fetchSemanticsNode().boundsInRoot.top
-        val second = composeRule.onNodeWithText("The Top Rated").fetchSemanticsNode().boundsInRoot.top
-        val third = composeRule.onNodeWithText("Apple favourite").fetchSemanticsNode().boundsInRoot.top
+        // Fixed prior C = 4.5, m = 25: Audible 4.95/214 -> ~4.902, Apple 5.0/100 -> 4.90,
+        // Goodreads 4.6/10000 -> ~4.601. Audience size lifts Audible past 5.0/100 without
+        // letting Goodreads' raw vote total dominate its 4.6 score.
+        val first = composeRule.onNodeWithText("The Top Rated").fetchSemanticsNode().boundsInRoot.top
+        val second = composeRule.onNodeWithText("Apple favourite").fetchSemanticsNode().boundsInRoot.top
+        val third = composeRule.onNodeWithText("Goodreads favourite").fetchSemanticsNode().boundsInRoot.top
         assertTrue(first < second && second < third)
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 10000)).assertExists()
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.chart_votes, 100)).assertExists()
@@ -382,18 +385,16 @@ class PopularE2ETest {
     }
 
     @Test
-    fun bestsellersRankReleasedRatedTitlesAndKeepSourcePositionInDetail() {
+    fun bestsellersKeepNativeReleasedOrderAndSourcePositionInDetail() {
         pinBestsellers()
         val card = "${HomeTags.CARD}.DISCOVERY_PROFILE.default-bestsellers.EXT.AUDIBLE"
-        composeRule.awaitTag("$card.Large")
-        assertTrue(composeRule.onNodeWithTag("$card.Large").fetchSemanticsNode().boundsInRoot.left <
-            composeRule.onNodeWithTag("$card.Small").fetchSemanticsNode().boundsInRoot.left)
+        composeRule.awaitTag("$card.Small")
+        composeRule.onNodeWithTag("$card.Preorder").assertDoesNotExist()
         composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.DISCOVERY_PROFILE.default-bestsellers").performClick()
         composeRule.waitUntil(8_000) { composeRule.onAllNodesWithText("Large").fetchSemanticsNodes().size == 1 }
-        composeRule.onNodeWithText("Unrated chart entry").assertDoesNotExist()
+        composeRule.onNodeWithText("Unrated chart entry").assertIsDisplayed()
         composeRule.onNodeWithText("Preorder").assertDoesNotExist()
-        composeRule.onNodeWithText("Large").assertIsDisplayed()
-        val titles = listOf("Large", "The Bestseller", "Small")
+        val titles = listOf("Unrated chart entry", "The Bestseller", "Small", "Large")
         val positions = titles.map { composeRule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertTrue(positions.zipWithNext().all { (a, b) -> a < b })
         composeRule.onNodeWithText("Large", useUnmergedTree = true).performTouchInput { click() }
@@ -417,5 +418,31 @@ class PopularE2ETest {
         composeRule.awaitTag(listenedCard)
         composeRule.onNodeWithTag(chartBestCard).assertDoesNotExist()
         composeRule.onNodeWithTag(chartTopCard).assertDoesNotExist()
+    }
+
+    @Test
+    fun litresPopularFreeFeedShelfKeepsFeedOrderAndSeeAll() {
+        val zFirst = book("zFirst", BookSource.LITRES)
+        val aSecond = book("aSecond", BookSource.LITRES)
+        FakeHolder.bookRepository.popularFreeFeedPages = mapOf(
+            0 to org.readaloud.app.domain.model.SourcePage(books = listOf(zFirst, aSecond), fullPage = false),
+        )
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.LITRES.name),
+            discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+        )
+
+        scrollToHomeLane("POPULAR:LITRES:FEED_POPULARITY")
+        composeRule.awaitTag("${HomeTags.CARD}.POPULAR.LITRES.zFirst")
+        composeRule.waitUntil(8_000) {
+            composeRule.onAllNodesWithTag("${HomeTags.SEE_ALL}.POPULAR").fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithTag("${HomeTags.SEE_ALL}.POPULAR").performClick()
+        val rowPrefix = org.readaloud.app.ui.screens.shelflist.ShelfListTags.ROW
+        composeRule.awaitTag("$rowPrefix.LITRES.zFirst")
+        composeRule.awaitTag("$rowPrefix.LITRES.aSecond")
+        val firstTop = composeRule.onNodeWithTag("$rowPrefix.LITRES.zFirst").fetchSemanticsNode().boundsInRoot.top
+        val secondTop = composeRule.onNodeWithTag("$rowPrefix.LITRES.aSecond").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(firstTop < secondTop)
     }
 }

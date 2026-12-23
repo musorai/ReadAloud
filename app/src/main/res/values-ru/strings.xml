@@ -865,7 +865,8 @@
     <string name="series_earlier">Показать предыдущие книги</string>
     <string name="profile_incomplete">Не все источники удалось проверить полностью. Подборка составлена по доступным результатам.</string>
     <string name="profile_top_rated">С высоким рейтингом</string>
-    <string name="profile_top_order">Средняя оценка × число оценок · От %1$d оценок</string>
+    <string name="profile_top_order">Оценка с учётом числа голосов · минимум %1$d оценок</string>
+    <string name="chart_bestsellers_order">Порядок бестселлеров источника · только вышедшие книги</string>
     <string name="profile_rating_sources">Источники оценок</string>
     <string name="profile_rating_catalogues">Включённые каталоги</string>
     <string name="profile_rating_scope">Goodreads оценивает книгу, Apple Books и Audible — аудиокнигу. Для этих списков разрешите внешние источники. Фильтры исключают записи без данных о языке или длительности.</string>

@@ -79,4 +79,45 @@ class OfflineCatalogueTest {
             database.close()
         }
     }
+
+    @Test
+    fun canonicalOfflineBrowseMatchesRussianLabelAndPrefersCanonicalTokens() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, ReadAloudDatabase::class.java).build()
+        try {
+            val index = OfflineCatalogue(database)
+            val settings = FakeSettingsRepository()
+            settings.state.value = settings.state.value.copy(
+                enabledSources = listOf(BookSource.AKNINGA.name),
+                discoverySourceMode = DiscoverySourceMode.EXPLICIT,
+            )
+            val current = settings.state.value
+            val partition = index.partition(BookSource.AKNINGA, current)!!
+            index.record(
+                BookSource.AKNINGA,
+                partition,
+                listOf(
+                    Book(
+                        id = "ak-scifi", source = BookSource.AKNINGA, title = "Фантастика тест", author = "Автор",
+                        genre = "Фантастика, фэнтези", genres = listOf("Фантастика, фэнтези"), language = "ru",
+                    ),
+                ),
+            )
+            val mixedQuery = DiscoveryQuery(
+                canonicalGenreIds = listOf("fantasy_scifi"), genres = listOf("wrong-legacy-token"), languagesAll = true,
+            )
+            assertEquals(
+                listOf("ak-scifi"),
+                index.read(BookSource.AKNINGA, partition, mixedQuery, current, 0).books.map { it.id },
+            )
+            assertTrue(
+                index.read(
+                    BookSource.AKNINGA, partition,
+                    DiscoveryQuery(canonicalGenreIds = listOf("romance"), languagesAll = true), current, 0,
+                ).books.isEmpty(),
+            )
+        } finally {
+            database.close()
+        }
+    }
 }

@@ -212,6 +212,13 @@ data class DiscoveryQuery(
      */
     val includeEntities: Boolean = true,
     val useCatalogueIndex: Boolean = true,
+    /**
+     * Canonical genre IDs from [DiscoveryGenres.ALL], resolved per source via
+     * [DiscoveryGenres.action] at execution time. Distinct from [genres], which
+     * carries legacy provider-specific raw tokens (slugs, labels); when both
+     * are non-empty the canonical IDs drive the per-source action tokens.
+     */
+    val canonicalGenreIds: List<String> = emptyList(),
 )
 
 /**

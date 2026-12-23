@@ -13,6 +13,7 @@ import org.readaloud.app.data.local.db.entity.OfflineCatalogueEntry
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.IaAudioType
@@ -69,8 +70,13 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
 
     suspend fun read(source: BookSource, partition: String, query: DiscoveryQuery, settings: AppSettings, page: Int): SourcePage {
         if (source == BookSource.INTERNET_ARCHIVE && query.iaAudioType != IaAudioType.ALL) return SourcePage(emptyList())
+        val genres = offlineGenreTokens(source, query)
+        if (query.canonicalGenreIds.isNotEmpty() && genres.isEmpty()) {
+            // A canonical genre this source cannot map must never degrade into
+            // an unfiltered offline browse.
+            return SourcePage(books = emptyList(), fullPage = false, fromCache = true)
+        }
         val terms = normalize(query.text).split(' ').filter(String::isNotBlank).distinct().take(12)
-        val genres = query.genres.map(::normalize).filter(String::isNotBlank).distinct()
         val languages = when {
             query.languagesAll -> emptyList()
             query.languages.isNotEmpty() -> query.languages
@@ -104,12 +110,31 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
         )
     }
 
-    private fun normalize(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-            .replace('ё', 'е').replace(WORD_SEPARATOR, " ").trim()
-
     private companion object {
         const val MAX_ROWS_PER_SOURCE = 4_000
-        val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
     }
+}
+
+private val WORD_SEPARATOR = Regex("[^\\p{L}\\p{N}]+")
+
+private fun normalize(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+        .replace('ё', 'е').replace(WORD_SEPARATOR, " ").trim()
+
+/**
+ * Offline genre tokens for [source]. Canonical IDs take precedence over legacy
+ * [DiscoveryQuery.genres], matching online execution. Each canonical ID maps
+ * to both the source browse action token (slug where applicable) and its
+ * catalogue label (Russian labels on akniga/Knigavuhe) because cached
+ * [Book.genres] rows store labels on those sources.
+ */
+internal fun offlineGenreTokens(source: BookSource, query: DiscoveryQuery): List<String> {
+    val raw = if (query.canonicalGenreIds.isNotEmpty()) {
+        query.canonicalGenreIds.flatMap { id ->
+            listOfNotNull(DiscoveryGenres.action(id, source), DiscoveryGenres.catalogueLabel(id, source))
+        }
+    } else {
+        query.genres
+    }
+    return raw.map(::normalize).filter(String::isNotBlank).distinct()
 }

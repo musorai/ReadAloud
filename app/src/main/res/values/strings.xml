@@ -867,7 +867,8 @@
     <string name="series_earlier">Show earlier volumes</string>
     <string name="profile_incomplete">Some sources could not be fully checked. Picks use the available results.</string>
     <string name="profile_top_rated">Top rated</string>
-    <string name="profile_top_order">Average rating × number of ratings · %1$d+ ratings</string>
+    <string name="profile_top_order">Score weighted by audience size · at least %1$d ratings</string>
+    <string name="chart_bestsellers_order">Provider bestseller order · released titles</string>
     <string name="profile_rating_sources">Rating sources</string>
     <string name="profile_rating_catalogues">Enabled catalogues</string>
     <string name="profile_rating_scope">Goodreads rates the book. Apple Books and Audible rate the audiobook. External lists require external access. Filters exclude unknown languages and durations.</string>

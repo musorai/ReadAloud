@@ -262,6 +262,15 @@ class LitresBookRepository @Inject constructor(
         )
     }
 
+    /**
+     * Honest empty chronological feed: Litres exposes no verified anonymous
+     * chronological new-releases endpoint. Returning the popularity-sorted
+     * free collection here mislabelled popular titles as releases and let
+     * UpdateScanner emit false new-release follow events on popularity
+     * churn. The popularity collection is served explicitly by
+     * [getPopularFreeFeed]. `addedAtPrecision` stays NONE: the collection
+     * payload carries no catalogue-addition dates.
+     */
     override suspend fun getNewReleases(
         source: BookSource,
         page: Int,
@@ -270,12 +279,27 @@ class LitresBookRepository @Inject constructor(
         require(source == BookSource.LITRES) {
             "LitresBookRepository cannot list $source releases"
         }
-        // The free-collection lane (the owner's feature request, LI0.4
-        // addendum): the site's own free-audiobook collection, anonymous,
-        // popularity-sorted, 24 per page. The continuation is the raw
-        // offset (the federation's numeric cursor); a short page ends the
-        // lane honestly. `addedAtPrecision` stays NONE: the collection
-        // payload carries no catalogue-addition dates.
+        return SourcePage(books = emptyList(), fullPage = false, nextCursor = null)
+    }
+
+    /**
+     * Litres' own free-audiobook collection ("besplatnie-knigi", LI0.4
+     * addendum): anonymous, popularity-sorted by the provider (`o=popular`),
+     * 24 raw items per page, audiobooks only (`art_type == 1`). This is a
+     * popularity feed, NOT a releases feed.
+     *
+     * Cursor contract: [page] is a 0-based PAGE INDEX (matching the
+     * federation's `usedPage`), never a raw item offset. Raw HTTP offset =
+     * `page * FREE_PAGE_SIZE`. [SourcePage.nextCursor] is
+     * `(page + 1).toString()` only when the raw page is full AND the API's
+     * continuation resolves to a next offset; otherwise null. `fullPage`
+     * remains the raw page-size verdict. A failed fetch throws
+     * [LitresUnavailableException].
+     */
+    override suspend fun getPopularFreeFeed(source: BookSource, page: Int): SourcePage {
+        require(source == BookSource.LITRES) {
+            "LitresBookRepository cannot list $source popular free feed"
+        }
         val offset = page * FREE_PAGE_SIZE
         val (pageData, pagination) = try {
             api.freeCollectionArts(offset)
@@ -288,7 +312,7 @@ class LitresBookRepository @Inject constructor(
         val fullPage = pageData.data.size >= FREE_PAGE_SIZE
         val nextRaw = api.resolveCursor(pagination?.nextPage)
         val nextOffset = nextRaw?.substringAfterLast("offset=")?.toIntOrNull()
-        val nextCursor = if (fullPage && nextOffset != null) nextOffset.toString() else null
+        val nextCursor = if (fullPage && nextOffset != null) (page + 1).toString() else null
         return SourcePage(books = books, fullPage = fullPage, nextCursor = nextCursor)
     }
 

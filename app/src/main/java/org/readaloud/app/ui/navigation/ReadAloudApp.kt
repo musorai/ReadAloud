@@ -664,11 +664,18 @@ fun ReadAloudApp(
             ) {
                 val shelfKey = it.arguments?.getString("shelfType")
                 if (shelfKey?.substringBefore(':') == org.readaloud.app.domain.model.ShelfType.POPULAR.name) {
-                    val home: org.readaloud.app.ui.screens.home.HomeViewModel = androidx.hilt.navigation.compose.hiltViewModel(
-                        remember(it) { navController.getBackStackEntry(Screen.Home.route) },
-                    )
-                    val state by home.uiState.collectAsStateWithLifecycle()
-                    val shelf = state.shelves.firstOrNull { shelf ->
+                    val homeEntry = remember(it) {
+                        runCatching { navController.getBackStackEntry(Screen.Home.route) }.getOrNull()
+                    }
+                    val homeState = if (homeEntry != null) {
+                        val home: org.readaloud.app.ui.screens.home.HomeViewModel = androidx.hilt.navigation.compose.hiltViewModel(
+                            homeEntry,
+                        )
+                        home.uiState.collectAsStateWithLifecycle().value
+                    } else {
+                        null
+                    }
+                    val shelf = homeState?.shelves?.firstOrNull { shelf ->
                         shelf.key == shelfKey
                     }
                     org.readaloud.app.ui.screens.shelflist.PopularShelfList(
