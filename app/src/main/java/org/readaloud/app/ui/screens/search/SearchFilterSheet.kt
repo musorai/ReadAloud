@@ -105,6 +105,7 @@ internal fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
             state = state,
             viewModel = viewModel,
             onDismiss = { showFilterSheet = false },
+            onBrowseCategories = null,
         )
     }
     if (showSources) {
@@ -116,16 +117,18 @@ internal fun FacetChipRow(state: SearchUiState, viewModel: SearchViewModel) {
 }
 
 /**
- * Filter sheet (design 5.3): sort, narration, duration and listening-status
- * facets plus the genre vocabulary. OR within a facet, AND across facets;
- * unknown values stay explicit; Clear/Reset is one action.
+ * Filter sheet: sort, narration, duration, listening-status, language,
+ * discovery mode and IA audio-type facets plus a Browse categories action.
+ * Raw provider genre tokens are never offered here (category browsing uses
+ * canonical IDs through the category directory). Clear resets every facet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilterSheet(
+internal fun FilterSheet(
     state: SearchUiState,
     viewModel: SearchViewModel,
     onDismiss: () -> Unit,
+    onBrowseCategories: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -188,17 +191,93 @@ private fun FilterSheet(
                     )
                 }
             }
-            if (state.genreOptions.isNotEmpty()) {
-                SheetSection(R.string.discover_focus_genres)
+            SheetSection(R.string.discover_filter_languages)
+            ChipWrapRow {
+                FilterChip(
+                    selected = state.languageMode == LanguageFacetMode.ALL,
+                    onClick = { viewModel.onLanguageFacetChanged(LanguageFacetMode.ALL) },
+                    label = { Text(stringResource(R.string.discover_languages_all), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.LANGUAGE_TOGGLE}.all"),
+                )
+                FilterChip(
+                    selected = state.languageMode == LanguageFacetMode.PREFERRED,
+                    onClick = { viewModel.onLanguageFacetChanged(LanguageFacetMode.PREFERRED) },
+                    label = { Text(stringResource(R.string.discover_languages_preferred), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.LANGUAGE_TOGGLE}.preferred"),
+                )
+                DISCOVER_LANGUAGES.forEach { (tag, label) ->
+                    val selected = state.languageMode == LanguageFacetMode.SELECTED &&
+                        tag in state.languageSelected
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val current = if (state.languageMode == LanguageFacetMode.SELECTED) {
+                                state.languageSelected
+                            } else {
+                                emptyList()
+                            }
+                            val updated = if (tag in current) current - tag else current + tag
+                            if (updated.isEmpty()) {
+                                viewModel.onLanguageFacetChanged(LanguageFacetMode.PREFERRED)
+                            } else {
+                                viewModel.onLanguageFacetChanged(LanguageFacetMode.SELECTED, updated)
+                            }
+                        },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.LANGUAGE_TOGGLE}.$tag"),
+                    )
+                }
+            }
+
+            SheetSection(R.string.discover_mode_section)
+            Row(
+                modifier = Modifier.testTag(SearchTags.EXPAND_MODE_BAR),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.discoveryMode == org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE,
+                    onClick = {
+                        viewModel.onDiscoveryModeSelected(org.readaloud.app.domain.model.DiscoveryMode.AVAILABLE)
+                    },
+                    label = { Text(stringResource(R.string.discover_mode_available), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE"),
+                )
+                FilterChip(
+                    selected = state.discoveryMode == org.readaloud.app.domain.model.DiscoveryMode.EXPANDED,
+                    onClick = {
+                        viewModel.onDiscoveryModeSelected(org.readaloud.app.domain.model.DiscoveryMode.EXPANDED)
+                    },
+                    label = { Text(stringResource(R.string.discover_mode_expanded), maxLines = 1) },
+                    modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
+                )
+            }
+
+            val iaInScope = org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE in state.enabledSources &&
+                (state.sourceScope.isEmpty() || org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE in state.sourceScope)
+            if (iaInScope && state.query.isNotBlank()) {
+                SheetSection(R.string.discover_ia_audio_type)
                 ChipWrapRow {
-                    state.genreOptions.forEach { (value, label) ->
+                    org.readaloud.app.domain.model.IaAudioType.entries.forEach { type ->
                         FilterChip(
-                            selected = value in state.activeGenres,
-                            onClick = { viewModel.onGenreToggled(value) },
-                            label = { Text(label, maxLines = 1) },
-                            modifier = Modifier.testTag("${SearchTags.SHELF_GENRE_CHIP}.$value"),
+                            selected = state.iaAudioType == type,
+                            onClick = { viewModel.onIaAudioTypeSelected(type) },
+                            label = { Text(stringResource(iaAudioTypeLabelRes(type)), maxLines = 1) },
+                            modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
                         )
                     }
+                }
+            }
+
+            if (onBrowseCategories != null) {
+                SheetSection(R.string.discover_focus_genres)
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onBrowseCategories()
+                    },
+                    modifier = Modifier.testTag("search.browseCategoriesFromSheet"),
+                ) {
+                    Text(stringResource(R.string.discover_filter_browse_categories))
                 }
             }
             Row(
@@ -244,7 +323,7 @@ private fun ChipWrapRow(content: @Composable () -> Unit) {
     }
 }
 
-private fun DiscoverySort.facetLabelRes(): Int = when (this) {
+internal fun DiscoverySort.facetLabelRes(): Int = when (this) {
     DiscoverySort.RELEVANCE -> R.string.discover_sort_relevance
     DiscoverySort.TITLE -> R.string.discover_sort_title
     DiscoverySort.AUTHOR -> R.string.discover_sort_author
@@ -266,4 +345,10 @@ private fun ListeningFacet.labelRes(): Int = when (this) {
     ListeningFacet.NOT_STARTED -> R.string.discover_listening_not_started
     ListeningFacet.IN_PROGRESS -> R.string.discover_listening_in_progress
     ListeningFacet.COMPLETED -> R.string.discover_listening_completed
+}
+
+internal fun iaAudioTypeLabelRes(type: org.readaloud.app.domain.model.IaAudioType): Int = when (type) {
+    org.readaloud.app.domain.model.IaAudioType.ALL -> R.string.search_audio_type_all
+    org.readaloud.app.domain.model.IaAudioType.AUDIOBOOKS -> R.string.search_audio_type_audiobooks
+    org.readaloud.app.domain.model.IaAudioType.PODCASTS -> R.string.search_audio_type_podcasts
 }

@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isEnabled
@@ -92,6 +94,9 @@ class BookDetailE2ETest {
 
     private fun openFirstBook() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
@@ -105,10 +110,14 @@ class BookDetailE2ETest {
         FakeHolder.settingsRepository.state.value =
             FakeHolder.settingsRepository.state.value.copy(enabledSources = listOf(book.source.name))
         FakeHolder.bookRepository.perSourceBrowse = mapOf(book.source to listOf(book))
+        FakeHolder.bookRepository.perSourceSearch = mapOf(book.source to listOf(book))
         FakeHolder.bookRepository.detailsToReturn = BookDetails(
             book, emptyList(), sampleUrl = sample, owned = false, forSale = true, requiresDrm = drm,
         )
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Rivers")
         val row = "${SearchTags.RESULT_ROW}.LIBRO_FM.rivers"
         composeRule.awaitTag(row)
         composeRule.onNodeWithTag(row).performClick()

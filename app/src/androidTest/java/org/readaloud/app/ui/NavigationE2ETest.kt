@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -169,6 +170,9 @@ class NavigationE2ETest {
 
     private fun openBookFromSearch() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test")
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(org.readaloud.app.ui.screens.detail.BookDetailTags.TITLE)

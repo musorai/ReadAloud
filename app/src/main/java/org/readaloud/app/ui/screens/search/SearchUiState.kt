@@ -18,6 +18,12 @@ import org.readaloud.app.domain.model.SourceOutcome
 
 enum class SearchStatus { Idle, Loading, Success, Error }
 
+/** Top-level Discover destinations. Private origin and SeriesSearch always use Results/private UI. */
+enum class DiscoverPage { LANDING, CATEGORIES, ENTITY_BROWSE, RESULTS }
+
+/** Entity directory entry points from the Discover landing Browse-by grid. */
+enum class EntityBrowseKind { SERIES, AUTHORS, NARRATORS }
+
 /**
  * Transient language facet for discovery (design 5.3): PREFERRED applies the
  * stored listening languages, ALL overrides filtering, SELECTED narrows to an
@@ -77,8 +83,12 @@ data class SearchUiState(
     val pageComplete: Boolean = true,
     val bookmarkedKeys: Set<String> = emptySet(),
     val displayedRecordingConstraints: RecordingConstraints = RecordingConstraints(),
-    /** Search field lives in the top bar (morph pattern); false = hidden. */
+    /** Legacy morph field visibility (still read by SavedSearchMapper and SeriesSearch/private UI). */
     val searchVisible: Boolean = false,
+    /** Current public Discover page. */
+    val page: DiscoverPage = DiscoverPage.LANDING,
+    /** Active entity directory kind when [page] is ENTITY_BROWSE. */
+    val entityBrowseKind: EntityBrowseKind? = null,
     val browseSort: BrowseSort = BrowseSort.NEWEST,
     /** A server URL is configured; the dropdown offers the server source only then. */
     val serverConfigured: Boolean = false,

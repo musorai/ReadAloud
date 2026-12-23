@@ -1,72 +1,98 @@
 package org.readaloud.app.ui.screens.search
 
-import org.readaloud.app.ui.components.SeriesLink
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.readaloud.app.R
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryFocus
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryMode
+import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.MetadataAvailability
 import org.readaloud.app.domain.model.MetadataWork
 import org.readaloud.app.domain.model.RecordingConstraints
-import org.readaloud.app.ui.components.BookCover
-import org.readaloud.app.R
+import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.ui.components.BookCover
+import org.readaloud.app.ui.components.GENRE_LABEL_RES
+import org.readaloud.app.ui.components.SeriesLink
+import org.readaloud.app.ui.screens.discovery.ShelfMeasure
+import org.readaloud.app.ui.screens.discovery.ShelfSource
+import org.readaloud.app.ui.screens.discovery.SourceChartsShelf
+import org.readaloud.app.ui.screens.discovery.SourceChartsViewModel
+import org.readaloud.app.ui.screens.discovery.SourceShelfItem
 
 /**
- * Search tab. The ViewModel is injected activity-scoped by the app shell so
- * the query, active genres, and results survive tab switches (its nav entry
- * gets popped when visiting other tabs).
- *
- * Layout (F7.9, M37): genre chips, IA audio chips, recents, the facet row,
- * the focus tabs, the mode bar, the coverage banner and the entity groups all
- * live INSIDE the LazyColumn (items with stable keys), so the whole screen
- * scrolls as one list instead of squeezing the results into a leftover
- * viewport. All test tags are unchanged.
+ * Discover / Search tab. Public Discover renders the A+C hybrid landing,
+ * canonical category directory, entity directories and a Results surface
+ * behind one persistent body search field. Private origin and SeriesSearch
+ * keep their isolated private/lookup UI and legacy top-bar field.
  */
 @Composable
 fun SearchScreen(
@@ -80,8 +106,782 @@ fun SearchScreen(
     onOpenCharts: (() -> Unit)? = null,
     onOpenPicks: (() -> Unit)? = null,
     onSaveProfile: ((RecordingConstraints, String) -> Unit)? = null,
+    isSeriesLookup: Boolean = false,
+    onOpenSourceChartsPage: (ShelfSource, ShelfMeasure) -> Unit = { _, _ -> },
+    onShelfExternalItem: (SourceShelfItem.External) -> Unit = {},
+    onShelfConnectedBook: (Book) -> Unit = { book -> onBookClick(book, RecordingConstraints()) },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    if (isSeriesLookup || state.privateOrigin) {
+        LegacyLookupSearchContent(
+            state = state,
+            viewModel = viewModel,
+            onBookClick = onBookClick,
+            onEntityClick = onEntityClick,
+            onWorkClick = onWorkClick,
+            onManageSources = onManageSources,
+            onExternalListingClick = onExternalListingClick,
+            onSaveProfile = onSaveProfile,
+        )
+        return
+    }
+
+    BackHandler(enabled = state.page != DiscoverPage.LANDING) {
+        viewModel.backToLanding()
+    }
+
+    val landingListState = rememberLazyListState()
+    val resultsListState = rememberLazyListState()
+
+    when (state.page) {
+        DiscoverPage.LANDING -> DiscoverLandingContent(
+            state = state,
+            viewModel = viewModel,
+            listState = landingListState,
+            onManageSources = onManageSources,
+            onOpenReleases = onOpenReleases,
+            onOpenCharts = onOpenCharts,
+            onOpenPicks = onOpenPicks,
+            onOpenSourceChartsPage = onOpenSourceChartsPage,
+            onShelfExternalItem = onShelfExternalItem,
+            onShelfConnectedBook = onShelfConnectedBook,
+        )
+        DiscoverPage.CATEGORIES -> CategoryDirectoryContent(viewModel = viewModel)
+        DiscoverPage.ENTITY_BROWSE -> EntityBrowseContent(
+            kind = state.entityBrowseKind ?: EntityBrowseKind.SERIES,
+            viewModel = viewModel,
+        )
+        DiscoverPage.RESULTS -> PublicResultsContent(
+            state = state,
+            viewModel = viewModel,
+            listState = resultsListState,
+            onBookClick = onBookClick,
+            onEntityClick = onEntityClick,
+            onWorkClick = onWorkClick,
+            onManageSources = onManageSources,
+            onExternalListingClick = onExternalListingClick,
+            onSaveProfile = onSaveProfile,
+        )
+    }
+    ExpansionDialogs(state = state, viewModel = viewModel)
+}
+
+// ---------------------------------------------------------------------------
+// Public landing
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun DiscoverLandingContent(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    listState: LazyListState,
+    onManageSources: () -> Unit,
+    onOpenReleases: (() -> Unit)?,
+    onOpenCharts: (() -> Unit)?,
+    onOpenPicks: (() -> Unit)?,
+    onOpenSourceChartsPage: (ShelfSource, ShelfMeasure) -> Unit,
+    onShelfExternalItem: (SourceShelfItem.External) -> Unit,
+    onShelfConnectedBook: (Book) -> Unit,
+    sourceShelfViewModel: SourceChartsViewModel = hiltViewModel(),
+) {
+    val focusRequester = remember { FocusRequester() }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 8.dp),
+        modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING),
+    ) {
+        item(key = "persistent_search") {
+            Column {
+                PersistentSearchField(
+                    query = state.query,
+                    onQueryChanged = viewModel::onQueryChanged,
+                    onSubmit = viewModel::onSearchSubmitted,
+                    onClear = viewModel::backToLanding,
+                    focusRequester = focusRequester,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (state.query.isBlank() && state.recentQueries.isNotEmpty()) {
+                    RecentQueriesBar(state = state, viewModel = viewModel)
+                }
+            }
+        }
+
+        if (state.zeroSourcesEnabled) {
+            item(key = "zero_sources") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_no_sources),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f).testTag(SearchTags.NO_SOURCES),
+                    )
+                    TextButton(
+                        onClick = onManageSources,
+                        modifier = Modifier.testTag(SearchTags.MANAGE_SOURCES),
+                    ) {
+                        Text(stringResource(R.string.discover_manage_sources))
+                    }
+                }
+            }
+        }
+
+        item(key = "browse_by") {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(
+                    text = stringResource(R.string.discover_browse_by),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 6.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BrowseDestinationCard(
+                        titleRes = R.string.discover_browse_categories,
+                        subtitleRes = R.string.discover_browse_categories_subtitle,
+                        tagSuffix = "CATEGORIES",
+                        onClick = viewModel::openCategories,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BrowseDestinationCard(
+                        titleRes = R.string.discover_focus_series,
+                        subtitleRes = R.string.discover_browse_series_subtitle,
+                        tagSuffix = "SERIES",
+                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.SERIES) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    BrowseDestinationCard(
+                        titleRes = R.string.discover_focus_authors,
+                        subtitleRes = R.string.discover_browse_authors_subtitle,
+                        tagSuffix = "AUTHORS",
+                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.AUTHORS) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    BrowseDestinationCard(
+                        titleRes = R.string.discover_focus_narrators,
+                        subtitleRes = R.string.discover_browse_narrators_subtitle,
+                        tagSuffix = "NARRATORS",
+                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.NARRATORS) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        if (onOpenPicks != null || onOpenCharts != null || (onOpenReleases != null && state.enabledSources.isNotEmpty())) {
+            item(key = "secondary_links") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (onOpenPicks != null) {
+                        TextButton(onClick = onOpenPicks, modifier = Modifier.testTag("discover.picks")) {
+                            Text(stringResource(R.string.discover_picks), maxLines = 1)
+                        }
+                    }
+                    if (onOpenCharts != null) {
+                        TextButton(onClick = onOpenCharts, modifier = Modifier.testTag("discover.charts")) {
+                            Text(stringResource(R.string.discover_charts), maxLines = 1)
+                        }
+                    }
+                    if (onOpenReleases != null && state.enabledSources.isNotEmpty()) {
+                        TextButton(onClick = onOpenReleases, modifier = Modifier.testTag("discover.releases")) {
+                            Text(stringResource(R.string.home_new_releases), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "source_shelf") {
+            SourceChartsShelf(
+                onOpenSourcePage = onOpenSourceChartsPage,
+                onExternalItem = onShelfExternalItem,
+                onConnectedBook = onShelfConnectedBook,
+                viewModel = sourceShelfViewModel,
+                modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrowseDestinationCard(
+    titleRes: Int,
+    subtitleRes: Int,
+    tagSuffix: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.testTag("${SearchTags.BROWSE_CARD}.$tagSuffix"),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(text = stringResource(titleRes), style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = stringResource(subtitleRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Persistent search field mounted in the body on public landing and Results.
+ * Only the explicit leading icon action requests focus and opens the keyboard.
+ * Leading icon carries SearchTags.OPEN so existing entry helpers still work.
+ */
+@Composable
+private fun PersistentSearchField(
+    query: String,
+    onQueryChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClear: () -> Unit,
+    focusRequester: FocusRequester,
+    modifier: Modifier = Modifier,
+    onFocusChanged: (Boolean) -> Unit = {},
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChanged,
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged { onFocusChanged(it.isFocused) }
+            .testTag(SearchTags.FIELD),
+        singleLine = true,
+        leadingIcon = {
+            IconButton(
+                onClick = {
+                    focusRequester.requestFocus()
+                    keyboard?.show()
+                },
+                modifier = Modifier.testTag(SearchTags.OPEN),
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = stringResource(R.string.search_open),
+                )
+            }
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = onClear,
+                    modifier = Modifier.testTag(SearchTags.CLOSE),
+                ) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.discover_clear_query),
+                    )
+                }
+            }
+        },
+        placeholder = { Text(stringResource(R.string.search_hint)) },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(
+            onSearch = { onSubmit() },
+            onGo = { onSubmit() },
+            onDone = { onSubmit() },
+        ),
+    )
+}
+
+@Composable
+private fun RecentQueriesBar(state: SearchUiState, viewModel: SearchViewModel) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag(SearchTags.RECENT_BAR),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(state.recentQueries, key = { it }) { recent ->
+            FilterChip(
+                selected = false,
+                onClick = { viewModel.onRecentQueryPicked(recent) },
+                label = { Text(recent, maxLines = 1) },
+                modifier = Modifier.testTag("${SearchTags.RECENT_ITEM}.$recent"),
+            )
+        }
+        item(key = "clear") {
+            TextButton(
+                onClick = viewModel::onClearRecentQueries,
+                modifier = Modifier.testTag(SearchTags.RECENT_CLEAR),
+            ) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Directories
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun CategoryDirectoryContent(viewModel: SearchViewModel) {
+    var filter by rememberSaveable { mutableStateOf("") }
+    val genres = DiscoveryGenres.ALL.map { genre ->
+        genre to (GENRE_LABEL_RES[genre.id]?.let { stringResource(it) } ?: genre.id)
+    }
+    val filtered = genres.filter { (_, label) -> label.contains(filter.trim(), ignoreCase = true) }
+
+    Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.CATEGORY_DIRECTORY)) {
+        OutlinedTextField(
+            value = filter,
+            onValueChange = { filter = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .testTag(SearchTags.CATEGORY_FILTER_FIELD),
+            singleLine = true,
+            placeholder = { Text(stringResource(R.string.discover_categories_filter_hint)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        )
+        Text(
+            text = stringResource(R.string.discover_categories_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f).testTag(SearchTags.CATEGORY_LIST)) {
+            items(filtered, key = { it.first.id }) { (genre, label) ->
+                val mappedNames = genre.browseActions.keys
+                    .map { stringResource(sourceLabelRes(it)) }
+                    .joinToString(", ")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.openWith(canonicalGenreId = genre.id) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("${SearchTags.CATEGORY_ITEM}.${genre.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = label, style = MaterialTheme.typography.titleSmall)
+                        if (mappedNames.isNotEmpty()) {
+                            Text(
+                                text = stringResource(R.string.discover_category_mapped_sources, mappedNames),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntityBrowseContent(
+    kind: EntityBrowseKind,
+    viewModel: SearchViewModel,
+    sourceShelfViewModel: SourceChartsViewModel = hiltViewModel(),
+) {
+    var text by rememberSaveable(kind) { mutableStateOf("") }
+    val shelfState by sourceShelfViewModel.uiState.collectAsStateWithLifecycle()
+    val hintRes = when (kind) {
+        EntityBrowseKind.SERIES -> R.string.discover_entity_browse_hint_series
+        EntityBrowseKind.AUTHORS -> R.string.discover_entity_browse_hint_authors
+        EntityBrowseKind.NARRATORS -> R.string.discover_entity_browse_hint_narrators
+    }
+
+    val suggestions = mutableListOf<Pair<String, String>>()
+    val seen = mutableSetOf<String>()
+    for (item in shelfState.items) {
+        val attr = when (item) {
+            is SourceShelfItem.External -> item.listing.provider.displayName
+            is SourceShelfItem.Connected -> stringResource(sourceLabelRes(item.book.source))
+        }
+        val candidates: List<String?> = when (item) {
+            is SourceShelfItem.External -> when (kind) {
+                EntityBrowseKind.SERIES -> item.listing.series.map { it.name }
+                EntityBrowseKind.AUTHORS -> listOf(item.listing.author)
+                EntityBrowseKind.NARRATORS -> listOf(item.listing.narrator)
+            }
+            is SourceShelfItem.Connected -> listOf(
+                when (kind) {
+                    EntityBrowseKind.SERIES -> item.book.seriesName
+                    EntityBrowseKind.AUTHORS -> item.book.author
+                    EntityBrowseKind.NARRATORS -> item.book.narrator
+                },
+            )
+        }
+        for (candidate in candidates) {
+            val clean = candidate?.trim().orEmpty()
+            if (clean.isNotEmpty() && seen.add(clean.lowercase())) {
+                suggestions.add(clean to attr)
+            }
+        }
+    }
+    val topSuggestions = suggestions.take(12)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            .testTag(SearchTags.ENTITY_BROWSE_PAGE),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f).testTag(SearchTags.ENTITY_BROWSE_FIELD),
+                singleLine = true,
+                placeholder = { Text(stringResource(hintRes)) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = { viewModel.openEntityBrowseResults(kind, text) },
+                    onDone = { viewModel.openEntityBrowseResults(kind, text) },
+                ),
+            )
+            OutlinedButton(
+                onClick = { viewModel.openEntityBrowseResults(kind, text) },
+                modifier = Modifier.testTag(SearchTags.ENTITY_BROWSE_SUBMIT),
+            ) {
+                Text(stringResource(R.string.search_open))
+            }
+        }
+        Text(
+            text = stringResource(R.string.discover_entity_browse_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        if (topSuggestions.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.discover_entity_suggestions_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+            )
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(topSuggestions, key = { it.first }) { (name, attr) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.openEntityBrowseResults(kind, name) }
+                            .padding(vertical = 10.dp)
+                            .testTag("${SearchTags.ENTITY_SUGGESTION}.$name"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = attr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+
+private val PUBLIC_FOCUS_TABS = listOf(
+    DiscoveryFocus.ALL,
+    DiscoveryFocus.BOOKS,
+    DiscoveryFocus.AUTHORS,
+    DiscoveryFocus.SERIES,
+    DiscoveryFocus.NARRATORS,
+)
+
+@Composable
+private fun PublicResultsContent(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    listState: LazyListState,
+    onBookClick: (Book, RecordingConstraints) -> Unit,
+    onEntityClick: (EntityRef) -> Unit,
+    onWorkClick: (MetadataWork) -> Unit,
+    onManageSources: () -> Unit,
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
+    onSaveProfile: ((RecordingConstraints, String) -> Unit)?,
+) {
+    val focusRequester = remember { FocusRequester() }
+    var showSources by remember { mutableStateOf(false) }
+    var showSort by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }.collect { (lastVisible, total) ->
+            viewModel.onListViewportChanged(lastVisible, total)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        PersistentSearchField(
+            query = state.query,
+            onQueryChanged = viewModel::onQueryChanged,
+            onSubmit = viewModel::onSearchSubmitted,
+            onClear = viewModel::backToLanding,
+            focusRequester = focusRequester,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+
+        if (state.query.isNotBlank()) {
+            FocusTabRow(
+                focus = state.focus,
+                onFocusChanged = viewModel::onFocusChanged,
+                tabs = PUBLIC_FOCUS_TABS,
+            )
+        }
+
+        ResultsActionBar(
+            state = state,
+            onOpenSources = { showSources = true },
+            onOpenSort = { showSort = true },
+            onOpenFilter = { showFilterSheet = true },
+        )
+
+        if (state.activeCanonicalGenreIds.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SearchTags.CANONICAL_GENRE_BAR),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.activeCanonicalGenreIds.toList(), key = { it }) { id ->
+                    FilterChip(
+                        selected = true,
+                        onClick = { viewModel.onCanonicalGenreToggled(id) },
+                        label = { Text(GENRE_LABEL_RES[id]?.let { stringResource(it) } ?: id, maxLines = 1) },
+                        modifier = Modifier.testTag("${SearchTags.CANONICAL_GENRE_CHIP}.$id"),
+                    )
+                }
+            }
+        }
+        if (state.activeGenres.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(SearchTags.GENRE_CHIP_BAR),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.activeGenres.toList(), key = { it }) { value ->
+                    FilterChip(
+                        selected = value in state.activeGenres,
+                        onClick = { viewModel.onGenreToggled(value) },
+                        label = {
+                            Text(
+                                state.genreOptions.firstOrNull { it.first == value }?.second ?: value,
+                                maxLines = 1,
+                            )
+                        },
+                        modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                    )
+                }
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(vertical = 8.dp),
+                modifier = Modifier.fillMaxSize().testTag(SEARCH_LIST_TAG),
+            ) {
+                if (onSaveProfile != null &&
+                    (state.query.isNotBlank() || state.displayedRecordingConstraints != RecordingConstraints())
+                ) {
+                    item(key = "save_profile") {
+                        TextButton(
+                            onClick = { onSaveProfile(state.displayedRecordingConstraints, state.query) },
+                            modifier = Modifier.padding(horizontal = 16.dp).testTag("discover.saveProfile"),
+                        ) { Text(stringResource(R.string.profile_save_filters)) }
+                    }
+                }
+                publicBannerAndBody(
+                    state = state,
+                    viewModel = viewModel,
+                    onBookClick = onBookClick,
+                    onEntityClick = onEntityClick,
+                    onWorkClick = onWorkClick,
+                    onExternalListingClick = onExternalListingClick,
+                    onManageSources = onManageSources,
+                    onSaveProfile = onSaveProfile,
+                )
+            }
+            SearchStatusOverlays(
+                state = state,
+                viewModel = viewModel,
+                guardEmptyWithEntities = true,
+                onManageSources = onManageSources,
+                onBrowseCategories = { viewModel.openCategories() },
+            )
+        }
+    }
+
+    if (showSources) {
+        SourceScopeDialog(state = state, viewModel = viewModel, onDismiss = { showSources = false })
+    }
+    if (showSort) {
+        SortDialog(state = state, viewModel = viewModel, onDismiss = { showSort = false })
+    }
+    if (showFilterSheet) {
+        FilterSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { showFilterSheet = false },
+            onBrowseCategories = { viewModel.openCategories() },
+        )
+    }
+}
+
+@Composable
+private fun ResultsActionBar(
+    state: SearchUiState,
+    onOpenSources: () -> Unit,
+    onOpenSort: () -> Unit,
+    onOpenFilter: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = state.sourceScope.isNotEmpty(),
+            onClick = onOpenSources,
+            label = {
+                Text(
+                    text = when {
+                        state.sourceScope.isEmpty() -> stringResource(R.string.discover_filter_sources_all)
+                        state.sourceScope.size == 1 -> stringResource(sourceLabelRes(state.sourceScope[0]))
+                        else -> stringResource(R.string.discover_filter_sources_n, state.sourceScope.size)
+                    },
+                    maxLines = 1,
+                )
+            },
+            modifier = Modifier.testTag(SearchTags.FILTER_SOURCES),
+        )
+        FilterChip(
+            selected = state.sortFacet != DiscoverySort.RELEVANCE,
+            onClick = onOpenSort,
+            label = {
+                Text(
+                    if (state.sortFacet == DiscoverySort.RELEVANCE) {
+                        stringResource(R.string.search_sort)
+                    } else {
+                        stringResource(state.sortFacet.facetLabelRes())
+                    },
+                    maxLines = 1,
+                )
+            },
+            modifier = Modifier.testTag(SearchTags.SORT),
+        )
+        val facetCount = state.activeFacetCount()
+        FilterChip(
+            selected = facetCount > 0,
+            onClick = onOpenFilter,
+            label = {
+                Text(
+                    text = if (facetCount > 0) {
+                        stringResource(R.string.discover_filters_n, facetCount)
+                    } else {
+                        stringResource(R.string.discover_filters)
+                    },
+                    maxLines = 1,
+                )
+            },
+            modifier = Modifier.testTag(SearchTags.FILTER_ADVANCED),
+        )
+    }
+}
+
+@Composable
+private fun SortDialog(state: SearchUiState, viewModel: SearchViewModel, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.discover_sort)) },
+        text = {
+            Column {
+                DiscoverySort.entries.forEach { sort ->
+                    FilterChip(
+                        selected = state.sortFacet == sort,
+                        onClick = {
+                            viewModel.onSortFacetChanged(sort)
+                            onDismiss()
+                        },
+                        label = { Text(stringResource(sort.facetLabelRes())) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                            .testTag("${SearchTags.SORT_CHIP}.${sort.name}"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.discover_done))
+            }
+        },
+        modifier = Modifier.testTag(SearchTags.SORT_DIALOG),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Legacy private / SeriesSearch surface
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun LegacyLookupSearchContent(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    onBookClick: (Book, RecordingConstraints) -> Unit,
+    onEntityClick: (EntityRef) -> Unit,
+    onWorkClick: (MetadataWork) -> Unit,
+    onManageSources: () -> Unit,
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
+    onSaveProfile: ((RecordingConstraints, String) -> Unit)?,
+) {
     val listState = rememberLazyListState()
     var privateLookupDialog by remember(state.privateOrigin, state.query) { mutableStateOf(false) }
     if (privateLookupDialog) {
@@ -101,9 +901,6 @@ fun SearchScreen(
         )
     }
 
-    // F7.8 (M36): load-more observes (last visible index, total item count)
-    // together; the ViewModel continues pages in the BOOKS focus - there is
-    // no sentinel item scrolling in the ALL preview or entity focus.
     LaunchedEffect(listState) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -115,142 +912,151 @@ fun SearchScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Status overlays (loading / error / no-sources / no-match) draw after
-        // the list, so they sit above it and receive taps.
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(vertical = 8.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag(SEARCH_LIST_TAG),
+            modifier = Modifier.fillMaxSize().testTag(SEARCH_LIST_TAG),
         ) {
-            if (onOpenCharts != null && !state.privateOrigin && state.query.isBlank()) item(key = "open_charts") {
-                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (onOpenPicks != null) TextButton(onClick = onOpenPicks, modifier = Modifier.testTag("discover.picks")) {
-                        Text(stringResource(R.string.discover_picks))
-                    }
-                    TextButton(onClick = onOpenCharts, modifier = Modifier.testTag("discover.charts")) {
-                        Text(stringResource(R.string.discover_charts))
-                    }
-                    if (onOpenReleases != null && state.enabledSources.isNotEmpty()) {
-                        TextButton(onClick = onOpenReleases, modifier = Modifier.testTag("discover.releases")) {
-                            Text(stringResource(R.string.home_new_releases))
-                        }
-                    }
-                }
+            item(key = "facets") {
+                FacetChipRow(state = state, viewModel = viewModel)
             }
-            if (onSaveProfile != null && !state.privateOrigin &&
-                (state.query.isNotBlank() || state.displayedRecordingConstraints != RecordingConstraints())
-            ) item(key = "save_profile") {
+            legacyAndPublicResultItems(
+                state = state,
+                viewModel = viewModel,
+                onBookClick = onBookClick,
+                onEntityClick = onEntityClick,
+                onWorkClick = onWorkClick,
+                onExternalListingClick = onExternalListingClick,
+                onManageSources = onManageSources,
+                onSaveProfile = onSaveProfile,
+                includeLegacyChips = true,
+                onOpenPrivateLookup = { privateLookupDialog = true },
+            )
+        }
+        SearchStatusOverlays(
+            state = state,
+            viewModel = viewModel,
+            guardEmptyWithEntities = false,
+            onManageSources = onManageSources,
+            onBrowseCategories = { viewModel.openCategories() },
+        )
+    }
+    ExpansionDialogs(state = state, viewModel = viewModel)
+}
+
+// ---------------------------------------------------------------------------
+// Shared LazyListScope results items + status overlays
+// ---------------------------------------------------------------------------
+
+private fun entityKindsForFocus(focus: DiscoveryFocus): Set<EntityPageKind>? = when (focus) {
+    DiscoveryFocus.ALL -> null
+    DiscoveryFocus.BOOKS -> emptySet()
+    DiscoveryFocus.AUTHORS -> setOf(EntityPageKind.AUTHOR)
+    DiscoveryFocus.SERIES -> setOf(EntityPageKind.SERIES)
+    DiscoveryFocus.NARRATORS -> setOf(EntityPageKind.NARRATOR)
+    DiscoveryFocus.GENRES -> setOf(EntityPageKind.GENRE)
+}
+
+private fun LazyListScope.publicBannerAndBody(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    onBookClick: (Book, RecordingConstraints) -> Unit,
+    onEntityClick: (EntityRef) -> Unit,
+    onWorkClick: (MetadataWork) -> Unit,
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
+    onManageSources: () -> Unit,
+    onSaveProfile: ((RecordingConstraints, String) -> Unit)?,
+) = legacyAndPublicResultItems(
+    state = state,
+    viewModel = viewModel,
+    onBookClick = onBookClick,
+    onEntityClick = onEntityClick,
+    onWorkClick = onWorkClick,
+    onExternalListingClick = onExternalListingClick,
+    onManageSources = onManageSources,
+    onSaveProfile = onSaveProfile,
+    includeLegacyChips = false,
+    onOpenPrivateLookup = {},
+)
+
+private fun LazyListScope.legacyAndPublicResultItems(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    onBookClick: (Book, RecordingConstraints) -> Unit,
+    onEntityClick: (EntityRef) -> Unit,
+    onWorkClick: (MetadataWork) -> Unit,
+    onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
+    onManageSources: () -> Unit,
+    onSaveProfile: ((RecordingConstraints, String) -> Unit)?,
+    includeLegacyChips: Boolean,
+    onOpenPrivateLookup: () -> Unit,
+) {
+    if (includeLegacyChips) {
+        if (onSaveProfile != null && !state.privateOrigin &&
+            (state.query.isNotBlank() || state.displayedRecordingConstraints != RecordingConstraints())
+        ) {
+            item(key = "save_profile") {
                 TextButton(
                     onClick = { onSaveProfile(state.displayedRecordingConstraints, state.query) },
                     modifier = Modifier.padding(horizontal = 16.dp).testTag("discover.saveProfile"),
                 ) { Text(stringResource(R.string.profile_save_filters)) }
             }
-            // Genre/section chips: the federated vocabulary union - every chip
-            // is a real filter for at least one enabled source, so nothing is
-            // offered that no catalogue can honour (unified catalogue design
-            // 5.1).
-            val genreOptions: List<Pair<String, String>> = state.genreOptions
-            if (genreOptions.isNotEmpty()) {
-                item(key = "genre_chips") {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(SearchTags.GENRE_CHIP_BAR),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(genreOptions) { (value, label) ->
-                            FilterChip(
-                                selected = value in state.activeGenres,
-                                onClick = { viewModel.onGenreToggled(value) },
-                                label = { Text(label, maxLines = 1) },
-                                modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
-                            )
-                        }
+        }
+        if (state.genreOptions.isNotEmpty()) {
+            item(key = "genre_chips") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag(SearchTags.GENRE_CHIP_BAR),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.genreOptions) { (value, label) ->
+                        FilterChip(
+                            selected = value in state.activeGenres,
+                            onClick = { viewModel.onGenreToggled(value) },
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("${SearchTags.GENRE_CHIP}.$value"),
+                        )
                     }
                 }
             }
-
-            // IA audio-type chips (owner decision 2026-12-06): query mode
-            // only, because the preference shapes the search, not the browse
-            // feed. "Audiobooks" ranks tagged audiobooks first and appends
-            // untagged audio; IA's metadata classifies most items only
-            // approximately.
-            val iaInScope = BookSource.INTERNET_ARCHIVE in state.enabledSources &&
-                (state.sourceScope.isEmpty() || BookSource.INTERNET_ARCHIVE in state.sourceScope)
-            if (iaInScope && state.query.isNotBlank()) {
-                item(key = "ia_chips") {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(SearchTags.AUDIO_TYPE_CHIP_BAR),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(IaAudioType.entries.toList()) { type ->
-                            FilterChip(
-                                selected = state.iaAudioType == type,
-                                onClick = { viewModel.onIaAudioTypeSelected(type) },
-                                label = { Text(stringResource(type.labelRes()), maxLines = 1) },
-                                modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
-                            )
-                        }
+        }
+        val iaInScope = BookSource.INTERNET_ARCHIVE in state.enabledSources &&
+            (state.sourceScope.isEmpty() || BookSource.INTERNET_ARCHIVE in state.sourceScope)
+        if (iaInScope && state.query.isNotBlank()) {
+            item(key = "ia_chips") {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(SearchTags.AUDIO_TYPE_CHIP_BAR),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(IaAudioType.entries.toList()) { type ->
+                        FilterChip(
+                            selected = state.iaAudioType == type,
+                            onClick = { viewModel.onIaAudioTypeSelected(type) },
+                            label = { Text(stringResource(iaAudioTypeLabelRes(type)), maxLines = 1) },
+                            modifier = Modifier.testTag("${SearchTags.AUDIO_TYPE_CHIP}.$type"),
+                        )
                     }
                 }
             }
-
-            // Recent queries (autocomplete v1: local, bounded, clearable).
-            if (state.searchVisible && state.query.isBlank() && state.recentQueries.isNotEmpty()) {
-                item(key = "recents") {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .testTag(SearchTags.RECENT_BAR),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(state.recentQueries) { recent ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { viewModel.onRecentQueryPicked(recent) },
-                                label = { Text(recent, maxLines = 1) },
-                                modifier = Modifier.testTag("${SearchTags.RECENT_ITEM}.$recent"),
-                            )
-                        }
-                        item {
-                            TextButton(
-                                onClick = viewModel::onClearRecentQueries,
-                                modifier = Modifier.testTag(SearchTags.RECENT_CLEAR),
-                            ) {
-                                Text(stringResource(R.string.common_cancel))
-                            }
-                        }
-                    }
-                }
+        }
+        if (state.searchVisible && state.query.isBlank() && state.recentQueries.isNotEmpty()) {
+            item(key = "recents") {
+                RecentQueriesBar(state = state, viewModel = viewModel)
             }
-
-            // Facet chips (design 5.3): source scope and language are
-            // transient query filters - always visible, resettable, never
-            // blocking.
-            item(key = "facets") {
-                FacetChipRow(state = state, viewModel = viewModel)
+        }
+        if (state.query.isNotBlank()) {
+            item(key = "focus_tabs") {
+                FocusTabRow(
+                    focus = state.focus,
+                    onFocusChanged = viewModel::onFocusChanged,
+                    tabs = DiscoveryFocus.entries,
+                )
             }
-
-            // Type tabs narrow results, never providers (design 5.2).
-            if (state.query.isNotBlank()) {
-                item(key = "focus_tabs") {
-                    FocusTabRow(
-                        focus = state.focus,
-                        onFocusChanged = viewModel::onFocusChanged,
-                    )
-                }
-
-                // Discovery mode header (design 5.4): availability-first by
-                // default; expanded discovery is an explicit choice, never
-                // automatic.
-                if (!state.zeroSourcesEnabled) item(key = "mode_bar") {
+            if (!state.zeroSourcesEnabled) {
+                item(key = "mode_bar") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -260,329 +1066,326 @@ fun SearchScreen(
                     ) {
                         FilterChip(
                             selected = state.discoveryMode == DiscoveryMode.AVAILABLE,
-                            onClick = {
-                                viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE)
-                            },
-                            label = {
-                                Text(stringResource(R.string.discover_mode_available), maxLines = 1)
-                            },
+                            onClick = { viewModel.onDiscoveryModeSelected(DiscoveryMode.AVAILABLE) },
+                            label = { Text(stringResource(R.string.discover_mode_available), maxLines = 1) },
                             modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE"),
                         )
                         FilterChip(
                             selected = state.discoveryMode == DiscoveryMode.EXPANDED,
-                            onClick = {
-                                viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
-                            },
-                            label = {
-                                Text(stringResource(R.string.discover_mode_expanded), maxLines = 1)
-                            },
+                            onClick = { viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED) },
+                            label = { Text(stringResource(R.string.discover_mode_expanded), maxLines = 1) },
                             modifier = Modifier.testTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED"),
                         )
                     }
                 }
             }
-
-            if (state.privateOrigin && state.query.isNotBlank()) {
-                item(key = "private_lookup") {
-                    TextButton(
-                        onClick = {
-                            if (state.publicLookupInProgress) viewModel.retry() else privateLookupDialog = true
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp).testTag(SearchTags.PRIVATE_LOOKUP),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (state.publicLookupInProgress) R.string.private_lookup_stop
-                                else R.string.private_lookup_open,
-                            ),
-                        )
-                    }
-                }
-            }
-
-            // Federated coverage: partial results, scope explanations and
-            // facet coverage notes (design 5.3/7.3). Empty never masquerades
-            // as complete.
-            item(key = "banner") {
-                FederatedBanner(
-                    state = state,
-                    onRetry = viewModel::retry,
-                    onManageSources = onManageSources,
-                )
-            }
-
-            // Phase 12: entity groups from the active text query (only
-            // sources with entity search populate this); a failing source
-            // shows a notice and the rest of the results survive. Focus tabs
-            // pick the groups shown.
-            val entityKinds = when (state.focus) {
-                DiscoveryFocus.ALL -> null
-                DiscoveryFocus.BOOKS -> emptySet()
-                DiscoveryFocus.AUTHORS -> setOf(EntityPageKind.AUTHOR)
-                DiscoveryFocus.SERIES -> setOf(EntityPageKind.SERIES)
-                DiscoveryFocus.NARRATORS -> setOf(EntityPageKind.NARRATOR)
-                DiscoveryFocus.GENRES -> setOf(EntityPageKind.GENRE)
-            }
-            val entityResults = state.entityResults
-            if (entityResults != null && (entityKinds == null || entityKinds.isNotEmpty()) &&
-                (!entityResults.isEmpty || entityResults.failures.isNotEmpty())
-            ) {
-                item(key = "entities") {
-                    EntitySections(
-                        results = entityResults,
-                        kinds = entityKinds ?: EntityPageKind.entries.toSet(),
-                        onEntityClick = onEntityClick,
-                    )
-                }
-            }
-
-            // ALL shows a bounded preview with See all; entity focus shows
-            // the groups above instead of books (design 5.2).
-            val visibleBooks = when (state.focus) {
-                DiscoveryFocus.ALL ->
-                    state.displayBooks().take(BOOK_PREVIEW_LIMIT)
-                DiscoveryFocus.BOOKS ->
-                    state.displayBooks()
-                else -> emptyList()
-            }
-            items(
-                items = visibleBooks,
-                key = { SearchUiState.bookmarkKey(it) },
-            ) { book ->
-                BookRow(
-                    book = book,
-                    isBookmarked = state.isBookmarked(book),
-                    onClick = { onBookClick(book, state.displayedRecordingConstraints) },
-                    onBookmarkClick = { viewModel.toggleBookmark(book) },
-                )
-                if (!book.seriesName.isNullOrBlank()) {
-                    Box(Modifier.padding(start = 76.dp, end = 16.dp)) { SeriesLink(book) }
-                }
-            }
-            if (state.focus == DiscoveryFocus.ALL &&
-                state.displayBooks().size > BOOK_PREVIEW_LIMIT
-            ) {
-                item(key = "see_all_books") {
-                    TextButton(
-                        onClick = {
-                            viewModel.onFocusChanged(DiscoveryFocus.BOOKS)
-                        },
-                        modifier = Modifier.testTag(SearchTags.SEE_ALL_BOOKS),
-                    ) {
-                        Text(stringResource(R.string.home_see_all))
-                    }
-                }
-            }
-
-            // External submitted-search stream (discovery design section 3):
-            // the disclosure gate, the per-query scope chips, streamed verified
-            // listings, and honest pending/partial coverage.
-            if (state.externalDisclosureVisible) {
-                item(key = "external_disclosure") {
-                    ExternalDisclosureNotice(
-                        onAccept = viewModel::onExternalDisclosureAccept,
-                        onConnectedOnly = viewModel::onExternalDisclosureConnectedOnly,
-                        onDismiss = viewModel::onExternalDisclosureDismiss,
-                    )
-                }
-            }
-            // The scope filter stays available in Connected-only mode so the
-            // listener can switch back without re-submitting (design 3).
-            if (state.externalOutcomes.isNotEmpty() ||
-                state.externalListings.isNotEmpty() ||
-                state.externalScopeConnectedOnly
-            ) {
-                item(key = "external_scope") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterChip(
-                            selected = !state.externalScopeConnectedOnly,
-                            onClick = { viewModel.onExternalScopeChanged(false) },
-                            label = { Text(stringResource(R.string.search_external_all_sources)) },
-                            modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
-                        )
-                        FilterChip(
-                            selected = state.externalScopeConnectedOnly,
-                            onClick = { viewModel.onExternalScopeChanged(true) },
-                            label = { Text(stringResource(R.string.search_external_connected_only)) },
-                            modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
-                        )
-                    }
-                }
-            }
-            if (!state.externalScopeConnectedOnly) {
-                items(
-                    items = state.externalListings,
-                    key = { "ext:${it.provider.name}:${it.listingId}" },
-                ) { listing ->
-                    ExternalListingRow(listing, onClick = { onExternalListingClick(listing) })
-                    if (listing.series.isNotEmpty()) {
-                        Column(Modifier.padding(horizontal = 16.dp)) { SeriesLink(listing) }
-                    }
-                }
-            }
-            if (state.externalPending > 0) {
-                item(key = "external_pending") {
+        }
+        if (state.privateOrigin && state.query.isNotBlank()) {
+            item(key = "private_lookup") {
+                TextButton(
+                    onClick = {
+                        if (state.publicLookupInProgress) viewModel.retry() else onOpenPrivateLookup()
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag(SearchTags.PRIVATE_LOOKUP),
+                ) {
                     Text(
-                        text = stringResource(R.string.search_external_checking),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .testTag(SearchTags.EXTERNAL_PENDING),
+                        stringResource(
+                            if (state.publicLookupInProgress) R.string.private_lookup_stop else R.string.private_lookup_open,
+                        ),
                     )
-                }
-            }
-            if (state.externalFailures.isNotEmpty()) {
-                item(key = "external_partial") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .testTag(SearchTags.EXTERNAL_PARTIAL),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (state.externalListings.isEmpty() &&
-                                    state.externalFailures.size == state.externalOutcomes.size
-                                ) {
-                                    R.string.search_external_unavailable
-                                } else {
-                                    R.string.search_external_partial
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                        TextButton(
-                            onClick = viewModel::retryExternalSearch,
-                            modifier = Modifier.testTag(SearchTags.EXTERNAL_RETRY),
-                        ) {
-                            Text(stringResource(R.string.search_external_retry))
-                        }
-                    }
-                }
-            }
-
-            // Expanded discovery (design 5.4): available matches stay first;
-            // metadata-only works live in a distinct labelled section and are
-            // never presented as playable.
-            if (state.discoveryMode == DiscoveryMode.EXPANDED) {
-                if (state.expandedFailed) {
-                    item(key = "expanded_failure") {
-                        Text(
-                            text = stringResource(R.string.discover_expanded_failed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .testTag(SearchTags.EXPANDED_FAILURE),
-                        )
-                    }
-                }
-                if (state.zeroSourcesEnabled) {
-                    item(key = "expanded_zero_sources") {
-                        Text(
-                            text = stringResource(R.string.discover_expanded_zero_sources),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                if (state.expandedWorks.isNotEmpty()) {
-                    item(key = "expanded_section_header") {
-                        Text(
-                            text = stringResource(R.string.discover_expanded_section),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .testTag(SearchTags.EXPANDED_SECTION),
-                        )
-                    }
-                    items(
-                        items = state.expandedWorks,
-                        key = { "meta:${it.workKey}" },
-                    ) { work ->
-                        MetadataWorkRow(
-                            work = work,
-                            onClick = { onWorkClick(work) },
-                        )
-                    }
-                }
-            }
-            // The load-more affordance exists in the BOOKS focus only (F7.8):
-            // the viewport observer drives the loading; after the row-less
-            // append cap the spinner gives way to a manual "Load more" (B11,
-            // F7.10 review).
-            if (state.appendError != null) {
-                // Review round 5, MAJOR 2: a failed append keeps the list and
-                // names the failure in a footer with a retry that continues
-                // with the kept cursors.
-                item(key = "append_error") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.search_append_failed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.testTag(SearchTags.APPEND_ERROR),
-                        )
-                        TextButton(
-                            onClick = viewModel::onAppendRetry,
-                            modifier = Modifier.testTag("${SearchTags.LOAD_MORE}.retry"),
-                        ) {
-                            Text(stringResource(R.string.discover_load_more))
-                        }
-                    }
-                }
-            }
-            if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore &&
-                state.appendError == null
-            ) {
-                item(key = "load_more") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (state.loadMoreBlocked) {
-                            TextButton(
-                                onClick = viewModel::onManualLoadMore,
-                                modifier = Modifier.testTag(SearchTags.LOAD_MORE),
-                            ) {
-                                Text(stringResource(R.string.discover_load_more))
-                            }
-                        } else {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                        }
-                    }
                 }
             }
         }
-
-        when (state.status) {
-            SearchStatus.Loading -> {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .testTag("search.loading"),
+        item(key = "banner") {
+            FederatedBanner(
+                state = state,
+                onRetry = viewModel::retry,
+                onManageSources = onManageSources,
+            )
+        }
+    } else {
+        item(key = "banner") {
+            FederatedBanner(
+                state = state,
+                onRetry = viewModel::retry,
+                onManageSources = onManageSources,
+            )
+        }
+        if (state.externalDisclosureVisible) {
+            item(key = "external_disclosure") {
+                ExternalDisclosureNotice(
+                    onAccept = viewModel::onExternalDisclosureAccept,
+                    onConnectedOnly = viewModel::onExternalDisclosureConnectedOnly,
+                    onDismiss = viewModel::onExternalDisclosureDismiss,
                 )
             }
+        }
+    }
 
-            SearchStatus.Error -> {
+    val entityKinds = entityKindsForFocus(state.focus)
+    val entityResults = state.entityResults
+    if (entityResults != null && (entityKinds == null || entityKinds.isNotEmpty()) &&
+        (!entityResults.isEmpty || entityResults.failures.isNotEmpty())
+    ) {
+        item(key = "entities") {
+            EntitySections(
+                results = entityResults,
+                kinds = entityKinds ?: EntityPageKind.entries.toSet(),
+                onEntityClick = onEntityClick,
+            )
+        }
+    }
+
+    val visibleBooks = when (state.focus) {
+        DiscoveryFocus.ALL -> state.displayBooks().take(BOOK_PREVIEW_LIMIT)
+        DiscoveryFocus.BOOKS -> state.displayBooks()
+        else -> emptyList()
+    }
+    items(
+        items = visibleBooks,
+        key = { SearchUiState.bookmarkKey(it) },
+    ) { book ->
+        BookRow(
+            book = book,
+            isBookmarked = state.isBookmarked(book),
+            onClick = { onBookClick(book, state.displayedRecordingConstraints) },
+            onBookmarkClick = { viewModel.toggleBookmark(book) },
+        )
+        if (!book.seriesName.isNullOrBlank()) {
+            Box(Modifier.padding(start = 68.dp, end = 16.dp)) { SeriesLink(book) }
+        }
+    }
+    if (state.focus == DiscoveryFocus.ALL && state.displayBooks().size > BOOK_PREVIEW_LIMIT) {
+        item(key = "see_all_books") {
+            TextButton(
+                onClick = { viewModel.onFocusChanged(DiscoveryFocus.BOOKS) },
+                modifier = Modifier.testTag(SearchTags.SEE_ALL_BOOKS),
+            ) {
+                Text(stringResource(R.string.home_see_all))
+            }
+        }
+    }
+
+    if (includeLegacyChips && state.externalDisclosureVisible) {
+        item(key = "external_disclosure") {
+            ExternalDisclosureNotice(
+                onAccept = viewModel::onExternalDisclosureAccept,
+                onConnectedOnly = viewModel::onExternalDisclosureConnectedOnly,
+                onDismiss = viewModel::onExternalDisclosureDismiss,
+            )
+        }
+    }
+    if (state.externalOutcomes.isNotEmpty() ||
+        state.externalListings.isNotEmpty() ||
+        state.externalScopeConnectedOnly
+    ) {
+        item(key = "external_scope") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = !state.externalScopeConnectedOnly,
+                    onClick = { viewModel.onExternalScopeChanged(false) },
+                    label = { Text(stringResource(R.string.search_external_all_sources)) },
+                    modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
+                )
+                FilterChip(
+                    selected = state.externalScopeConnectedOnly,
+                    onClick = { viewModel.onExternalScopeChanged(true) },
+                    label = { Text(stringResource(R.string.search_external_connected_only)) },
+                    modifier = Modifier.testTag(SearchTags.EXTERNAL_SCOPE_CHIP),
+                )
+            }
+        }
+    }
+    if (!state.externalScopeConnectedOnly) {
+        items(
+            items = state.externalListings,
+            key = { "ext:${it.provider.name}:${it.listingId}" },
+        ) { listing ->
+            ExternalListingRow(listing, onClick = { onExternalListingClick(listing) })
+            if (listing.series.isNotEmpty()) {
+                Column(Modifier.padding(horizontal = 16.dp)) { SeriesLink(listing) }
+            }
+        }
+    }
+    if (state.externalPending > 0) {
+        item(key = "external_pending") {
+            Text(
+                text = stringResource(R.string.search_external_checking),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(SearchTags.EXTERNAL_PENDING),
+            )
+        }
+    }
+    if (state.externalFailures.isNotEmpty()) {
+        item(key = "external_partial") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag(SearchTags.EXTERNAL_PARTIAL),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (state.externalListings.isEmpty() &&
+                            state.externalFailures.size == state.externalOutcomes.size
+                        ) {
+                            R.string.search_external_unavailable
+                        } else {
+                            R.string.search_external_partial
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(
+                    onClick = viewModel::retryExternalSearch,
+                    modifier = Modifier.testTag(SearchTags.EXTERNAL_RETRY),
+                ) {
+                    Text(stringResource(R.string.search_external_retry))
+                }
+            }
+        }
+    }
+
+    if (state.discoveryMode == DiscoveryMode.EXPANDED) {
+        if (state.expandedFailed) {
+            item(key = "expanded_failure") {
+                Text(
+                    text = stringResource(R.string.discover_expanded_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag(SearchTags.EXPANDED_FAILURE),
+                )
+            }
+        }
+        if (state.zeroSourcesEnabled) {
+            item(key = "expanded_zero_sources") {
+                Text(
+                    text = stringResource(R.string.discover_expanded_zero_sources),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (state.expandedWorks.isNotEmpty()) {
+            item(key = "expanded_section_header") {
+                Text(
+                    text = stringResource(R.string.discover_expanded_section),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag(SearchTags.EXPANDED_SECTION),
+                )
+            }
+            items(
+                items = state.expandedWorks,
+                key = { "meta:${it.workKey}" },
+            ) { work ->
+                MetadataWorkRow(work = work, onClick = { onWorkClick(work) })
+            }
+        }
+    }
+    if (state.appendError != null) {
+        item(key = "append_error") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(R.string.search_append_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag(SearchTags.APPEND_ERROR),
+                )
+                TextButton(
+                    onClick = viewModel::onAppendRetry,
+                    modifier = Modifier.testTag("${SearchTags.LOAD_MORE}.retry"),
+                ) {
+                    Text(stringResource(R.string.discover_load_more))
+                }
+            }
+        }
+    }
+    if (state.focus == DiscoveryFocus.BOOKS && state.canLoadMore && state.appendError == null) {
+        item(key = "load_more") {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state.loadMoreBlocked) {
+                    TextButton(
+                        onClick = viewModel::onManualLoadMore,
+                        modifier = Modifier.testTag(SearchTags.LOAD_MORE),
+                    ) {
+                        Text(stringResource(R.string.discover_load_more))
+                    }
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.SearchStatusOverlays(
+    state: SearchUiState,
+    viewModel: SearchViewModel,
+    guardEmptyWithEntities: Boolean,
+    onManageSources: () -> Unit,
+    onBrowseCategories: () -> Unit,
+) {
+    when (state.status) {
+        SearchStatus.Loading -> {
+            CircularProgressIndicator(
+                modifier = Modifier.align(Alignment.Center).testTag("search.loading"),
+            )
+        }
+        SearchStatus.Error -> {
+            if (state.activeCanonicalGenreIds.isNotEmpty() &&
+                state.outcomes.isNotEmpty() &&
+                state.outcomes.all { it.status == SourceStatus.UNSUPPORTED }
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp).testTag(SearchTags.CATEGORY_UNSUPPORTED),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.discover_category_unsupported_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.discover_category_unsupported_body),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = onManageSources,
+                            modifier = Modifier.testTag(SearchTags.MANAGE_SOURCES),
+                        ) {
+                            Text(stringResource(R.string.discover_manage_sources))
+                        }
+                        TextButton(onClick = onBrowseCategories) {
+                            Text(stringResource(R.string.discover_filter_browse_categories))
+                        }
+                    }
+                }
+            } else {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -593,79 +1396,64 @@ fun SearchScreen(
                                 SearchErrorKind.NETWORK -> R.string.search_error_network
                                 SearchErrorKind.RATE_LIMITED -> R.string.search_error_rate_limited
                                 else -> R.string.search_error_generic
-                            }
+                            },
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag(SearchTags.ERROR_TEXT),
                     )
                     Button(
                         onClick = viewModel::retry,
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .testTag(SearchTags.RETRY),
+                        modifier = Modifier.padding(top = 12.dp).testTag(SearchTags.RETRY),
                     ) {
                         Text(stringResource(R.string.search_retry))
                     }
                 }
             }
-
-            else -> {
-                if (state.zeroSourcesEnabled) {
-                    // The banner renders the notice and the management action.
-                    Unit
-                } else if (state.books.isEmpty() && !state.pageComplete) {
-                    // Review B4 remainder: an INCOMPLETE page keeps a spinner
-                    // (with the "Still searching" banner line) - even when
-                    // pendingSources is momentarily empty (between the last
-                    // source and the entity fan-out). Never the empty state.
-                    Box(
-                        modifier = Modifier.align(Alignment.Center),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.testTag("search.pending"))
-                    }
-                } else if (state.books.isEmpty() && state.status == SearchStatus.Success &&
-                    state.pageComplete
+        }
+        else -> {
+            val entityGroupVisible = run {
+                val kinds = entityKindsForFocus(state.focus)
+                val results = state.entityResults
+                results != null && (kinds == null || kinds.isNotEmpty()) &&
+                    (!results.isEmpty || results.failures.isNotEmpty())
+            }
+            if (state.zeroSourcesEnabled) {
+                Unit
+            } else if (state.books.isEmpty() && !state.pageComplete &&
+                (!guardEmptyWithEntities || !entityGroupVisible)
+            ) {
+                Box(
+                    modifier = Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    // Review B4: the empty state (and the Expand prompt) only
-                    // when the page is COMPLETE - while sources are still
-                    // searching, the "Still searching" banner line carries the
-                    // state and the list area keeps a spinner.
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.search_no_results),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.testTag(SearchTags.EMPTY_TEXT),
-                        )
-                        if (state.discoveryMode == DiscoveryMode.AVAILABLE) {
-                            // No-match guidance (design 5.4): the expand
-                            // action is readily discoverable here; it is
-                            // never taken automatically.
-                            TextButton(
-                                onClick = {
-                                    viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED)
-                                },
-                                modifier = Modifier
-                                    .padding(top = 8.dp)
-                                    .testTag(SearchTags.EXPAND_ACTION),
-                            ) {
-                                Text(stringResource(R.string.discover_expand_action))
-                            }
+                    CircularProgressIndicator(modifier = Modifier.testTag("search.pending"))
+                }
+            } else if (state.books.isEmpty() && state.status == SearchStatus.Success && state.pageComplete &&
+                (!guardEmptyWithEntities || !entityGroupVisible)
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_no_results),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag(SearchTags.EMPTY_TEXT),
+                    )
+                    if (state.discoveryMode == DiscoveryMode.AVAILABLE) {
+                        TextButton(
+                            onClick = { viewModel.onDiscoveryModeSelected(DiscoveryMode.EXPANDED) },
+                            modifier = Modifier.padding(top = 8.dp).testTag(SearchTags.EXPAND_ACTION),
+                        ) {
+                            Text(stringResource(R.string.discover_expand_action))
                         }
                     }
                 }
             }
         }
     }
-
-    ExpansionDialogs(state = state, viewModel = viewModel)
 }
 
-/** One card-badge entry (mockup A): [text] + whether it renders as a
- *  warning (DRM) or as an availability/quality chip (Fragment, rating). */
 private data class SearchBadgeData(val text: String, val isWarning: Boolean)
 
 @Composable
@@ -687,8 +1475,9 @@ private fun BookRow(
         BookCover(
             coverUrl = book.coverUrl,
             modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(6.dp)),
+                .width(48.dp)
+                .height(72.dp)
+                .clip(RoundedCornerShape(4.dp)),
         )
         Column(
             modifier = Modifier
@@ -707,6 +1496,13 @@ private fun BookRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                text = stringResource(sourceLabelRes(book.source)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             book.genre?.let { genre ->
                 Text(
                     text = genre,
@@ -716,16 +1512,8 @@ private fun BookRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // The badges row (mockup A): the Fragment chip (the store's own
-            // trial - Litres only), the rating (Litres/aggregated sources),
-            // and the DRM flag when the source publishes it (absence is
-            // UNKNOWN, never proof of non-DRM - design 3).
             val badges = buildList {
                 if (book.source == BookSource.LITRES) {
-                    // The Fragment chip (mockup A): the corpus static default
-                    // (LI0: 30/30 trials) - every Litres card renders it
-                    // unless the card carries the DRM flag (then DRM shows
-                    // and the fragment is unavailable).
                     if (book.requiresDrm != true) {
                         add(SearchBadgeData(stringResource(R.string.card_badge_fragment), false))
                     } else {
@@ -733,10 +1521,12 @@ private fun BookRow(
                     }
                 }
                 if (book.rating != null) {
-                    add(SearchBadgeData(
-                        stringResource(R.string.card_badge_rating, book.rating, book.ratingCount ?: 0),
-                        false,
-                    ))
+                    add(
+                        SearchBadgeData(
+                            stringResource(R.string.card_badge_rating, book.rating, book.ratingCount ?: 0),
+                            false,
+                        ),
+                    )
                 }
             }
             if (badges.isNotEmpty()) {
@@ -771,7 +1561,7 @@ private fun BookRow(
             Icon(
                 imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 contentDescription = stringResource(
-                    if (isBookmarked) R.string.search_remove_bookmark else R.string.search_add_bookmark
+                    if (isBookmarked) R.string.search_remove_bookmark else R.string.search_add_bookmark,
                 ),
                 tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -779,23 +1569,16 @@ private fun BookRow(
     }
 }
 
-private fun IaAudioType.labelRes(): Int = when (this) {
-    IaAudioType.ALL -> R.string.search_audio_type_all
-    IaAudioType.AUDIOBOOKS -> R.string.search_audio_type_audiobooks
-    IaAudioType.PODCASTS -> R.string.search_audio_type_podcasts
-}
-
-/** Bounded preview of merged results in the ALL focus (design 5.2). */
 private const val BOOK_PREVIEW_LIMIT = 10
 
 /** The results LazyColumn's own tag: tests scroll to nodes inside it. */
 const val SEARCH_LIST_TAG = "search.list"
 
-/** Type tabs: they narrow the displayed groups, never the enabled providers. */
 @Composable
 private fun FocusTabRow(
     focus: DiscoveryFocus,
     onFocusChanged: (DiscoveryFocus) -> Unit,
+    tabs: List<DiscoveryFocus>,
 ) {
     LazyRow(
         modifier = Modifier
@@ -804,7 +1587,7 @@ private fun FocusTabRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(DiscoveryFocus.entries.toList()) { f ->
+        items(tabs) { f ->
             FilterChip(
                 selected = focus == f,
                 onClick = { onFocusChanged(f) },
@@ -824,11 +1607,6 @@ private fun DiscoveryFocus.labelRes(): Int = when (this) {
     DiscoveryFocus.GENRES -> R.string.discover_focus_genres
 }
 
-
-/**
- * One metadata-only work in the expanded section (design 5.4): identity,
- * provenance and the honest availability label. No playback affordances.
- */
 @Composable
 private fun MetadataWorkRow(
     work: MetadataWork,
@@ -867,12 +1645,9 @@ private fun MetadataWorkRow(
         Text(
             text = stringResource(
                 when (work.availability) {
-                    MetadataAvailability.FOUND_IN_SOURCES ->
-                        R.string.discover_expanded_work_none
-                    MetadataAvailability.NONE_IN_SOURCES ->
-                        R.string.discover_expanded_work_none
-                    MetadataAvailability.UNKNOWN ->
-                        R.string.discover_expanded_work_unknown
+                    MetadataAvailability.FOUND_IN_SOURCES -> R.string.discover_expanded_work_none
+                    MetadataAvailability.NONE_IN_SOURCES -> R.string.discover_expanded_work_none
+                    MetadataAvailability.UNKNOWN -> R.string.discover_expanded_work_unknown
                 },
             ),
             style = MaterialTheme.typography.bodySmall,
@@ -881,11 +1656,6 @@ private fun MetadataWorkRow(
     }
 }
 
-/**
- * The first-submission disclosure (discovery design section 3). Accepting
- * starts the held external query; Connected only turns the global switch
- * off; dismissing keeps this submission connected-only.
- */
 @Composable
 private fun ExternalDisclosureNotice(
     onAccept: () -> Unit,
@@ -931,12 +1701,6 @@ private fun ExternalDisclosureNotice(
     }
 }
 
-/**
- * One verified external listing (discovery design sections 3/5): provider
- * attribution, published rating with its vote count when present, fresh
- * price when published. The only action is the verified HTTPS link-out —
- * external providers never masquerade as playable.
- */
 @Composable
 private fun ExternalListingRow(
     listing: org.readaloud.app.domain.model.ExternalListing,
@@ -946,8 +1710,6 @@ private fun ExternalListingRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
-                // P5B wiring: the row opens the shared book view route; the
-                // verified store link-out lives in the book view itself.
                 onClick()
             }
             .padding(horizontal = 16.dp, vertical = 8.dp)

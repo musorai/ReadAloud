@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -148,6 +150,7 @@ class InternetArchiveE2ETest {
             enabledSources = listOf("INTERNET_ARCHIVE"),
         )
         goToSearch()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
                 .fetchSemanticsNodes().isNotEmpty() ||
@@ -308,9 +311,11 @@ class InternetArchiveE2ETest {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_book_1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        // The chips only compose in query mode.
-        composeRule.awaitTag("${SearchTags.AUDIO_TYPE_CHIP}.PODCASTS")
-        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.PODCASTS").performClick()
+        // IA audio-type chips live in the Filter sheet in query mode.
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.PODCASTS").performScrollTo().performClick()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {
             capturedQueries.any { it.contains("subject:(podcast)") }
         }
@@ -346,8 +351,10 @@ class InternetArchiveE2ETest {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.awaitTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS")
-        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS").performClick()
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.AUDIO_TYPE_CHIP}.AUDIOBOOKS").performScrollTo().performClick()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.INTERNET_ARCHIVE.ia_tagged_1")
                 .fetchSemanticsNodes().isNotEmpty() &&

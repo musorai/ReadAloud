@@ -1899,4 +1899,98 @@ class SearchViewModelTest {
         assertEquals(listOf("fantasy_scifi"), appended.canonicalGenreIds)
         assertTrue(appended.genres.isEmpty())
     }
+
+    @Test
+    fun landingPageTransitionsThroughSearchCategoriesAndBack() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+
+        viewModel.onQueryChanged("dune")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+
+        viewModel.backToLanding()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertEquals("", viewModel.uiState.value.query)
+        assertEquals(SearchStatus.Idle, viewModel.uiState.value.status)
+
+        viewModel.openCategories()
+        assertEquals(DiscoverPage.CATEGORIES, viewModel.uiState.value.page)
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+
+        viewModel.backToLanding()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+    }
+
+    @Test
+    fun backToLandingRecordsRecentWithoutLaunchingBrowseReload() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onQueryChanged("tolkien")
+        testScheduler.advanceUntilIdle()
+        val callsBefore = discoveryRepository.searchCalls.size
+
+        viewModel.backToLanding()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertEquals("tolkien", viewModel.uiState.value.recentQueries.firstOrNull())
+        assertEquals(callsBefore, discoveryRepository.searchCalls.size)
+    }
+
+    @Test
+    fun entityBrowseOpenAndSubmitEntersResultsWithKindFocus() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.openEntityBrowse(EntityBrowseKind.SERIES)
+        assertEquals(DiscoverPage.ENTITY_BROWSE, viewModel.uiState.value.page)
+        assertEquals(EntityBrowseKind.SERIES, viewModel.uiState.value.entityBrowseKind)
+
+        viewModel.openEntityBrowseResults(EntityBrowseKind.SERIES, "  Stormlight  ")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        assertEquals(null, viewModel.uiState.value.entityBrowseKind)
+        assertEquals("Stormlight", viewModel.uiState.value.query)
+        assertEquals(DiscoveryFocus.SERIES, viewModel.uiState.value.focus)
+        testScheduler.advanceUntilIdle()
+        assertEquals("Stormlight", discoveryRepository.searchCalls.last().text)
+    }
+
+    @Test
+    fun canonicalToggleAndSavedRerunDriveResults() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onCanonicalGenreToggled("classics")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        viewModel.onCanonicalGenreToggled("classics")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+
+        viewModel.backToLanding()
+        viewModel.onRerunSavedQuery(SavedSearchQuery(text = "brandon"))
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+    }
+
+    @Test
+    fun clearFacetsClearsGenreSelectionsToo() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        viewModel.openWith(canonicalGenreId = "classics")
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.activeFacetCount())
+
+        viewModel.onClearFacets()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        assertEquals(0, viewModel.uiState.value.activeFacetCount())
+    }
 }

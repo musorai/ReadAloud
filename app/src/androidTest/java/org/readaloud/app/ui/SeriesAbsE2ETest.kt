@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -194,6 +196,9 @@ class SeriesAbsE2ETest {
                                 {"id":"s1","name":"Test Series","sequence":"1"}]}}}],"total":2,"limit":1,"page":0}"""
                         }
                     }
+                    path.contains("/search") -> """
+                        {"book":[{"libraryItem":{"id":"li-series","media":{"metadata":{"title":"Part Two Book","authorName":"Author One","series":[{"id":"s1","name":"Test Series","sequence":"2"}]},"tracks":[{"ino":1,"index":0}]}}}],"narrators":[],"tags":[],"genres":[],"series":[],"authors":[]}
+                    """.trimIndent()
                     // F3.5: the filter value is base64- then URL-encoded inside
                     // AbsClient.items ("s1" -> "czE=" -> "czE%3D").
                     path.contains("filter=series.czE%3D") -> """
@@ -226,6 +231,8 @@ class SeriesAbsE2ETest {
             enabledSources = listOf("ABS_SERVER"),
         )
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li-series")
                 .fetchSemanticsNodes().isNotEmpty()

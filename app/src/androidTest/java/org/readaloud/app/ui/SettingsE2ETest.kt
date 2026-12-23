@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performImeAction
 import android.Manifest
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -158,6 +159,8 @@ class SettingsE2ETest {
         // last provider persists EXPLICIT empty, the Discover screen keeps an
         // empty scope, and re-enabling ONE provider restores only that one.
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         val previousResult = "${SearchTags.RESULT_ROW}.LIBRIVOX.book1"
         composeRule.awaitTag(previousResult)
         openDiscoverySources()

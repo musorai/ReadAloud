@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import org.readaloud.app.testing.awaitTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -55,6 +57,8 @@ class DestinationSheetE2ETest {
 
     private fun openFirstBook() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
                 .fetchSemanticsNodes().isNotEmpty()

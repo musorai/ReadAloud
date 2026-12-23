@@ -1,0 +1,315 @@
+package org.readaloud.app.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.MediumTest
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.readaloud.app.MainActivity
+import org.readaloud.app.R
+import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.domain.model.AttributedRating
+import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ExternalListing
+import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.testing.FakeHolder
+import org.readaloud.app.testing.NotificationPermissionRule
+import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.screens.discovery.ShelfMeasure
+import org.readaloud.app.ui.screens.discovery.ShelfSource
+import org.readaloud.app.ui.screens.discovery.SourceChartsTags
+import org.readaloud.app.ui.screens.search.SearchTags
+
+/**
+ * P1 Discover redesign: persistent search field, A+C landing, canonical
+ * category directory, Results action bar + FilterSheet, and the source-scoped
+ * Popular / Top rated shelf + Top by source page.
+ */
+@RunWith(AndroidJUnit4::class)
+@HiltAndroidTest
+@MediumTest
+class DiscoverRedesignE2ETest {
+
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @get:Rule
+    val notificationPermission = NotificationPermissionRule()
+
+    @Inject
+    lateinit var profileStore: DiscoveryProfileStore
+
+    @Before
+    fun setup() {
+        hiltRule.inject()
+        FakeHolder.reset()
+    }
+
+    private fun goToDiscover() {
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(SearchTags.FIELD)
+    }
+
+    @Test
+    fun landingMountsPersistentSearchWithoutFocusOrIdleFeed() {
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertIsNotFocused()
+        composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
+        for (suffix in listOf("CATEGORIES", "SERIES", "AUTHORS", "NARRATORS")) {
+            composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.$suffix").assertExists()
+        }
+        composeRule.onNodeWithTag(SourceChartsTags.SHELF).assertExists()
+        for (absent in listOf(
+            SearchTags.GENRE_CHIP_BAR,
+            SearchTags.FOCUS_TAB_BAR,
+            SearchTags.EXPAND_MODE_BAR,
+            SearchTags.PARTIAL_BANNER,
+            SearchTags.COVERAGE_NOTE,
+            SearchTags.SCOPE_NOTE,
+        )) {
+            assertTrue(absent, composeRule.onAllNodesWithTag(absent).fetchSemanticsNodes().isEmpty())
+        }
+        assertTrue(
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
+    @Test
+    fun typingOnLandingEntersResultsAndBackRestoresLanding() {
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
+        composeRule.awaitTag(SearchTags.FOCUS_TAB_BAR)
+        for (tab in listOf("ALL", "BOOKS", "AUTHORS", "SERIES", "NARRATORS")) {
+            composeRule.onNodeWithTag("${SearchTags.FOCUS_TAB}.$tab").assertExists()
+        }
+        assertTrue(
+            composeRule.onAllNodesWithTag("${SearchTags.FOCUS_TAB}.GENRES")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).assertExists()
+        composeRule.onNodeWithTag(SearchTags.SORT).assertExists()
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).assertExists()
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+        assertTrue(composeRule.onAllNodesWithTag(SearchTags.FOCUS_TAB_BAR).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint)).assertExists()
+
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("dune")
+        composeRule.awaitTag(SearchTags.CLOSE)
+        composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint)).assertExists()
+    }
+
+    @Test
+    fun categoryDirectoryOpensCanonicalResultsAndBrowseCategoriesActionReturns() {
+        goToDiscover()
+        composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.CATEGORIES").performClick()
+        composeRule.awaitTag(SearchTags.CATEGORY_DIRECTORY)
+        composeRule.onNodeWithTag("${SearchTags.CATEGORY_ITEM}.fantasy_scifi").performClick()
+
+        composeRule.awaitTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+        composeRule.onNodeWithTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+            .assertIsSelected()
+        assertTrue(composeRule.onAllNodesWithTag(SearchTags.FOCUS_TAB_BAR).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertIsDisplayed()
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("search.browseCategoriesFromSheet")
+            .performScrollTo().performClick()
+        composeRule.awaitTag(SearchTags.CATEGORY_DIRECTORY)
+    }
+
+    @Test
+    fun resultsActionBarSortSourcesAndExtendedFilterSheet() {
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("test")
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+
+        composeRule.onNodeWithTag(SearchTags.SORT).performClick()
+        composeRule.awaitTag(SearchTags.SORT_DIALOG)
+        composeRule.onNodeWithTag("${SearchTags.SORT_CHIP}.TITLE").performClick()
+        composeRule.onNodeWithTag(SearchTags.SORT).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).performClick()
+        composeRule.awaitTag(SearchTags.SOURCE_DIALOG)
+        composeRule.onNodeWithTag(SearchTags.SOURCE_RESET).performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithTag(SearchTags.SOURCE_DIALOG).fetchSemanticsNodes().isEmpty()
+        }
+
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        assertTrue(
+            composeRule.onAllNodesWithTag(SearchTags.SHELF_GENRE_CHIP).fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.en").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("search.browseCategoriesFromSheet").performScrollTo().assertExists()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+    }
+
+    @Test
+    fun audibleShelfMeasureSwitchUsesCacheAndTopBySourceNavigationRoundTrips() {
+        runBlocking { profileStore.setChartsEnabled(true) }
+        FakeHolder.scriptedExternalCharts.seedSampleCharts()
+        goToDiscover()
+
+        composeRule.awaitTag("${SourceChartsTags.SHELF}.list")
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag("charts.cover.B0BEST001", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val requestsAfterLoad = FakeHolder.scriptedExternalCharts.requests.size
+        assertTrue(requestsAfterLoad > 0)
+
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("charts.cover.B0TOPR001", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).assertIsSelected()
+        assertEquals(requestsAfterLoad, FakeHolder.scriptedExternalCharts.requests.size)
+
+        composeRule.onNodeWithTag(SourceChartsTags.SEE_ALL).performClick()
+        composeRule.awaitTag(SourceChartsTags.PAGE_LIST)
+        composeRule.awaitTag(SourceChartsTags.rowTag(0))
+        composeRule.onNodeWithTag(SourceChartsTags.measureTab(ShelfMeasure.TOP_RATED)).assertIsSelected()
+        composeRule.onNodeWithTag(SourceChartsTags.rowTag(0)).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.TITLE)
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SourceChartsTags.PAGE_LIST)
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+    }
+
+    private fun appleListing(id: String, title: String, score: Double, votes: Int) = ExternalListing(
+        provider = ExternalProviderId.APPLE_BOOKS,
+        storefront = "US",
+        listingId = id,
+        title = title,
+        author = "Apple Author",
+        narrator = null,
+        coverUrl = null,
+        detailUrl = "https://books.apple.com/us/book/$id",
+        price = null,
+        currency = null,
+        rating = AttributedRating("Apple Books", score, 5.0, votes, RatingScope.RECORDING),
+        language = "en",
+    )
+
+    @Test
+    fun appleShelfTopRatedFiltersLowVotesAndLitresFeedOptInWorks() {
+        val ratingsCalls = AtomicInteger(0)
+        FakeHolder.scriptedExternalCharts.ratings = { provider, market ->
+            if (provider == ExternalProviderId.APPLE_BOOKS) {
+                ratingsCalls.incrementAndGet()
+                listOf(
+                    appleListing("a_low", "Few Votes Five", 5.0, 3),
+                    appleListing("a_high", "Crowd Favorite", 4.8, 4000),
+                ).map { it.copy(storefront = market) }
+            } else {
+                emptyList()
+            }
+        }
+        FakeHolder.bookRepository.popularFreeFeedPages = mapOf(
+            0 to SourcePage(
+                books = listOf(
+                    Book(id = "zFeed", source = BookSource.LITRES, title = "Z Feed First", author = "L Author", rating = 4.9, ratingCount = 500),
+                    Book(id = "aFeed", source = BookSource.LITRES, title = "A Feed Second", author = "L Author", rating = 4.5, ratingCount = 500),
+                ),
+                fullPage = false,
+            ),
+        )
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.LITRES.name),
+            discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+        )
+
+        goToDiscover()
+        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.sourceOption(ShelfSource.APPLE)).performClick()
+
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val callsAfterAppleLoad = ratingsCalls.get()
+        assertTrue(callsAfterAppleLoad >= 1)
+        val lowLeft = composeRule.onNodeWithText("Few Votes Five").fetchSemanticsNode().boundsInRoot.left
+        val highLeft = composeRule.onNodeWithText("Crowd Favorite").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Apple Popular keeps native order", lowLeft < highLeft)
+
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithText("Crowd Favorite").assertExists()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("measure toggle must not refetch Apple", callsAfterAppleLoad, ratingsCalls.get())
+
+        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.sourceOption(ShelfSource.LITRES)).performClick()
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag("charts.cover.rec.LITRES.zFeed", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val zLeft = composeRule.onNodeWithText("Z Feed First").fetchSemanticsNode().boundsInRoot.left
+        val aLeft = composeRule.onNodeWithText("A Feed Second").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Litres Popular keeps feed order", zLeft < aLeft)
+    }
+
+    @Test
+    fun filterSheetLanguageChoicePersistsAcrossSheetReopen() {
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("test")
+        composeRule.awaitTag(SearchTags.FILTER_ADVANCED)
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").performScrollTo().performClick()
+        composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").assertIsSelected()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").performScrollTo().assertIsSelected()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+    }
+}
