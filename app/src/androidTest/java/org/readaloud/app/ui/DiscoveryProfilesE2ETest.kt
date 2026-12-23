@@ -98,9 +98,10 @@ class DiscoveryProfilesE2ETest {
 
     @Test
     fun savesTemporaryPicksFilterAsAnIndependentProfile() {
-        compose.onNodeWithTag("nav.search").performClick()
-        compose.awaitTag("discover.picks")
-        compose.onNodeWithTag("discover.picks").performClick()
+        compose.scrollToHomeShelf("manage_profiles")
+        compose.onNodeWithTag("home.profiles").performClick()
+        compose.awaitTag("profiles.openPicks")
+        compose.onNodeWithTag("profiles.openPicks").performClick()
         compose.awaitTag("picks.filter")
         compose.onNodeWithText(compose.activity.getString(org.readaloud.app.R.string.profile_sort_title)).performClick()
         compose.onNodeWithTag("picks.filter").performTextInput("Mara & tide")
@@ -142,9 +143,10 @@ class DiscoveryProfilesE2ETest {
         compose.onNodeWithText("English favourites").assertExists()
 
         compose.onNodeWithTag("nav.back").performClick()
-        compose.onNodeWithTag("nav.search").performClick()
-        compose.awaitTag("discover.picks")
-        compose.onNodeWithTag("discover.picks").performClick()
+        compose.scrollToHomeShelf("manage_profiles")
+        compose.onNodeWithTag("home.profiles").performClick()
+        compose.awaitTag("profiles.openPicks")
+        compose.onNodeWithTag("profiles.openPicks").performClick()
         compose.awaitTag("picks.profile")
         compose.onNodeWithTag("picks.profile").performClick()
         compose.onNodeWithText("English favourites").performClick()

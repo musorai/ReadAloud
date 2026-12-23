@@ -204,11 +204,6 @@ fun ReadAloudApp(
     val searchContent: @Composable (SearchViewModel) -> Unit = { model ->
         SearchScreen(
             viewModel = model,
-            onOpenReleases = if (isSeriesSearch) null else { {
-                navController.navigate(Screen.ShelfList.createRoute(org.readaloud.app.domain.model.ShelfType.RECENTLY_AVAILABLE.name))
-            } },
-            onOpenCharts = if (isSeriesSearch) null else { { navController.navigate(Screen.Charts.overview) } },
-            onOpenPicks = if (isSeriesSearch) null else { { navController.navigate(Screen.Picks.createRoute()) } },
             onSaveProfile = if (isSeriesSearch) null else { filters, title ->
                 navController.navigate(Screen.ProfileEdit.fromCatalogue(filters, title))
             },
@@ -300,12 +295,9 @@ fun ReadAloudApp(
                         )
                     } else {
                         org.readaloud.app.ui.screens.search.DiscoverPageTopBar(
-                            page = searchState.page,
-                            entityBrowseKind = searchState.entityBrowseKind,
-                            showSave = searchState.page == org.readaloud.app.ui.screens.search.DiscoverPage.RESULTS &&
-                                (searchState.query.isNotBlank() || searchState.activeGenres.isNotEmpty() ||
-                                    searchState.activeCanonicalGenreIds.isNotEmpty()),
-                            nameSeed = searchState.query,
+                            state = searchState,
+                            onQueryChanged = activeSearchViewModel::onQueryChanged,
+                            onSearchSubmitted = activeSearchViewModel::onSearchSubmitted,
                             onSaveSearch = activeSearchViewModel::saveCurrentSearch,
                             onBackToLanding = activeSearchViewModel::backToLanding,
                             onOpenSettings = {
@@ -316,6 +308,10 @@ fun ReadAloudApp(
                         )
                     }
                 }
+                isSourceCharts -> org.readaloud.app.ui.screens.discovery.SourceChartsTopBar(
+                    onBack = { navController.popBackStack() },
+                    onOpenClassicCharts = { navController.navigate(Screen.Charts.overview) },
+                )
                 else -> TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -519,6 +515,7 @@ fun ReadAloudApp(
                 org.readaloud.app.ui.screens.discovery.DiscoveryProfilesScreen(
                     onEdit = { navController.navigate(Screen.ProfileEdit.createRoute(profileId = it)) },
                     onNew = { navController.navigate(Screen.ProfileEdit.createRoute(duplicateId = it)) },
+                    onOpenPicks = { navController.navigate(Screen.Picks.createRoute()) },
                 )
             }
             composable(

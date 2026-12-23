@@ -116,7 +116,14 @@ class DiscoverySettingsE2ETest {
         composeRule.onNodeWithTag("interests.favourites").performScrollTo().performClick()
         composeRule.onNodeWithTag("interests.favourite.title").performScrollTo().performTextInput("Private Favourite")
         composeRule.onNodeWithText("Add favourite").performScrollTo().performClick()
-        composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE).performScrollTo().performClick()
+        // Keyboard resize + inserted favourite row can briefly recompose the sheet layout.
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            runCatching {
+                composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE)
+                    .performScrollTo().performClick()
+                true
+            }.getOrDefault(false)
+        }
         composeRule.waitUntil(timeoutMillis = 5000) {
             val settings = FakeHolder.settingsRepository.state.value
             settings.discoveryInterestGenreIds == listOf("history") &&

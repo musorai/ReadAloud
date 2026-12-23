@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
@@ -390,6 +391,16 @@ private fun SeriesBookRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                org.readaloud.app.ui.components.CompactPublishedRating(
+                    rating = org.readaloud.app.ui.components.bookAttributedRating(
+                        row.book,
+                        stringResource(
+                            org.readaloud.app.ui.screens.search.sourceLabelRes(row.book.source),
+                        ),
+                    ),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 if (multiSource) {
                     // Provenance on merged listings: the row's provider,
                     // labelled (design 4: never imply a similarly named

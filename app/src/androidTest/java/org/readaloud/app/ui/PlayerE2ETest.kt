@@ -153,8 +153,10 @@ class PlayerE2ETest {
         // Baseline: position 0, set through a controller.
         val controller = connectController()
         readOnController(controller) { it.seekTo(0) }
+        // Near-zero baseline: on a 3s clip controller position advances past 0ms
+        // in milliseconds if a pause echo is still settling, so never assert == 0L.
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            readOnController(controller) { it.currentPosition } == 0L
+            readOnController(controller) { it.currentPosition } <= 500L
         }
 
         // H1: a tap on the track is a drag to that position; the seek happens

@@ -1,11 +1,11 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -70,6 +70,14 @@ class DiscoverRedesignE2ETest {
         FakeHolder.reset()
     }
 
+    private fun softKeyboardShown(): Boolean {
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            ui.executeShellCommand("dumpsys input_method"),
+        ).bufferedReader().use { it.readText() }
+        return dump.contains("mInputShown=true")
+    }
+
     private fun goToDiscover() {
         composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.awaitTag(SearchTags.LANDING)
@@ -79,12 +87,21 @@ class DiscoverRedesignE2ETest {
     @Test
     fun landingMountsPersistentSearchWithoutFocusOrIdleFeed() {
         goToDiscover()
-        composeRule.onNodeWithTag(SearchTags.FIELD).assertIsNotFocused()
+        composeRule.waitForIdle()
+        assertEquals("soft keyboard must not auto-open on landing entry", false, softKeyboardShown())
         composeRule.onNodeWithTag(SearchTags.OPEN).assertExists()
         for (suffix in listOf("CATEGORIES", "SERIES", "AUTHORS", "NARRATORS")) {
             composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.$suffix").assertExists()
         }
         composeRule.onNodeWithTag(SourceChartsTags.SHELF).assertExists()
+        composeRule.onNodeWithTag(SearchTags.SEARCH_FILTER).assertExists()
+        composeRule.onNodeWithText("17 genres").assertExists()
+        composeRule.onNodeWithText("In reading order").assertExists()
+        composeRule.onNodeWithText("Find & follow").assertExists()
+        composeRule.onNodeWithText("By performer").assertExists()
+        for (removed in listOf("discover.picks", "discover.charts", "discover.releases")) {
+            assertTrue(removed, composeRule.onAllNodesWithTag(removed).fetchSemanticsNodes().isEmpty())
+        }
         for (absent in listOf(
             SearchTags.GENRE_CHIP_BAR,
             SearchTags.FOCUS_TAB_BAR,
@@ -121,13 +138,13 @@ class DiscoverRedesignE2ETest {
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.awaitTag(SearchTags.LANDING)
         assertTrue(composeRule.onAllNodesWithTag(SearchTags.FOCUS_TAB_BAR).fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint_full), substring = true).assertExists()
 
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("dune")
         composeRule.awaitTag(SearchTags.CLOSE)
         composeRule.onNodeWithTag(SearchTags.CLOSE).performClick()
         composeRule.awaitTag(SearchTags.LANDING)
-        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.search_hint_full), substring = true).assertExists()
     }
 
     @Test
@@ -187,26 +204,34 @@ class DiscoverRedesignE2ETest {
         FakeHolder.scriptedExternalCharts.seedSampleCharts()
         goToDiscover()
 
-        composeRule.awaitTag("${SourceChartsTags.SHELF}.list")
+        // Approved wireframe default: Top rated tab selected first on Audible.
+        composeRule.awaitTag(SourceChartsTags.SHELF_LIST)
         composeRule.waitUntil(timeoutMillis = 8_000) {
-            composeRule.onAllNodesWithTag("charts.cover.B0BEST001", useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        val requestsAfterLoad = FakeHolder.scriptedExternalCharts.requests.size
-        assertTrue(requestsAfterLoad > 0)
-
-        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("charts.cover.B0TOPR001", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).assertIsSelected()
+        composeRule.onNodeWithTag(SourceChartsTags.cardSourceTag(0), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(SourceChartsTags.cardRatingTag(0), useUnmergedTree = true).assertExists()
+        val requestsAfterLoad = FakeHolder.scriptedExternalCharts.requests.size
+        assertTrue(requestsAfterLoad > 0)
+
+        // Switching to Popular projects cached pool: zero extra chart requests.
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("charts.cover.B0BEST001", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).assertIsSelected()
         assertEquals(requestsAfterLoad, FakeHolder.scriptedExternalCharts.requests.size)
 
         composeRule.onNodeWithTag(SourceChartsTags.SEE_ALL).performClick()
         composeRule.awaitTag(SourceChartsTags.PAGE_LIST)
         composeRule.awaitTag(SourceChartsTags.rowTag(0))
-        composeRule.onNodeWithTag(SourceChartsTags.measureTab(ShelfMeasure.TOP_RATED)).assertIsSelected()
+        composeRule.onNodeWithTag(SourceChartsTags.METRIC_BUTTON).performClick()
+        composeRule.awaitTag(SourceChartsTags.measureTab(ShelfMeasure.POPULAR))
+        composeRule.onNodeWithTag(SourceChartsTags.measureTab(ShelfMeasure.POPULAR)).performClick()
+        composeRule.awaitTag(SourceChartsTags.rowTag(0))
         composeRule.onNodeWithTag(SourceChartsTags.rowTag(0)).performClick()
         composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.DiscoveryBookTags.TITLE)
         composeRule.onNodeWithTag("nav.back").performClick()
@@ -261,6 +286,7 @@ class DiscoverRedesignE2ETest {
         goToDiscover()
         composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performClick()
         composeRule.onNodeWithTag(SourceChartsTags.sourceOption(ShelfSource.APPLE)).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
 
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
@@ -271,6 +297,9 @@ class DiscoverRedesignE2ETest {
         val lowLeft = composeRule.onNodeWithText("Few Votes Five").fetchSemanticsNode().boundsInRoot.left
         val highLeft = composeRule.onNodeWithText("Crowd Favorite").fetchSemanticsNode().boundsInRoot.left
         assertTrue("Apple Popular keeps native order", lowLeft < highLeft)
+        // Rating is displayed on Popular too, even for an item with only 3 votes.
+        composeRule.onNodeWithText("5.0 (3)", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("4.8 (4k)", useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -294,6 +323,39 @@ class DiscoverRedesignE2ETest {
         val zLeft = composeRule.onNodeWithText("Z Feed First").fetchSemanticsNode().boundsInRoot.left
         val aLeft = composeRule.onNodeWithText("A Feed Second").fetchSemanticsNode().boundsInRoot.left
         assertTrue("Litres Popular keeps feed order", zLeft < aLeft)
+    }
+
+    @Test
+    fun ratingsShowInSearchResultsRegardlessOfVoteCount() {
+        val lowVote = Book(
+            id = "ratedLow", source = BookSource.LIBRIVOX, title = "Rated Low Vote Book",
+            author = "Author R", rating = 4.7, ratingCount = 4,
+        )
+        val placeholder = Book(
+            id = "zeroPlaceholder", source = BookSource.LIBRIVOX, title = "Unrated Zero Book",
+            author = "Author Z", rating = 0.0, ratingCount = 0,
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(BookSource.LIBRIVOX to listOf(lowVote, placeholder))
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.LIBRIVOX.name),
+        )
+
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Book")
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.ratedLow")
+
+        composeRule.onNodeWithTag("${SearchTags.ROW_RATING}.LIBRIVOX.ratedLow", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("4.7", substring = true, useUnmergedTree = true).assertExists()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithTag("${SearchTags.ROW_RATING}.LIBRIVOX.zeroPlaceholder", useUnmergedTree = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("★ 0.0", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().size,
+        )
     }
 
     @Test
