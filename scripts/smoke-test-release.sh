@@ -169,19 +169,21 @@ check "home: bottom tab Home" 'text="Home"' "$TMP/s1.xml"
 check "home: bottom tab Library" 'text="Library"' "$TMP/s1.xml"
 check_absent "home: no Downloads tab" 'text="Downloads"' "$TMP/s1.xml"
 
-echo "=== Flow 2: Discover tab (unified catalogue) ==="
+echo "=== Flow 2: Discover tab (persistent search + Browse by) ==="
 C=$(coords_of "$TMP/s1.xml" 'text="Discover"')
 tap_coords "$C"; sleep 3
 dump "$TMP/s2.xml"
-# The top bar no longer carries a source dropdown: sources are enabled in
-# Settings and the query composes them. The federated genre chip bar is the
-# browse landing.
-check "discover: genre chip Drama" 'text="Drama"' "$TMP/s2.xml"
-check "discover: all-sources facet chip" 'text="All sources"' "$TMP/s2.xml"
+# P1 landing: persistent body search field, Browse-by directory cards and the
+# source-scoped shelf; no landing facet chips or raw genre chip bar.
+check "discover: browse-by header" "Browse by" "$TMP/s2.xml"
+check "discover: categories card" 'text="Categories"' "$TMP/s2.xml"
+check "discover: top by source shelf" "Top by source" "$TMP/s2.xml"
+check "discover: persistent field on landing" "Search audiobooks" "$TMP/s2.xml"
+check_absent "discover: no landing sources facet chip" 'text="All sources"' "$TMP/s2.xml"
 C=$(topmost_coords_of "$TMP/s2.xml" 'content-desc="Search"')
 tap_coords "$C"; sleep 2
 dump "$TMP/s2.xml"
-check "discover: field label after open" "Search audiobooks" "$TMP/s2.xml"
+check "discover: field label after focus" "Search audiobooks" "$TMP/s2.xml"
 
 echo "=== Flow 3: book detail ==="
 C=$(coords_of "$TMP/s2.xml" 'text="Search audiobooks"')
@@ -190,8 +192,10 @@ $ADB shell input text "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
 wait_for "Count of Monte Cristo" "$TMP/s3.xml" 25 || dump "$TMP/s3.xml"
 check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$TMP/s3.xml"
-# Availability-first: the results header offers the explicit expansion.
-check "discover: availability-first mode chip" "Available audiobooks" "$TMP/s3.xml"
+# Results action bar carries Sources / Sort / Filters; Available/Expanded mode
+# lives inside the Filter sheet on Results.
+check "discover: results sources action" 'text="All sources"' "$TMP/s3.xml"
+check "discover: results filters action" 'text="Filters"' "$TMP/s3.xml"
 C=$(coords_of "$TMP/s3.xml" 'text="Count of Monte Cristo"')
 tap_coords "$C"
 wait_for "Count of Monte Cristo" "$TMP/s4.xml" 15 || dump "$TMP/s4.xml"
@@ -346,6 +350,13 @@ if curl -s -o /dev/null http://localhost:13378/; then
   dump "$TMP/s16.xml"
   C=$(coords_of "$TMP/s16.xml" 'text="Discover"')
   if [ "$C" != "NOTFOUND" ]; then tap_coords "$C"; sleep 3; fi
+  dump "$TMP/s17.xml"
+  # "All sources" sits on the Results action bar; run a text query first.
+  C=$(coords_of "$TMP/s17.xml" 'text="Search audiobooks"')
+  if [ "$C" != "NOTFOUND" ]; then
+    tap_coords "$C"; sleep 1
+    $ADB shell input text "book"; sleep 3
+  fi
   dump "$TMP/s17.xml"
   C=$(coords_of "$TMP/s17.xml" 'text="All sources"')
   if [ "$C" = "NOTFOUND" ]; then
