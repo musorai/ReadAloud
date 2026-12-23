@@ -164,7 +164,7 @@ sleep 10
 
 echo "=== Flow 1: Home launches ==="
 dump "$TMP/s1.xml"
-check "home: new releases header" "New releases" "$TMP/s1.xml"
+check "home: default profile shelf header" 'text="Balanced"' "$TMP/s1.xml"
 check "home: bottom tab Home" 'text="Home"' "$TMP/s1.xml"
 check "home: bottom tab Library" 'text="Library"' "$TMP/s1.xml"
 check_absent "home: no Downloads tab" 'text="Downloads"' "$TMP/s1.xml"
@@ -202,18 +202,34 @@ wait_for "Count of Monte Cristo" "$TMP/s4.xml" 15 || dump "$TMP/s4.xml"
 check "detail: title" "Count of Monte Cristo" "$TMP/s4.xml"
 # Phase 12's narrator row adds height: the chapters line and the action row
 # can sit below the fold. Scroll them into view instead of polling for them.
-scroll_until_found "chapters" "$TMP/s4.xml" 4
+# Play header can sit below a long narrator row on group-read LibriVox titles.
+scroll_until_found "chapters" "$TMP/s4.xml" 6 || true
 check "detail: chapters count" "chapters" "$TMP/s4.xml"
-# Button reads "Play" fresh, "Resume" when a saved position exists - accept both
-C=$(coords_of "$TMP/s4.xml" 'text="Play"')
-[ "$C" = "NOTFOUND" ] && C=$(coords_of "$TMP/s4.xml" 'text="Resume"')
-if [ "$C" = "NOTFOUND" ]; then
-  scroll_until_found "Play" "$TMP/s4.xml" 2 || scroll_until_found "Resume" "$TMP/s4.xml" 2
-  C=$(coords_of "$TMP/s4.xml" 'text="Play"')
-  [ "$C" = "NOTFOUND" ] && C=$(coords_of "$TMP/s4.xml" 'text="Resume"')
-fi
+# Main header CTA sits on the left half of the Play/Download row (x < 700),
+# unlike per-chapter Play labels at the right edge (x ~ 940). Search from top.
+main_play_xy() { # find Play/Resume text on the left half in a dump, else NOTFOUND
+  python3 - "$1" <<'PY'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+for text in ("Play", "Resume"):
+    for m in re.finditer(r'text="' + text + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+        cx = (int(m.group(1)) + int(m.group(3))) // 2
+        cy = (int(m.group(2)) + int(m.group(4))) // 2
+        if cx < 700 and cy > 210 and cy < 2120:
+            print(f"{cx} {cy}")
+            raise SystemExit
+print("NOTFOUND")
+PY
+}
+scroll_to_top
+for i in 1 2 3 4 5 6; do
+  dump "$TMP/s4p.xml"
+  C=$(main_play_xy "$TMP/s4p.xml")
+  [ "$C" != "NOTFOUND" ] && break
+  $ADB shell input swipe 540 1700 540 950 350; sleep 1
+done
 if [ "$C" != "NOTFOUND" ]; then echo "PASS: detail: play/resume button"; PASS=$((PASS+1)); else echo "FAIL: detail: play/resume button"; FAIL=$((FAIL+1)); fi
-check "detail: back arrow" 'content-desc="Back"' "$TMP/s4.xml"
+check "detail: back arrow" 'content-desc="Back"' "$TMP/s4p.xml"
 
 echo "=== Flow 4: play -> player ==="
 tap_coords "$C"
@@ -230,7 +246,7 @@ echo "=== Flow 5: player back -> detail ==="
 C=$(coords_of "$TMP/s5.xml" 'content-desc="Back"')
 tap_coords "$C"
 sleep 2
-scroll_until_found "chapters" "$TMP/s6.xml" 4
+scroll_until_found "chapters" "$TMP/s6.xml" 6 || true
 check "back on detail: chapters" "chapters" "$TMP/s6.xml"
 check "detail: bottom bar visible" 'text="Library"' "$TMP/s6.xml"
 
