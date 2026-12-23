@@ -4,11 +4,14 @@ import android.content.ContentValues
 import android.content.Intent
 import android.provider.MediaStore
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
@@ -51,6 +54,8 @@ class LibraryImportE2ETest {
         composeRule.awaitTag("myBooks.import")
         composeRule.onNodeWithTag("myBooks.import").performClick()
         composeRule.awaitTag(ImportBooksTags.CHOOSE)
+        composeRule.onNode(hasScrollAction())
+            .performScrollToNode(hasTestTag(ImportBooksTags.CANCEL))
         composeRule.onNodeWithTag(ImportBooksTags.CANCEL).performClick()
         composeRule.awaitTag("myBooks.search")
     }
@@ -169,6 +174,9 @@ class LibraryImportE2ETest {
             composeRule.awaitTag("myBooks.row")
             composeRule.onNodeWithText("The Glass Observatory").assertExists()
             afterImport()
+            composeRule.awaitTag("myBooks.undo")
+            composeRule.onNode(hasScrollAction())
+                .performScrollToNode(hasTestTag("myBooks.undo"))
             composeRule.onNodeWithTag("myBooks.undo").performClick()
             composeRule.onNodeWithTag("myBooks.confirmUndo").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
