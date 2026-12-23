@@ -116,14 +116,26 @@ class DiscoverySettingsE2ETest {
         composeRule.onNodeWithTag("interests.favourites").performScrollTo().performClick()
         composeRule.onNodeWithTag("interests.favourite.title").performScrollTo().performTextInput("Private Favourite")
         composeRule.onNodeWithText("Add favourite").performScrollTo().performClick()
-        // Keyboard resize + inserted favourite row can briefly recompose the sheet layout.
-        composeRule.waitUntil(timeoutMillis = 8_000) {
-            runCatching {
-                composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE)
-                    .performScrollTo().performClick()
-                true
-            }.getOrDefault(false)
+        // Close the soft keyboard left open by text input before tapping Save at
+        // the bottom of the sheet (otherwise touch clicks land on the IME window).
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun imeShown(): Boolean {
+            val dump = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                ui.executeShellCommand("dumpsys input_method"),
+            ).bufferedReader().use { it.readText() }
+            return dump.contains("mInputShown=true")
         }
+        repeat(3) {
+            if (imeShown()) {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    ui.executeShellCommand("input keyevent 4"),
+                ).use { it.readBytes() }
+                composeRule.waitForIdle()
+                Thread.sleep(400)
+            }
+        }
+        composeRule.onNodeWithTag(org.readaloud.app.ui.components.InterestSheetTags.SAVE)
+            .performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5000) {
             val settings = FakeHolder.settingsRepository.state.value
             settings.discoveryInterestGenreIds == listOf("history") &&
