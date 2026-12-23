@@ -368,9 +368,16 @@ class SearchE2ETest {
 
         // Page 1 arrived, and the facet still filters: page 1's shorts join,
         // its longs never surface.
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.s22")
-                .fetchSemanticsNodes().isNotEmpty()
+        // Appended rows below the fold are not yet composed in LazyColumn on
+        // shorter viewports (e.g. API 29 1080x2220): scroll until s22 composes.
+        composeRule.waitUntil(timeoutMillis = 10000) {
+            runCatching {
+                composeRule.onNodeWithTag(org.readaloud.app.ui.screens.search.SEARCH_LIST_TAG)
+                    .performScrollToNode(
+                        androidx.compose.ui.test.hasTestTag("${SearchTags.RESULT_ROW}.LIBRIVOX.s22"),
+                    )
+                true
+            }.getOrDefault(false)
         }
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.s22").assertExists()
         composeRule.waitUntil(timeoutMillis = 5000) {
