@@ -98,6 +98,21 @@ coords_of() { # coords_of <xml> <attr-regex-before-bounds> -> centre of the FIRS
   find_bounds first "$@"
 }
 
+coords_containing() { # coords_containing <xml> <substring> -> centre of first node whose text contains it
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys
+xml = open(sys.argv[1], encoding="utf-8").read()
+pat = r'text="[^"]*' + re.escape(sys.argv[2]) + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
+m = re.search(pat, xml)
+if not m:
+    print("NOTFOUND")
+else:
+    x = (int(m.group(1)) + int(m.group(3))) // 2
+    y = (int(m.group(2)) + int(m.group(4))) // 2
+    print(f"{x} {y}")
+PY
+}
+
 topmost_coords_of() { # like coords_of but picks the topmost match (top bar vs bottom bar)
   find_bounds topmost "$@"
 }
@@ -196,7 +211,7 @@ check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$
 # lives inside the Filter sheet on Results.
 check "discover: results sources action" 'text="All sources"' "$TMP/s3.xml"
 check "discover: results filters action" 'text="Filters"' "$TMP/s3.xml"
-C=$(coords_of "$TMP/s3.xml" 'text="Count of Monte Cristo"')
+C=$(coords_containing "$TMP/s3.xml" "Count of Monte Cristo")
 tap_coords "$C"
 wait_for "Count of Monte Cristo" "$TMP/s4.xml" 15 || dump "$TMP/s4.xml"
 check "detail: title" "Count of Monte Cristo" "$TMP/s4.xml"
