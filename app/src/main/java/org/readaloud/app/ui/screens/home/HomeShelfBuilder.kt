@@ -71,6 +71,8 @@ internal data class HomeShelfInputs(
     val interestCandidates: List<Book> = emptyList(),
     /** Default access policy for profiles that inherit the global choice. */
     val includeExternalInRecommendations: Boolean = false,
+    /** Explicit provider popularity-sorted free feeds, keyed by source. */
+    val popularFreeFeeds: Map<BookSource, List<Book>> = emptyMap(),
 )
 
 /**
@@ -148,7 +150,7 @@ internal fun buildHomeShelves(
         }
         // Neither listener counts nor star averages are comparable across
         // providers. Keep native charts separate and omit titles without proof.
-        PopularRanking.rank(recCandidates)
+        PopularRanking.rank(recCandidates, feedPopularBooks = inputs.popularFreeFeeds.values.flatten())
             .filterIsInstance<PopularRanking.Ranked.BookRanked>()
             .filter { it.measure != null }
             .groupBy { it.book.source to it.measure }

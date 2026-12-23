@@ -403,6 +403,8 @@ class DiscoveryBookViewModel @Inject constructor(
                 org.readaloud.app.R.string.popular_measure_audible_best
             org.readaloud.app.domain.model.PopularRanking.Measure.AUDIBLE_TOP_RATED.name ->
                 org.readaloud.app.R.string.popular_measure_audible_top
+            org.readaloud.app.domain.model.PopularRanking.Measure.RATING.name ->
+                org.readaloud.app.R.string.source_public_list
             else -> null
         }
 

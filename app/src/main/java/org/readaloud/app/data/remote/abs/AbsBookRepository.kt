@@ -51,7 +51,10 @@ class AbsBookRepository @Inject constructor(
                 org.readaloud.app.domain.model.BrowseSort.TITLE -> "media.metadata.title" to false
                 org.readaloud.app.domain.model.BrowseSort.AUTHOR -> "media.metadata.authorName" to false
             }
-            val response = client.items(id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc)
+            val response = client.items(
+                id, page = query.page, limit = query.pageSize, sort = sort, sortDesc = desc,
+                filter = absGenreFilter(query.genre),
+            )
             val books = response.results.map { toBook(it) }
             // fullPage from the server's own total (review remediation F5.0),
             // never from the filtered list size.
@@ -214,5 +217,13 @@ class AbsBookRepository @Inject constructor(
         const val PAGE_SIZE = 20
     }
 }
+
+/**
+ * Builds the ABS items filter string (`genres.<name>`) for a genre browse;
+ * [AbsClient] base64+URL-encodes only the value. Null/blank yields null so
+ * unfiltered browse never sends a bare `genres.`.
+ */
+internal fun absGenreFilter(genre: String?): String? =
+    genre?.trim()?.takeIf { it.isNotEmpty() }?.let { "genres.$it" }
 
 class BookNotfoundException(bookId: String) : Exception("Book not found: $bookId")

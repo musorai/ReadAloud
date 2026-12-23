@@ -47,6 +47,7 @@ internal class SearchSession(
         state: SearchUiState,
         text: String = "",
         genres: List<String> = emptyList(),
+        canonicalGenreIds: List<String> = emptyList(),
     ): DiscoveryQuery {
         val settings = settingsRepository.settings.first()
         val languages = when (state.languageMode) {
@@ -56,7 +57,7 @@ internal class SearchSession(
         }
         return DiscoveryQuery(
             text = text,
-            focus = if (text.isBlank() && genres.isEmpty()) {
+            focus = if (text.isBlank() && genres.isEmpty() && canonicalGenreIds.isEmpty()) {
                 DiscoveryFocus.ALL
             } else {
                 state.focus
@@ -65,6 +66,7 @@ internal class SearchSession(
             languages = languages,
             languagesAll = state.languageMode == LanguageFacetMode.ALL,
             genres = genres,
+            canonicalGenreIds = canonicalGenreIds,
             narration = state.narrationFacet,
             duration = state.durationFacet,
             listening = state.listeningFacet,

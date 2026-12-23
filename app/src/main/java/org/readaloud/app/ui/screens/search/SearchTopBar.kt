@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -130,48 +131,128 @@ fun SearchTopBar(
             }
             // Phase 12: save the active query while the search field is open.
             if (state.searchVisible && state.query.isNotBlank()) {
-                var showSaveDialog by remember { mutableStateOf(false) }
-                var saveName by remember { mutableStateOf("") }
-                LaunchedEffect(state.query) { saveName = state.query }
+                SaveSearchAction(nameSeed = state.query, onSaveSearch = onSaveSearch)
+            }
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("nav.settings"),
+            ) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = stringResource(R.string.nav_settings),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun SaveSearchAction(nameSeed: String, onSaveSearch: (String) -> Unit) {
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var saveName by remember { mutableStateOf(nameSeed) }
+    LaunchedEffect(nameSeed) { saveName = nameSeed }
+    IconButton(
+        onClick = {
+            saveName = nameSeed
+            showSaveDialog = true
+        },
+        modifier = Modifier.testTag(SearchTags.SAVE),
+    ) {
+        Icon(
+            Icons.Filled.BookmarkAdd,
+            contentDescription = stringResource(R.string.search_save),
+        )
+    }
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text(stringResource(R.string.search_save_title)) },
+            text = {
+                TextField(
+                    value = saveName,
+                    onValueChange = { saveName = it },
+                    singleLine = true,
+                    modifier = Modifier.testTag(SearchTags.SAVE_NAME_FIELD),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSaveDialog = false
+                        if (saveName.isNotBlank()) onSaveSearch(saveName.trim())
+                    },
+                    modifier = Modifier.testTag(SearchTags.SAVE_CONFIRM),
+                ) {
+                    Text(stringResource(R.string.search_save_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+}
+
+/**
+ * Non-morphing public Discover app bar: brand + Discover + Settings on landing;
+ * back-to-landing arrow + page title (+ optional Save search) on inner pages.
+ * The search input itself lives in the body and never moves here.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun DiscoverPageTopBar(
+    page: DiscoverPage,
+    entityBrowseKind: EntityBrowseKind?,
+    showSave: Boolean,
+    nameSeed: String,
+    onSaveSearch: (String) -> Unit,
+    onBackToLanding: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    TopAppBar(
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (page == DiscoverPage.LANDING) {
+                    Image(
+                        painter = painterResource(R.drawable.readaloud_brand_mark),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(
+                    when (page) {
+                        DiscoverPage.LANDING, DiscoverPage.RESULTS -> stringResource(R.string.nav_discover)
+                        DiscoverPage.CATEGORIES -> stringResource(R.string.discover_browse_categories)
+                        DiscoverPage.ENTITY_BROWSE -> stringResource(
+                            when (entityBrowseKind) {
+                                EntityBrowseKind.SERIES, null -> R.string.following_type_series
+                                EntityBrowseKind.AUTHORS -> R.string.following_type_authors
+                                EntityBrowseKind.NARRATORS -> R.string.following_type_narrators
+                            },
+                        )
+                    },
+                )
+            }
+        },
+        navigationIcon = {
+            if (page != DiscoverPage.LANDING) {
                 IconButton(
-                    onClick = { showSaveDialog = true },
-                    modifier = Modifier.testTag(SearchTags.SAVE),
+                    onClick = onBackToLanding,
+                    modifier = Modifier.testTag("nav.back"),
                 ) {
                     Icon(
-                        Icons.Filled.BookmarkAdd,
-                        contentDescription = stringResource(R.string.search_save),
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.nav_back),
                     )
                 }
-                if (showSaveDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showSaveDialog = false },
-                        title = { Text(stringResource(R.string.search_save_title)) },
-                        text = {
-                            TextField(
-                                value = saveName,
-                                onValueChange = { saveName = it },
-                                singleLine = true,
-                                modifier = Modifier.testTag(SearchTags.SAVE_NAME_FIELD),
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    showSaveDialog = false
-                                    if (saveName.isNotBlank()) onSaveSearch(saveName.trim())
-                                },
-                                modifier = Modifier.testTag(SearchTags.SAVE_CONFIRM),
-                            ) {
-                                Text(stringResource(R.string.search_save_confirm))
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showSaveDialog = false }) {
-                                Text(stringResource(R.string.common_cancel))
-                            }
-                        },
-                    )
-                }
+            }
+        },
+        actions = {
+            if (showSave) {
+                SaveSearchAction(nameSeed = nameSeed, onSaveSearch = onSaveSearch)
             }
             IconButton(
                 onClick = onOpenSettings,

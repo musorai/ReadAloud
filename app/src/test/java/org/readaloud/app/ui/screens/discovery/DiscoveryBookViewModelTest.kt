@@ -363,6 +363,15 @@ class DiscoveryBookViewModelTest {
     }
 
     @Test
+    fun ratingMeasureMapsToSourcePublicListLabel() {
+        val vm = viewModel("ext:APPLE_BOOKS:US:1", emptyList())
+        assertEquals(
+            org.readaloud.app.R.string.source_public_list,
+            vm.measureLabelOf(org.readaloud.app.domain.model.PopularRanking.Measure.RATING.name),
+        )
+    }
+
+    @Test
     fun missingObservationIsARetryableMiss() = runTest {
         val vm = viewModel("ext:APPLE_BOOKS:US:404", emptyList())
         testScheduler.advanceUntilIdle()

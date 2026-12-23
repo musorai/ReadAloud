@@ -46,6 +46,7 @@ import org.readaloud.app.domain.model.SavedSearch
 import org.readaloud.app.domain.model.SeriesMerge
 import org.readaloud.app.domain.model.Shelf
 import org.readaloud.app.domain.model.WorkState
+import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
@@ -95,6 +96,7 @@ class HomeViewModel @Inject constructor(
     private val chapters: org.readaloud.app.data.local.db.dao.ChapterDao? = null,
     private val bookDao: org.readaloud.app.data.local.db.dao.BookDao? = null,
     private val libraryImports: org.readaloud.app.data.imports.LibraryImportRepository? = null,
+    private val bookRepository: BookRepository,
 ) : ViewModel() {
 
     data class HomeUiState(
@@ -148,6 +150,8 @@ class HomeViewModel @Inject constructor(
         val hiddenShelves: List<String> = emptyList(),
         /** RecommendationEngine output for the Recommended lane (Phase 15). */
         val recommendations: List<Recommendation> = emptyList(),
+        /** Explicit popularity-sorted free feeds (Litres), separate from releases. */
+        val popularFreeFeeds: Map<BookSource, List<Book>> = emptyMap(),
     )
 
     /**
@@ -273,6 +277,11 @@ class HomeViewModel @Inject constructor(
     private var exploreJob: Job? = null
     private var feedGeneration = 0L
     private var exploreGeneration = 0L
+
+    /** Popular free-feed job + signature/generation guards (declared pre-init). */
+    private var popularFreeFeedJob: Job? = null
+    private var popularFreeFeedEnabledSignature: Boolean? = null
+    private var popularFreeFeedGeneration = 0L
 
     init {
         chapters?.let { dao ->
@@ -480,6 +489,11 @@ class HomeViewModel @Inject constructor(
                 settings to charts
             }.collect { (settings, chartsEnabled) ->
                 profileSources = DiscoveryScope.enabledSources(settings).toSet()
+                val litresEnabled = BookSource.LITRES in profileSources
+                if (litresEnabled != popularFreeFeedEnabledSignature) {
+                    popularFreeFeedEnabledSignature = litresEnabled
+                    requestPopularFreeFeed(litresEnabled)
+                }
                 preferredLanguages = settings.preferredLanguages
                 dismissedKeys = settings.dismissedRecommendations.toSet()
                 hiddenShelves = settings.hiddenShelves
@@ -1012,6 +1026,32 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * Litres' popularity-sorted free-audiobook feed (independent of New
+     * releases). Fetched only while LITRES is enabled; enablement changes
+     * cancel the previous job and bump the generation so a stale completion
+     * never republishes. A source outage degrades to an empty feed without
+     * touching the New releases state.
+     */
+    private fun requestPopularFreeFeed(enabled: Boolean) {
+        popularFreeFeedJob?.cancel()
+        val generation = ++popularFreeFeedGeneration
+        if (!enabled) {
+            _uiState.update { it.copy(popularFreeFeeds = emptyMap()) }
+            recomputeShelves()
+            return
+        }
+        popularFreeFeedJob = viewModelScope.launch {
+            val page = catching { bookRepository.getPopularFreeFeed(BookSource.LITRES, page = 0) }.getOrNull()
+            if (generation != popularFreeFeedGeneration) return@launch
+            val books = page?.books.orEmpty()
+            _uiState.update { state ->
+                state.copy(popularFreeFeeds = if (books.isEmpty()) emptyMap() else mapOf(BookSource.LITRES to books))
+            }
+            recomputeShelves()
+        }
+    }
+
+    /**
      * Federated Recently Available feed (unified catalogue design 4): one
      * browse query composes the enabled sources and merges their feeds.
      * Enablement, server URL or preferred-language changes re-run it through
@@ -1198,6 +1238,7 @@ class HomeViewModel @Inject constructor(
                     feedbackWeights = feedbackWeights,
                     interestCandidates = interestCandidates.filter { it.source in profileSources },
                     includeExternalInRecommendations = includeExternalInRecommendations,
+                    popularFreeFeeds = s.popularFreeFeeds.filterKeys { it in profileSources },
             )
             val (shelves, recommendations) = buildHomeShelves(inputs)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,

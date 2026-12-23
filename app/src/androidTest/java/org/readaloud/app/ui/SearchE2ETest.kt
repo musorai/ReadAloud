@@ -1,9 +1,12 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -66,10 +69,19 @@ class SearchE2ETest {
     }
 
     @Test
-    fun showsNewReleasesAfterTabSwitch() {
+    fun showsDiscoverLandingWithoutIdleFeed() {
         goToSearch()
-        composeRule.onNodeWithText("Test Book One").assertExists()
-        composeRule.onNodeWithText("Тестовая книга Два").assertExists()
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertExists()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.CATEGORIES").assertExists()
+        composeRule.onNodeWithTag(
+            org.readaloud.app.ui.screens.discovery.SourceChartsTags.SHELF,
+        ).assertExists()
+        assertTrue(composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR).fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
+                .fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test
@@ -89,6 +101,8 @@ class SearchE2ETest {
         // 4.1): the optional source facet is a chip + dialog, visible and
         // resettable, and scopes transiently without touching settings.
         goToSearch()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
         composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).performClick()
         composeRule.awaitTag(SearchTags.SOURCE_DIALOG)
         composeRule.onNodeWithTag("${SearchTags.SOURCE_TOGGLE}.LIBRIVOX").assertExists()
@@ -120,7 +134,7 @@ class SearchE2ETest {
     @Test
     fun bookmarkTogglePersists() {
         goToSearch()
-        // The federated browse loads asynchronously; wait for a row first.
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.BOOKMARK_TOGGLE}.LIBRIVOX.book1").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -130,52 +144,54 @@ class SearchE2ETest {
     }
 
     @Test
-    fun genreBarScrollsToRevealAllGenres() {
+    fun categoryDirectoryFiltersAndOpensCanonicalResults() {
         goToSearch()
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertExists()
-        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR)
-            .performScrollToIndex(org.readaloud.app.ui.screens.search.VERIFIED_GENRES.lastIndex)
-        composeRule.onNodeWithTag(
-            "${SearchTags.GENRE_CHIP}.${org.readaloud.app.ui.screens.search.VERIFIED_GENRES.last()}"
-        ).assertExists()
+        composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.CATEGORIES").performClick()
+        composeRule.awaitTag(SearchTags.CATEGORY_DIRECTORY)
+        composeRule.onNodeWithTag("${SearchTags.CATEGORY_ITEM}.fantasy_scifi").assertExists()
+
+        composeRule.onNodeWithTag(SearchTags.CATEGORY_FILTER_FIELD).performTextInput("History")
+        composeRule.onNodeWithTag("${SearchTags.CATEGORY_ITEM}.history").assertExists()
+        assertTrue(
+            composeRule.onAllNodesWithTag("${SearchTags.CATEGORY_ITEM}.fantasy_scifi")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag(SearchTags.CATEGORY_FILTER_FIELD).performTextClearance()
+
+        composeRule.onNodeWithTag(SearchTags.CATEGORY_LIST).performScrollToIndex(0)
+        composeRule.onNodeWithTag("${SearchTags.CATEGORY_ITEM}.fantasy_scifi").performClick()
+        composeRule.awaitTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+        composeRule.onNodeWithTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi").assertIsSelected()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        assertTrue(composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR).fetchSemanticsNodes().isEmpty())
+
+        composeRule.onNodeWithTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+                .fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
-    fun genreMultiSelectQueriesEachGenreAndToggles() {
+    fun categoryDirectoryBackReturnsToLanding() {
         goToSearch()
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.searchQueries.any { it.genre == "Drama" }
-        }
-        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(5)
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.searchQueries.any { it.genre == "Comedy" }
-        }
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Comedy").assertIsSelected()
-        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(0)
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertIsSelected()
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.searchQueries.count { it.genre == "Comedy" } >= 2
-        }
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.Drama").assertIsNotSelected()
+        composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.CATEGORIES").performClick()
+        composeRule.awaitTag(SearchTags.CATEGORY_DIRECTORY)
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        assertTrue(composeRule.onAllNodesWithTag(SearchTags.CATEGORY_DIRECTORY).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
-    fun genreBarShowsFederatedUnionWithOriginalLabels() {
-        // The chip bar is the union across enabled sources (design 5.1):
-        // LibriVox genres and akniga sections coexist; a section routes only
-        // to the source whose vocabulary carries it.
+    fun entityBrowseEntrySubmitsIntoFocusedResults() {
         goToSearch()
-        composeRule.onNodeWithTag(SearchTags.GENRE_CHIP_BAR).performScrollToIndex(12)
-        composeRule.onNodeWithText("Фантастика, фэнтези").assertExists()
-        composeRule.onNodeWithTag("${SearchTags.GENRE_CHIP}.fantasy").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            FakeHolder.bookRepository.searchQueries.any {
-                it.genre == "fantasy" && it.source == org.readaloud.app.domain.model.BookSource.AKNINGA
-            }
-        }
+        composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.AUTHORS").performClick()
+        composeRule.awaitTag(SearchTags.ENTITY_BROWSE_PAGE)
+        composeRule.onNodeWithTag(SearchTags.ENTITY_BROWSE_FIELD).performTextInput("Author A")
+        composeRule.onNodeWithTag(SearchTags.ENTITY_BROWSE_SUBMIT).performClick()
+        composeRule.awaitTag(SearchTags.FOCUS_TAB_BAR)
+        composeRule.onNodeWithTag("${SearchTags.FOCUS_TAB}.AUTHORS").assertIsSelected()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
     }
 
     @Test

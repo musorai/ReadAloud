@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -114,6 +115,9 @@ class PlayerE2ETest {
     /** Search -> first result -> detail -> Play. The player route carries the request. */
     private fun openPlayer() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
@@ -224,6 +228,9 @@ class PlayerE2ETest {
         }
 
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextClearance()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         val result = "${SearchTags.RESULT_ROW}.LIBRIVOX.${first.id}"
         composeRule.awaitTag(result)
         composeRule.onNodeWithTag(result).performClick()

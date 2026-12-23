@@ -81,34 +81,50 @@ class HomeProfileShelvesTest {
         assertTrue(results.all { it.book?.rating == null })
     }
 
+    private fun topRatedRow(provider: ExternalProviderId, id: String, score: Double, count: Int?) = bestseller.copy(
+        listing = bestseller.listing.copy(provider = provider, listingId = id,
+            rating = AttributedRating(provider.displayName, score, 5.0, count,
+                if (provider == ExternalProviderId.GOODREADS) RatingScope.WORK else RatingScope.RECORDING)),
+        measure = if (provider == ExternalProviderId.AUDIBLE) PopularRanking.Measure.AUDIBLE_TOP_RATED
+            else PopularRanking.Measure.RATING,
+    )
+
     @Test
-    fun topRatedMultipliesEachProvidersAverageByItsOwnCount() {
+    fun topRatedShelfUsesStableShrinkageInsteadOfMultiplyingByCount() {
         val profile = DiscoveryProfiles.initial().profiles.single { it.kind == ProfileKind.TOP_RATED }.copy(id = "p")
-        fun row(provider: ExternalProviderId, id: String, score: Double, count: Int?) = bestseller.copy(
-            listing = bestseller.listing.copy(provider = provider, listingId = id,
-                rating = AttributedRating(provider.displayName, score, 5.0, count,
-                    if (provider == ExternalProviderId.GOODREADS) RatingScope.WORK else RatingScope.RECORDING)),
-            measure = if (provider == ExternalProviderId.AUDIBLE) PopularRanking.Measure.AUDIBLE_TOP_RATED
-                else PopularRanking.Measure.RATING,
-        )
         val charts = listOf(
-            row(ExternalProviderId.APPLE_BOOKS, "apple", 5.0, 100),
-            row(ExternalProviderId.AUDIBLE, "audible", 4.99, 99999),
-            row(ExternalProviderId.GOODREADS, "book", 5.0, 10000),
-            row(ExternalProviderId.AUDIBLE, "rounded", 4.9931, 145),
-            row(ExternalProviderId.APPLE_BOOKS, "few", 5.0, 19),
-            row(ExternalProviderId.AUDIBLE, "unknown", 5.0, null),
-            row(ExternalProviderId.AUDIBLE, "zero", 0.0, 100),
+            topRatedRow(ExternalProviderId.APPLE_BOOKS, "apple", 5.0, 100),
+            topRatedRow(ExternalProviderId.APPLE_BOOKS, "few", 5.0, 19),
+            topRatedRow(ExternalProviderId.AUDIBLE, "volume", 4.7, 50_000),
+            topRatedRow(ExternalProviderId.AUDIBLE, "quality", 4.9, 1_000),
+            topRatedRow(ExternalProviderId.AUDIBLE, "filler", 4.4, 100),
+            topRatedRow(ExternalProviderId.GOODREADS, "book", 5.0, 10_000),
+            topRatedRow(ExternalProviderId.AUDIBLE, "unknown", 5.0, null),
+            topRatedRow(ExternalProviderId.AUDIBLE, "zero", 0.0, 100),
         )
-        val data = input.copy(broaderCatalogue = listOf(older.copy(rating = 5.0, ratingCount = 500)))
-        val ranked = picks(data, profile, charts)
-        assertEquals(listOf("audible", "book", "older", "rounded", "apple"),
+        val ranked = picks(input, profile, charts)
+        assertEquals(listOf("book", "apple", "quality", "volume", "filler"),
             ranked.map { it.book?.id ?: it.externalListing?.listingId })
-        assertEquals(ranked, picks(data, profile, charts.reversed() + charts))
+        // Re-adding duplicate chart rows or reversing input order cannot change the deterministic shelf order.
+        assertEquals(ranked.map { it.feedbackKey() },
+            picks(input, profile, charts.reversed() + charts).map { it.feedbackKey() })
         assertTrue(ranked.all { it.providerRank == null })
-        assertEquals("older", picks(data, profile.copy(access = ProfileAccess.ACCESSIBLE_ONLY), charts).single().book?.id)
+    }
+
+    @Test
+    fun topRatedShelfShrinksTwentyVoteFiveStarsBelowFiveThousandVoteFourPointEight() {
+        val profile = DiscoveryProfiles.initial().profiles.single { it.kind == ProfileKind.TOP_RATED }.copy(id = "p")
+        val charts = listOf(
+            topRatedRow(ExternalProviderId.AUDIBLE, "loud", 5.0, 20),
+            topRatedRow(ExternalProviderId.AUDIBLE, "steady", 4.8, 5_000),
+        ) + (1..8).map { topRatedRow(ExternalProviderId.AUDIBLE, "fill-$it", 4.4, 100) }
+        assertEquals(listOf("steady", "loud"), picks(input, profile, charts).take(2)
+            .map { it.externalListing?.listingId })
+        val data = input.copy(broaderCatalogue = listOf(older.copy(rating = 5.0, ratingCount = 500)))
+        assertEquals("older", picks(data, profile.copy(access = ProfileAccess.ACCESSIBLE_ONLY), charts)
+            .single().book?.id)
         val onlyApple = profile.copy(includeCatalogueRatings = false, ratingProviders = setOf(ExternalProviderId.APPLE_BOOKS))
-        assertEquals("apple", picks(data, onlyApple, charts).single().externalListing?.listingId)
-        assertEquals(ranked.drop(1), picks(data.copy(dismissedKeys = setOf(ranked.first().feedbackKey())), profile, charts))
+        assertEquals("apple", picks(input, onlyApple, listOf(topRatedRow(ExternalProviderId.APPLE_BOOKS, "apple", 5.0, 100)))
+            .single().externalListing?.listingId)
     }
 }

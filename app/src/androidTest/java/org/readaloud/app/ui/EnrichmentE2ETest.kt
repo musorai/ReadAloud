@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -72,6 +73,8 @@ class EnrichmentE2ETest {
     /** Opens book1's detail through the search screen (the default feed). */
     private fun openFirstBook() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Test Book")
         composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1").performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)

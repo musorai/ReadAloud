@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,6 +67,22 @@ class ExpandedDiscoveryE2ETest {
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput(text)
     }
 
+    private fun openModeSheetAndClick(chipSuffix: String) {
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.$chipSuffix")
+            .performScrollTo()
+            .performClick()
+        // Close the sheet before assertions so underlying results are unobstructed.
+        closeModeSheetIfOpen()
+    }
+
+    private fun closeModeSheetIfOpen() {
+        if (composeRule.onAllNodesWithTag(SearchTags.FILTER_SHEET).fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+        }
+    }
+
     private fun seedWorks() {
         FakeHolder.expandedDiscoveryRepository.works = listOf(
             MetadataWork(
@@ -87,8 +105,6 @@ class ExpandedDiscoveryE2ETest {
 
     @Test
     fun firstExpandedUseShowsDisclosureOnce() {
-        // Design 5.4 + owner decision (per-query consent): the first expansion
-        // shows the one-time disclosure; later expansions do not repeat it.
         FakeHolder.bookRepository.perSourceSearch = mapOf(
             BookSource.LIBRIVOX to listOf(
                 Book(id = "lv1", source = BookSource.LIBRIVOX, title = "Dune", author = "Herbert"),
@@ -102,29 +118,23 @@ class ExpandedDiscoveryE2ETest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
-        // The disclosure gates the very first expansion.
+        openModeSheetAndClick("EXPANDED")
         composeRule.awaitTag(SearchTags.DISCLOSURE_DIALOG)
         assertTrue(FakeHolder.expandedDiscoveryRepository.calls.isEmpty())
         composeRule.onNodeWithTag(SearchTags.DISCLOSURE_ACCEPT).performClick()
         waitWorkRow()
-        // Available recordings stay first; the metadata work lives in its
-        // distinct section.
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.lv1").assertExists()
         composeRule.onNodeWithTag(SearchTags.EXPANDED_SECTION).assertExists()
         assertEquals(1, FakeHolder.expandedDiscoveryRepository.calls.size)
         assertEquals(false, FakeHolder.expandedDiscoveryRepository.calls[0].third)
 
-        // One action back: the metadata-only results are removed.
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE").performClick()
+        openModeSheetAndClick("AVAILABLE")
         composeRule.waitUntil(timeoutMillis = 5000) {
             composeRule.onAllNodesWithTag(SearchTags.EXPANDED_SECTION)
                 .fetchSemanticsNodes().isEmpty()
         }
 
-        // Second expansion: no disclosure again (consent recorded), and the
-        // query and results are preserved across the mode switch.
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.onAllNodesWithTag(SearchTags.DISCLOSURE_DIALOG)
             .fetchSemanticsNodes().isEmpty().let { assertTrue("no repeat disclosure", it) }
         waitWorkRow()
@@ -174,13 +184,11 @@ class ExpandedDiscoveryE2ETest {
         FakeHolder.settingsRepository.state.value = AppSettings(expansionDisclosureAccepted = true)
         goToDiscover()
         search("nasty")
-        // Wait for the typed search to settle before expanding. The default browse
-        // list can remain visible while the search is still debouncing.
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.${searchResult.source}.${searchResult.id}")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.waitUntil(timeoutMillis = 8000) {
             composeRule.onAllNodesWithTag("${SearchTags.EXPANDED_WORK}.OLNASTY")
                 .fetchSemanticsNodes().isNotEmpty()
@@ -196,14 +204,12 @@ class ExpandedDiscoveryE2ETest {
         seedWorks()
         goToDiscover()
         search("dune")
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.awaitTag(SearchTags.DISCLOSURE_DIALOG)
         composeRule.onNodeWithTag(SearchTags.DISCLOSURE_ACCEPT).performClick()
         waitWorkRow()
 
         composeRule.onNodeWithTag("${SearchTags.EXPANDED_WORK}.OL1W").performClick()
-        // The metadata-only work page: identity, provenance and the explicit
-        // no-play statement; the availability check answers "none in sources".
         composeRule.awaitTag(WorkTags.TITLE)
         composeRule.onNodeWithText("Dune Archive Edition").assertExists()
         composeRule.onNodeWithTag(WorkTags.PROVENANCE).assertExists()
@@ -217,8 +223,6 @@ class ExpandedDiscoveryE2ETest {
 
     @Test
     fun personalScopeRequiresExplicitConfirmation() {
-        // Design 5.4: a personal-only scope never silently becomes a public
-        // bibliographic search; the confirmation gates the request.
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = "http://abs.example",
             absLibraryId = "lib1",
@@ -227,32 +231,26 @@ class ExpandedDiscoveryE2ETest {
         )
         goToDiscover()
         search("dune")
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.awaitTag(SearchTags.PRIVATE_DIALOG)
         assertTrue("no external request without confirmation",
             FakeHolder.expandedDiscoveryRepository.calls.isEmpty())
         composeRule.onNodeWithTag(SearchTags.PRIVATE_DISMISS).performClick()
-        // Dismissing keeps the listener on available-only results.
-        composeRule.waitUntil(timeoutMillis = 5000) {
-            composeRule.onAllNodesWithTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        composeRule.onNodeWithTag(SearchTags.FILTER_ADVANCED).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SHEET)
+        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.AVAILABLE")
+            .performScrollTo()
+            .assertIsSelected()
+        composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
     }
 
     @Test
     fun workPageTracksAvailabilityExplicitly() {
-        // Design 5.4: tracking is an explicit action on the work page; it
-        // stores the work identity (the scanner's bounded recheck later
-        // surfaces a deduplicated availability update).
         FakeHolder.bookRepository.perSourceSearch = emptyMap()
         seedWorks()
         goToDiscover()
         search("dune")
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.awaitTag(SearchTags.DISCLOSURE_DIALOG)
         composeRule.onNodeWithTag(SearchTags.DISCLOSURE_ACCEPT).performClick()
         waitWorkRow()
@@ -274,8 +272,6 @@ class ExpandedDiscoveryE2ETest {
 
     @Test
     fun metadataFailureRetainsRecordingResults() {
-        // Design 5.4: an unavailable metadata service never blanks the
-        // successful recording results; a partial-coverage note appears.
         FakeHolder.bookRepository.perSourceSearch = mapOf(
             BookSource.LIBRIVOX to listOf(
                 Book(id = "lv1", source = BookSource.LIBRIVOX, title = "Dune", author = "Herbert"),
@@ -291,7 +287,7 @@ class ExpandedDiscoveryE2ETest {
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.lv1")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("${SearchTags.EXPAND_MODE_CHIP}.EXPANDED").performClick()
+        openModeSheetAndClick("EXPANDED")
         composeRule.awaitTag(SearchTags.EXPANDED_FAILURE)
         composeRule.onNodeWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.lv1").assertExists()
     }

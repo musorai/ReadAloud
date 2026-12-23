@@ -38,6 +38,7 @@ import org.readaloud.app.R
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.SavedSearch
 import org.readaloud.app.domain.model.SavedSearchQuery
+import org.readaloud.app.ui.components.GENRE_LABEL_RES
 
 object SavedSearchesTags {
     const val ROW = "savedSearch.row"
@@ -200,6 +201,12 @@ private fun querySummary(query: SavedSearchQuery): String {
     if (query.text.isNotBlank()) parts.add(query.text)
     query.source?.let { parts.add(stringResource(it.labelRes())) }
     if (query.genres.isNotEmpty()) parts.add(query.genres.joinToString())
+    if (query.canonicalGenreIds.isNotEmpty()) {
+        val labels = query.canonicalGenreIds.mapNotNull { id ->
+            GENRE_LABEL_RES[id]?.let { stringResource(it) }
+        }
+        if (labels.isNotEmpty()) parts.add(labels.joinToString(", "))
+    }
     return parts.joinToString(" · ")
 }
 

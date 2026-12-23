@@ -135,7 +135,11 @@ fun DiscoveryChartsScreen(
                 if (rows.isEmpty()) continue
                 item(key = measure.name) {
                     Text(stringResource(chartTitle(measure)), style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(R.string.profile_top_order, PopularRanking.MIN_VOTES))
+                    if (measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS) {
+                        Text(stringResource(R.string.chart_bestsellers_order))
+                    } else {
+                        Text(stringResource(R.string.profile_top_order, PopularRanking.MIN_VOTES))
+                    }
                     rows.first().observedAt?.let { Text(stringResource(R.string.chart_checked, libraryDate(it))) }
                 }
                 items(rows.take(limit), key = { "${measure.name}:${it.listing.provider.name}:${it.listing.listingId}" }) { row ->

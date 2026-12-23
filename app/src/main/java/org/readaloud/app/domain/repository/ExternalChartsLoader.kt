@@ -16,7 +16,12 @@ interface ExternalChartsLoader {
 
     suspend fun loadRatings(provider: ExternalProviderId, storefront: String): List<ExternalListing> = emptyList()
 
-    /** Released, rated entries ordered by score and count within each chart.
-     * feedPosition retains the original provider position for attribution. */
+    /**
+     * Entries in native provider feed order per measure (never re-sorted by
+     * rating or vote count): AUDIBLE_BESTSELLERS is released-only without a
+     * vote gate, while AUDIBLE_TOP_RATED and other chart groups apply vote
+     * eligibility (`qualifiesForTopRated`) and release filtering.
+     * feedPosition retains the original provider position for attribution.
+     */
     suspend fun loadNative(storefront: String): List<PopularRanking.Ranked.ChartRanked> = load(storefront)
 }

@@ -34,6 +34,17 @@ interface BookRepository {
         languageOverride: List<String>? = null,
     ): SourcePage
 
+    /**
+     * The provider's popularity-sorted free-audiobook feed (NOT new releases):
+     * ordered by the provider's own popularity signal, and callers must
+     * preserve its native feed position. [page] is a 0-based page index.
+     * The default returns an empty page, meaning the source does not support
+     * such a feed. Continuation follows [SourcePage.nextCursor] and
+     * [SourcePage.fullPage].
+     */
+    suspend fun getPopularFreeFeed(source: BookSource, page: Int = 0): SourcePage =
+        SourcePage(books = emptyList())
+
     /** Full details including chapters. Caches to Room on success. */
     suspend fun getBookDetails(bookId: String, source: BookSource): BookDetails
 

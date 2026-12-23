@@ -333,8 +333,10 @@ fun DiscoveryProfileEditor(
                 Text(stringResource(R.string.my_books_clear_filters))
             }
         }
-        if (draft.kind == ProfileKind.TOP_RATED || draft.kind == ProfileKind.BESTSELLERS) {
+        if (draft.kind == ProfileKind.TOP_RATED) {
             Text(stringResource(R.string.profile_top_order, org.readaloud.app.domain.model.PopularRanking.MIN_VOTES))
+        } else if (draft.kind == ProfileKind.BESTSELLERS) {
+            Text(stringResource(R.string.chart_bestsellers_order))
         }
         if (draft.kind == ProfileKind.TOP_RATED) {
             Text(stringResource(R.string.profile_rating_sources), style = MaterialTheme.typography.titleSmall)

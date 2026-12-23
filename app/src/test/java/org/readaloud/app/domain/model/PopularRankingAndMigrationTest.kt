@@ -113,8 +113,9 @@ class PopularRankingAndMigrationTest {
             ),
         )
         // Concrete published values first (listeners 900 > rating 4.2), then
-        // the feed-level tier: the provider's own order (positions 0,1,2),
-        // then the Litres popularity feed book (no position), unproved last.
+        // the feed-level chart rows in the provider's own order (0,1,2).
+        // An unflagged Litres book in `candidates` has no feed provenance and
+        // no per-title proof: it joins the unproved tier by title.
         val titles = ranked.map { it.displayTitle() }
         assertEquals(
             listOf(
@@ -128,6 +129,39 @@ class PopularRankingAndMigrationTest {
             ),
             titles,
         )
+    }
+
+    @Test
+    fun explicitFeedPopularBooksKeepNativeFeedOrderNotAlphabetical() {
+        val feedBooks = listOf(
+            Book("z", BookSource.LITRES, "Zebra first", "A", rating = 4.8, ratingCount = 5000),
+            Book("a", BookSource.LITRES, "Alpha second", "A"),
+            Book("m", BookSource.LITRES, "Middle third", "A"),
+        )
+        val ranked = PopularRanking.rank(candidates = emptyList(), feedPopularBooks = feedBooks)
+        assertEquals(listOf("z", "a", "m"), ranked.map { (it as PopularRanking.Ranked.BookRanked).book.id })
+        assertTrue(ranked.all { it.measure == PopularRanking.Measure.FEED_POPULARITY })
+        assertTrue(ranked.all { it.publishedValue == null })
+        assertEquals(listOf(0, 1, 2), ranked.map { it.feedPosition })
+    }
+
+    @Test
+    fun explicitFeedBooksAreDedupedAndExcludedFromCandidateMapping() {
+        val shared = Book("shared", BookSource.LITRES, "Zulu shared", "A", rating = 4.9, ratingCount = 2000)
+        val other = Book("other", BookSource.LITRES, "Alpha other", "A")
+        val ranked = PopularRanking.rank(
+            candidates = listOf(shared, other, book("ordinary-rated", rating = 4.1, ratingCount = 100)),
+            feedPopularBooks = listOf(shared, shared.copy(), other),
+        )
+        val books = ranked.map { it as PopularRanking.Ranked.BookRanked }
+        assertEquals(1, books.count { it.book.id == "shared" })
+        val sharedRow = books.single { it.book.id == "shared" }
+        assertEquals(PopularRanking.Measure.FEED_POPULARITY, sharedRow.measure)
+        assertEquals(0, sharedRow.feedPosition)
+        assertEquals(1, books.single { it.book.id == "other" }.feedPosition)
+        // Concrete rating (placementScore 4.1) outranks the feed-level tier
+        // (placementScore 1.0); within the feed tier items keep positions 0, 1.
+        assertEquals(listOf("ordinary-rated", "shared", "other"), books.map { it.book.id })
     }
 
     @Test
@@ -184,6 +218,20 @@ class PopularRankingAndMigrationTest {
     }
 
     // --- PopularShelfMigration ---
+
+    @Test
+    fun unflaggedLitresCandidateWithoutProofGetsNullMeasure() {
+        val lowVotesLitres = Book(
+            id = "litresLowVotes",
+            source = BookSource.LITRES,
+            title = "Litres low votes",
+            author = "A",
+            rating = 4.9,
+            ratingCount = 3,
+        )
+        val ranked = PopularRanking.rank(candidates = listOf(lowVotesLitres))
+        assertNull(ranked.single().measure)
+    }
 
     @Test
     fun migrationLeavesAnEmptyOrderEmpty() {

@@ -133,12 +133,13 @@ class ExternalChartsLoaderTest {
         )
         val rows = DefaultExternalChartsLoader(setOf(audible), MutableClock(), RecordingObservations(), json)
             .loadNative("US")
-        assertEquals(listOf("rated", "rated"), rows.map { it.listing.listingId })
-        assertEquals(listOf(1, 2), rows.map { it.feedPosition })
+        // BestSellers keeps the unrated released row at position 0; Top rated omits missing/unrated.
+        assertEquals(listOf("unrated", "rated", "rated"), rows.map { it.listing.listingId })
+        assertEquals(listOf(0, 1, 2), rows.map { it.feedPosition })
     }
 
     @Test
-    fun bestsellersRequireAReleasedRecordingAndUseRatingTimesCountBeforeChartPosition() = runBlocking {
+    fun bestsellersKeepNativeProviderOrderAndOnlyRequireReleaseWithoutAVoteGate() = runBlocking {
         val repo = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
         val today = java.time.LocalDate.of(2026, 12, 20)
         fun entry(id: String, votes: Int?, score: Double = 5.0) = listing(id, id).copy(
@@ -148,16 +149,33 @@ class ExternalChartsLoaderTest {
             listOf(entry("preorder", 20000).copy(releaseDate = today.plusDays(1)),
                 entry("unknownDate", 30000).copy(releaseDate = null),
                 entry("unrated", null).copy(rating = null), entry("few", 19), entry("unknown", null),
-                entry("lower", 50000, 4.99), entry("small", 100), entry("large", 10000), entry("minimum", 20),
-                entry("One Bad Night", 41, 4.95), entry("Last Ride", 210, 4.94), entry("low", 215, 3.0))))
+                entry("lower", 100, 4.8), entry("large", 10000, 4.9), entry("minimum", 20))))
         val instant = today.atStartOfDay(java.time.ZoneId.of("America/Los_Angeles")).toInstant()
         val clock = MutableClock(instant.toEpochMilli() - 1)
         val loader = DefaultExternalChartsLoader(setOf(repo), clock, RecordingObservations(), json)
         assertTrue(loader.loadNative("US").isEmpty())
         clock.now++
         val rows = loader.loadNative("US")
-        assertEquals(listOf("lower", "large", "Last Ride", "low", "small", "One Bad Night", "minimum"), rows.map { it.listing.listingId })
-        assertEquals(listOf(5, 7, 10, 11, 6, 9, 8), rows.map { it.feedPosition })
+        assertEquals(listOf("unrated", "few", "unknown", "lower", "large", "minimum"), rows.map { it.listing.listingId })
+        assertEquals(listOf(2, 3, 4, 5, 6, 7), rows.map { it.feedPosition })
+    }
+
+    @Test
+    fun topRatedKeepsProviderFeedOrderInsteadOfResortingByScoreOrVotes() = runBlocking {
+        val repo = ScriptedCharts(ExternalProviderId.AUDIBLE, us)
+        val today = java.time.LocalDate.of(2026, 12, 20)
+        fun entry(id: String, score: Double, votes: Int, release: java.time.LocalDate = today) = listing(id, id).copy(
+            releaseDate = release, rating = AttributedRating("Audible", score, 5.0, votes, RatingScope.RECORDING),
+        )
+        repo.chartsByStorefront["US"] = listOf(ExternalChart(PopularRanking.Measure.AUDIBLE_TOP_RATED,
+            listOf(entry("first", 4.9, 30), entry("second", 4.7, 50_000), entry("low", 4.6, 25),
+                entry("few", 5.0, 19), entry("preorder", 5.0, 500, today.plusDays(1))),
+            sourcePositions = mapOf("second" to 9)))
+        val instant = today.atStartOfDay(java.time.ZoneId.of("America/Los_Angeles")).toInstant().toEpochMilli()
+        val rows = DefaultExternalChartsLoader(setOf(repo), MutableClock(instant), RecordingObservations(), json)
+            .loadNative("US")
+        assertEquals(listOf("first", "second", "low"), rows.map { it.listing.listingId })
+        assertEquals(listOf(0, 9, 2), rows.map { it.feedPosition })
     }
 
     @Test

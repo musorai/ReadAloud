@@ -1051,4 +1051,112 @@ class DiscoveryFederationTest {
         assertTrue(books.searchCalls.isNotEmpty())
         assertEquals(listOf("a"), results.books.map { it.id })
     }
+
+    // --- Canonical genre execution (DiscoveryGenres IDs -> per-source tokens) ---
+
+    @Test
+    fun canonicalGenreRoutesPerSourceTokensAndNeverSendsRawIdOrUnfiltered() = runTest {
+        val entities = StubEntityRepository()
+        entities.vocabulary = mapOf(
+            BookSource.AKNINGA to listOf("fantasy"),
+            BookSource.KNIGAVUHE to listOf("fantastika"),
+            BookSource.LIBRIVOX to listOf("Science Fiction"),
+            BookSource.ABS_SERVER to listOf("Science Fiction & Fantasy"),
+        )
+        val settings = AppSettings(
+            enabledSources = listOf(
+                "AKNINGA", "KNIGAVUHE", "LIBRIVOX", "ABS_SERVER",
+                "INTERNET_ARCHIVE", "LITRES",
+            ),
+            absUrl = "https://abs.example",
+            absUsername = "tester",
+        )
+        val (discovery, books) = newRepo(entities = entities, settings = settings)
+        books.searchResults = mapOf(
+            BookSource.LIBRIVOX to listOf(book("lv-1", BookSource.LIBRIVOX)),
+        )
+        books.fullPageSources = setOf(BookSource.AKNINGA)
+
+        val results = discovery.search(
+            DiscoveryQuery(canonicalGenreIds = listOf("fantasy_scifi"), includeEntities = false),
+        )
+
+        val bySource = books.searchCalls.groupBy({ it.source }, { it.genre })
+        assertEquals(listOf("fantasy"), bySource[BookSource.AKNINGA])
+        assertEquals(listOf("fantastika"), bySource[BookSource.KNIGAVUHE])
+        assertEquals(listOf("Science Fiction"), bySource[BookSource.LIBRIVOX])
+        assertEquals(listOf("Science Fiction & Fantasy"), bySource[BookSource.ABS_SERVER])
+        assertFalse(bySource.containsKey(BookSource.INTERNET_ARCHIVE))
+        assertFalse(bySource.containsKey(BookSource.LITRES))
+        // Never raw canonical ID, never unfiltered search or browse fallback.
+        assertTrue(books.searchCalls.none { it.genre == "fantasy_scifi" })
+        assertTrue(books.searchCalls.none { it.genre.isNullOrBlank() })
+        assertTrue(books.browseCalls.isEmpty())
+
+        assertEquals("genre-coverage", results.coverageNote)
+        val unsupported = results.outcomes.filter {
+            it.status == SourceStatus.UNSUPPORTED && it.detail == "genre-unsupported"
+        }.map { it.source }.toSet()
+        assertEquals(setOf(BookSource.INTERNET_ARCHIVE, BookSource.LITRES), unsupported)
+        // hasMore comes from fullPage, never books.isNotEmpty().
+        assertTrue(results.hasMore)
+
+        // Without fullPage on any source, non-empty books alone do not mean hasMore.
+        books.fullPageSources = emptySet()
+        books.searchResults = mapOf(
+            BookSource.AKNINGA to listOf(book("ak-1", BookSource.AKNINGA)),
+        )
+        val notFull = discovery.search(
+            DiscoveryQuery(canonicalGenreIds = listOf("fantasy_scifi"), includeEntities = false),
+        )
+        assertTrue(notFull.books.isNotEmpty())
+        assertFalse(notFull.hasMore)
+    }
+
+    @Test
+    fun canonicalGenreSkipsSourceWhenItsVocabLacksMappedToken() = runTest {
+        val entities = StubEntityRepository()
+        // ABS mapped token "Science Fiction & Fantasy" is NOT in ABS vocab.
+        entities.vocabulary = mapOf(
+            BookSource.ABS_SERVER to listOf("Classics"),
+            BookSource.AKNINGA to listOf("fantasy"),
+        )
+        val settings = AppSettings(
+            enabledSources = listOf("AKNINGA", "ABS_SERVER"),
+            absUrl = "https://abs.example",
+        )
+        val (discovery, books) = newRepo(entities = entities, settings = settings)
+
+        val results = discovery.search(
+            DiscoveryQuery(canonicalGenreIds = listOf("fantasy_scifi"), includeEntities = false),
+        )
+
+        assertEquals(listOf(BookSource.AKNINGA), books.searchCalls.map { it.source })
+        val unsupported = results.outcomes.single { it.source == BookSource.ABS_SERVER }
+        assertEquals(SourceStatus.UNSUPPORTED, unsupported.status)
+        assertEquals("genre-unsupported", unsupported.detail)
+        assertEquals("genre-coverage", results.coverageNote)
+    }
+
+    @Test
+    fun unknownCanonicalGenreIdRunsZeroSearchesAndReportsUnsupported() = runTest {
+        val entities = StubEntityRepository()
+        val (discovery, books) = repoWithVocab(entities)
+
+        val results = discovery.search(
+            DiscoveryQuery(canonicalGenreIds = listOf("not_a_genre"), includeEntities = false),
+        )
+
+        assertTrue(books.searchCalls.isEmpty())
+        assertTrue(books.browseCalls.isEmpty())
+        assertTrue(results.books.isEmpty())
+        assertFalse(results.hasMore)
+        assertEquals("genre-coverage", results.coverageNote)
+        assertTrue(results.outcomes.isNotEmpty())
+        assertTrue(
+            results.outcomes.all {
+                it.status == SourceStatus.UNSUPPORTED && it.detail == "genre-unsupported"
+            },
+        )
+    }
 }

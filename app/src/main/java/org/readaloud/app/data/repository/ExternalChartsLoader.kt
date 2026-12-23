@@ -8,7 +8,6 @@ import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.isPublished
-import org.readaloud.app.domain.model.byPublishedRating
 import org.readaloud.app.domain.model.qualifiesForTopRated
 import org.readaloud.app.domain.repository.ExternalChartRepository
 import org.readaloud.app.domain.repository.ExternalChartsLoader
@@ -25,9 +24,14 @@ import org.readaloud.app.util.catching
  * - Per-provider failures isolate: one outage cannot remove another
  *   provider's charts, and a fully failed fetch leaves the lane's local
  *   content untouched.
- * - Composed entries are deduplicated by provider + listing id (a title
- *   that appears in two Audible charts keeps its first/stronger occurrence)
- *   and carry their feed position: the provider's own order.
+ * - Composed entries are deduplicated by provider + measure + listing id
+ *   within each chart (`load` additionally collapses a title repeated
+ *   across measures) and carry their feed position: the provider's own order.
+ * - Native provider feed order is preserved per measure: rows are NEVER
+ *   re-sorted by rating or vote count here. AUDIBLE_BESTSELLERS is
+ *   released-only with no vote/rating gate; AUDIBLE_TOP_RATED and other
+ *   measures apply published-rating vote eligibility and Audible release
+ *   filtering.
  * - Every fresh fetch RETAINS its rows as ObservationKind.CHART observations
  *   (the reserved chart kind, 24h TTL) so the shared book view can resolve a
  *   tapped chart row without a new external request. CHART rows never join
@@ -105,24 +109,29 @@ class DefaultExternalChartsLoader @Inject constructor(
                 null
             } ?: continue
             for (chart in charts) {
-                val rows = chart.listings.mapIndexedNotNull { index, listing ->
-                    if (listing.rating?.qualifiesForTopRated() != true) return@mapIndexedNotNull null
-                    // Even a rated preorder is ineligible. Never infer publication
-                    // from the popularity of a series or from an unrated placeholder.
-                    if (repo.provider == ExternalProviderId.AUDIBLE &&
-                        (listing.releaseDate ?: return@mapIndexedNotNull null) > today
-                    ) return@mapIndexedNotNull null
+                val isBestsellers = chart.measure == PopularRanking.Measure.AUDIBLE_BESTSELLERS
+                for ((index, listing) in chart.listings.withIndex()) {
+                    if (isBestsellers) {
+                        // Sales rank stands on its own: unrated and low-vote titles stay
+                        // in native order, only unreleased/preorder rows drop out.
+                        if ((listing.releaseDate ?: continue) > today) continue
+                    } else {
+                        if (listing.rating?.qualifiesForTopRated() != true) continue
+                        // Even a rated preorder is ineligible. Never infer publication
+                        // from the popularity of a series or from an unrated placeholder.
+                        if (repo.provider == ExternalProviderId.AUDIBLE &&
+                            (listing.releaseDate ?: continue) > today
+                        ) continue
+                    }
                     val key = "${repo.provider.name}:${chart.measure.name}:${listing.listingId}"
-                    if (!seen.add(key)) return@mapIndexedNotNull null
-                    PopularRanking.Ranked.ChartRanked(
+                    if (!seen.add(key)) continue
+                    entries += PopularRanking.Ranked.ChartRanked(
                         listing = listing,
                         measure = chart.measure,
                         feedPosition = chart.sourcePositions[listing.listingId] ?: index,
                         observedAt = clock.nowEpochMs(),
                     )
                 }
-                // Stable sort retains provider order only for exact score/count ties.
-                entries += rows.sortedWith(byPublishedRating { checkNotNull(it.listing.rating) })
             }
         }
         // Retain the fresh composition for the shared book view (the chart

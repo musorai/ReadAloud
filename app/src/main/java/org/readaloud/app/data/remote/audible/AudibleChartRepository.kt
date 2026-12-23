@@ -17,11 +17,13 @@ import org.readaloud.app.util.catching
  * adapter, queried without keywords with the provider's own chart sorts.
  * `BestSellers` is the bestseller-sorted listing, `AvgRating` the top-rated
  * listing; both return 200 anonymously on api.audible.{com,co.uk} with the
- * app's response groups, keep a stable order across repeated runs, and
- * paginate via `page`. Each chart is FEED-LEVEL (the provider's order is the
- * published signal); per-chart failures degrade to that chart's absence —
- * never a fabricated row, never a crash. The loader applies the release
- * and rating rules while preserving the original position for detail.
+ * app's response groups and keep a stable order across repeated runs.
+ * Each fetch requests ONE bounded page per chart via `num_results` (50 for
+ * BestSellers, 25 for AvgRating) and sends no `page` parameter. Each chart is
+ * FEED-LEVEL (the provider's order is the published signal); per-chart failures
+ * degrade to that chart's absence — never a fabricated row, never a crash.
+ * The loader preserves native feed order and applies the release and rating
+ * rules per measure while keeping the original position for detail.
  */
 @Singleton
 class AudibleChartRepository @Inject constructor(

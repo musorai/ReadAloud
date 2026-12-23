@@ -21,12 +21,17 @@ data class ProfileCandidate(
 
 enum class ProfileReason { TASTE, SIMILARITY, CREATOR, POPULARITY, QUALITY, ACCESS, RECENCY }
 
+/**
+ * [score] is the value the profile sorted by: for [ProfileKind.TOP_RATED] it is
+ * the fixed-prior Bayesian-shrunk five-star score; for weighted profiles
+ * it is the normalized multi-signal score.
+ */
 data class ProfileRank(val book: Book, val score: Double, val reason: ProfileReason?, val access: AccessKind, val chartSignal: Boolean = false)
 
 fun Book.personalRatingKey(): String =
     workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: "recording:${source.name}:$id"
 
-// Cards and the weighted order use the same published hundredths.
+// Cards and the Bayesian-shrunk order use the same published hundredths.
 internal fun AttributedRating.displayScore(): Double =
     java.math.BigDecimal.valueOf(score).setScale(2, java.math.RoundingMode.HALF_UP).toDouble()
 
@@ -34,13 +39,41 @@ internal fun AttributedRating.displayScore(): Double =
 internal fun AttributedRating.qualifiesForTopRated() = isPublished() &&
     (voteCount ?: 0) >= PopularRanking.MIN_VOTES
 
-// Put all provider averages on a five-star scale before weighting by audience size.
-private fun AttributedRating.weightedScore(): Double =
-    displayScore() * (voteCount ?: 0) * (5.0 / scale)
+/** Published average normalized to a five-star scale from the displayed hundredths. */
+internal fun AttributedRating.score5(): Double = displayScore() / scale * 5.0
 
-internal fun <T> byPublishedRating(rating: (T) -> AttributedRating): Comparator<T> =
-    compareByDescending<T> { rating(it).weightedScore() }
-        .thenByDescending { rating(it).voteCount ?: 0 }
+/**
+ * Fixed documented prior mean on the five-star scale. A fixed prior (rather
+ * than a pool-derived mean) keeps scores unchanged when pages or late sources
+ * append more candidates, and keeps tiny provider subsets meaningful.
+ */
+internal const val RATING_PRIOR_MEAN: Double = 4.5
+
+/**
+ * Bayesian shrinkage on the five-star scale:
+ * `shrunk = (n * score5 + m * C) / (n + m)`, where `n` is [AttributedRating.voteCount]
+ * (0 when absent), [priorMean] is `C` ([RATING_PRIOR_MEAN] by default), and
+ * [priorVotes] is `m` ([RatingEligibility.PRIOR_VOTES] = 25 by default). A rating
+ * with no votes returns [priorMean].
+ */
+internal fun publishedRatingShrinkage(
+    rating: AttributedRating,
+    priorMean: Double = RATING_PRIOR_MEAN,
+    priorVotes: Double = RatingEligibility.PRIOR_VOTES.toDouble(),
+): Double {
+    val n = (rating.voteCount ?: 0).coerceAtLeast(0).toDouble()
+    return (n * rating.score5() + priorVotes * priorMean) / (n + priorVotes)
+}
+
+/**
+ * Comparator for Top-rated pools: Bayesian-shrunk score descending, then vote
+ * count descending, then unshrunk five-star score descending.
+ */
+internal fun <T> byPublishedRating(
+    rating: (T) -> AttributedRating,
+): Comparator<T> = compareByDescending<T> { publishedRatingShrinkage(rating(it)) }
+    .thenByDescending { rating(it).voteCount ?: 0 }
+    .thenByDescending { rating(it).score5() }
 
 object ProfileRanking {
     fun rank(
@@ -80,10 +113,15 @@ object ProfileRanking {
         }
         if (profile.kind == ProfileKind.TOP_RATED) {
             if (!profile.includeCatalogueRatings) return emptyList()
-            return eligible.filter { it.rating?.qualifiesForTopRated() == true }
-                .sortedWith(byPublishedRating { checkNotNull(it.rating) })
-                .map { ProfileRank(it.book, checkNotNull(it.rating).weightedScore(), ProfileReason.QUALITY, it.access) }
-                .take(limit)
+            val qualified = eligible.filter { it.rating?.qualifiesForTopRated() == true }
+            return qualified.sortedWith(
+                byPublishedRating { candidate: ProfileCandidate -> checkNotNull(candidate.rating) }
+                    .thenBy { RecommendationEngine.key(it.book) },
+            ).map { candidate ->
+                val rating = checkNotNull(candidate.rating)
+                val shrunk = publishedRatingShrinkage(rating)
+                ProfileRank(candidate.book, shrunk, ProfileReason.QUALITY, candidate.access)
+            }.take(limit)
         }
         val listenerMax = eligible.groupBy { it.book.source }.mapValues { (_, group) ->
             group.mapNotNull { it.book.listenersCount }.maxOrNull()?.takeIf { it > 0L }

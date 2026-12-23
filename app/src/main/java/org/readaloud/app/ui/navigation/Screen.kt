@@ -26,6 +26,16 @@ sealed class Screen(val route: String) {
             "discover/charts?market=${encodeRouteArg(market)}&measure=${encodeRouteArg(measure)}"
         const val overview = "discover/charts"
     }
+    data object SourceCharts : Screen("discover/source-charts?source={source}&measure={measure}") {
+        fun createRoute(source: String? = null, measure: String? = null): String {
+            val extras = buildList {
+                if (source != null) add("source=${encodeRouteArg(source)}")
+                if (measure != null) add("measure=${encodeRouteArg(measure)}")
+            }
+            return if (extras.isEmpty()) "discover/source-charts"
+            else "discover/source-charts?" + extras.joinToString("&")
+        }
+    }
     data object Profiles : Screen("discover/profiles")
     data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}&maxMinutes={profileMaxMinutes}&sortByTitle={profileSortByTitle}") {
         fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {
@@ -138,7 +148,7 @@ sealed class Screen(val route: String) {
 
     /** Phase 11 completion: a lane's full list ("See all"), pushed from Home. */
     data object ShelfList : Screen("shelf-list/{shelfType}") {
-        fun createRoute(shelfType: String): String = "shelf-list/$shelfType"
+        fun createRoute(shelfType: String): String = "shelf-list/${encodeRouteArg(shelfType)}"
     }
 
     /** Phase 12: entity page (author/series/narrator/genre); ids are URI-encoded. */

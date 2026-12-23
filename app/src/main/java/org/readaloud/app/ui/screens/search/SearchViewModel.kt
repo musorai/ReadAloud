@@ -210,7 +210,7 @@ class SearchViewModel @Inject constructor(
         return v
     }
 
-    /** Closes the field and returns to the unfiltered browse list. */
+    /** Closes the legacy field and returns to the unfiltered browse list. */
     fun closeSearch() {
         // Review round 6, item 4: the close relaunches the browse feed - the
         // same page-0 retire rule applies.
@@ -222,10 +222,13 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 searchVisible = false,
+                page = DiscoverPage.LANDING,
+                entityBrowseKind = null,
                 privateOrigin = false,
                 sourceScope = if (it.privateOrigin) emptyList() else it.sourceScope,
                 query = "",
                 activeGenres = emptySet(),
+                activeCanonicalGenreIds = emptySet(),
                 entityResults = null,
                 // H18: closing the search resets the expanded mode - metadata
                 // from an earlier query never outlives its query.
@@ -238,6 +241,78 @@ class SearchViewModel @Inject constructor(
         }
         expandedText = null
         searchJob = viewModelScope.launch { loadNewReleases() }
+    }
+
+    /**
+     * Returns to the public Discover landing without launching a new browse
+     * feed or leaving stale Results loading/error state on the landing page.
+     * Private origin exits through [closeSearch] so its ABS-only scope is reset.
+     */
+    fun backToLanding() {
+        if (_uiState.value.privateOrigin) {
+            closeSearch()
+            return
+        }
+        retirePagination()
+        searchJob?.cancel()
+        expansionJob?.cancel()
+        recordRecentQuery(_uiState.value.query)
+        externalSearch.retire()
+        _uiState.update {
+            it.copy(
+                page = DiscoverPage.LANDING,
+                entityBrowseKind = null,
+                searchVisible = false,
+                query = "",
+                activeGenres = emptySet(),
+                activeCanonicalGenreIds = emptySet(),
+                entityResults = null,
+                books = emptyList(),
+                status = SearchStatus.Idle,
+                pageComplete = true,
+                outcomes = emptyList(),
+                scopeNote = null,
+                coverageNote = null,
+                resultsCached = false,
+                resultsFromCache = false,
+                partialSources = false,
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+                focus = DiscoveryFocus.ALL,
+            )
+        }
+        expandedText = null
+    }
+
+    fun openCategories() {
+        if (_uiState.value.privateOrigin) return
+        _uiState.update {
+            it.copy(page = DiscoverPage.CATEGORIES, entityBrowseKind = null, errorKind = null)
+        }
+    }
+
+    fun openEntityBrowse(kind: EntityBrowseKind) {
+        if (_uiState.value.privateOrigin) return
+        _uiState.update {
+            it.copy(page = DiscoverPage.ENTITY_BROWSE, entityBrowseKind = kind)
+        }
+    }
+
+    /** Runs an entity directory query in public Results focused on the chosen entity kind. */
+    fun openEntityBrowseResults(kind: EntityBrowseKind, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || _uiState.value.privateOrigin) return
+        openWith(query = trimmed)
+        _uiState.update {
+            it.copy(focus = entityBrowseFocus(kind), page = DiscoverPage.RESULTS, entityBrowseKind = null)
+        }
+    }
+
+    private fun entityBrowseFocus(kind: EntityBrowseKind): DiscoveryFocus = when (kind) {
+        EntityBrowseKind.SERIES -> DiscoveryFocus.SERIES
+        EntityBrowseKind.AUTHORS -> DiscoveryFocus.AUTHORS
+        EntityBrowseKind.NARRATORS -> DiscoveryFocus.NARRATORS
     }
 
     fun onBrowseSortSelected(sort: BrowseSort) {
@@ -254,7 +329,10 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 query = text,
+                page = if (text.isNotBlank() || it.privateOrigin) DiscoverPage.RESULTS else DiscoverPage.LANDING,
+                entityBrowseKind = null,
                 activeGenres = emptySet(),
+                activeCanonicalGenreIds = emptySet(),
                 errorKind = null,
                 discoveryMode = DiscoveryMode.AVAILABLE,
                 expandedWorks = emptyList(),
@@ -288,6 +366,7 @@ class SearchViewModel @Inject constructor(
         val state = _uiState.value
         val query = state.query.trim()
         recordRecentQuery(query)
+        _uiState.update { it.copy(page = DiscoverPage.RESULTS, entityBrowseKind = null) }
         // Tracked like every other search launch (F7.10 review).
         searchJob = viewModelScope.launch {
             if (query.isBlank()) {
@@ -333,6 +412,7 @@ class SearchViewModel @Inject constructor(
         genre: String? = null,
         privateOrigin: Boolean = false,
         scopedSources: List<BookSource> = emptyList(),
+        canonicalGenreId: String? = null,
     ) {
         retirePagination()
         sourceInitialized = true
@@ -341,11 +421,26 @@ class SearchViewModel @Inject constructor(
         // Internal navigation never reaches external providers (design 3):
         // the previous query's external column is retired, nothing is queried.
         externalSearch.retire()
-        val genres = if (genre != null && genre.isNotBlank()) setOf(genre) else emptySet()
+        val canonicalIds = if (canonicalGenreId != null && canonicalGenreId.isNotBlank()) {
+            setOf(canonicalGenreId)
+        } else {
+            emptySet()
+        }
+        val genres = if (canonicalIds.isEmpty() && genre != null && genre.isNotBlank()) {
+            setOf(genre)
+        } else {
+            emptySet()
+        }
         val text = query.orEmpty()
         _uiState.update {
             it.copy(
                 searchVisible = true,
+                page = if (privateOrigin || text.isNotBlank() || genres.isNotEmpty() || canonicalIds.isNotEmpty()) {
+                    DiscoverPage.RESULTS
+                } else {
+                    DiscoverPage.LANDING
+                },
+                entityBrowseKind = null,
                 sourceScope = if (privateOrigin) listOf(BookSource.ABS_SERVER) else scopedSources,
                 privateOrigin = privateOrigin,
                 showPrivateScopeConfirm = false,
@@ -353,8 +448,9 @@ class SearchViewModel @Inject constructor(
                 languageSelected = emptyList(),
                 sortFacet = DiscoverySort.RELEVANCE,
                 focus = DiscoveryFocus.ALL,
-                query = if (genres.isEmpty()) text else "",
+                query = if (genres.isEmpty() && canonicalIds.isEmpty()) text else "",
                 activeGenres = genres,
+                activeCanonicalGenreIds = canonicalIds,
                 errorKind = null,
                 discoveryMode = DiscoveryMode.AVAILABLE,
                 expandedWorks = emptyList(),
@@ -363,6 +459,7 @@ class SearchViewModel @Inject constructor(
         }
         searchJob = viewModelScope.launch {
             when {
+                canonicalIds.isNotEmpty() -> searchCanonicalGenres(canonicalIds.toList(), page = 0, append = false)
                 genres.isNotEmpty() -> searchGenres(genres.toList(), page = 0, append = false)
                 text.isNotBlank() -> search(text.trim())
                 else -> loadNewReleases()
@@ -422,6 +519,9 @@ class SearchViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 activeGenres = updated,
+                activeCanonicalGenreIds = emptySet(),
+                page = if (updated.isNotEmpty() || it.privateOrigin) DiscoverPage.RESULTS else it.page,
+                entityBrowseKind = null,
                 query = "",
                 errorKind = null,
                 // H19: genre mode starts in the ALL focus. H18 parity (F7.10
@@ -444,6 +544,42 @@ class SearchViewModel @Inject constructor(
     }
 
     /**
+     * Canonical genre mode (DiscoveryGenres IDs): mirrors [onGenreToggled]
+     * (toggles membership, resets mode/focus, retires pagination), never
+     * mixes with legacy raw provider tokens in [SearchUiState.activeGenres].
+     */
+    fun onCanonicalGenreToggled(genreId: String) {
+        retirePagination()
+        searchJob?.cancel()
+        expansionJob?.cancel()
+        externalSearch.retire()
+        val current = _uiState.value.activeCanonicalGenreIds
+        val updated = if (genreId in current) current - genreId else current + genreId
+        _uiState.update {
+            it.copy(
+                activeCanonicalGenreIds = updated,
+                activeGenres = emptySet(),
+                page = if (updated.isNotEmpty() || it.privateOrigin) DiscoverPage.RESULTS else it.page,
+                entityBrowseKind = null,
+                query = "",
+                errorKind = null,
+                discoveryMode = DiscoveryMode.AVAILABLE,
+                expandedWorks = emptyList(),
+                expandedFailed = false,
+                focus = if (updated.isNotEmpty()) DiscoveryFocus.ALL else it.focus,
+            )
+        }
+        expandedText = null
+        searchJob = viewModelScope.launch {
+            if (updated.isEmpty()) {
+                loadNewReleases()
+            } else {
+                searchCanonicalGenres(updated.toList(), page = 0, append = false)
+            }
+        }
+    }
+
+    /**
      * Saves the active query (text, source, genres, sort, facets, narration,
      * focus, IA audio type, mode) as a saved search (M35: a genre-only search
      * saves too). The saved search stores the query, never a frozen result
@@ -451,7 +587,7 @@ class SearchViewModel @Inject constructor(
      */
     fun saveCurrentSearch(name: String) {
         val state = _uiState.value
-        if (state.query.isBlank() && state.activeGenres.isEmpty()) return
+        if (state.query.isBlank() && state.activeGenres.isEmpty() && state.activeCanonicalGenreIds.isEmpty()) return
         viewModelScope.launch {
             savedSearchRepository.save(
                 name = name,
@@ -472,13 +608,20 @@ class SearchViewModel @Inject constructor(
         retirePagination()
         sourceInitialized = true
         externalSearch.retire()
-        _uiState.update(SavedSearchMapper.stateUpdate(query))
+        _uiState.update { state ->
+            SavedSearchMapper.stateUpdate(query)(state).copy(
+                page = DiscoverPage.RESULTS,
+                entityBrowseKind = null,
+            )
+        }
         searchJob?.cancel()
         expansionJob?.cancel()
         // B10 + F7.10 review: an expanded rerun belongs to the restored text.
         expandedText = query.text.trim().takeIf { it.isNotEmpty() }
         searchJob = viewModelScope.launch {
             when {
+                query.canonicalGenreIds.isNotEmpty() ->
+                    searchCanonicalGenres(query.canonicalGenreIds, page = 0, append = false)
                 query.genres.isNotEmpty() ->
                     searchGenres(query.genres.toList(), page = 0, append = false)
                 query.text.isNotBlank() -> search(query.text.trim())
@@ -495,7 +638,13 @@ class SearchViewModel @Inject constructor(
     fun onSourceSelected(source: BookSource) {
         if (_uiState.value.privateOrigin) return
         sourceInitialized = true
-        _uiState.update { it.copy(sourceScope = listOf(source), activeGenres = emptySet()) }
+        _uiState.update {
+            it.copy(
+                sourceScope = listOf(source),
+                activeGenres = emptySet(),
+                activeCanonicalGenreIds = emptySet(),
+            )
+        }
         retry()
     }
 
@@ -564,6 +713,8 @@ class SearchViewModel @Inject constructor(
                 languageMode = LanguageFacetMode.PREFERRED,
                 languageSelected = emptyList(),
                 sourceScope = if (it.privateOrigin) it.sourceScope else emptyList(),
+                activeGenres = emptySet(),
+                activeCanonicalGenreIds = emptySet(),
                 durationFacet = DurationFacet.ANY,
                 listeningFacet = ListeningFacet.ANY,
                 narrationFacet = null,
@@ -763,6 +914,8 @@ class SearchViewModel @Inject constructor(
         expansionJob?.cancel()
         searchJob = viewModelScope.launch {
             when {
+                state.activeCanonicalGenreIds.isNotEmpty() ->
+                    searchCanonicalGenres(state.activeCanonicalGenreIds.toList(), page = 0, append = false)
                 state.activeGenres.isNotEmpty() ->
                     searchGenres(state.activeGenres.toList(), page = 0, append = false)
                 state.query.isBlank() -> loadNewReleases()
@@ -790,6 +943,15 @@ class SearchViewModel @Inject constructor(
         // unsupported (design 5.3: never silently unfiltered).
         runDiscovery(
             session.baseQuery(_uiState.value, genres = genres),
+            page = page,
+            append = append,
+        )
+    }
+
+    /** Federated canonical genre mode: IDs resolved per source by the repository. */
+    private suspend fun searchCanonicalGenres(ids: List<String>, page: Int, append: Boolean) {
+        runDiscovery(
+            session.baseQuery(_uiState.value, text = "", canonicalGenreIds = ids),
             page = page,
             append = append,
         )

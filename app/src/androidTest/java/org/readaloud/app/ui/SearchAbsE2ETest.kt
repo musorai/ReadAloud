@@ -1,5 +1,6 @@
 package org.readaloud.app.ui
 
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
@@ -145,6 +146,8 @@ class SearchAbsE2ETest {
         // Design 4.1: discovery eligibility needs a configured server; the
         // source facet dialog only offers eligible sources.
         goToSearch()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
         composeRule.onNodeWithTag(SearchTags.FILTER_SOURCES).performClick()
         composeRule.awaitTag(SearchTags.SOURCE_DIALOG)
         assertFalse(
@@ -167,6 +170,7 @@ class SearchAbsE2ETest {
         )
         seedCannedItems()
         goToSearch()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         val settled = runCatching {
             composeRule.waitUntil(timeoutMillis = 8000) {
                 composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.ABS_SERVER.li1")
@@ -217,6 +221,8 @@ class SearchAbsE2ETest {
             }
         }
         goToSearch()
+        // Blank IME submit opens the Results browse surface explicitly.
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         // Browse renders from the items envelope. The fetch is async, so
         // wait for the row like the sibling tests do, then assert the text.
         composeRule.waitUntil(timeoutMillis = 8000) {
@@ -250,6 +256,7 @@ class SearchAbsE2ETest {
         )
         server.shutdown()
         goToSearch()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         // No enqueued response and the server is dead: the federated browse
         // fails into the error state (the only enabled source failed, so this
         // is an error, not zero matches).

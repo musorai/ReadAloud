@@ -1754,4 +1754,243 @@ class SearchViewModelTest {
             viewModel.uiState.value.displayBooks().map { it.id },
         )
     }
+
+    // --- Canonical genre execution (openWith(canonicalGenreId) / toggles / save) ---
+
+    @Test
+    fun openWithCanonicalGenreSelectsInsteadOfToggling() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        assertEquals("", viewModel.uiState.value.query)
+        assertTrue(viewModel.uiState.value.searchVisible)
+        val first = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("fantasy_scifi"), first.canonicalGenreIds)
+        assertTrue(first.genres.isEmpty())
+        assertTrue(first.text.isBlank())
+
+        // Same hand-off again: stays SELECTED and re-runs (never toggles off).
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+        val second = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("fantasy_scifi"), second.canonicalGenreIds)
+        assertTrue(second.genres.isEmpty())
+        assertTrue(second.text.isBlank())
+
+        viewModel.onQueryChanged("dune")
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        testScheduler.advanceUntilIdle()
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        viewModel.closeSearch()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        testScheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun canonicalAndLegacyGenreModesNeverMix() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onGenreToggled("Drama")
+        testScheduler.advanceUntilIdle()
+        viewModel.onCanonicalGenreToggled("fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        assertEquals(1, viewModel.uiState.value.activeFacetCount())
+
+        viewModel.onGenreToggled("Classics")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertEquals(setOf("Classics"), viewModel.uiState.value.activeGenres)
+
+        viewModel.onCanonicalGenreToggled("classics")
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("classics"), viewModel.uiState.value.activeCanonicalGenreIds)
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        assertEquals(1, viewModel.uiState.value.activeFacetCount())
+
+        // Toggling the canonical ID off returns to browse.
+        viewModel.onCanonicalGenreToggled("classics")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertEquals(0, viewModel.uiState.value.activeFacetCount())
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        viewModel.openWith(genre = "Drama")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertEquals(setOf("Drama"), viewModel.uiState.value.activeGenres)
+        assertEquals(listOf("Drama"), discoveryRepository.searchCalls.last().genres)
+        assertTrue(discoveryRepository.searchCalls.last().canonicalGenreIds.isEmpty())
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        viewModel.openWith(query = "tolkien")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertTrue(discoveryRepository.searchCalls.last().canonicalGenreIds.isEmpty())
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        viewModel.onSourceSelected(BookSource.LIBRIVOX)
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+    }
+
+    @Test
+    fun canonicalGenreOnlySearchSavesAndRerunsAsCanonical() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onCanonicalGenreToggled("fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        viewModel.saveCurrentSearch("Fantasy & SF")
+        testScheduler.advanceUntilIdle()
+
+        val saved = savedSearchRepository.saved.value.single().query
+        assertEquals(listOf("fantasy_scifi"), saved.canonicalGenreIds)
+        assertTrue(saved.genres.isEmpty())
+        assertTrue(saved.text.isEmpty())
+
+        viewModel.onQueryChanged("other text")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+
+        viewModel.onRerunSavedQuery(saved)
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        val rerun = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("fantasy_scifi"), rerun.canonicalGenreIds)
+        assertTrue(rerun.genres.isEmpty())
+        assertTrue(rerun.text.isBlank())
+    }
+
+    @Test
+    fun loadMoreContinuesLandedCanonicalGenreQuery() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(books = listOf(book("p0")), hasMore = true),
+        )
+        discoveryRepository.browsePages.addLast(
+            DiscoveryResults(books = listOf(book("p1")), hasMore = false),
+        )
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.canLoadMore)
+
+        viewModel.loadMore()
+        testScheduler.advanceUntilIdle()
+
+        val appended = discoveryRepository.searchCalls.last()
+        assertEquals(1, appended.page)
+        assertEquals(listOf("fantasy_scifi"), appended.canonicalGenreIds)
+        assertTrue(appended.genres.isEmpty())
+    }
+
+    @Test
+    fun landingPageTransitionsThroughSearchCategoriesAndBack() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+
+        viewModel.onQueryChanged("dune")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+
+        viewModel.backToLanding()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertEquals("", viewModel.uiState.value.query)
+        assertEquals(SearchStatus.Idle, viewModel.uiState.value.status)
+
+        viewModel.openCategories()
+        assertEquals(DiscoverPage.CATEGORIES, viewModel.uiState.value.page)
+
+        viewModel.openWith(canonicalGenreId = "fantasy_scifi")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+        assertEquals(setOf("fantasy_scifi"), viewModel.uiState.value.activeCanonicalGenreIds)
+
+        viewModel.backToLanding()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+    }
+
+    @Test
+    fun backToLandingRecordsRecentWithoutLaunchingBrowseReload() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onQueryChanged("tolkien")
+        testScheduler.advanceUntilIdle()
+        val callsBefore = discoveryRepository.searchCalls.size
+
+        viewModel.backToLanding()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+        assertEquals("tolkien", viewModel.uiState.value.recentQueries.firstOrNull())
+        assertEquals(callsBefore, discoveryRepository.searchCalls.size)
+    }
+
+    @Test
+    fun entityBrowseOpenAndSubmitEntersResultsWithKindFocus() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.openEntityBrowse(EntityBrowseKind.SERIES)
+        assertEquals(DiscoverPage.ENTITY_BROWSE, viewModel.uiState.value.page)
+        assertEquals(EntityBrowseKind.SERIES, viewModel.uiState.value.entityBrowseKind)
+
+        viewModel.openEntityBrowseResults(EntityBrowseKind.SERIES, "  Stormlight  ")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        assertEquals(null, viewModel.uiState.value.entityBrowseKind)
+        assertEquals("Stormlight", viewModel.uiState.value.query)
+        assertEquals(DiscoveryFocus.SERIES, viewModel.uiState.value.focus)
+        testScheduler.advanceUntilIdle()
+        assertEquals("Stormlight", discoveryRepository.searchCalls.last().text)
+    }
+
+    @Test
+    fun canonicalToggleAndSavedRerunDriveResults() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        viewModel.onCanonicalGenreToggled("classics")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        viewModel.onCanonicalGenreToggled("classics")
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+
+        viewModel.backToLanding()
+        viewModel.onRerunSavedQuery(SavedSearchQuery(text = "brandon"))
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+    }
+
+    @Test
+    fun clearFacetsClearsGenreSelectionsToo() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        viewModel.openWith(canonicalGenreId = "classics")
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, viewModel.uiState.value.activeFacetCount())
+
+        viewModel.onClearFacets()
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
+        assertEquals(0, viewModel.uiState.value.activeFacetCount())
+    }
 }
