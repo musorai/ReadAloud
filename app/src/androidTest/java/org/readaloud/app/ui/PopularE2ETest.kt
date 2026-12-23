@@ -374,6 +374,10 @@ class PopularE2ETest {
     @Test
     fun discoverStillShowsTheBestsellerChartWithCoversWhenUnpinned() {
         composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.SourceChartsTags.SEE_ALL)
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.SourceChartsTags.SEE_ALL).performClick()
+        composeRule.awaitTag(org.readaloud.app.ui.screens.discovery.SourceChartsTags.INFO_BUTTON)
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.SourceChartsTags.INFO_BUTTON).performClick()
         composeRule.awaitTag("discover.charts")
         composeRule.onNodeWithTag("discover.charts").performClick()
         composeRule.waitUntil(5000) {

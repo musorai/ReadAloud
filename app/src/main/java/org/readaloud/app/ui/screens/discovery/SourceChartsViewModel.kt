@@ -44,13 +44,13 @@ data class SourceChartsUiState(
     val selectedSource: ShelfSource = ShelfSource.AUDIBLE,
     val market: String = "US",
     val manualMarket: Boolean = false,
-    val measure: ShelfMeasure = ShelfMeasure.POPULAR,
+    val measure: ShelfMeasure = ShelfMeasure.TOP_RATED,
     val loading: Boolean = true,
     val error: Boolean = false,
     val items: List<SourceShelfItem> = emptyList(),
-    val metricLabelRes: Int = R.string.popular_measure_audible_best,
-    val orderNoteRes: Int = R.string.chart_bestsellers_order,
-    val orderNoteArg: Int? = null,
+    val metricLabelRes: Int = R.string.popular_measure_audible_top,
+    val orderNoteRes: Int = R.string.source_sub_audible_top,
+    val orderNoteArg: Int? = PopularRanking.MIN_VOTES,
 )
 
 sealed interface SourceShelfItem {
@@ -104,39 +104,39 @@ internal sealed interface SourceChartsRawPool {
 internal fun sourceShelfLabels(source: ShelfSource, measure: ShelfMeasure): SourceMeasureLabels =
     when (source) {
         ShelfSource.AUDIBLE -> when (measure) {
-            ShelfMeasure.POPULAR -> SourceMeasureLabels(
-                R.string.popular_measure_audible_best,
-                R.string.chart_bestsellers_order,
-                null,
-            )
             ShelfMeasure.TOP_RATED -> SourceMeasureLabels(
                 R.string.popular_measure_audible_top,
-                R.string.source_audible_rating_order,
+                R.string.source_sub_audible_top,
                 PopularRanking.MIN_VOTES,
+            )
+            ShelfMeasure.POPULAR -> SourceMeasureLabels(
+                R.string.popular_measure_audible_best,
+                R.string.source_sub_audible_pop,
+                null,
             )
         }
         ShelfSource.APPLE -> when (measure) {
-            ShelfMeasure.POPULAR -> SourceMeasureLabels(
-                R.string.source_chart_order,
-                R.string.source_apple_chart_order_note,
-                null,
-            )
             ShelfMeasure.TOP_RATED -> SourceMeasureLabels(
                 R.string.source_top_rated_in_chart,
-                R.string.profile_top_order,
+                R.string.source_sub_apple_top,
                 PopularRanking.MIN_VOTES,
+            )
+            ShelfMeasure.POPULAR -> SourceMeasureLabels(
+                R.string.source_chart_order,
+                R.string.source_sub_apple_pop,
+                null,
             )
         }
         ShelfSource.LITRES -> when (measure) {
-            ShelfMeasure.POPULAR -> SourceMeasureLabels(
-                R.string.popular_measure_litres,
-                R.string.source_popular_free_feed_note,
-                null,
-            )
             ShelfMeasure.TOP_RATED -> SourceMeasureLabels(
                 R.string.source_top_rated_in_feed,
-                R.string.profile_top_order,
+                R.string.source_sub_litres_top,
                 PopularRanking.MIN_VOTES,
+            )
+            ShelfMeasure.POPULAR -> SourceMeasureLabels(
+                R.string.popular_measure_litres,
+                R.string.source_sub_litres_pop,
+                null,
             )
         }
     }

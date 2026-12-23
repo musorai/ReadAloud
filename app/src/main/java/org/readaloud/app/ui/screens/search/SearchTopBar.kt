@@ -2,6 +2,7 @@ package org.readaloud.app.ui.screens.search
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -12,6 +13,7 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.readaloud.app.R
 
 /**
@@ -203,37 +207,49 @@ private fun SaveSearchAction(nameSeed: String, onSaveSearch: (String) -> Unit) {
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverPageTopBar(
-    page: DiscoverPage,
-    entityBrowseKind: EntityBrowseKind?,
-    showSave: Boolean,
-    nameSeed: String,
+    state: SearchUiState,
+    onQueryChanged: (String) -> Unit,
+    onSearchSubmitted: () -> Unit,
     onSaveSearch: (String) -> Unit,
-    onBackToLanding: () -> Unit,
     onOpenSettings: () -> Unit,
+    onBackToLanding: () -> Unit,
 ) {
+    val page = state.page
+    var infoOpen by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (page == DiscoverPage.LANDING) {
+            when (page) {
+                DiscoverPage.LANDING -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(R.drawable.readaloud_brand_mark),
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(25.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp)),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(stringResource(R.string.nav_discover), fontSize = 20.sp)
                 }
-                Text(
-                    when (page) {
-                        DiscoverPage.LANDING, DiscoverPage.RESULTS -> stringResource(R.string.nav_discover)
-                        DiscoverPage.CATEGORIES -> stringResource(R.string.discover_browse_categories)
-                        DiscoverPage.ENTITY_BROWSE -> stringResource(
-                            when (entityBrowseKind) {
-                                EntityBrowseKind.SERIES, null -> R.string.following_type_series
-                                EntityBrowseKind.AUTHORS -> R.string.following_type_authors
-                                EntityBrowseKind.NARRATORS -> R.string.following_type_narrators
-                            },
-                        )
-                    },
+                DiscoverPage.RESULTS -> DiscoverSearchPill(
+                    query = state.query,
+                    onQueryChanged = onQueryChanged,
+                    onSubmit = onSearchSubmitted,
+                    onClear = onBackToLanding,
+                    trailing = SearchPillTrailing.CLEAR,
+                    compact = true,
+                )
+                DiscoverPage.CATEGORIES -> Text(
+                    stringResource(R.string.discover_browse_categories),
+                    fontSize = 20.sp,
+                )
+                DiscoverPage.ENTITY_BROWSE -> Text(
+                    stringResource(
+                        when (state.entityBrowseKind) {
+                            EntityBrowseKind.SERIES, null -> R.string.entity_title_series_browse
+                            EntityBrowseKind.AUTHORS -> R.string.entity_title_author_browse
+                            EntityBrowseKind.NARRATORS -> R.string.entity_title_narrator_browse
+                        },
+                    ),
+                    fontSize = 18.sp,
+                    maxLines = 1,
                 )
             }
         },
@@ -251,18 +267,76 @@ fun DiscoverPageTopBar(
             }
         },
         actions = {
-            if (showSave) {
-                SaveSearchAction(nameSeed = nameSeed, onSaveSearch = onSaveSearch)
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("nav.settings"),
-            ) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = stringResource(R.string.nav_settings),
-                )
+            when (page) {
+                DiscoverPage.LANDING -> IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("nav.settings"),
+                ) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = stringResource(R.string.nav_settings),
+                    )
+                }
+                DiscoverPage.CATEGORIES, DiscoverPage.ENTITY_BROWSE -> IconButton(
+                    onClick = { infoOpen = true },
+                    modifier = Modifier.testTag(SearchTags.CATEGORY_INFO),
+                ) {
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.discover_rating_details),
+                    )
+                }
+                DiscoverPage.RESULTS -> {
+                    val canSave = state.query.isNotBlank() || state.activeGenres.isNotEmpty() ||
+                        state.activeCanonicalGenreIds.isNotEmpty()
+                    if (canSave) {
+                        SaveSearchAction(nameSeed = state.query, onSaveSearch = onSaveSearch)
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("nav.settings"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.nav_settings),
+                        )
+                    }
+                }
             }
         },
+        modifier = Modifier.height(54.dp),
     )
+    if (infoOpen) {
+        AlertDialog(
+            onDismissRequest = { infoOpen = false },
+            title = {
+                Text(
+                    stringResource(
+                        when (page) {
+                            DiscoverPage.CATEGORIES -> R.string.discover_browse_categories
+                            else -> R.string.results_available_in_sources
+                        },
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        when (state.entityBrowseKind) {
+                            EntityBrowseKind.SERIES -> R.string.entity_sub_series_wire
+                            EntityBrowseKind.AUTHORS -> R.string.entity_sub_author_wire
+                            EntityBrowseKind.NARRATORS -> R.string.entity_sub_narrator_wire
+                            null -> R.string.category_canonical_note
+                        },
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { infoOpen = false }) {
+                    Text(stringResource(R.string.discover_done))
+                }
+            },
+            modifier = Modifier.testTag(SearchTags.COVERAGE_DIALOG),
+        )
+    }
 }

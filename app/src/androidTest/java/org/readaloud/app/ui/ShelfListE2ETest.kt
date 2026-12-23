@@ -41,15 +41,27 @@ class ShelfListE2ETest {
     }
 
     @Test
-    fun discoverOpensTheFullFeedList() {
-        composeRule.onNodeWithTag("nav.search").performClick()
-        composeRule.awaitTag("discover.releases")
-        composeRule.onNodeWithTag("discover.releases").performClick()
-        composeRule.waitUntil(timeoutMillis = 8000) {
-            composeRule.onAllNodesWithTag("${ShelfListTags.ROW}.LIBRIVOX.book1")
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("${ShelfListTags.ROW}.LIBRIVOX.book1").performClick()
+    fun homePopularLaneOpensFullFeedList() {
+        val b = org.readaloud.app.domain.model.Book(
+            id = "slPop", source = org.readaloud.app.domain.model.BookSource.LITRES,
+            title = "Popular Shelf Book", author = "Shelf Author",
+        )
+        org.readaloud.app.testing.FakeHolder.bookRepository.detailsToReturn =
+            org.readaloud.app.domain.model.BookDetails(book = b, chapters = emptyList())
+        org.readaloud.app.testing.FakeHolder.bookRepository.popularFreeFeedPages = mapOf(
+            0 to org.readaloud.app.domain.model.SourcePage(books = listOf(b), fullPage = false),
+        )
+        org.readaloud.app.testing.FakeHolder.settingsRepository.state.value =
+            org.readaloud.app.testing.FakeHolder.settingsRepository.state.value.copy(
+                enabledSources = listOf(org.readaloud.app.domain.model.BookSource.LITRES.name),
+                discoverySourceMode = org.readaloud.app.domain.model.DiscoverySourceMode.EXPLICIT,
+            )
+        composeRule.scrollToHomeShelf("POPULAR:LITRES:FEED_POPULARITY")
+        composeRule.awaitTag("${org.readaloud.app.ui.screens.home.HomeTags.SEE_ALL}.POPULAR")
+        composeRule.onNodeWithTag("${org.readaloud.app.ui.screens.home.HomeTags.SEE_ALL}.POPULAR").performClick()
+        val rowTag = "${org.readaloud.app.ui.screens.shelflist.ShelfListTags.ROW}.LITRES.slPop"
+        composeRule.awaitTag(rowTag)
+        composeRule.onNodeWithTag(rowTag).performClick()
         composeRule.awaitTag(BookDetailTags.TITLE)
     }
 

@@ -161,26 +161,32 @@ class SourceChartsViewModelTest {
         val initial = viewModel.uiState.value
         assertEquals(listOf(ShelfSource.AUDIBLE, ShelfSource.APPLE), initial.availableSources)
         assertEquals(ShelfSource.AUDIBLE, initial.selectedSource)
-        assertEquals(ShelfMeasure.POPULAR, initial.measure)
+        assertEquals(ShelfMeasure.TOP_RATED, initial.measure)
         assertFalse(initial.loading)
         assertFalse(initial.error)
-        assertEquals(listOf("a1", "a2"), initial.items.map { (it as SourceShelfItem.External).listing.listingId })
-        assertEquals(listOf(1, 3), initial.items.map { (it as SourceShelfItem.External).detailRank })
-        assertTrue(initial.items.all { it is SourceShelfItem.External && it.detailMeasure == "AUDIBLE_BESTSELLERS" })
-        assertEquals(R.string.popular_measure_audible_best, initial.metricLabelRes)
-        assertEquals(R.string.chart_bestsellers_order, initial.orderNoteRes)
-        assertNull(initial.orderNoteArg)
+        assertEquals(listOf("t1", "t2"), initial.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(listOf(2, 4), initial.items.map { (it as SourceShelfItem.External).detailRank })
+        assertTrue(initial.items.all { it is SourceShelfItem.External && it.detailMeasure == "AUDIBLE_TOP_RATED" })
+        assertEquals(R.string.popular_measure_audible_top, initial.metricLabelRes)
+        assertEquals(R.string.source_sub_audible_top, initial.orderNoteRes)
+        assertEquals(PopularRanking.MIN_VOTES, initial.orderNoteArg)
+
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
+        advanceUntilIdle()
+        val pop = viewModel.uiState.value
+        assertEquals(ShelfMeasure.POPULAR, pop.measure)
+        assertEquals(listOf("a1", "a2"), pop.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(listOf(1, 3), pop.items.map { (it as SourceShelfItem.External).detailRank })
+        assertTrue(pop.items.all { it is SourceShelfItem.External && it.detailMeasure == "AUDIBLE_BESTSELLERS" })
+        assertEquals(R.string.popular_measure_audible_best, pop.metricLabelRes)
+        assertEquals(R.string.source_sub_audible_pop, pop.orderNoteRes)
+        assertNull(pop.orderNoteArg)
 
         viewModel.selectMeasure(ShelfMeasure.TOP_RATED)
         advanceUntilIdle()
         val top = viewModel.uiState.value
         assertEquals(ShelfMeasure.TOP_RATED, top.measure)
         assertEquals(listOf("t1", "t2"), top.items.map { (it as SourceShelfItem.External).listing.listingId })
-        assertEquals(listOf(2, 4), top.items.map { (it as SourceShelfItem.External).detailRank })
-        assertTrue(top.items.all { it is SourceShelfItem.External && it.detailMeasure == "AUDIBLE_TOP_RATED" })
-        assertEquals(R.string.popular_measure_audible_top, top.metricLabelRes)
-        assertEquals(R.string.source_audible_rating_order, top.orderNoteRes)
-        assertEquals(PopularRanking.MIN_VOTES, top.orderNoteArg)
 
         viewModel.selectMeasure(ShelfMeasure.POPULAR)
         advanceUntilIdle()
@@ -216,6 +222,7 @@ class SourceChartsViewModelTest {
         val viewModel = vm(charts, store = store)
         advanceUntilIdle()
         assertEquals(ShelfSource.AUDIBLE, viewModel.uiState.value.selectedSource)
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
 
         store.setChartsEnabled(false)
         advanceUntilIdle()
@@ -254,6 +261,7 @@ class SourceChartsViewModelTest {
         val viewModel = vm(charts)
         advanceUntilIdle()
         viewModel.selectSource(ShelfSource.APPLE)
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
         advanceUntilIdle()
 
         val popular = viewModel.uiState.value
@@ -264,7 +272,7 @@ class SourceChartsViewModelTest {
         assertEquals(listOf(1, 2, 3, 4), popular.items.map { (it as SourceShelfItem.External).detailRank })
         assertTrue(popular.items.all { it is SourceShelfItem.External && it.detailMeasure == "RATING" })
         assertEquals(R.string.source_chart_order, popular.metricLabelRes)
-        assertEquals(R.string.source_apple_chart_order_note, popular.orderNoteRes)
+        assertEquals(R.string.source_sub_apple_pop, popular.orderNoteRes)
         assertNull(popular.orderNoteArg)
 
         viewModel.selectMeasure(ShelfMeasure.TOP_RATED)
@@ -277,7 +285,7 @@ class SourceChartsViewModelTest {
         )
         assertTrue(top.items.all { it is SourceShelfItem.External && it.detailRank == null && it.detailMeasure == "RATING" })
         assertEquals(R.string.source_top_rated_in_chart, top.metricLabelRes)
-        assertEquals(R.string.profile_top_order, top.orderNoteRes)
+        assertEquals(R.string.source_sub_apple_top, top.orderNoteRes)
         assertEquals(PopularRanking.MIN_VOTES, top.orderNoteArg)
 
         viewModel.selectMeasure(ShelfMeasure.POPULAR)
@@ -309,13 +317,14 @@ class SourceChartsViewModelTest {
         assertTrue(repo.popularCalls.isEmpty())
 
         viewModel.selectSource(ShelfSource.LITRES)
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
         advanceUntilIdle()
         val popular = viewModel.uiState.value
         assertEquals(ShelfSource.LITRES, popular.selectedSource)
         assertEquals(listOf("zeta", "alpha", "lowVotes", "unrated"), popular.items.map { (it as SourceShelfItem.Connected).book.id })
         assertTrue(popular.items.all { it is SourceShelfItem.Connected })
         assertEquals(R.string.popular_measure_litres, popular.metricLabelRes)
-        assertEquals(R.string.source_popular_free_feed_note, popular.orderNoteRes)
+        assertEquals(R.string.source_sub_litres_pop, popular.orderNoteRes)
         assertNull(popular.orderNoteArg)
         assertEquals(listOf(BookSource.LITRES to 0), repo.popularCalls)
         assertTrue(charts.ratingsCalls.isEmpty())
@@ -325,7 +334,7 @@ class SourceChartsViewModelTest {
         val top = viewModel.uiState.value
         assertEquals(listOf("alpha", "zeta"), top.items.map { (it as SourceShelfItem.Connected).book.id })
         assertEquals(R.string.source_top_rated_in_feed, top.metricLabelRes)
-        assertEquals(R.string.profile_top_order, top.orderNoteRes)
+        assertEquals(R.string.source_sub_litres_top, top.orderNoteRes)
         assertEquals(PopularRanking.MIN_VOTES, top.orderNoteArg)
 
         // Market change while on Litres keeps cache and does not refetch Litres.
@@ -358,6 +367,7 @@ class SourceChartsViewModelTest {
         val settings = TestSettingsRepository(AppSettings(discoveryStorefront = "US"))
         val viewModel = vm(charts, settings = settings)
         advanceUntilIdle()
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
         assertEquals("US", viewModel.uiState.value.market)
 
         viewModel.selectMarket("RU")
@@ -395,6 +405,7 @@ class SourceChartsViewModelTest {
         val settings = TestSettingsRepository(AppSettings(discoveryStorefront = "US"))
         val viewModel = vm(charts, settings = settings)
         advanceUntilIdle()
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
 
         settings.setDiscoveryStorefront("GB")
         advanceUntilIdle()
@@ -416,6 +427,7 @@ class SourceChartsViewModelTest {
         }
         val viewModel = vm(charts)
         advanceUntilIdle()
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
         viewModel.selectSource(ShelfSource.APPLE)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.error)
@@ -441,6 +453,7 @@ class SourceChartsViewModelTest {
         val viewModel = vm(charts, repo, settings)
         advanceUntilIdle()
         viewModel.selectSource(ShelfSource.LITRES)
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.error)
         assertFalse(viewModel.uiState.value.loading)
@@ -529,6 +542,6 @@ class SourceChartsViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(ShelfSource.AUDIBLE, state.selectedSource)
-        assertEquals(ShelfMeasure.POPULAR, state.measure)
+        assertEquals(ShelfMeasure.TOP_RATED, state.measure)
     }
 }

@@ -94,4 +94,9 @@ object SearchTags {
     const val CANONICAL_GENRE_CHIP = "search.canonicalGenreChip"
     const val SORT_DIALOG = "search.sortDialog"
     const val CATEGORY_UNSUPPORTED = "search.categoryUnsupported"
+    const val SEARCH_FILTER = "search.pillFilter"
+    const val CATEGORY_INFO = "search.categoryInfo"
+    const val RESULTS_DETAILS = "search.resultsDetails"
+    const val COVERAGE_DIALOG = "search.coverageDialog"
+    const val EXTERNAL_SEARCH_CTA = "search.externalSearchCta"
 }

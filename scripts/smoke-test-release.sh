@@ -192,7 +192,7 @@ dump "$TMP/s2.xml"
 # source-scoped shelf; no landing facet chips or raw genre chip bar.
 check "discover: browse-by header" "Browse by" "$TMP/s2.xml"
 check "discover: categories card" 'text="Categories"' "$TMP/s2.xml"
-check "discover: top by source shelf" "Top by source" "$TMP/s2.xml"
+check "discover: top rated switch tab" 'text="Top rated"' "$TMP/s2.xml"
 check "discover: persistent field on landing" "Search audiobooks" "$TMP/s2.xml"
 check_absent "discover: no landing sources facet chip" 'text="All sources"' "$TMP/s2.xml"
 C=$(topmost_coords_of "$TMP/s2.xml" 'content-desc="Search"')
@@ -201,7 +201,7 @@ dump "$TMP/s2.xml"
 check "discover: field label after focus" "Search audiobooks" "$TMP/s2.xml"
 
 echo "=== Flow 3: book detail ==="
-C=$(coords_of "$TMP/s2.xml" 'text="Search audiobooks"')
+C=$(coords_containing "$TMP/s2.xml" "Search audiobooks")
 tap_coords "$C"; sleep 1
 $ADB shell input text "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
@@ -210,7 +210,7 @@ check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$
 # Results action bar carries Sources / Sort / Filters; Available/Expanded mode
 # lives inside the Filter sheet on Results.
 check "discover: results sources action" 'text="All sources"' "$TMP/s3.xml"
-check "discover: results filters action" 'text="Filters"' "$TMP/s3.xml"
+check "discover: results filters action" 'text="Filter"' "$TMP/s3.xml"
 C=$(coords_containing "$TMP/s3.xml" "Count of Monte Cristo")
 tap_coords "$C"
 wait_for "Count of Monte Cristo" "$TMP/s4.xml" 15 || dump "$TMP/s4.xml"

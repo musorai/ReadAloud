@@ -162,6 +162,7 @@ class DiscoveryProfilesViewModel @Inject constructor(private val store: Discover
 fun DiscoveryProfilesScreen(
     onEdit: (String) -> Unit,
     onNew: (String?) -> Unit,
+    onOpenPicks: () -> Unit = {},
     viewModel: DiscoveryProfilesViewModel = hiltViewModel(),
 ) {
     val stored by viewModel.profiles.collectAsStateWithLifecycle()
@@ -179,6 +180,9 @@ fun DiscoveryProfilesScreen(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onNew(null) }, modifier = Modifier.testTag("profiles.new")) {
                     Text(stringResource(R.string.profiles_new))
+                }
+                TextButton(onClick = onOpenPicks, modifier = Modifier.testTag("profiles.openPicks")) {
+                    Text(stringResource(R.string.discover_picks))
                 }
                 TextButton(onClick = { restoring = true }, modifier = Modifier.testTag("profiles.restore")) {
                     Text(stringResource(R.string.profiles_restore))
