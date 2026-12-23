@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
@@ -296,6 +297,9 @@ class DiscoverRedesignE2ETest {
         val lowLeft = composeRule.onNodeWithText("Few Votes Five").fetchSemanticsNode().boundsInRoot.left
         val highLeft = composeRule.onNodeWithText("Crowd Favorite").fetchSemanticsNode().boundsInRoot.left
         assertTrue("Apple Popular keeps native order", lowLeft < highLeft)
+        // Rating is displayed on Popular too, even for an item with only 3 votes.
+        composeRule.onNodeWithText("5.0 (3)", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("4.8 (4k)", useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -319,6 +323,39 @@ class DiscoverRedesignE2ETest {
         val zLeft = composeRule.onNodeWithText("Z Feed First").fetchSemanticsNode().boundsInRoot.left
         val aLeft = composeRule.onNodeWithText("A Feed Second").fetchSemanticsNode().boundsInRoot.left
         assertTrue("Litres Popular keeps feed order", zLeft < aLeft)
+    }
+
+    @Test
+    fun ratingsShowInSearchResultsRegardlessOfVoteCount() {
+        val lowVote = Book(
+            id = "ratedLow", source = BookSource.LIBRIVOX, title = "Rated Low Vote Book",
+            author = "Author R", rating = 4.7, ratingCount = 4,
+        )
+        val placeholder = Book(
+            id = "zeroPlaceholder", source = BookSource.LIBRIVOX, title = "Unrated Zero Book",
+            author = "Author Z", rating = 0.0, ratingCount = 0,
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(BookSource.LIBRIVOX to listOf(lowVote, placeholder))
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.LIBRIVOX.name),
+        )
+
+        goToDiscover()
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Book")
+        composeRule.awaitTag("${SearchTags.RESULT_ROW}.LIBRIVOX.ratedLow")
+
+        composeRule.onNodeWithTag("${SearchTags.ROW_RATING}.LIBRIVOX.ratedLow", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("4.7", substring = true, useUnmergedTree = true).assertExists()
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithTag("${SearchTags.ROW_RATING}.LIBRIVOX.zeroPlaceholder", useUnmergedTree = true)
+                .fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("★ 0.0", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().size,
+        )
     }
 
     @Test

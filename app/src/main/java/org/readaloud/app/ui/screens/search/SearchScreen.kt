@@ -104,6 +104,9 @@ import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCover
+import org.readaloud.app.ui.components.CompactPublishedRating
+import org.readaloud.app.ui.components.bookAttributedRating
+import org.readaloud.app.ui.components.compactRatingLabel
 import org.readaloud.app.ui.components.GENRE_LABEL_RES
 import org.readaloud.app.ui.components.SeriesLink
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
@@ -2000,14 +2003,15 @@ private fun BookRow(
                             foreground = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
-                    val rating = book.rating
-                    if (rating != null) {
-                        Text(
-                            text = "★ " + String.format(LocalConfiguration.current.locales[0], "%.1f", rating),
+                    val publishedRating = bookAttributedRating(
+                        book,
+                        stringResource(sourceLabelRes(book.source)),
+                    )
+                    if (publishedRating?.let { compactRatingLabel(it, LocalConfiguration.current.locales[0]) } != null) {
+                        CompactPublishedRating(
+                            rating = publishedRating,
                             fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
+                            modifier = Modifier.testTag("${SearchTags.ROW_RATING}.${book.source.name}.${book.id}"),
                         )
                     } else {
                         Text(
@@ -2136,13 +2140,7 @@ private fun ExternalListingRow(
                         background = MaterialTheme.colorScheme.surfaceVariant,
                         foreground = MaterialTheme.colorScheme.onSurface,
                     )
-                    listing.rating?.takeIf { it.isPublished() }?.let { r ->
-                        Text(
-                            text = "★ " + String.format(LocalConfiguration.current.locales[0], "%.1f", r.score),
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                    CompactPublishedRating(rating = listing.rating, fontSize = 10.sp)
                 }
             }
             Icon(

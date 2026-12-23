@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.readaloud.app.R
@@ -248,6 +249,14 @@ fun EntityScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        org.readaloud.app.ui.components.CompactPublishedRating(
+                            rating = org.readaloud.app.ui.components.bookAttributedRating(
+                                book,
+                                stringResource(org.readaloud.app.ui.screens.search.sourceLabelRes(book.source)),
+                            ),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
                     HorizontalDivider()
                 }

@@ -96,6 +96,9 @@ internal fun BookCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (onResume != null) {
+            // Show available rating in caption as well on Continue shelves where
+            // the cover badge is used for playback progress.
+            CompactPublishedRating(rating = rating, modifier = Modifier.padding(top = 4.dp))
             remainingMs?.takeIf { it > 0 }?.let {
                 val minutes = (it - 1) / 60_000 + 1
                 Text(

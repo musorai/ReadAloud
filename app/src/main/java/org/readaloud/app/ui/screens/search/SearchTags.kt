@@ -99,4 +99,5 @@ object SearchTags {
     const val RESULTS_DETAILS = "search.resultsDetails"
     const val COVERAGE_DIALOG = "search.coverageDialog"
     const val EXTERNAL_SEARCH_CTA = "search.externalSearchCta"
+    const val ROW_RATING = "search.rowRating"
 }
