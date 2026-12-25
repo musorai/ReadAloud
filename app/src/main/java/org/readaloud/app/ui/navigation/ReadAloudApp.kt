@@ -139,6 +139,7 @@ fun ReadAloudApp(
     val isSeriesSearch = currentRoute == Screen.SeriesSearch.route
     val isCharts = currentRoute == Screen.Charts.route
     val isSourceCharts = currentRoute == Screen.SourceCharts.route
+    val isDiscoverCollection = currentRoute == Screen.DiscoverCollection.route
     val isProfileScreen = currentRoute in listOf(Screen.Profiles.route, Screen.ProfileEdit.route, Screen.Picks.route)
     val seriesSearchViewModel: SearchViewModel? = if (isSeriesSearch) {
         backStackEntry?.let { androidx.hilt.navigation.compose.hiltViewModel(it) }
@@ -165,7 +166,7 @@ fun ReadAloudApp(
     // pushed Settings destination with the same treatment.
     val showBottomBar = !isPlayer && !isSettings && !isSourcePriority && !isDiscoverySources && !isFollowing &&
         !isSavedSearches && !isUpdates && !isTrash && !isMyBooks && !isImportBooks && !isSeriesSearch && !isCharts &&
-        !isSourceCharts && !isProfileScreen
+        !isSourceCharts && !isDiscoverCollection && !isProfileScreen
 
     val miniPlayerState by miniPlayerViewModel.state.collectAsStateWithLifecycle()
     // Phase 11: the mini-player is the persistent Home control surface (the hero
@@ -336,6 +337,7 @@ fun ReadAloudApp(
                                         stringResource(R.string.following_type_series)
                                     Screen.Charts.route -> stringResource(R.string.discover_charts)
                                     Screen.SourceCharts.route -> stringResource(R.string.discover_top_by_source)
+                                    Screen.DiscoverCollection.route -> stringResource(R.string.discover_v2_series_starters_title)
                                     Screen.Profiles.route -> stringResource(R.string.profiles_manage)
                                     Screen.ProfileEdit.route -> stringResource(R.string.profiles_edit)
                                     Screen.Picks.route -> stringResource(R.string.discover_picks)
@@ -361,8 +363,8 @@ fun ReadAloudApp(
                     },
                     navigationIcon = {
                         if (isDetail || isDiscoveryBook || isSettings || isSourcePriority || isDiscoverySources || isFollowing ||
-                            isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts || isSourceCharts || isProfileScreen ||
-                            isTrash ||
+                            isSavedSearches || isUpdates || isMyBooks || isImportBooks || isCharts || isSourceCharts ||
+                            isDiscoverCollection || isProfileScreen || isTrash ||
                             currentRoute == Screen.Entity.route || currentRoute == Screen.SeriesDetail.route ||
                             currentRoute == Screen.ListingSeries.route ||
                             currentRoute == Screen.ShelfList.route
@@ -580,6 +582,40 @@ fun ReadAloudApp(
                 org.readaloud.app.ui.screens.discovery.SourceChartsScreen(
                     initialSourceKey = entry.arguments?.getString("source"),
                     initialMeasureName = entry.arguments?.getString("measure"),
+                    onExternalItem = { item ->
+                        val listing = item.listing
+                        navController.navigate(
+                            Screen.DiscoveryBook.createRoute(
+                                "ext:${listing.provider.name}:${listing.storefront}:${listing.listingId}",
+                                chartMeasure = item.detailMeasure,
+                                chartRank = item.detailRank,
+                            ),
+                        )
+                    },
+                    onConnectedBook = { book ->
+                        if (book.offlineMetadata) {
+                            navController.navigate(
+                                Screen.DiscoveryBook.createRoute(
+                                    "rec:${book.source.name}:${book.id}",
+                                    indexOrigin = true,
+                                ),
+                            )
+                        } else {
+                            openBook(book.id, book.source.name)
+                        }
+                    },
+                )
+            }
+            composable(
+                Screen.DiscoverCollection.route,
+                arguments = listOf(
+                    navArgument("collectionId") { type = NavType.StringType },
+                    navArgument("market") { type = NavType.StringType; nullable = true; defaultValue = null },
+                ),
+            ) { entry ->
+                org.readaloud.app.ui.screens.discovery.DiscoverCollectionScreen(
+                    collectionId = entry.arguments?.getString("collectionId").orEmpty(),
+                    market = entry.arguments?.getString("market"),
                     onExternalItem = { item ->
                         val listing = item.listing
                         navController.navigate(
