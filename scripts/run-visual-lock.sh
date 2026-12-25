@@ -114,14 +114,16 @@ if [[ "$index_rc" -ne 0 ]]; then
     echo "capture-index.txt missing (connected test aborted early; conn_rc=$conn_rc)" >&2
     exit "$conn_rc"
 fi
+safe_index="$RUN_ROOT/capture-index-safe.txt"
+grep -E '^[A-Za-z0-9._-]+\.png\r?$' "$RUN_ROOT/capture-index.txt" | tr -d '\r' >"$safe_index" || true
+if [[ ! -s "$safe_index" ]]; then
+    echo "capture-index.txt had no valid .png entries (connected_rc=$conn_rc); see $RUN_ROOT/instrument.log" >&2
+    exit 5
+fi
 while IFS= read -r name; do
     [[ -z "$name" ]] && continue
-    if [[ ! "$name" =~ ^[A-Za-z0-9._-]+\.png$ ]]; then
-        echo "Unsafe capture name: $name" >&2
-        exit 5
-    fi
     adb -s "$VISUAL_SERIAL" exec-out run-as "$APP_ID" cat "files/visual-lock/$name" >"$APP_VISUAL/$name"
-done <"$RUN_ROOT/capture-index.txt"
+done <"$safe_index"
 
 for required in M1.png M3.png M4.png M5.png M7.png M9.png; do
     if [[ ! -s "$APP_VISUAL/$required" ]]; then

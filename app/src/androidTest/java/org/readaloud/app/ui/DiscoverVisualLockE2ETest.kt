@@ -231,9 +231,6 @@ class DiscoverVisualLockE2ETest {
             profileStore.setChartsEnabled(true)
         }
         goToDiscover()
-        composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText("4.78 (8.2k)").fetchSemanticsNodes().isNotEmpty()
-        }
 
         captureModule("M1", DiscoverV2Tags.MODULE_BROWSE_BY, expectedDp = 170f, toleranceDp = 4f)
         captureModule("M2", DiscoverV2Tags.MODULE_GENRE, expectedDp = 308f)
@@ -242,6 +239,9 @@ class DiscoverVisualLockE2ETest {
         scrollLandingTo(SourceChartsTags.SHELF)
         composeRule.awaitTag(SourceChartsTags.SHELF_LIST)
         composeRule.awaitTag(SourceChartsTags.cardTag(0))
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("4.78 (8.2k)").fetchSemanticsNodes().isNotEmpty()
+        }
         captureModule("M4", SourceChartsTags.SHELF, expectedDp = 310.5f, toleranceDp = 4f)
         assertCardHeight(SourceChartsTags.cardTag(0), 228f)
         
@@ -797,7 +797,7 @@ class DiscoverVisualLockE2ETest {
         }
         goToDiscover()
         composeRule.waitUntil(timeoutMillis = 20_000) {
-            composeRule.onAllNodesWithText("4.78 (8.2k)").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag(DiscoverV2Tags.MODULE_INTENT).fetchSemanticsNodes().isNotEmpty()
         }
         settleVisualScreen()
         captureRootScreenshot("landing-dark-top.png")
