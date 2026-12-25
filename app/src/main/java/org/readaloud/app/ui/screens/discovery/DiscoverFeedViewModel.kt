@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -29,6 +30,8 @@ import org.readaloud.app.data.repository.RatingSnapshotStore
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryFavourite
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalListing
@@ -80,7 +83,22 @@ data class DiscoverFeedUiState(
     val newReleasesAvailableSources: List<BookSource> = emptyList(),
     val newReleasesSourceFilter: BookSource? = null,
     val newReleasesLoading: Boolean = false,
+    val interestGenreIds: List<String> = emptyList(),
+    val interestFavourites: List<DiscoveryFavourite> = emptyList(),
+    val activeInterestGenreId: String = "fantasy_scifi",
+    val activeGenreSources: List<BookSource> = emptyList(),
+    val isColdStartInterest: Boolean = true,
+    val genreItems: List<Book> = emptyList(),
+    val genreLoadedOnce: Boolean = false,
+    val interestSheetOpen: Boolean = false,
 )
+
+internal fun genreModuleVisibleFor(state: DiscoverFeedUiState): Boolean {
+    val mappedSources = state.enabledSources.filter {
+        DiscoveryGenres.action(state.activeInterestGenreId, it) != null
+    }
+    return mappedSources.isNotEmpty() && (!state.genreLoadedOnce || state.genreItems.isNotEmpty())
+}
 
 internal fun chartGlanceTabs(
     chartsEnabled: Boolean,
@@ -232,6 +250,18 @@ private data class ConfigSnapshot(
     val preferredLanguages: List<String>,
 )
 
+private data class GenreInputs(
+    val savedIds: List<String>,
+    val favourites: List<DiscoveryFavourite>,
+    val manualSelected: String?,
+    val enabledSources: List<BookSource>,
+)
+
+private data class GenreRequestKey(
+    val genreId: String,
+    val sources: List<BookSource>,
+)
+
 private data class CanonicalPoolKey(
     val genreId: String,
     val sources: List<BookSource>,
@@ -265,6 +295,12 @@ class DiscoverFeedViewModel @Inject constructor(
     private val indexRebuildMutex = Mutex()
     private var currentConfig: ConfigSnapshot? = null
 
+    private val manualSelectedGenre = MutableStateFlow<String?>(null)
+    private var genreCollectJob: Job? = null
+    private var genreJob: Job? = null
+    private var genreGeneration = 0L
+    private var genreInputKey: GenreRequestKey? = null
+
     private val canonicalPoolMutexes = ConcurrentHashMap<CanonicalPoolKey, Mutex>()
     private val canonicalPoolCache = ConcurrentHashMap<CanonicalPoolKey, CachedCanonicalPool>()
 
@@ -275,11 +311,192 @@ class DiscoverFeedViewModel @Inject constructor(
         configSnapshot(settings, chartsEnabled)
     }.distinctUntilChanged()
 
+    private val genreInputsFlow = combine(
+        settingsRepository.settings,
+        manualSelectedGenre,
+    ) { settings, manual ->
+        GenreInputs(
+            savedIds = settings.discoveryInterestGenreIds.distinct(),
+            favourites = settings.discoveryFavourites.distinctBy { it.identity },
+            manualSelected = manual,
+            enabledSources = DiscoveryScope.enabledSources(settings).distinct().sortedBy { it.ordinal },
+        )
+    }.distinctUntilChanged()
+
     init {
+        startGenreCollector()
         viewModelScope.launch {
             configFlow.collectLatest { cfg -> applyConfig(cfg) }
         }
     }
+
+    fun selectInterestGenre(id: String) {
+        val state = _uiState.value
+        if (id !in state.interestGenreIds || DiscoveryGenres.byId(id) == null) return
+        manualSelectedGenre.value = id
+    }
+
+    fun openInterestSheet() {
+        _uiState.update { it.copy(interestSheetOpen = true) }
+    }
+
+    fun dismissInterestSheet() {
+        _uiState.update { it.copy(interestSheetOpen = false) }
+    }
+
+    fun saveInterests(ids: List<String>, favourites: List<DiscoveryFavourite>) {
+        viewModelScope.launch {
+            settingsRepository.saveDiscoveryInterests(ids, favourites)
+            manualSelectedGenre.value = null
+            settingsRepository.setDiscoveryInterestSetupDone(true)
+            _uiState.update { it.copy(interestSheetOpen = false) }
+        }
+    }
+
+    private fun startGenreCollector() {
+        if (genreCollectJob?.isActive == true) return
+        genreCollectJob = viewModelScope.launch {
+            genreInputsFlow.collect { input -> applyGenreInputs(input) }
+        }
+    }
+
+    private fun applyGenreInputs(input: GenreInputs) {
+        val activeId = input.manualSelected
+            ?.takeIf { it in input.savedIds && DiscoveryGenres.byId(it) != null }
+            ?: input.savedIds.firstOrNull { DiscoveryGenres.byId(it) != null }
+            ?: "fantasy_scifi"
+        val mappedSources = input.enabledSources.filter {
+            DiscoveryGenres.action(activeId, it) != null
+        }
+        val inputKey = GenreRequestKey(activeId, mappedSources)
+        val requestChanged = inputKey != genreInputKey
+        if (requestChanged) {
+            genreGeneration++
+            genreJob?.cancel()
+            genreInputKey = inputKey
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                interestGenreIds = input.savedIds,
+                interestFavourites = input.favourites,
+                activeInterestGenreId = activeId,
+                activeGenreSources = mappedSources,
+                isColdStartInterest = input.savedIds.isEmpty(),
+                genreItems = if (mappedSources.isEmpty()) {
+                    emptyList()
+                } else {
+                    state.genreItems.filter { it.source in mappedSources }
+                },
+                genreLoadedOnce = when {
+                    mappedSources.isEmpty() -> true
+                    requestChanged -> false
+                    else -> state.genreLoadedOnce
+                },
+            )
+        }
+        if (mappedSources.isEmpty() || !requestChanged) return
+
+        val generation = genreGeneration
+        genreJob = viewModelScope.launch {
+            loadGenre(input, inputKey, generation)
+        }
+    }
+
+    private suspend fun loadGenre(
+        input: GenreInputs,
+        inputKey: GenreRequestKey,
+        generation: Long,
+    ) {
+        var finalResultEmpty = false
+        try {
+            discoveryRepository.searchStream(genreQuery(inputKey.genreId, inputKey.sources)).collect { results ->
+                currentCoroutineContext().ensureActive()
+                if (!genreRequestIsCurrent(inputKey, generation)) return@collect
+                finalResultEmpty = results.pendingSources.isEmpty() && results.books.isEmpty()
+                _uiState.update { state ->
+                    if (genreRequestIsCurrent(inputKey, generation)) {
+                        state.copy(genreItems = results.books)
+                    } else {
+                        state
+                    }
+                }
+            }
+            currentCoroutineContext().ensureActive()
+            if (!genreRequestIsCurrent(inputKey, generation)) return
+            _uiState.update { state ->
+                if (genreRequestIsCurrent(inputKey, generation)) {
+                    state.copy(genreLoadedOnce = true)
+                } else {
+                    state
+                }
+            }
+
+            val classicsSources = input.enabledSources.filter {
+                DiscoveryGenres.action("classics", it) != null
+            }
+            if (finalResultEmpty && input.savedIds.isEmpty() &&
+                inputKey.genreId == "fantasy_scifi" && classicsSources.isNotEmpty()
+            ) {
+                val classics = loadColdClassics(classicsSources, inputKey, generation)
+                currentCoroutineContext().ensureActive()
+                if (classics.isNotEmpty() && genreRequestIsCurrent(inputKey, generation)) {
+                    _uiState.update { state ->
+                        if (genreRequestIsCurrent(inputKey, generation)) {
+                            state.copy(
+                                activeInterestGenreId = "classics",
+                                activeGenreSources = classicsSources,
+                                genreItems = classics,
+                                genreLoadedOnce = true,
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (genreRequestIsCurrent(inputKey, generation)) {
+                _uiState.update { state ->
+                    if (genreRequestIsCurrent(inputKey, generation)) {
+                        state.copy(genreLoadedOnce = true)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadColdClassics(
+        sources: List<BookSource>,
+        originalKey: GenreRequestKey,
+        generation: Long,
+    ): List<Book> {
+        var books = emptyList<Book>()
+        discoveryRepository.searchStream(genreQuery("classics", sources)).collect { results ->
+            currentCoroutineContext().ensureActive()
+            if (genreRequestIsCurrent(originalKey, generation) && results.pendingSources.isEmpty()) {
+                books = results.books
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        return books
+    }
+
+    private fun genreQuery(genreId: String, sources: List<BookSource>) = DiscoveryQuery(
+        text = "",
+        canonicalGenreIds = listOf(genreId),
+        sources = sources,
+        includeEntities = false,
+        page = 0,
+    )
+
+    private fun genreRequestIsCurrent(key: GenreRequestKey, generation: Long): Boolean =
+        generation == genreGeneration && key == genreInputKey
 
     fun selectChartsGlanceTab(source: ShelfSource) {
         val current = _uiState.value
@@ -399,6 +616,7 @@ class DiscoverFeedViewModel @Inject constructor(
     private fun startRequestedModule(moduleKey: String, cfg: ConfigSnapshot) {
         when (moduleKey) {
             "pools" -> startPoolsJob(cfg)
+            "genre" -> startGenreCollector()
             "new_releases" -> {
                 val target = newReleasesTargetScope(
                     _uiState.value.newReleasesSourceFilter,

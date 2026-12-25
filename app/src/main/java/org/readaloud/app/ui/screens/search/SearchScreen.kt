@@ -109,11 +109,13 @@ import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.components.CompactPublishedRating
 import org.readaloud.app.ui.components.bookAttributedRating
 import org.readaloud.app.ui.components.GENRE_LABEL_RES
+import org.readaloud.app.ui.components.InterestSheet
 import org.readaloud.app.ui.components.SeriesLink
 import org.readaloud.app.ui.screens.discovery.ChartsAtAGlanceModule
 import org.readaloud.app.ui.screens.discovery.CollectionsMosaicsModule
 import org.readaloud.app.ui.screens.discovery.DiscoverFeedViewModel
 import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
+import org.readaloud.app.ui.screens.discovery.GenreSpotlightModule
 import org.readaloud.app.ui.screens.discovery.IntentAction
 import org.readaloud.app.ui.screens.discovery.IntentTilesModule
 import org.readaloud.app.ui.screens.discovery.ModuleVisibility
@@ -126,6 +128,7 @@ import org.readaloud.app.ui.screens.discovery.SourceChartsViewModel
 import org.readaloud.app.ui.screens.discovery.SourceShelfItem
 import org.readaloud.app.ui.screens.discovery.chartGlanceItems
 import org.readaloud.app.ui.screens.discovery.dramaComedySourcesFor
+import org.readaloud.app.ui.screens.discovery.genreModuleVisibleFor
 import org.readaloud.app.ui.screens.discovery.mosaicSpecsForPools
 import org.readaloud.app.ui.screens.discovery.newReleasesTargetScope
 import org.readaloud.app.ui.screens.discovery.openClassicsSourcesFor
@@ -172,8 +175,12 @@ fun SearchScreen(
     val discoverFeedViewModel: DiscoverFeedViewModel = hiltViewModel()
     val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = state.page != DiscoverPage.LANDING) {
-        viewModel.backToLanding()
+    BackHandler(enabled = feedState.interestSheetOpen || state.page != DiscoverPage.LANDING) {
+        if (feedState.interestSheetOpen) {
+            discoverFeedViewModel.dismissInterestSheet()
+        } else {
+            viewModel.backToLanding()
+        }
     }
 
     val landingListState = rememberLazyListState()
@@ -213,6 +220,16 @@ fun SearchScreen(
             onCoverageClick = { coverageDialogOpen = true },
             resolveBookRating = { book -> feedState.ratingIndex.resolveBook(book)?.display },
             resolveExternalRating = { listing -> feedState.ratingIndex.resolveListing(listing)?.display },
+        )
+    }
+
+    if (feedState.interestSheetOpen) {
+        InterestSheet(
+            selected = feedState.interestGenreIds,
+            favourites = feedState.interestFavourites,
+            onSave = discoverFeedViewModel::saveInterests,
+            onDismiss = discoverFeedViewModel::dismissInterestSheet,
+            onSkip = null,
         )
     }
 
@@ -315,7 +332,7 @@ private fun DiscoverLandingContent(
         val moduleVisibility = ModuleVisibility(
             fullModulesEnabled = true,
             zeroSourcesEnabled = feedState.zeroSourcesEnabled,
-            showGenre = false,
+            showGenre = genreModuleVisibleFor(feedState),
             showSeries = false,
             showPeople = false,
             showNewReleases = feedState.enabledSources.isNotEmpty(),
@@ -418,6 +435,27 @@ private fun DiscoverLandingContent(
                                     )
                                 }
                             }
+                        }
+
+                        "genre_spotlight" -> {
+                            LaunchedEffect(Unit) {
+                                discoverFeedViewModel.ensureModuleStarted("genre")
+                            }
+                            GenreSpotlightModule(
+                                state = feedState,
+                                onSelectGenre = discoverFeedViewModel::selectInterestGenre,
+                                onPersonalize = discoverFeedViewModel::openInterestSheet,
+                                onSeeAll = {
+                                    if (feedState.activeGenreSources.isNotEmpty()) {
+                                        viewModel.openWith(
+                                            canonicalGenreId = feedState.activeInterestGenreId,
+                                            scopedSources = feedState.activeGenreSources,
+                                        )
+                                    }
+                                },
+                                onBookClick = onShelfConnectedBook,
+                                resolvedFor = { book -> feedState.ratingIndex.resolveBook(book) },
+                            )
                         }
 
                         "intent_tiles" -> {

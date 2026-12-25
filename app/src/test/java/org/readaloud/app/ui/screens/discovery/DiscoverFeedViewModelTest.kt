@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -33,6 +34,7 @@ import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoveryScope
@@ -129,12 +131,18 @@ class DiscoverFeedViewModelTest {
         private val enabled: () -> List<BookSource>,
     ) : DiscoveryRepository {
         val queries = mutableListOf<DiscoveryQuery>()
+        val streamQueries = mutableListOf<DiscoveryQuery>()
         var handler: suspend (DiscoveryQuery) -> DiscoveryResults = { DiscoveryResults() }
 
         override suspend fun search(query: DiscoveryQuery): DiscoveryResults {
             queries += query
             check(query.sources.isNotEmpty()) { "An empty source scope means all sources" }
             return handler(query)
+        }
+
+        override fun searchStream(query: DiscoveryQuery): Flow<DiscoveryResults> = flow {
+            streamQueries += query
+            emit(search(query))
         }
 
         override suspend fun enabledSources(): List<BookSource> = enabled()
@@ -280,22 +288,24 @@ class DiscoverFeedViewModelTest {
         fixture.charts.ratingsResult = listOf(listing("p1"))
         val viewModel = fixture.viewModel()
         advanceUntilIdle()
-        assertTrue(fixture.discovery.queries.isEmpty())
+        assertEquals(1, fixture.discovery.streamQueries.size)
+        assertTrue(fixture.discovery.queries.all { it.canonicalGenreIds.isNotEmpty() })
 
         viewModel.ensureModuleStarted("pools")
         advanceUntilIdle()
-        assertTrue(fixture.discovery.queries.isEmpty())
+        assertTrue(fixture.discovery.queries.all { it.canonicalGenreIds.isNotEmpty() })
 
         viewModel.ensureModuleStarted("new_releases")
         advanceUntilIdle()
-        assertEquals(1, fixture.discovery.queries.size)
-        assertEquals(listOf(BookSource.LIBRIVOX), fixture.discovery.queries.single().sources)
+        val releaseQueries = fixture.discovery.queries.filter { it.canonicalGenreIds.isEmpty() }
+        assertEquals(1, releaseQueries.size)
+        assertEquals(listOf(BookSource.LIBRIVOX), releaseQueries.single().sources)
         assertFalse(BookSource.INTERNET_ARCHIVE in viewModel.uiState.value.newReleasesAvailableSources)
 
         viewModel.ensureModuleStarted("new_releases")
         viewModel.ensureModuleStarted("new_releases")
         advanceUntilIdle()
-        assertEquals(1, fixture.discovery.queries.size)
+        assertEquals(1, fixture.discovery.queries.count { it.canonicalGenreIds.isEmpty() })
     }
 
     @Test
@@ -607,7 +617,7 @@ class DiscoverFeedViewModelTest {
         assertEquals(listOf(BookSource.LIBRIVOX), viewModel.uiState.value.newReleasesAvailableSources)
         viewModel.ensureModuleStarted("new_releases")
         advanceUntilIdle()
-        assertEquals(1, fixture.discovery.queries.size)
+        assertEquals(1, fixture.discovery.queries.count { it.canonicalGenreIds.isEmpty() })
         assertEquals(listOf(libriVox), viewModel.uiState.value.newReleasesItems)
 
         viewModel.selectNewReleasesSourceFilter(BookSource.LITRES)
@@ -615,21 +625,27 @@ class DiscoverFeedViewModelTest {
         assertTrue(viewModel.uiState.value.newReleasesItems.isEmpty())
         assertFalse(viewModel.uiState.value.newReleasesLoading)
         advanceUntilIdle()
-        assertEquals(1, fixture.discovery.queries.size)
+        assertEquals(1, fixture.discovery.queries.count { it.canonicalGenreIds.isEmpty() })
 
         releases = emptyList()
         viewModel.selectNewReleasesSourceFilter(BookSource.LIBRIVOX)
         advanceUntilIdle()
-        assertEquals(2, fixture.discovery.queries.size)
-        assertEquals(listOf(BookSource.LIBRIVOX), fixture.discovery.queries.last().sources)
+        assertEquals(2, fixture.discovery.queries.count { it.canonicalGenreIds.isEmpty() })
+        assertEquals(
+            listOf(BookSource.LIBRIVOX),
+            fixture.discovery.queries.last { it.canonicalGenreIds.isEmpty() }.sources,
+        )
         assertTrue(viewModel.uiState.value.newReleasesItems.isEmpty())
         assertEquals(listOf(BookSource.LIBRIVOX, BookSource.LITRES), viewModel.uiState.value.enabledSources)
 
         releases = listOf(libriVox)
         viewModel.selectNewReleasesSourceFilter(null)
         advanceUntilIdle()
-        assertEquals(3, fixture.discovery.queries.size)
-        assertEquals(listOf(BookSource.LIBRIVOX), fixture.discovery.queries.last().sources)
+        assertEquals(3, fixture.discovery.queries.count { it.canonicalGenreIds.isEmpty() })
+        assertEquals(
+            listOf(BookSource.LIBRIVOX),
+            fixture.discovery.queries.last { it.canonicalGenreIds.isEmpty() }.sources,
+        )
         assertEquals(listOf(libriVox), viewModel.uiState.value.newReleasesItems)
 
         assertEquals(
@@ -706,6 +722,260 @@ class DiscoverFeedViewModelTest {
         assertTrue(viewModel.uiState.value.newReleasesAvailableSources.isEmpty())
         advanceUntilIdle()
         assertEquals(queryCount, fixture.discovery.queries.size)
+    }
+
+    @Test
+    fun coldStartGenreUsesOnlyEnabledMappedSourcesWithoutStartingPools() = runTest {
+        val fixture = Fixture(initialSettings = AppSettings(discoveryStorefront = "US"))
+        val fantasy = book("fantasy-default")
+        fixture.discovery.handler = { DiscoveryResults(books = listOf(fantasy)) }
+
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("fantasy_scifi", state.activeInterestGenreId)
+        assertTrue(state.isColdStartInterest)
+        assertEquals(listOf(BookSource.LIBRIVOX, BookSource.AKNINGA), state.activeGenreSources)
+        assertEquals(listOf(fantasy), state.genreItems)
+        assertTrue(state.genreLoadedOnce)
+        assertTrue(genreModuleVisibleFor(state))
+        val query = fixture.discovery.streamQueries.single()
+        assertEquals(listOf("fantasy_scifi"), query.canonicalGenreIds)
+        assertEquals(listOf(BookSource.LIBRIVOX, BookSource.AKNINGA), query.sources)
+        assertFalse(query.includeEntities)
+        assertTrue(fixture.charts.nativeCalls.isEmpty())
+        assertTrue(fixture.charts.ratingsCalls.isEmpty())
+        assertTrue(fixture.books.popularCalls.isEmpty())
+
+        viewModel.ensureModuleStarted("genre")
+        viewModel.ensureModuleStarted("genre")
+        advanceUntilIdle()
+        assertEquals(1, fixture.discovery.streamQueries.size)
+    }
+
+    @Test
+    fun coldStartEmptyFantasyFallsBackToClassicsWithMatchingItemsAndScope() = runTest {
+        val fixture = Fixture(initialSettings = AppSettings(discoveryStorefront = "US"))
+        val classics = book("classic-fallback", source = BookSource.AKNINGA)
+        fixture.discovery.handler = { query ->
+            when (query.canonicalGenreIds.single()) {
+                "fantasy_scifi" -> DiscoveryResults()
+                "classics" -> DiscoveryResults(books = listOf(classics))
+                else -> error("Unexpected genre query: ${query.canonicalGenreIds}")
+            }
+        }
+
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals("classics", state.activeInterestGenreId)
+        assertEquals(listOf(classics), state.genreItems)
+        assertEquals(listOf(BookSource.AKNINGA), state.activeGenreSources)
+        assertTrue(state.isColdStartInterest)
+        assertTrue(state.genreLoadedOnce)
+        assertTrue(genreModuleVisibleFor(state))
+        assertEquals(
+            listOf("fantasy_scifi", "classics"),
+            fixture.discovery.streamQueries.map { it.canonicalGenreIds.single() },
+        )
+    }
+
+    @Test
+    fun cancelledColdFallbackCannotOverwriteNewlySavedGenre() = runTest {
+        val fixture = Fixture(initialSettings = AppSettings(discoveryStorefront = "US"))
+        val classicsGate = CompletableDeferred<Unit>()
+        val classic = book("late-classic", source = BookSource.AKNINGA)
+        val horror = book("saved-horror", source = BookSource.AKNINGA)
+        fixture.discovery.handler = { query ->
+            when (query.canonicalGenreIds.single()) {
+                "fantasy_scifi" -> DiscoveryResults()
+                "classics" -> {
+                    classicsGate.await()
+                    DiscoveryResults(books = listOf(classic))
+                }
+                "horror_mystery" -> DiscoveryResults(books = listOf(horror))
+                else -> error("Unexpected genre query: ${query.canonicalGenreIds}")
+            }
+        }
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        assertEquals(2, fixture.discovery.streamQueries.size)
+
+        viewModel.saveInterests(listOf("horror_mystery"), emptyList())
+        advanceUntilIdle()
+        assertEquals("horror_mystery", viewModel.uiState.value.activeInterestGenreId)
+        assertEquals(listOf(horror), viewModel.uiState.value.genreItems)
+
+        classicsGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("horror_mystery", viewModel.uiState.value.activeInterestGenreId)
+        assertEquals(listOf(horror), viewModel.uiState.value.genreItems)
+        assertEquals(
+            listOf(BookSource.AKNINGA),
+            viewModel.uiState.value.activeGenreSources,
+        )
+    }
+
+    @Test
+    fun saveInterestsRunsOneNewGenreStreamAndLeavesPoolCountersUnchanged() = runTest {
+        val fixture = Fixture(
+            initialSettings = AppSettings(
+                discoveryStorefront = "US",
+                discoveryInterestGenreIds = listOf("fantasy_scifi"),
+            ),
+        )
+        fixture.discovery.handler = { query ->
+            val id = query.canonicalGenreIds.singleOrNull() ?: "pool"
+            DiscoveryResults(books = listOf(book("book-$id", source = query.sources.first())))
+        }
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        viewModel.ensureModuleStarted("pools")
+        advanceUntilIdle()
+        val nativeCalls = fixture.charts.nativeCalls.size
+        val ratingsCalls = fixture.charts.ratingsCalls.size
+        val popularCalls = fixture.books.popularCalls.size
+        fixture.discovery.streamQueries.clear()
+        val ids = DiscoveryGenres.ALL.map { it.id }
+            .filter { it != "fantasy_scifi" }
+            .take(2)
+        viewModel.openInterestSheet()
+        assertTrue(viewModel.uiState.value.interestSheetOpen)
+
+        viewModel.saveInterests(ids, emptyList())
+        advanceUntilIdle()
+
+        val settings = fixture.settings.state.value
+        val state = viewModel.uiState.value
+        assertEquals(ids, settings.discoveryInterestGenreIds)
+        assertTrue(settings.discoveryInterestSetupDone)
+        assertEquals(ids, state.interestGenreIds)
+        assertFalse(state.isColdStartInterest)
+        assertFalse(state.interestSheetOpen)
+        assertEquals(ids.first(), state.activeInterestGenreId)
+        val query = fixture.discovery.streamQueries.single()
+        assertEquals(listOf(ids.first()), query.canonicalGenreIds)
+        assertEquals(nativeCalls, fixture.charts.nativeCalls.size)
+        assertEquals(ratingsCalls, fixture.charts.ratingsCalls.size)
+        assertEquals(popularCalls, fixture.books.popularCalls.size)
+    }
+
+    @Test
+    fun savedGenreSelectionLoadsOnceAndSheetDismissalDoesNotSave() = runTest {
+        val saved = listOf("fantasy_scifi", "history")
+        val fixture = Fixture(
+            initialSettings = AppSettings(
+                discoveryStorefront = "US",
+                discoveryInterestGenreIds = saved,
+            ),
+        )
+        fixture.discovery.handler = { query ->
+            val id = query.canonicalGenreIds.single()
+            DiscoveryResults(books = listOf(book("book-$id", source = query.sources.first())))
+        }
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        assertEquals(saved, viewModel.uiState.value.interestGenreIds)
+        fixture.discovery.streamQueries.clear()
+
+        viewModel.selectInterestGenre("classics")
+        advanceUntilIdle()
+        assertTrue(fixture.discovery.streamQueries.isEmpty())
+        viewModel.selectInterestGenre("history")
+        viewModel.selectInterestGenre("history")
+        advanceUntilIdle()
+        assertEquals("history", viewModel.uiState.value.activeInterestGenreId)
+        assertEquals(listOf("history"), fixture.discovery.streamQueries.single().canonicalGenreIds)
+
+        viewModel.openInterestSheet()
+        assertTrue(viewModel.uiState.value.interestSheetOpen)
+        viewModel.dismissInterestSheet()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.interestSheetOpen)
+        assertEquals(saved, fixture.settings.state.value.discoveryInterestGenreIds)
+        assertFalse(fixture.settings.state.value.discoveryInterestSetupDone)
+        assertEquals(1, fixture.discovery.streamQueries.size)
+    }
+
+    @Test
+    fun disablingGenreSourcePurgesItsItemsAndReloadsOnlyRemainingScope() = runTest {
+        val fixture = Fixture(
+            initialSettings = AppSettings(
+                discoveryStorefront = "US",
+                discoverySourceMode = DiscoverySourceMode.EXPLICIT,
+                enabledSources = listOf(BookSource.LIBRIVOX.name, BookSource.AKNINGA.name),
+                discoveryInterestGenreIds = listOf("fantasy_scifi"),
+            ),
+        )
+        fixture.discovery.handler = { query ->
+            DiscoveryResults(
+                books = query.sources.map { source -> book("fantasy-$source", source = source) },
+            )
+        }
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        assertEquals(setOf(BookSource.LIBRIVOX, BookSource.AKNINGA), viewModel.uiState.value.genreItems.map { it.source }.toSet())
+
+        fixture.settings.setSourceEnabled(BookSource.AKNINGA.name, false)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.genreItems.none { it.source == BookSource.AKNINGA })
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf(BookSource.LIBRIVOX), state.activeGenreSources)
+        assertEquals(listOf(BookSource.LIBRIVOX), fixture.discovery.streamQueries.last().sources)
+        assertTrue(state.genreItems.none { it.source == BookSource.AKNINGA })
+        assertTrue(genreModuleVisibleFor(state))
+    }
+
+    @Test
+    fun disablingEveryMappedSourceHidesGenreWithoutAnEmptyScopeQuery() = runTest {
+        val fixture = Fixture(
+            initialSettings = AppSettings(
+                discoveryStorefront = "US",
+                discoverySourceMode = DiscoverySourceMode.EXPLICIT,
+                enabledSources = listOf(BookSource.AKNINGA.name),
+                discoveryInterestGenreIds = listOf("classics"),
+            ),
+        )
+        fixture.discovery.handler = {
+            DiscoveryResults(books = listOf(book("classic", source = BookSource.AKNINGA)))
+        }
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        assertEquals(1, fixture.discovery.streamQueries.size)
+        assertTrue(genreModuleVisibleFor(viewModel.uiState.value))
+
+        fixture.settings.setSourceEnabled(BookSource.AKNINGA.name, false)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.activeGenreSources.isEmpty())
+        assertTrue(viewModel.uiState.value.genreItems.isEmpty())
+        assertTrue(viewModel.uiState.value.genreLoadedOnce)
+        assertFalse(genreModuleVisibleFor(viewModel.uiState.value))
+        advanceUntilIdle()
+        assertEquals(1, fixture.discovery.streamQueries.size)
+    }
+
+    @Test
+    fun genreVisibilityStaysPresentDuringInitialLoadAndHidesAfterResolvedEmpty() {
+        val loading = DiscoverFeedUiState(
+            enabledSources = listOf(BookSource.LIBRIVOX),
+            activeGenreSources = listOf(BookSource.LIBRIVOX),
+        )
+        assertTrue(genreModuleVisibleFor(loading))
+        assertFalse(genreModuleVisibleFor(loading.copy(genreLoadedOnce = true)))
+        assertTrue(
+            genreModuleVisibleFor(
+                loading.copy(genreLoadedOnce = true, genreItems = listOf(book("loaded"))),
+            ),
+        )
+        assertFalse(
+            genreModuleVisibleFor(
+                loading.copy(enabledSources = listOf(BookSource.INTERNET_ARCHIVE)),
+            ),
+        )
     }
 
     @Test

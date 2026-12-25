@@ -41,6 +41,9 @@ import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.awaitTagGone
+import org.readaloud.app.ui.components.GENRE_LABEL_RES
+import org.readaloud.app.ui.components.InterestSheetTags
 import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
 import org.readaloud.app.ui.screens.discovery.ShelfSource
@@ -96,6 +99,31 @@ class DiscoverRedesignE2ETest {
             }.isSuccess
         }
         composeRule.waitForIdle()
+    }
+
+    private fun seedGenreBooks(): List<Book> {
+        val libriVox = (0 until 3).map { index ->
+            Book(
+                id = "genre-$index",
+                source = BookSource.LIBRIVOX,
+                title = "Genre Book $index",
+                author = "Genre Author $index",
+                coverUrl = "https://example.com/genre-$index.jpg",
+                durationMs = (index + 1) * 3_600_000L,
+            )
+        }
+        val akniga = libriVox.mapIndexed { index, book ->
+            book.copy(
+                id = "genre-akniga-$index",
+                source = BookSource.AKNINGA,
+                url = "https://akniga.org/book/genre-akniga-$index",
+            )
+        }
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to libriVox,
+            BookSource.AKNINGA to akniga,
+        )
+        return libriVox
     }
 
     @Test
@@ -474,6 +502,75 @@ class DiscoverRedesignE2ETest {
         composeRule.awaitTag(SearchTags.FILTER_SOURCES)
         composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.awaitTag(SearchTags.LANDING)
+    }
+
+    @Test
+    fun genrePersonalizeSheetSaveAndDismiss() {
+        seedGenreBooks()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertIsDisplayed()
+        val coldHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
+            .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
+        assertEquals(326.0f, coldHeight, 1.0f)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        val originalInterests = FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).performClick()
+        composeRule.awaitTag(InterestSheetTags.SHEET)
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTagGone(InterestSheetTags.SHEET)
+        composeRule.onAllNodesWithTag(InterestSheetTags.SHEET).assertCountEquals(0)
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE).assertExists()
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        assertEquals(originalInterests, FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds)
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).performClick()
+        composeRule.awaitTag(InterestSheetTags.SHEET)
+        val historyLabel = composeRule.activity.getString(GENRE_LABEL_RES.getValue("history"))
+        composeRule.onNodeWithTag(InterestSheetTags.CHIP + ".history").performScrollTo().performClick()
+        composeRule.onNodeWithText(historyLabel).assertExists()
+        // No text field was opened in this journey, so the IME cannot cover Save.
+        composeRule.onNodeWithTag(InterestSheetTags.SAVE).performScrollTo().performClick()
+        composeRule.awaitTagGone(InterestSheetTags.SHEET)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds == listOf("history")
+        }
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithText(historyLabel).assertExists()
+        val warmHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
+            .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
+        assertEquals(308.0f, warmHeight, 1.0f)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertExists()
+    }
+
+    @Test
+    fun genreSeeAllOpensResultsAndBackRestoresLandingWithoutFilterSummary() {
+        val seeded = seedGenreBooks()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.awaitTag(
+            DiscoverV2Tags.cardTag("genre", "${seeded.first().source.name}:${seeded.first().id}"),
+        )
+        scrollLandingTo(DiscoverV2Tags.SEE_ALL_GENRE)
+        val seeAllTop = composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.awaitTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.SEE_ALL_GENRE)
+        composeRule.onAllNodesWithTag("search.clearActiveFilters").assertCountEquals(0)
+        val restoredTop = composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE)
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(kotlin.math.abs(restoredTop - seeAllTop) <= 2.0f)
     }
 
     @Test

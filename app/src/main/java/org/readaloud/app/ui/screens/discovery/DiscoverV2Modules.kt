@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +61,7 @@ import org.readaloud.app.domain.model.ResolvedCardRating
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.components.CompactPublishedRating
+import org.readaloud.app.ui.components.GENRE_LABEL_RES
 import org.readaloud.app.ui.components.bookAttributedRating
 import org.readaloud.app.ui.screens.search.sourceLabelRes
 
@@ -165,6 +167,161 @@ internal fun DiscoverSectionHeader(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (actions != null) actions()
+        }
+    }
+}
+
+@Composable
+internal fun GenreSpotlightModule(
+    state: DiscoverFeedUiState,
+    onSelectGenre: (String) -> Unit,
+    onPersonalize: () -> Unit,
+    onSeeAll: () -> Unit,
+    onBookClick: (Book) -> Unit,
+    resolvedFor: (Book) -> ResolvedCardRating?,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val genreTitle = GENRE_LABEL_RES[state.activeInterestGenreId]?.let { stringResource(it) }
+        ?: state.activeInterestGenreId
+    Column(Modifier.fillMaxWidth().testTag(DiscoverV2Tags.MODULE_GENRE)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                .height(14.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (state.isColdStartInterest) {
+                        R.string.discover_v2_genre_spotlight_eyebrow
+                    } else {
+                        R.string.discover_v2_from_interests_eyebrow
+                    },
+                ),
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DiscoverSectionHeader(
+            title = genreTitle,
+            titleExtras = if (state.interestGenreIds.size > 1) {
+                {
+                    Box {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .testTag(DiscoverV2Tags.INTEREST_GENRE_DROPDOWN)
+                                .clickable { menuOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                        ) {
+                            state.interestGenreIds.forEach { id ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(GENRE_LABEL_RES[id]?.let { stringResource(it) } ?: id)
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onSelectGenre(id)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+            actions = {
+                HeaderActionLink(
+                    text = stringResource(R.string.discover_v2_personalize),
+                    onClick = onPersonalize,
+                    modifier = Modifier.testTag(DiscoverV2Tags.PERSONALIZE_GENRE),
+                    withChevron = false,
+                )
+                Spacer(Modifier.width(4.dp))
+                HeaderActionLink(
+                    text = stringResource(R.string.home_see_all),
+                    onClick = onSeeAll,
+                    modifier = Modifier.testTag(DiscoverV2Tags.SEE_ALL_GENRE),
+                )
+            },
+        )
+        if (state.isColdStartInterest) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .height(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.Tune,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.discover_v2_pick_genres_strip),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().height(246.dp).padding(top = 4.dp, bottom = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(state.genreItems, key = { "${it.source.name}:${it.id}" }) { book ->
+                val resolved = resolvedFor(book)
+                val native = bookAttributedRating(
+                    book,
+                    providerLabel = stringResource(sourceLabelRes(book.source)),
+                )?.takeIf { it.isPublished() }
+                val displayRating = resolved?.display ?: native
+                PortraitBookCard(
+                    coverUrl = book.coverUrl,
+                    title = book.title,
+                    author = book.author,
+                    bodyStyle = PortraitCardBodyStyle.SOURCE_CHIP_FIRST,
+                    rating = displayRating,
+                    contributorLabels = resolved?.contributors?.map { it.label }
+                        ?: listOfNotNull(displayRating?.provider),
+                    onClick = { onBookClick(book) },
+                    modifier = Modifier.testTag(
+                        DiscoverV2Tags.cardTag("genre", "${book.source.name}:${book.id}"),
+                    ),
+                    sourceLabel = stringResource(sourceLabelRes(book.source)),
+                    sideMeta = runtimeLabelText(book.durationMs),
+                    unratedFallbackText = if (book.source == BookSource.LIBRIVOX) {
+                        stringResource(R.string.discover_v2_free_on_librivox)
+                    } else {
+                        null
+                    },
+                    ratingModifier = Modifier.testTag(
+                        DiscoverV2Tags.cardRatingTag("genre", "${book.source.name}:${book.id}"),
+                    ),
+                )
+            }
         }
     }
 }
