@@ -746,7 +746,7 @@ class DiscoverVisualLockE2ETest {
     }
 
     private fun captureRatingsCardStates() {
-        composeRule.setContent {
+        setIsolatedComposeContent {
             ReadAloudTheme(darkTheme = true, dynamicColor = false) {
                 Box(Modifier.width(390.dp).background(MaterialTheme.colorScheme.background)) {
                     RatingsSection(
@@ -763,6 +763,32 @@ class DiscoverVisualLockE2ETest {
         composeRule.awaitTag(DiscoverV2Tags.RATINGS_HOW_BOX)
         settleVisualScreen()
         captureRatingsCard("dest-5-ratings-card-expanded")
+    }
+
+    private fun setIsolatedComposeContent(content: @androidx.compose.runtime.Composable () -> Unit) {
+        val composeView = findComposeView(composeRule.activity.window.decorView)
+            ?: error("ComposeView not found on MainActivity")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            composeView.setContent { content() }
+        }
+        composeRule.waitForIdle()
+        Thread.sleep(400)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        composeRule.waitForIdle()
+    }
+
+    private fun findComposeView(
+        view: android.view.View?,
+    ): androidx.compose.ui.platform.ComposeView? {
+        if (view == null) return null
+        if (view is androidx.compose.ui.platform.ComposeView) return view
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findComposeView(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
     }
 
     private fun captureRatingsCard(name: String) {
@@ -838,7 +864,7 @@ class DiscoverVisualLockE2ETest {
         }
 
         // Isolated detail-like evidence view: the locked card plus its recording title.
-        composeRule.setContent {
+        setIsolatedComposeContent {
             ReadAloudTheme(darkTheme = true, dynamicColor = false) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
