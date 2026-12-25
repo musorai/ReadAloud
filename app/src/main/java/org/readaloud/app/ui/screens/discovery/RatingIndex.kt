@@ -91,7 +91,7 @@ class RatingIndex private constructor(
     ): ResolvedCardRating? {
         val matched = candidates.filter { entry ->
             entry.isPublished() &&
-                (sameRecordingForRating(target, entry) || matchesWorkForRating(target, entry))
+                (sameRecordingForRating(target, entry) || matchesWorkForRating(target, entry) || matchesCardWorkLabelEntry(target, entry))
         }
         val native = nativeEntry?.takeIf { it.isPublished() }
         val group = combineSourceRatings(
@@ -311,4 +311,16 @@ internal fun shelfBadgeFor(item: SourceShelfItem, index: Int, measure: ShelfMeas
 internal fun glanceRankNumber(item: SourceShelfItem, index: Int): Int = when (item) {
     is SourceShelfItem.External -> item.detailRank ?: (index + 1)
     is SourceShelfItem.Connected -> index + 1
+}
+
+
+private fun matchesCardWorkLabelEntry(target: RatingMatchTarget, entry: SourceRatingEntry): Boolean {
+    if (entry.rating.scope != RatingScope.WORK) return false
+    if (!org.readaloud.app.domain.model.strictTitleAuthorMatch(
+            target.title, target.author, target.source, entry.title, entry.author, entry.source,
+        )
+    ) return false
+    val tl = org.readaloud.app.domain.model.langSubtag(target.language)
+    val el = org.readaloud.app.domain.model.langSubtag(entry.language)
+    return tl == null || el == null || tl == el
 }

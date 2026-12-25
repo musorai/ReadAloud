@@ -271,6 +271,7 @@ class DiscoverFeedViewModelTest {
             followRepository: FollowRepository = this.followRepository,
             followCoverSource: FollowCoverSource = this.followCoverSource,
             storedCountSource: StoredUpdateCountSource = this.storedCountSource,
+            liveRatingLookup: org.readaloud.app.data.repository.LiveRatingLookup = org.readaloud.app.data.repository.NoOpLiveRatingLookup,
         ): DiscoverFeedViewModel = DiscoverFeedViewModel(
             pools = pools,
             discoveryRepository = discovery,
@@ -283,6 +284,7 @@ class DiscoverFeedViewModelTest {
             followRepository = followRepository,
             followCoverSource = followCoverSource,
             storedCountSource = storedCountSource,
+            liveRatingLookup = liveRatingLookup,
         ).also { createdViewModels += it }
     }
 
@@ -517,7 +519,9 @@ class DiscoverFeedViewModelTest {
         val gate = CompletableDeferred<Unit>()
         fixture.charts.nativeGate = gate
         fixture.charts.nativeByMarket["US"] = listOf(
-            chartRow("a1", PopularRanking.Measure.AUDIBLE_TOP_RATED),
+            chartRow("a1", PopularRanking.Measure.AUDIBLE_TOP_RATED).let { row ->
+                row.copy(listing = row.listing.copy(rating = org.readaloud.app.domain.model.AttributedRating("Audible", 4.8, 5.0, 200, org.readaloud.app.domain.model.RatingScope.RECORDING)))
+            },
         )
         fixture.charts.ratingsResult = listOf(listing("p1"))
         val feed = fixture.viewModel()
@@ -1303,5 +1307,29 @@ class DiscoverFeedViewModelTest {
         )
         assertTrue(appleItems.all { it is SourceShelfItem.External && it.detailMeasure == "RATING" })
         assertEquals(listOf(1, 2, 3), appleItems.map { (it as SourceShelfItem.External).detailRank })
+    }
+
+    @Test
+    fun genreSpotlightBooksReceiveBoundedWorkRatingsWhenUnratedLocally() = runTest {
+        val libriBook = book("lv-frank", BookSource.LIBRIVOX, title = "Frankenstein", author = "Mary Shelley")
+        val fixture = Fixture(initialSettings = AppSettings(discoveryStorefront = "US", discoveryInterestGenreIds = listOf("fantasy_scifi")))
+        fixture.discovery.handler = { DiscoveryResults(books = listOf(libriBook)) }
+        val lookup = object : org.readaloud.app.data.repository.LiveRatingLookup {
+            override suspend fun audibleRatingsByAsins(storefront: String, asins: List<String>) = emptyList<org.readaloud.app.domain.model.SourceRatingEntry>()
+            override suspend fun litresRatingById(id: Long) = null
+            override suspend fun audibleWorkRatingByTitle(title: String, author: String?, storefront: String) =
+                org.readaloud.app.domain.model.SourceRatingEntry(
+                    providerId = "AUDIBLE", storefront = "US", label = "Audible US",
+                    rating = org.readaloud.app.domain.model.AttributedRating("Audible", 4.6, 5.0, 1500, org.readaloud.app.domain.model.RatingScope.WORK),
+                    title = "Frankenstein", author = "Mary Shelley", language = "en",
+                    listingId = "B00FRANK01", detailUrl = "https://www.audible.com/pd/B00FRANK01",
+                )
+        }
+        val viewModel = fixture.viewModel(liveRatingLookup = lookup)
+        viewModel.ensureModuleStarted("genre")
+        advanceUntilIdle()
+        val resolved = viewModel.uiState.value.ratingIndex.resolveBook(libriBook)
+        org.junit.Assert.assertNotNull("expected enriched book rating on M2 item", resolved)
+        org.junit.Assert.assertEquals(org.readaloud.app.domain.model.RatingScope.WORK, resolved!!.scope)
     }
 }

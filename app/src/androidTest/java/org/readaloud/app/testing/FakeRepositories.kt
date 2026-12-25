@@ -40,6 +40,8 @@ class FakeLiveRatingLookup : LiveRatingLookup {
     var audibleResult: List<SourceRatingEntry> = emptyList()
     val litresCalls = mutableListOf<Long>()
     val audibleCalls = mutableListOf<Pair<String, List<String>>>()
+    val workByTitle = mutableMapOf<String, SourceRatingEntry?>()
+    val workTitleCalls = mutableListOf<String>()
 
     override suspend fun litresRatingById(id: Long): SourceRatingEntry? {
         litresCalls.add(id)
@@ -54,11 +56,18 @@ class FakeLiveRatingLookup : LiveRatingLookup {
         return audibleResult
     }
 
+    override suspend fun audibleWorkRatingByTitle(title: String, author: String?, storefront: String): SourceRatingEntry? {
+        workTitleCalls += title
+        return workByTitle[title]
+    }
+
     fun reset() {
         litresResult = null
         audibleResult = emptyList()
         litresCalls.clear()
         audibleCalls.clear()
+        workByTitle.clear()
+        workTitleCalls.clear()
     }
 }
 

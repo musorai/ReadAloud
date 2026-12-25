@@ -20,6 +20,18 @@ import org.readaloud.app.util.DiscoveryClock
 interface LiveRatingLookup {
     suspend fun audibleRatingsByAsins(storefront: String, asins: List<String>): List<SourceRatingEntry>
     suspend fun litresRatingById(id: Long): SourceRatingEntry?
+
+    /** Bounded title+author Audible lookup yielding a WORK-scope book rating (labelled Book rating on cards). */
+    suspend fun audibleWorkRatingByTitle(
+        title: String,
+        author: String?,
+        storefront: String,
+    ): SourceRatingEntry? = null
+}
+
+object NoOpLiveRatingLookup : LiveRatingLookup {
+    override suspend fun audibleRatingsByAsins(storefront: String, asins: List<String>): List<SourceRatingEntry> = emptyList()
+    override suspend fun litresRatingById(id: Long): SourceRatingEntry? = null
 }
 
 @Singleton
@@ -52,6 +64,45 @@ class DefaultLiveRatingLookup @Inject constructor(
             },
             narrator = listing.narrator,
             listingId = listing.listingId,
+            rankFreshness = RANK_DETAIL,
+            observedAtEpochMs = clock.nowEpochMs(),
+        )
+    }
+
+    override suspend fun audibleWorkRatingByTitle(
+        title: String,
+        author: String?,
+        storefront: String,
+    ): SourceRatingEntry? {
+        if (title.isBlank() || author.isNullOrBlank()) return null
+        val market = normalizeUsGb(storefront)
+        val products = try {
+            audibleApi.search(query = title, storefront = market, page = 0, numResults = 10).products
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            return null
+        }
+        val match = products.mapNotNull {
+            AudibleListingMapper.toListing(it, ExternalProviderId.AUDIBLE, market)
+        }.firstOrNull { listing ->
+            listing.rating?.isPublished() == true &&
+                org.readaloud.app.domain.model.strictTitleAuthorMatch(
+                    listing.title, listing.author, null, title, author, null,
+                )
+        } ?: return null
+        val rating = match.rating ?: return null
+        return SourceRatingEntry(
+            providerId = ExternalProviderId.AUDIBLE.name,
+            storefront = match.storefront,
+            label = defaultProviderBrandLabel(ExternalProviderId.AUDIBLE.name, match.storefront),
+            rating = rating.copy(provider = "Audible", scope = RatingScope.WORK),
+            title = match.title,
+            author = match.author,
+            language = match.language,
+            detailUrl = match.detailUrl.takeIf { isValidProviderRatingUrl(ExternalProviderId.AUDIBLE.name, it) },
+            narrator = match.narrator,
+            listingId = match.listingId,
             rankFreshness = RANK_DETAIL,
             observedAtEpochMs = clock.nowEpochMs(),
         )
