@@ -29,7 +29,6 @@ import org.readaloud.app.data.repository.RatingSnapshotStore
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
-import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalListing
@@ -688,9 +687,7 @@ class DiscoverFeedViewModel @Inject constructor(
     }
 
     private fun openClassicsSources(cfg: ConfigSnapshot): List<BookSource> =
-        cfg.enabledSources.filter {
-            it != BookSource.ABS_SERVER && DiscoveryGenres.action("classics", it) != null
-        }
+        openClassicsSourcesFor(cfg.enabledSources)
 
     private fun configSnapshot(settings: AppSettings, chartsEnabled: Boolean): ConfigSnapshot {
         val enabledSources = DiscoveryScope.enabledSources(settings)

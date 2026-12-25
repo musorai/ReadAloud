@@ -77,6 +77,12 @@ class SearchE2ETest {
         composeRule.onNodeWithTag(
             org.readaloud.app.ui.screens.discovery.SourceChartsTags.SHELF,
         ).assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.LIST)
+            .performScrollToNode(
+                hasTestTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.MODULE_INTENT),
+            )
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.MODULE_INTENT)
+            .assertExists()
         assertTrue(composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR).fetchSemanticsNodes().isEmpty())
         assertTrue(
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")

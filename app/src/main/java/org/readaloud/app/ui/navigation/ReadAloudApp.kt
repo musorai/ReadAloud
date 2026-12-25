@@ -267,6 +267,7 @@ fun ReadAloudApp(
                     Screen.Entity.createRoute(ref.kind.name, ref.source.name, ref.id, ref.name),
                 )
             },
+            onOpenLibrary = { onTabSelected(Screen.Library.route) },
         )
     }
 

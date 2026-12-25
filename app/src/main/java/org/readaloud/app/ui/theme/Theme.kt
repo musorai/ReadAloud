@@ -26,6 +26,13 @@ private val DarkColors = darkColorScheme(
     error = Error80,
 )
 
+internal object ThemeTestOverrides {
+    private val staticDarkState = androidx.compose.runtime.mutableStateOf(false)
+    var staticDarkTheme: Boolean
+        get() = staticDarkState.value
+        set(value) { staticDarkState.value = value }
+}
+
 /**
  * ReadAloud Material 3 theme.
  *
@@ -38,12 +45,15 @@ fun ReadAloudTheme(
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val staticOverride = ThemeTestOverrides.staticDarkTheme
+    val effectiveDark = if (staticOverride) true else darkTheme
+    val effectiveDynamic = dynamicColor && !staticOverride
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        effectiveDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (effectiveDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColors
+        effectiveDark -> DarkColors
         else -> LightColors
     }
 
