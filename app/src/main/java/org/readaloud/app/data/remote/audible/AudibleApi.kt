@@ -80,14 +80,16 @@ class AudibleApi(private val json: Json) {
         storefront: String,
         sortBy: String,
         numResults: Int,
+        categoryId: String? = null,
     ): AudibleSearchResponseDto = withContext(Dispatchers.IO) {
         val base = (testBaseUrl ?: hostFor(storefront)).toHttpUrl()
-        val url = base.newBuilder()
+        val builder = base.newBuilder()
             .addPathSegments("1.0/catalog/products")
             .addQueryParameter("num_results", numResults.toString())
             .addQueryParameter("products_sort_by", sortBy)
             .addQueryParameter("response_groups", RESPONSE_GROUPS)
-            .build()
+        if (!categoryId.isNullOrBlank()) builder.addQueryParameter("category_id", categoryId)
+        val url = builder.build()
 
         val response = client.newCall(Request.Builder().url(url).get().build()).await()
         response.use {
@@ -149,6 +151,6 @@ class AudibleApi(private val json: Json) {
     class AudibleCatalogHttpException(message: String, val code: Int) : Exception(message)
 
     private companion object {
-        const val RESPONSE_GROUPS = "product_attrs,contributors,media,rating,series"
+        const val RESPONSE_GROUPS = "product_attrs,contributors,media,rating,series,category_ladders"
     }
 }

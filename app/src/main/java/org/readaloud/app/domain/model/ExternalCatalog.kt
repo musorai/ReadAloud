@@ -30,6 +30,8 @@ data class ExternalListing(
     val series: List<ListingSeries> = emptyList(),
     /** Storefront release date for this recording, when supplied. */
     val releaseDate: java.time.LocalDate? = null,
+    /** Published provider genre/category labels when supplied (never guessed). */
+    val genres: List<String> = emptyList(),
 )
 
 data class ListingSeriesPage(val listings: List<ExternalListing>, val page: Int, val hasMore: Boolean)

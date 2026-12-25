@@ -53,6 +53,9 @@ internal object AudibleListingMapper {
                 org.readaloud.app.domain.model.ListingSeries(id, name, series.sequence?.trim()?.ifEmpty { null })
             }.distinctBy { it.id },
             summary = dto.merchandisingSummary?.trim()?.takeIf { it.isNotEmpty() },
+            genres = dto.categoryLadders.orEmpty()
+                .flatMap { ladder -> ladder.ladder.mapNotNull { node -> node.name?.trim()?.takeIf(String::isNotEmpty) } }
+                .distinct(),
         )
     }
 

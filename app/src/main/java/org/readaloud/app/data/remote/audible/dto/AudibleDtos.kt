@@ -33,6 +33,18 @@ data class AudibleProductDto(
     val language: String? = null,
     val rating: AudibleRatingDto? = null,
     @SerialName("is_adult_product") val isAdultProduct: Boolean? = null,
+    @SerialName("category_ladders") val categoryLadders: List<AudibleCategoryLadderDto>? = null,
+)
+
+@Serializable
+data class AudibleCategoryLadderDto(
+    val ladder: List<AudibleCategoryNodeDto> = emptyList(),
+)
+
+@Serializable
+data class AudibleCategoryNodeDto(
+    val id: String? = null,
+    val name: String? = null,
 )
 
 @Serializable
