@@ -361,14 +361,10 @@ class DiscoverVisualLockE2ETest {
         }
         val bestArray = JsonArray(bestRows)
         val topArray = data.array("audibleTop")
-        val audibleBest = externalListings(bestArray, ExternalProviderId.AUDIBLE).map { listing ->
-            if (listing.narrator == "Travis Baldree") listing.copy(narrator = null) else listing
-        }
-        val audibleTop = externalListings(topArray, ExternalProviderId.AUDIBLE).map { listing ->
-            if (listing.narrator == "Travis Baldree") listing.copy(narrator = null) else listing
-        }
+        val audibleBest = externalListings(bestArray, ExternalProviderId.AUDIBLE)
+        val audibleTop = externalListings(topArray, ExternalProviderId.AUDIBLE)
         val seriesStarters = externalListings(data.array("seriesStarters"), ExternalProviderId.AUDIBLE)
-        val travisRows = (1..3).map { index ->
+        val travisRows = (1..2).map { index ->
             ExternalListing(
                 provider = ExternalProviderId.AUDIBLE,
                 storefront = "US",
@@ -408,7 +404,7 @@ class DiscoverVisualLockE2ETest {
         val thirdMatt = appleOriginal.first().copy(
             listingId = "visual-dcc-3",
             title = "Dungeon Crawler Carl 3",
-            narrator = "Visual Spotlight Narrator",
+            narrator = "Visual Extra Narrator",
             coverUrl = "http://127.0.0.1:8765/covers/dcc-3.jpg",
             detailUrl = "https://books.apple.com/us/audiobook/id1553350213",
             rating = AttributedRating("Apple Books", 4.0, 5.0, 100, RatingScope.RECORDING),
@@ -518,6 +514,7 @@ class DiscoverVisualLockE2ETest {
         }
         ex.getValue("m7").jsonObject.values.forEach { v -> rowArrays.add(v.jsonArray) }
         rowArrays.add(ex.getValue("m9").jsonArray)
+        ex.getValue("m2")?.let { rowArrays.add(it.jsonArray) }
 
         val seen = linkedSetOf<String>()
         val entries = mutableListOf<SourceRatingEntry>()
