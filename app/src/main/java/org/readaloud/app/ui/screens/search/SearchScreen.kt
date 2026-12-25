@@ -121,6 +121,7 @@ import org.readaloud.app.ui.screens.discovery.IntentTilesModule
 import org.readaloud.app.ui.screens.discovery.ModuleVisibility
 import org.readaloud.app.ui.screens.discovery.MosaicTarget
 import org.readaloud.app.ui.screens.discovery.NewReleasesModule
+import org.readaloud.app.ui.screens.discovery.SeriesStartersModule
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsShelf
@@ -133,6 +134,7 @@ import org.readaloud.app.ui.screens.discovery.mosaicSpecsForPools
 import org.readaloud.app.ui.screens.discovery.newReleasesTargetScope
 import org.readaloud.app.ui.screens.discovery.openClassicsSourcesFor
 import org.readaloud.app.ui.screens.discovery.runtimeKnownSourcesFor
+import org.readaloud.app.ui.screens.discovery.seriesStartersFromPools
 import org.readaloud.app.ui.screens.discovery.shelfBadgeFor
 import org.readaloud.app.ui.screens.discovery.visibleLandingModuleKeys
 
@@ -155,6 +157,7 @@ fun SearchScreen(
     onShelfExternalItem: (SourceShelfItem.External) -> Unit = {},
     onShelfConnectedBook: (Book) -> Unit = { book -> onBookClick(book, RecordingConstraints()) },
     onOpenLibrary: () -> Unit = {},
+    onOpenCollection: (String, String?) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -200,6 +203,7 @@ fun SearchScreen(
             onShelfExternalItem = onShelfExternalItem,
             onShelfConnectedBook = onShelfConnectedBook,
             onOpenLibrary = onOpenLibrary,
+            onOpenCollection = onOpenCollection,
         )
         DiscoverPage.CATEGORIES -> CategoryDirectoryContent(viewModel = viewModel, state = state)
         DiscoverPage.ENTITY_BROWSE -> EntityBrowseContent(
@@ -264,6 +268,7 @@ private fun DiscoverLandingContent(
     onShelfExternalItem: (SourceShelfItem.External) -> Unit,
     onShelfConnectedBook: (Book) -> Unit,
     onOpenLibrary: () -> Unit,
+    onOpenCollection: (String, String?) -> Unit,
 ) {
     val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING)) {
@@ -329,11 +334,14 @@ private fun DiscoverLandingContent(
         LaunchedEffect(feedState.zeroSourcesEnabled) {
             if (!feedState.zeroSourcesEnabled) discoverFeedViewModel.ensureModuleStarted("pools")
         }
+        val seriesStarters = remember(feedState.audiblePool, feedState.litresPool) {
+            seriesStartersFromPools(feedState.audiblePool, feedState.litresPool, limit = 50)
+        }
         val moduleVisibility = ModuleVisibility(
             fullModulesEnabled = true,
             zeroSourcesEnabled = feedState.zeroSourcesEnabled,
             showGenre = genreModuleVisibleFor(feedState),
-            showSeries = false,
+            showSeries = seriesStarters.size >= 3,
             showPeople = false,
             showNewReleases = feedState.enabledSources.isNotEmpty(),
             showFollows = false,
@@ -535,6 +543,18 @@ private fun DiscoverLandingContent(
                                 },
                             )
                         }
+
+                        "series_starters" -> SeriesStartersModule(
+                            items = seriesStarters.take(12),
+                            resolvedFor = { item -> feedState.ratingIndex.resolveShelfItem(item) },
+                            onSeeAll = { onOpenCollection("series_starters", feedState.market) },
+                            onItemClick = { item ->
+                                when (item) {
+                                    is SourceShelfItem.External -> onShelfExternalItem(item)
+                                    is SourceShelfItem.Connected -> onShelfConnectedBook(item.book)
+                                }
+                            },
+                        )
 
                         "charts_glance" -> ChartsAtAGlanceModule(
                             state = feedState,

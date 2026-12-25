@@ -269,6 +269,9 @@ fun ReadAloudApp(
                 )
             },
             onOpenLibrary = { onTabSelected(Screen.Library.route) },
+            onOpenCollection = { id, market ->
+                navController.navigate(Screen.DiscoverCollection.createRoute(id, market))
+            },
         )
     }
 

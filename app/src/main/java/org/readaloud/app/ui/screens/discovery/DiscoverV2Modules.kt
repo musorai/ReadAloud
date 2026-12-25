@@ -327,6 +327,72 @@ internal fun GenreSpotlightModule(
 }
 
 @Composable
+internal fun SeriesStartersModule(
+    items: List<SourceShelfItem>,
+    resolvedFor: (SourceShelfItem) -> ResolvedCardRating?,
+    onSeeAll: () -> Unit,
+    onItemClick: (SourceShelfItem) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().testTag(DiscoverV2Tags.MODULE_SERIES)) {
+        DiscoverSectionHeader(
+            title = stringResource(R.string.discover_v2_series_starters_title),
+            actions = {
+                HeaderActionLink(
+                    text = stringResource(R.string.home_see_all),
+                    onClick = onSeeAll,
+                    modifier = Modifier.testTag(DiscoverV2Tags.SEE_ALL_SERIES),
+                )
+            },
+        )
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
+            Text(
+                text = stringResource(R.string.discover_v2_series_sub),
+                fontSize = 10.sp,
+                lineHeight = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.height(14.dp),
+            )
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(items, key = { it.key }) { item ->
+                val resolved = resolvedFor(item)
+                val native = item.rating?.takeIf { it.isPublished() }
+                val displayRating = resolved?.display ?: native
+                val seriesName = when (item) {
+                    is SourceShelfItem.External -> item.listing.series.firstOrNull {
+                        it.position?.trim()?.trimEnd('.') == "1"
+                    }?.name ?: item.listing.series.firstOrNull()?.name.orEmpty()
+                    is SourceShelfItem.Connected -> item.book.seriesName.orEmpty()
+                }
+                val itemKey = item.key
+                PortraitBookCard(
+                    coverUrl = item.coverUrl,
+                    title = item.title,
+                    author = item.author,
+                    bodyStyle = PortraitCardBodyStyle.SERIES_LINE,
+                    rating = displayRating,
+                    contributorLabels = resolved?.contributors?.map { it.label }
+                        ?: listOfNotNull(displayRating?.provider),
+                    onClick = { onItemClick(item) },
+                    modifier = Modifier.testTag(DiscoverV2Tags.cardTag("series", itemKey)),
+                    badgeText = null,
+                    coverPillText = stringResource(R.string.discover_v2_book1_badge),
+                    seriesLine = seriesName,
+                    unratedFallbackText = null,
+                    ratingModifier = Modifier.testTag(DiscoverV2Tags.cardRatingTag("series", itemKey)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun IntentTilesModule(
     supportedActions: Set<IntentAction>,
     onAction: (IntentAction) -> Unit,
