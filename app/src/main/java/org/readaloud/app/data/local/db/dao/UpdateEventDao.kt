@@ -16,6 +16,9 @@ interface UpdateEventDao {
     @Query("SELECT COUNT(*) FROM update_events WHERE seen = 0 AND dismissed = 0")
     fun observeUnseenCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM update_events")
+    fun observeTotalCount(): Flow<Int>
+
     @Query("SELECT * FROM update_events WHERE id = :id LIMIT 1")
     suspend fun get(id: String): UpdateEventEntity?
 

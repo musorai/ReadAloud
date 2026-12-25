@@ -42,7 +42,11 @@ import org.readaloud.app.domain.model.SourceRatingEntry
 import org.readaloud.app.domain.model.Storefronts
 import org.readaloud.app.domain.model.defaultProviderBrandLabel
 import org.readaloud.app.domain.repository.DiscoveryRepository
+import org.readaloud.app.domain.repository.FollowCoverSource
+import org.readaloud.app.domain.repository.FollowRepository
 import org.readaloud.app.domain.repository.SettingsRepository
+import org.readaloud.app.domain.repository.StoredUpdateCountSource
+import org.readaloud.app.domain.repository.UpdateRepository
 import org.readaloud.app.util.DiscoveryClock
 
 sealed interface MosaicTarget {
@@ -88,6 +92,7 @@ data class DiscoverFeedUiState(
     val activeInterestGenreId: String = "fantasy_scifi",
     val activeGenreSources: List<BookSource> = emptyList(),
     val isColdStartInterest: Boolean = true,
+    val followModule: FollowModuleState = FollowModuleState(FollowModuleMode.HIDDEN),
     val genreItems: List<Book> = emptyList(),
     val genreLoadedOnce: Boolean = false,
     val interestSheetOpen: Boolean = false,
@@ -282,6 +287,10 @@ class DiscoverFeedViewModel @Inject constructor(
     private val profileStore: DiscoveryProfileStore,
     private val iaAvailability: IaNewReleaseAvailability,
     private val clock: DiscoveryClock,
+    private val updateRepository: UpdateRepository,
+    private val followRepository: FollowRepository,
+    private val followCoverSource: FollowCoverSource,
+    private val storedCountSource: StoredUpdateCountSource,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverFeedUiState())
@@ -327,6 +336,40 @@ class DiscoverFeedViewModel @Inject constructor(
         startGenreCollector()
         viewModelScope.launch {
             configFlow.collectLatest { cfg -> applyConfig(cfg) }
+        }
+        viewModelScope.launch {
+            combine(
+                updateRepository.observeEvents(),
+                followRepository.observeFollows(),
+                storedCountSource.storedCount(),
+            ) { events, follows, total ->
+                Triple(events, follows, total)
+            }.distinctUntilChanged().collect { (events, follows, total) ->
+                val base = selectFollowUpdates(
+                    events = events,
+                    follows = follows,
+                    hasAnyStoredUpdates = total > 0,
+                )
+                val next = if (base.mode == FollowModuleMode.ROWS) {
+                    val covers = try {
+                        followCoverSource.coverUrlsFor(base.rows)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                    selectFollowUpdates(
+                        events = events,
+                        follows = follows,
+                        hasAnyStoredUpdates = total > 0,
+                        covers = covers,
+                    )
+                } else {
+                    base
+                }
+                currentCoroutineContext().ensureActive()
+                _uiState.update { it.copy(followModule = next) }
+            }
         }
     }
 

@@ -7,15 +7,20 @@ import dagger.hilt.components.SingletonComponent
 import dagger.hilt.testing.TestInstallIn
 import dagger.Provides
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.remote.NetworkMonitor
+import org.readaloud.app.data.repository.RoomFollowCoverSource
 import org.readaloud.app.di.RepositoryModule
 import org.readaloud.app.di.SettingsModule
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.FollowCoverSource
 import org.readaloud.app.domain.repository.PlaybackRepository
 import org.readaloud.app.domain.repository.SettingsRepository
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import org.readaloud.app.domain.repository.StoredUpdateCountSource
 
 /**
  * Replaces the real repository and settings modules with in-memory fakes for
@@ -156,6 +161,17 @@ object FakeRepositoryModule {
     @Singleton
     fun provideUpdateRepository(): org.readaloud.app.domain.repository.UpdateRepository =
         FakeHolder.updateRepository
+
+    @Provides
+    @Singleton
+    fun provideFollowCoverSource(bookDao: BookDao): FollowCoverSource = RoomFollowCoverSource(bookDao)
+
+    @Provides
+    @Singleton
+    fun provideStoredUpdateCountSource(): StoredUpdateCountSource = object : StoredUpdateCountSource {
+        override fun storedCount(): Flow<Int> =
+            FakeHolder.updateRepository.events.map { list -> list.size }
+    }
 
     @Provides
     @Singleton

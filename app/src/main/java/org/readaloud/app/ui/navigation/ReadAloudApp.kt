@@ -272,6 +272,9 @@ fun ReadAloudApp(
             onOpenCollection = { id, market ->
                 navController.navigate(Screen.DiscoverCollection.createRoute(id, market))
             },
+            onOpenUpdates = { navController.navigate(Screen.Updates.route) },
+            onOpenFollowing = { navController.navigate(Screen.Following.route) },
+            onOpenBookById = { bookId, sourceName -> openBook(bookId, sourceName) },
         )
     }
 

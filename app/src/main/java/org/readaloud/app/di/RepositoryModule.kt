@@ -11,10 +11,14 @@ import org.readaloud.app.data.download.DownloadRepositoryImpl
 import org.readaloud.app.data.remote.ConnectivityManagerNetworkMonitor
 import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.repository.BookRepositoryRouter
+import org.readaloud.app.data.repository.RoomFollowCoverSource
 import org.readaloud.app.data.repository.RoomPlaybackRepository
+import org.readaloud.app.data.repository.RoomStoredUpdateCountSource
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.FollowCoverSource
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.StoredUpdateCountSource
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -173,6 +177,14 @@ abstract class RepositoryModule {
     abstract fun bindUpdateRepository(
         impl: org.readaloud.app.data.repository.RoomUpdateRepository,
     ): org.readaloud.app.domain.repository.UpdateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindFollowCoverSource(impl: RoomFollowCoverSource): FollowCoverSource
+
+    @Binds
+    @Singleton
+    abstract fun bindStoredUpdateCountSource(impl: RoomStoredUpdateCountSource): StoredUpdateCountSource
 
     @Binds
     @Singleton

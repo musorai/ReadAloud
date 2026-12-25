@@ -1,12 +1,16 @@
 package org.readaloud.app.ui.screens.discovery
 
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -41,14 +45,21 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.DiscoverySourceMode
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RANK_SNAPSHOT_DEFAULT
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.ExternalChartsLoader
+import org.readaloud.app.domain.repository.FollowCoverSource
+import org.readaloud.app.domain.repository.FollowRepository
+import org.readaloud.app.domain.repository.StoredUpdateCountSource
+import org.readaloud.app.domain.repository.UpdateRepository
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.MapProviderObservationRepo
 import org.readaloud.app.testing.TestSettingsRepository
@@ -57,13 +68,28 @@ import org.readaloud.app.util.DiscoveryClock
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscoverFeedViewModelTest {
 
+    private lateinit var mainDispatcher: TestDispatcher
+    private val createdViewModels = mutableListOf<DiscoverFeedViewModel>()
+
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        mainDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
     }
 
     @After
     fun tearDown() {
+        val jobs = createdViewModels.mapNotNull { it.viewModelScope.coroutineContext[Job] }
+        jobs.forEach { it.cancel() }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (jobs.any { !it.isCompleted }) {
+            mainDispatcher.scheduler.advanceUntilIdle()
+            if (System.nanoTime() > deadline) {
+                throw AssertionError("ViewModel jobs did not stop before Main reset")
+            }
+            Thread.sleep(1L)
+        }
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
@@ -148,7 +174,66 @@ class DiscoverFeedViewModelTest {
         override suspend fun enabledSources(): List<BookSource> = enabled()
     }
 
-    private class Fixture(
+    private class FakeUpdateRepository(
+        val events: MutableStateFlow<List<UpdateEvent>>,
+    ) : UpdateRepository {
+        var markAllSeenCalls = 0
+
+        override fun observeEvents(): Flow<List<UpdateEvent>> = events
+        override fun observeUnseenCount(): Flow<Int> = TODO()
+        override suspend fun get(id: String): UpdateEvent? = TODO()
+        override suspend fun recordIfAbsent(event: UpdateEvent): Boolean = TODO()
+        override suspend fun markSeen(id: String) = TODO()
+        override suspend fun markAllSeen() {
+            markAllSeenCalls++
+        }
+        override suspend fun dismiss(id: String) = TODO()
+    }
+
+    private class FakeFollowRepository(
+        val follows: MutableStateFlow<List<Follow>>,
+    ) : FollowRepository {
+        override fun observeFollows(): Flow<List<Follow>> = follows
+        override fun observeFollows(type: FollowEntityType): Flow<List<Follow>> = TODO()
+        override suspend fun isFollowing(
+            type: FollowEntityType,
+            source: BookSource,
+            externalId: String,
+        ): Boolean = TODO()
+        override suspend fun follow(
+            type: FollowEntityType,
+            source: BookSource,
+            externalId: String,
+            displayName: String,
+        ) = TODO()
+        override suspend fun unfollow(type: FollowEntityType, source: BookSource, externalId: String) = TODO()
+        override suspend fun setPartner(
+            type: FollowEntityType,
+            source: BookSource,
+            externalId: String,
+            partner: org.readaloud.app.domain.model.SeriesPartner?,
+        ) = TODO()
+    }
+
+    private class FakeFollowCoverSource : FollowCoverSource {
+        val calls = mutableListOf<List<UpdateEvent>>()
+        var result: Map<String, String?> = emptyMap()
+        var error: Exception? = null
+
+        override suspend fun coverUrlsFor(events: List<UpdateEvent>): Map<String, String?> {
+            calls += events
+            error?.let { throw it }
+            return result
+        }
+    }
+
+    private class FakeStoredUpdateCountSource(
+        private val count: MutableStateFlow<Int>,
+    ) : StoredUpdateCountSource {
+        override fun storedCount(): Flow<Int> = count
+    }
+
+    private inner class Fixture(
         initialSettings: AppSettings = AppSettings(
             discoveryStorefront = "US",
             enabledSources = listOf(BookSource.LIBRIVOX.name),
@@ -165,6 +250,13 @@ class DiscoverFeedViewModelTest {
         val observations = MapProviderObservationRepo { nowMs }
         val snapshots = RatingSnapshotStore(observations, Json { ignoreUnknownKeys = true }, clock)
         val pools = DiscoverPoolRepository(charts, books, clock)
+        val updateEvents = MutableStateFlow<List<UpdateEvent>>(emptyList())
+        val follows = MutableStateFlow<List<Follow>>(emptyList())
+        val storedUpdateCount = MutableStateFlow(0)
+        val updateRepository = FakeUpdateRepository(updateEvents)
+        val followRepository = FakeFollowRepository(follows)
+        val followCoverSource = FakeFollowCoverSource()
+        val storedCountSource = FakeStoredUpdateCountSource(storedUpdateCount)
         private val iaAvailability = object : IaNewReleaseAvailability {
             override fun hasApprovedCollections(): Boolean = iaManifestAvailable
         }
@@ -175,6 +267,10 @@ class DiscoverFeedViewModelTest {
             settings: TestSettingsRepository = this.settings,
             profileStore: DiscoveryProfileStore = this.profileStore,
             snapshots: RatingSnapshotStore = this.snapshots,
+            updateRepository: UpdateRepository = this.updateRepository,
+            followRepository: FollowRepository = this.followRepository,
+            followCoverSource: FollowCoverSource = this.followCoverSource,
+            storedCountSource: StoredUpdateCountSource = this.storedCountSource,
         ): DiscoverFeedViewModel = DiscoverFeedViewModel(
             pools = pools,
             discoveryRepository = discovery,
@@ -183,8 +279,38 @@ class DiscoverFeedViewModelTest {
             profileStore = profileStore,
             iaAvailability = iaAvailability,
             clock = clock,
-        )
+            updateRepository = updateRepository,
+            followRepository = followRepository,
+            followCoverSource = followCoverSource,
+            storedCountSource = storedCountSource,
+        ).also { createdViewModels += it }
     }
+
+    private fun updateEvent(
+        id: String,
+        createdAt: Long,
+        dismissed: Boolean = false,
+    ) = UpdateEvent(
+        id = id,
+        bookSource = BookSource.LITRES,
+        bookId = id,
+        title = "Title $id",
+        author = "Author $id",
+        reasonType = FollowEntityType.AUTHOR,
+        reasonLabel = "Followed author",
+        createdAt = createdAt,
+        seen = false,
+        dismissed = dismissed,
+    )
+
+    private fun follow(id: String = "follow-1") = Follow(
+        id = id,
+        type = FollowEntityType.AUTHOR,
+        source = BookSource.LITRES,
+        externalId = id,
+        displayName = "Author One",
+        followedAt = 1L,
+    )
 
     private fun listing(
         id: String,
@@ -270,6 +396,83 @@ class DiscoverFeedViewModelTest {
             withContext(Dispatchers.IO) { Thread.sleep(5L) }
         }
         runCurrent()
+    }
+
+    @Test
+    fun followRowsAreCappedAndCoverLookupRunsOnceForDistinctInputs() = runTest {
+        val fixture = Fixture()
+        fixture.updateEvents.value = listOf(
+            updateEvent("e1", createdAt = 100L),
+            updateEvent("e2", createdAt = 200L),
+            updateEvent("e3", createdAt = 300L),
+            updateEvent("e4", createdAt = 400L, dismissed = true),
+        )
+        fixture.storedUpdateCount.value = 4
+        fixture.followCoverSource.result = mapOf(
+            "LITRES:e1" to "e1.jpg",
+            "LITRES:e2" to "e2.jpg",
+            "LITRES:e3" to "e3.jpg",
+            "LITRES:stale" to "stale.jpg",
+        )
+
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value.followModule
+        assertEquals(FollowModuleMode.ROWS, state.mode)
+        assertEquals(listOf("e3", "e2", "e1"), state.rows.map { it.id })
+        assertEquals(setOf("LITRES:e1", "LITRES:e2", "LITRES:e3"), state.covers.keys)
+        assertEquals(listOf(listOf("e3", "e2", "e1")), fixture.followCoverSource.calls.map { call -> call.map { it.id } })
+
+        fixture.updateEvents.value = fixture.updateEvents.value.toList()
+        advanceUntilIdle()
+
+        assertEquals(1, fixture.followCoverSource.calls.size)
+        assertEquals(0, fixture.updateRepository.markAllSeenCalls)
+    }
+
+    @Test
+    fun dismissalHistoryGuardAndColdStartTransitionsNeverNag() = runTest {
+        val fixture = Fixture()
+        fixture.updateEvents.value = listOf(updateEvent("e1", createdAt = 100L))
+        fixture.storedUpdateCount.value = 1
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+        assertEquals(FollowModuleMode.ROWS, viewModel.uiState.value.followModule.mode)
+
+        fixture.updateEvents.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(FollowModuleMode.HIDDEN, viewModel.uiState.value.followModule.mode)
+
+        fixture.storedUpdateCount.value = 0
+        advanceUntilIdle()
+        assertEquals(FollowModuleMode.COLD_CARD, viewModel.uiState.value.followModule.mode)
+
+        fixture.follows.value = listOf(follow())
+        advanceUntilIdle()
+        assertEquals(FollowModuleMode.HIDDEN, viewModel.uiState.value.followModule.mode)
+        assertEquals(0, fixture.updateRepository.markAllSeenCalls)
+    }
+
+    @Test
+    fun coverFailureKeepsFollowRowsWithPlaceholderCovers() = runTest {
+        val fixture = Fixture()
+        fixture.updateEvents.value = listOf(
+            updateEvent("e1", createdAt = 100L),
+            updateEvent("e2", createdAt = 200L),
+        )
+        fixture.storedUpdateCount.value = 2
+        fixture.followCoverSource.error = IllegalStateException("Room unavailable")
+
+        val viewModel = fixture.viewModel()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value.followModule
+        assertEquals(FollowModuleMode.ROWS, state.mode)
+        assertEquals(listOf("e2", "e1"), state.rows.map { it.id })
+        assertTrue(state.covers.isEmpty())
+        assertEquals(1, fixture.followCoverSource.calls.size)
+        assertEquals(0, fixture.updateRepository.markAllSeenCalls)
     }
 
     @Test

@@ -117,6 +117,8 @@ import org.readaloud.app.ui.screens.discovery.ChartsAtAGlanceModule
 import org.readaloud.app.ui.screens.discovery.CollectionsMosaicsModule
 import org.readaloud.app.ui.screens.discovery.DiscoverFeedViewModel
 import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
+import org.readaloud.app.ui.screens.discovery.FollowModuleMode
+import org.readaloud.app.ui.screens.discovery.FollowUpdatesModule
 import org.readaloud.app.ui.screens.discovery.GenreSpotlightModule
 import org.readaloud.app.ui.screens.discovery.IntentAction
 import org.readaloud.app.ui.screens.discovery.IntentTilesModule
@@ -162,6 +164,9 @@ fun SearchScreen(
     onShelfConnectedBook: (Book) -> Unit = { book -> onBookClick(book, RecordingConstraints()) },
     onOpenLibrary: () -> Unit = {},
     onOpenCollection: (String, String?) -> Unit = { _, _ -> },
+    onOpenUpdates: () -> Unit = {},
+    onOpenFollowing: () -> Unit = {},
+    onOpenBookById: (String, String) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -208,6 +213,9 @@ fun SearchScreen(
             onShelfConnectedBook = onShelfConnectedBook,
             onOpenLibrary = onOpenLibrary,
             onOpenCollection = onOpenCollection,
+            onOpenUpdates = onOpenUpdates,
+            onOpenFollowing = onOpenFollowing,
+            onOpenBookById = onOpenBookById,
         )
         DiscoverPage.CATEGORIES -> CategoryDirectoryContent(viewModel = viewModel, state = state)
         DiscoverPage.ENTITY_BROWSE -> EntityBrowseContent(
@@ -273,6 +281,9 @@ private fun DiscoverLandingContent(
     onShelfConnectedBook: (Book) -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenCollection: (String, String?) -> Unit,
+    onOpenUpdates: () -> Unit,
+    onOpenFollowing: () -> Unit,
+    onOpenBookById: (String, String) -> Unit,
 ) {
     val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING)) {
@@ -365,7 +376,7 @@ private fun DiscoverLandingContent(
             showSeries = seriesStarters.size >= 3,
             showPeople = peopleSpotlights.isNotEmpty(),
             showNewReleases = feedState.enabledSources.isNotEmpty(),
-            showFollows = false,
+            showFollows = feedState.followModule.mode != FollowModuleMode.HIDDEN,
         )
         LazyColumn(
             state = listState,
@@ -486,6 +497,15 @@ private fun DiscoverLandingContent(
                                 resolvedFor = { book -> feedState.ratingIndex.resolveBook(book) },
                             )
                         }
+
+                        "follow_updates" -> FollowUpdatesModule(
+                            state = feedState.followModule,
+                            onSeeAll = onOpenUpdates,
+                            onOpenFollowing = onOpenFollowing,
+                            onRowClick = { event ->
+                                onOpenBookById(event.bookId, event.bookSource.name)
+                            },
+                        )
 
                         "intent_tiles" -> {
                             val runtimeKnown = runtimeKnownSourcesFor(feedState.enabledSources)
