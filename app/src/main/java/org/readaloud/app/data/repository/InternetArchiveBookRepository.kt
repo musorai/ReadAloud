@@ -80,6 +80,8 @@ class InternetArchiveBookRepository internal constructor(
         Eligibility.playableCollections(manifest, BookSource.INTERNET_ARCHIVE).map { it.id }
     }
 
+    fun hasApprovedNewReleaseCollections(): Boolean = approvedCollections.isNotEmpty()
+
     /** (term|language) -> tagged hit count for the audiobooks-first merge. */
     private var taggedCountCache: Pair<String, Int>? = null
 

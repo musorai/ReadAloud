@@ -291,6 +291,13 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideIaNewReleaseAvailability(): org.readaloud.app.data.repository.IaNewReleaseAvailability =
+        object : org.readaloud.app.data.repository.IaNewReleaseAvailability {
+            override fun hasApprovedCollections(): Boolean = FakeHolder.iaManifestAvailable
+        }
+
+    @Provides
+    @Singleton
     fun provideDiscoveryClock(): org.readaloud.app.util.DiscoveryClock =
         FakeHolder.chartsClock
 }
@@ -313,6 +320,9 @@ object FakeHolder {
     val expandedDiscoveryRepository = FakeExpandedDiscoveryRepository()
     val trackedWorkRepository = FakeTrackedWorkRepository()
     val liveRatingLookup = FakeLiveRatingLookup()
+
+    @Volatile
+    var iaManifestAvailable: Boolean = true
 
     /**
      * F9.3: the test graph's search cache DAO override. A test that needs
@@ -521,6 +531,7 @@ object FakeHolder {
         expandedDiscoveryRepository.resetAll()
         trackedWorkRepository.resetAll()
         liveRatingLookup.reset()
+        iaManifestAvailable = true
         notificationPermission.reset()
         bookRepository.run {
             resetFederation()

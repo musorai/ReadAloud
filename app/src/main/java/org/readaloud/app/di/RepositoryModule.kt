@@ -192,6 +192,12 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.DefaultLiveRatingLookup,
     ): org.readaloud.app.data.repository.LiveRatingLookup
 
+    @Binds
+    @Singleton
+    abstract fun bindIaNewReleaseAvailability(
+        impl: org.readaloud.app.data.repository.DefaultIaNewReleaseAvailability,
+    ): org.readaloud.app.data.repository.IaNewReleaseAvailability
+
     companion object {
         @Provides
         @Singleton
