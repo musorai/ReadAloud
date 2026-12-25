@@ -139,7 +139,7 @@ internal fun RatingsSection(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                                .padding(horizontal = 7.dp, vertical = 7.dp)
                                 .testTag(DiscoverV2Tags.RATINGS_HOW_BOX),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -150,7 +150,7 @@ internal fun RatingsSection(
                             ).forEach { textRes ->
                                 Text(
                                     text = stringResource(textRes),
-                                    fontSize = 9.8.sp,
+                                    fontSize = 9.4.sp,
                                     lineHeight = 13.7.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
