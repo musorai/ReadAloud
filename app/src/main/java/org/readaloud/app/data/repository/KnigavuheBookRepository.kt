@@ -378,10 +378,15 @@ class KnigavuheBookRepository @Inject constructor(
         // longer playable shows NO chapters (the stored rows keep dead URLs);
         // the persisted rows remain untouched in the database.
         val persisted = bookCache.cache(book, chapters)
+        val freshRating = book.rating?.takeIf { it > 0.0 && it <= 5.0 }
+        val freshBook = persisted.book.copy(
+            rating = freshRating,
+            ratingCount = if (freshRating != null) book.ratingCount?.takeIf { it > 0 } else null,
+        )
         return if (page.playable) {
-            persisted
+            persisted.copy(book = freshBook)
         } else {
-            BookDetails(book = persisted.book, chapters = emptyList())
+            BookDetails(book = freshBook, chapters = emptyList())
         }
     }
 
@@ -506,6 +511,8 @@ class KnigavuheBookRepository @Inject constructor(
         genre = page?.genre ?: genre,
         description = page?.description ?: description,
         coverUrl = page?.coverUrl ?: coverUrl,
+        rating = page?.rating?.takeIf { it > 0.0 && it <= 5.0 },
+        ratingCount = page?.ratingCount?.takeIf { it > 0 },
         url = url,
         durationMs = page?.let { p ->
             // M9: durations sum the PLAYABLE tracks only.

@@ -197,6 +197,31 @@ class KnigavuheBookRepositoryTest {
     }
 
     @Test
+    fun detailOverlaysNativeRatingAfterCacheReadBack() {
+        val details = runBlocking {
+            repository.getBookDetails("most-trollejj", BookSource.KNIGAVUHE)
+        }
+
+        assertEquals(3.8, details.book.rating!!, 1e-9)
+        assertEquals(24, details.book.ratingCount)
+    }
+
+    @Test
+    fun zeroDetailRatingAndVoteCountAreNotPublished() {
+        bookPageBody = fixture("book_most_trolley.html").replace(
+            Regex("itemprop=\"ratingValue\" content=\"[^\"]*\""),
+            "itemprop=\"ratingValue\" content=\"0.0\"",
+        )
+
+        val details = runBlocking {
+            repository.getBookDetails("zero-rating", BookSource.KNIGAVUHE)
+        }
+
+        assertNull(details.book.rating)
+        assertNull(details.book.ratingCount)
+    }
+
+    @Test
     fun nonPlayablePageYieldsMetadataWithoutChapters() {
         // The record exists, the audio does not: nothing implies playability.
         val details = runBlocking {
@@ -262,6 +287,35 @@ class KnigavuheBookRepositoryTest {
         assertTrue("a cache hit is labelled fromCache", second.fromCache)
         assertFalse(second.partial)
         assertEquals("cache hit serves without new requests", requestsAfterFirst, requestedPaths.size)
+    }
+
+    @Test
+    fun searchCardsKeepNativeRatingsInFreshAndCachedPages() {
+        defaultSearchPage = fixture("search_most_trolley.html")
+
+        val fresh = search("native ratings")
+        assertTrue(fresh.books.isNotEmpty())
+        fresh.books.forEach { book ->
+            // This dispatcher deliberately routes one search card to the
+            // single-track fixture (5.0 / 21), all others use 3.8 / 24.
+            val singleTrack = book.id == "trollev-most-1"
+            assertEquals(if (singleTrack) 5.0 else 3.8, book.rating!!, 1e-9)
+            assertEquals(if (singleTrack) 21 else 24, book.ratingCount)
+        }
+        val requestsAfterFresh = requestedPaths.size
+
+        val cached = search("native ratings")
+        assertTrue(cached.fromCache)
+        assertEquals(requestsAfterFresh, requestedPaths.size)
+        assertEquals(
+            fresh.books.map { it.rating to it.ratingCount },
+            cached.books.map { it.rating to it.ratingCount },
+        )
+        cached.books.forEach { book ->
+            val singleTrack = book.id == "trollev-most-1"
+            assertEquals(if (singleTrack) 5.0 else 3.8, book.rating!!, 1e-9)
+            assertEquals(if (singleTrack) 21 else 24, book.ratingCount)
+        }
     }
 
     @Test
