@@ -104,6 +104,8 @@ object SourceChartsTags {
     fun cardTag(index: Int) = "discover.sourceShelf.card.$index"
     fun sourceChip(source: ShelfSource) = "discover.sourceCharts.source.${source.key}"
     fun measureTab(measure: ShelfMeasure) = "discover.sourceCharts.measure.${measure.name}"
+    const val TOP_RATED_GENRES = "discover.sourceShelf.topRatedGenres"
+    const val TOP_RATED_GENRES_PAGE = "discover.sourceCharts.topRatedGenresPage"
     fun rowTag(index: Int) = "discover.sourceCharts.row.$index"
     fun externalCoverTag(listingId: String) = "charts.cover.$listingId"
 }
@@ -174,6 +176,7 @@ fun SourceChartsShelf(
     modifier: Modifier = Modifier,
     resolveRating: (SourceShelfItem) -> ResolvedCardRating? = { null },
     resolveBadge: (SourceShelfItem, Int) -> String? = { _, index -> (index + 1).toString() },
+    onEditInterests: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
@@ -280,6 +283,37 @@ fun SourceChartsShelf(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (state.measure == ShelfMeasure.TOP_RATED) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clickable(onClick = onEditInterests)
+                        .testTag(SourceChartsTags.TOP_RATED_GENRES),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.discover_v2_top_rated_genres),
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -542,6 +576,7 @@ fun SourceChartsScreen(
     var metricMenuOpen by remember { mutableStateOf(false) }
     var marketMenuOpen by remember { mutableStateOf(false) }
     var filterDialogOpen by remember { mutableStateOf(false) }
+    var topRatedGenresOpen by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag(SourceChartsTags.PAGE_LIST),
@@ -642,6 +677,22 @@ fun SourceChartsScreen(
                     )
                 }
 
+                if (state.measure == ShelfMeasure.TOP_RATED) {
+                    FilterChip(
+                        selected = state.interestGenreIds.isNotEmpty(),
+                        onClick = { topRatedGenresOpen = true },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.discover_v2_top_rated_genres),
+                                fontSize = 11.sp,
+                            )
+                        },
+                        modifier = Modifier
+                            .padding(start = 16.dp, top = 2.dp, bottom = 2.dp)
+                            .heightIn(min = 30.dp)
+                            .testTag(SourceChartsTags.TOP_RATED_GENRES_PAGE),
+                    )
+                }
                 Text(
                     text = sourceSubline(state),
                     fontSize = 11.sp,
@@ -736,7 +787,18 @@ fun SourceChartsScreen(
             },
         )
     }
+
+    if (topRatedGenresOpen) {
+        org.readaloud.app.ui.components.InterestSheet(
+            selected = state.interestGenreIds,
+            favourites = state.interestFavourites,
+            onSave = { ids, fav -> viewModel.saveTopRatedInterests(ids, fav); topRatedGenresOpen = false },
+            onDismiss = { topRatedGenresOpen = false },
+            onSkip = null,
+        )
+    }
 }
+
 
 @Composable
 private fun WireActionButton(

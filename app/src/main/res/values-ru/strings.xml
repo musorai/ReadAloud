@@ -1029,4 +1029,5 @@
         <item quantity="many">%1$d загруженных книг</item>
         <item quantity="other">%1$d загруженной книги</item>
     </plurals>
+    <string name="discover_v2_top_rated_genres">Жанры</string>
 </resources>

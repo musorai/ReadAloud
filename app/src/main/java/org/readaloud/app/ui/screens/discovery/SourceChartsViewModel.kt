@@ -50,6 +50,8 @@ data class SourceChartsUiState(
     val orderNoteRes: Int = R.string.source_sub_audible_top,
     val orderNoteArg: Int? = PopularRanking.MIN_VOTES,
     val resolvedRatings: Map<String, AttributedRating> = emptyMap(),
+    val interestGenreIds: List<String> = emptyList(),
+    val interestFavourites: List<org.readaloud.app.domain.model.DiscoveryFavourite> = emptyList(),
 )
 
 sealed interface SourceShelfItem {
@@ -150,6 +152,8 @@ internal fun projectSourceShelf(
     source: ShelfSource,
     measure: ShelfMeasure,
     pool: SourceChartsRawPool,
+    interestGenreIds: Set<String> = emptySet(),
+    ratingFor: (SourceShelfItem) -> AttributedRating? = { it.rating },
 ): List<SourceShelfItem> = when (source) {
     ShelfSource.AUDIBLE -> {
         val rows = (pool as SourceChartsRawPool.Audible).rows
@@ -157,13 +161,14 @@ internal fun projectSourceShelf(
             ShelfMeasure.POPULAR -> PopularRanking.Measure.AUDIBLE_BESTSELLERS
             ShelfMeasure.TOP_RATED -> PopularRanking.Measure.AUDIBLE_TOP_RATED
         }
-        rows.filter { it.measure == wanted }.map { row ->
+        val mapped = rows.filter { it.measure == wanted }.map { row ->
             SourceShelfItem.External(
                 listing = row.listing,
                 detailMeasure = row.measure.name,
                 detailRank = row.feedPosition + 1,
             )
         }
+        if (measure == ShelfMeasure.TOP_RATED) filterAndSortTopRated(mapped, interestGenreIds, ratingFor) else mapped
     }
     ShelfSource.APPLE -> {
         val listings = (pool as SourceChartsRawPool.Apple).listings
@@ -175,42 +180,28 @@ internal fun projectSourceShelf(
                     detailRank = index + 1,
                 )
             }
-            ShelfMeasure.TOP_RATED -> listings
-                .filter { it.rating?.qualifiesForTopRated() == true }
-                .sortedWith(
-                    byPublishedRating { listing: ExternalListing -> checkNotNull(listing.rating) }.thenBy { it.listingId },
-                )
-                .map { listing ->
+            ShelfMeasure.TOP_RATED -> filterAndSortTopRated(
+                listings.map { listing ->
                     SourceShelfItem.External(
                         listing = listing,
                         detailMeasure = PopularRanking.Measure.RATING.name,
                         detailRank = null,
                     )
-                }
+                },
+                interestGenreIds,
+                ratingFor,
+            )
         }
     }
     ShelfSource.LITRES -> {
         val books = (pool as SourceChartsRawPool.Litres).books
         when (measure) {
             ShelfMeasure.POPULAR -> books.map { SourceShelfItem.Connected(it) }
-            ShelfMeasure.TOP_RATED -> books
-                .filter { book ->
-                    val score = book.rating
-                    score != null && score > 0.0 && score <= 5.0 &&
-                        (book.ratingCount ?: 0) >= PopularRanking.MIN_VOTES
-                }
-                .sortedWith(
-                    byPublishedRating { book: Book ->
-                        AttributedRating(
-                            provider = "Litres",
-                            score = checkNotNull(book.rating),
-                            scale = 5.0,
-                            voteCount = book.ratingCount,
-                            scope = RatingScope.RECORDING,
-                        )
-                    }.thenBy { it.id },
-                )
-                .map { SourceShelfItem.Connected(it) }
+            ShelfMeasure.TOP_RATED -> filterAndSortTopRated(
+                books.map { SourceShelfItem.Connected(it) },
+                interestGenreIds,
+                ratingFor,
+            )
         }
     }
 }
@@ -231,6 +222,9 @@ class SourceChartsViewModel @Inject constructor(
     val uiState: StateFlow<SourceChartsUiState> = _uiState.asStateFlow()
 
     private val rawPools = mutableMapOf<Pair<ShelfSource, String>, SourceChartsRawPool>()
+    private var topRatedInterestPool: List<PopularRanking.Ranked.ChartRanked> = emptyList()
+    private var topRatedInterestJob: Job? = null
+    private var lastInterestPoolKey: String? = null
     private var loadJob: Job? = null
     private var generation = 0L
     private var observedConfig = false
@@ -285,6 +279,7 @@ class SourceChartsViewModel @Inject constructor(
                 manualMarket = true,
             )
         } else {
+            reprojectFromCache(marketOverride = market)
             _uiState.update { state ->
                 state.copy(
                     market = market,
@@ -300,15 +295,24 @@ class SourceChartsViewModel @Inject constructor(
         val labels = sourceShelfLabels(current.selectedSource, measure)
         val cached = rawPools[poolKey(current.selectedSource, current.market)]
         _uiState.update { state ->
-            val items = cached?.let { projectSourceShelf(current.selectedSource, measure, it) } ?: state.items
-            state.copy(
-                measure = measure,
-                items = items,
-                metricLabelRes = labels.metricLabelRes,
-                orderNoteRes = labels.orderNoteRes,
-                orderNoteArg = labels.orderNoteArg,
-                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
-            )
+            if (cached != null) {
+                val (items, resolved) = projectFor(state.selectedSource, measure, cached, state.interestGenreIds)
+                state.copy(
+                    measure = measure,
+                    items = items,
+                    metricLabelRes = labels.metricLabelRes,
+                    orderNoteRes = labels.orderNoteRes,
+                    orderNoteArg = labels.orderNoteArg,
+                    resolvedRatings = resolved,
+                )
+            } else {
+                state.copy(
+                    measure = measure,
+                    metricLabelRes = labels.metricLabelRes,
+                    orderNoteRes = labels.orderNoteRes,
+                    orderNoteArg = labels.orderNoteArg,
+                )
+            }
         }
     }
 
@@ -342,11 +346,21 @@ class SourceChartsViewModel @Inject constructor(
         val market = if (current.manualMarket) current.market else resolveExternalMarket(settings)
         val sourceChanged = selected != current.selectedSource
         val reloadMarket = market != current.market && selected != ShelfSource.LITRES
+        val interestChanged = current.interestGenreIds != settings.discoveryInterestGenreIds
         _uiState.update {
-            it.copy(availableSources = available, selectedSource = selected, market = market)
+            it.copy(
+                availableSources = available,
+                selectedSource = selected,
+                market = market,
+                interestGenreIds = settings.discoveryInterestGenreIds,
+                interestFavourites = settings.discoveryFavourites,
+            )
         }
+        syncTopRatedInterestPool(settings.discoveryInterestGenreIds, market)
         if (!observedConfig || sourceChanged || reloadMarket) {
             startLoad(selected, market, bypassCache = false, clearItems = true)
+        } else if (interestChanged) {
+            reprojectFromCache()
         }
         observedConfig = true
     }
@@ -419,7 +433,7 @@ class SourceChartsViewModel @Inject constructor(
         val current = _uiState.value
         if (current.selectedSource != source || source !in current.availableSources) return
         val labels = sourceShelfLabels(source, current.measure)
-        val items = projectSourceShelf(source, current.measure, pool)
+        val (items, resolved) = projectFor(source, current.measure, pool, current.interestGenreIds)
         _uiState.update {
             it.copy(
                 loading = false,
@@ -428,8 +442,76 @@ class SourceChartsViewModel @Inject constructor(
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
-                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
+                resolvedRatings = resolved,
             )
+        }
+    }
+
+    fun saveTopRatedInterests(ids: List<String>, favourites: List<org.readaloud.app.domain.model.DiscoveryFavourite>) {
+        viewModelScope.launch { settingsRepository.saveDiscoveryInterests(ids, favourites) }
+    }
+
+    private fun projectFor(
+        source: ShelfSource,
+        measure: ShelfMeasure,
+        pool: SourceChartsRawPool,
+        interestIds: List<String>,
+    ): Pair<List<SourceShelfItem>, Map<String, AttributedRating>> {
+        val market = _uiState.value.market
+        val effectivePool = if (source == ShelfSource.AUDIBLE && measure == ShelfMeasure.TOP_RATED && pool is SourceChartsRawPool.Audible) {
+            val merged = (pool.rows + topRatedInterestPool).distinctBy { it.measure.name + ":" + it.listing.listingId }
+            SourceChartsRawPool.Audible(merged)
+        } else pool
+        val baseItems = projectSourceShelf(source, measure, effectivePool)
+        val baseResolved = projectResolvedPoolRatings(baseItems, rawPools.toMap(), market)
+        val items = projectSourceShelf(source, measure, effectivePool, interestIds.toSet()) { item ->
+            baseResolved[item.key] ?: item.rating
+        }
+        val resolved = projectResolvedPoolRatings(items, rawPools.toMap(), market)
+        return items to resolved
+    }
+
+    private fun reprojectFromCache(marketOverride: String? = null) {
+        val current = _uiState.value
+        val cached = rawPools[poolKey(current.selectedSource, current.market)] ?: return
+        val (items, _) = projectFor(current.selectedSource, current.measure, cached, current.interestGenreIds)
+        val labels = sourceShelfLabels(current.selectedSource, current.measure)
+        _uiState.update {
+            it.copy(
+                items = items,
+                metricLabelRes = labels.metricLabelRes,
+                orderNoteRes = labels.orderNoteRes,
+                orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), marketOverride ?: current.market),
+            )
+        }
+    }
+
+    private fun syncTopRatedInterestPool(interestIds: List<String>, market: String) {
+        val key = interestIds.distinct().sorted().joinToString("|") + "@" + market
+        if (interestIds.isEmpty()) {
+            lastInterestPoolKey = key
+            topRatedInterestJob?.cancel()
+            if (topRatedInterestPool.isNotEmpty()) {
+                topRatedInterestPool = emptyList()
+                reprojectFromCache()
+            }
+            return
+        }
+        if (lastInterestPoolKey == key) return
+        lastInterestPoolKey = key
+        topRatedInterestJob?.cancel()
+        topRatedInterestJob = viewModelScope.launch {
+            val rows = try {
+                pools.audibleGenreTopRated(interestIds, market)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (lastInterestPoolKey != key) return@launch
+            topRatedInterestPool = rows
+            reprojectFromCache()
         }
     }
 

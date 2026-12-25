@@ -551,6 +551,7 @@ private fun DiscoverLandingContent(
                                 onConnectedBook = onShelfConnectedBook,
                                 viewModel = shelfVm,
                                 modifier = Modifier,
+                                onEditInterests = { discoverFeedViewModel.openInterestSheet() },
                                 resolveRating = { item -> feedState.ratingIndex.resolveShelfItem(item) },
                                 resolveBadge = { item, index ->
                                     shelfBadgeFor(item, index, shelfState.measure)

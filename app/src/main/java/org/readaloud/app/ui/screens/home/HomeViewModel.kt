@@ -183,6 +183,7 @@ class HomeViewModel @Inject constructor(
     private var nativeCharts: List<org.readaloud.app.domain.model.PopularRanking.Ranked.ChartRanked> = emptyList()
     private var feedbackWeights: Map<String, Double> = emptyMap()
     private var interestCandidates: List<Book> = emptyList()
+    private var interestTopRatedRows: List<PopularRanking.Ranked.ChartRanked> = emptyList()
     private var interestCandidatesSignature: Pair<Set<String>, Set<BookSource>>? = null
     private var liveServerIds = emptySet<String>()
     private var includeExternalInRecommendations: Boolean = false
@@ -518,6 +519,15 @@ class HomeViewModel @Inject constructor(
                     interestCandidatesJob = viewModelScope.launch {
                         val candidates = loadInterestCandidates(genres, enabledSources)
                         interestCandidates = candidates
+                        val genreRows = if (chartsEnabled && genres.isNotEmpty()) {
+                            val gMarket = if (settings.discoveryStorefront.uppercase(java.util.Locale.ROOT) == "GB") "GB" else "US"
+                            kotlinx.coroutines.coroutineScope {
+                                genres.take(6).map { g ->
+                                    async { catching { chartsLoader.loadGenreTopRated(g, gMarket) }.getOrDefault(emptyList()) }
+                                }.toList().map { it.await() }.flatten()
+                            }
+                        } else emptyList()
+                        interestTopRatedRows = genreRows.distinctBy { it.listing.listingId }
                         recomputeShelves()
                     }
                 }
@@ -1242,7 +1252,7 @@ class HomeViewModel @Inject constructor(
             )
             val (shelves, recommendations) = buildHomeShelves(inputs)
             val profileItems = buildProfileItems(inputs, s.profiles, profileSources, personalRatings,
-                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts + ratingLists.values.flatten(), nowMs(), recommendations, ::reasonLabelFor, chartMatches.keys)
+                libraryFavourites, finishedWorks + importedFinishedWorks, nativeCharts + interestTopRatedRows + ratingLists.values.flatten(), nowMs(), recommendations, ::reasonLabelFor, chartMatches.keys)
             val profilesById = s.profiles.profiles.associateBy { it.id }
             val pinned = s.profiles.pinnedIds.mapNotNull { id ->
                 val profile = profilesById[id] ?: return@mapNotNull null

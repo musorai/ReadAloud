@@ -1023,4 +1023,5 @@
         <item quantity="one">%1$d loaded title</item>
         <item quantity="other">%1$d loaded titles</item>
     </plurals>
+    <string name="discover_v2_top_rated_genres">Genres</string>
 </resources>
