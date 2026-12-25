@@ -67,14 +67,14 @@ adb -s "$VISUAL_SERIAL" shell wm density 480
 adb -s "$VISUAL_SERIAL" shell settings put system font_scale 1.0
 adb -s "$VISUAL_SERIAL" shell cmd uimode night yes
 
-python3 -m http.server 8765 --bind 127.0.0.1 --directory "$REFERENCE_ROOT" >"$RUN_ROOT/http.log" 2>&1 &
+java "$REPO_ROOT/scripts/VisualFixtureServer.java" 8765 "$REFERENCE_ROOT" >"$RUN_ROOT/http.log" 2>&1 &
 server_pid=$!
-for attempt in 1 2 3 4 5; do
-    if curl -fsS "http://127.0.0.1:8765/fixture-seed.json" >/dev/null; then
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:8765/fixture-seed.json" >/dev/null 2>&1; then
         break
     fi
-    if [[ "$attempt" == "5" ]]; then
-        echo "Local fixture server did not start" >&2
+    if [[ "$attempt" == "10" ]]; then
+        echo "Local fixture server did not start (see $RUN_ROOT/http.log)" >&2
         exit 4
     fi
     sleep 1
@@ -83,6 +83,7 @@ adb -s "$VISUAL_SERIAL" reverse tcp:8765 tcp:8765
 
 cd "$REPO_ROOT"
 ANDROID_SERIAL="$VISUAL_SERIAL" ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+rm -rf app/build/outputs/androidTest-results/connected
 ANDROID_SERIAL="$VISUAL_SERIAL" ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=org.readaloud.app.ui.DiscoverVisualLockE2ETest \
     -Pandroid.testInstrumentationRunnerArguments.visualLock=1
