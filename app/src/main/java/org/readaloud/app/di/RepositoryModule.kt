@@ -186,6 +186,12 @@ abstract class RepositoryModule {
         impl: org.readaloud.app.data.repository.RoomTrackedWorkRepository,
     ): org.readaloud.app.domain.repository.TrackedWorkRepository
 
+    @Binds
+    @Singleton
+    abstract fun bindLiveRatingLookup(
+        impl: org.readaloud.app.data.repository.DefaultLiveRatingLookup,
+    ): org.readaloud.app.data.repository.LiveRatingLookup
+
     companion object {
         @Provides
         @Singleton

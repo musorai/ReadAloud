@@ -20,9 +20,11 @@ import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.DownloadWorkUi
 import org.readaloud.app.domain.model.DownloadedBook
 import org.readaloud.app.domain.model.PlaybackPosition
+import org.readaloud.app.data.repository.LiveRatingLookup
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.model.SourcePreference
+import org.readaloud.app.domain.model.SourceRatingEntry
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.PlaybackRepository
@@ -32,6 +34,33 @@ import org.readaloud.app.domain.repository.SettingsRepository
  * In-memory fakes for E2E tests (Task 1.5). Deterministic, no network.
  * Fixtures mirror the shapes the real repositories produce.
  */
+
+class FakeLiveRatingLookup : LiveRatingLookup {
+    var litresResult: SourceRatingEntry? = null
+    var audibleResult: List<SourceRatingEntry> = emptyList()
+    val litresCalls = mutableListOf<Long>()
+    val audibleCalls = mutableListOf<Pair<String, List<String>>>()
+
+    override suspend fun litresRatingById(id: Long): SourceRatingEntry? {
+        litresCalls.add(id)
+        return litresResult
+    }
+
+    override suspend fun audibleRatingsByAsins(
+        storefront: String,
+        asins: List<String>,
+    ): List<SourceRatingEntry> {
+        audibleCalls.add(storefront to asins)
+        return audibleResult
+    }
+
+    fun reset() {
+        litresResult = null
+        audibleResult = emptyList()
+        litresCalls.clear()
+        audibleCalls.clear()
+    }
+}
 
 val fakeBooks = listOf(
     Book(

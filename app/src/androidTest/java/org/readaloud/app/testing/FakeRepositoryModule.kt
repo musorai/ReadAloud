@@ -286,6 +286,11 @@ object FakeRepositoryModule {
 
     @Provides
     @Singleton
+    fun provideLiveRatingLookup(): org.readaloud.app.data.repository.LiveRatingLookup =
+        FakeHolder.liveRatingLookup
+
+    @Provides
+    @Singleton
     fun provideDiscoveryClock(): org.readaloud.app.util.DiscoveryClock =
         FakeHolder.chartsClock
 }
@@ -307,6 +312,7 @@ object FakeHolder {
     val enrichmentRepository = FakeEnrichmentRepository()
     val expandedDiscoveryRepository = FakeExpandedDiscoveryRepository()
     val trackedWorkRepository = FakeTrackedWorkRepository()
+    val liveRatingLookup = FakeLiveRatingLookup()
 
     /**
      * F9.3: the test graph's search cache DAO override. A test that needs
@@ -514,6 +520,7 @@ object FakeHolder {
         enrichmentRepository.resetAll()
         expandedDiscoveryRepository.resetAll()
         trackedWorkRepository.resetAll()
+        liveRatingLookup.reset()
         notificationPermission.reset()
         bookRepository.run {
             resetFederation()

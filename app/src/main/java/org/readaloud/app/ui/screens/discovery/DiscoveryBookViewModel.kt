@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,7 +20,9 @@ import kotlinx.coroutines.launch
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.db.entity.BookEntity
+import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.repository.DetailRatingsController
 import org.readaloud.app.domain.model.AccessEvidence
 import org.readaloud.app.domain.model.AccessKind
 import org.readaloud.app.domain.model.AppSettings
@@ -43,7 +47,10 @@ import org.readaloud.app.util.catching
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.RatingsPresentation
+import org.readaloud.app.domain.model.filterPresentationToEnabled
 import org.readaloud.app.domain.model.isPublished
+import org.readaloud.app.domain.model.resolveExternalMarketCode
 import org.readaloud.app.data.repository.chartObservationKey
 import org.readaloud.app.domain.repository.ObservationKind
 
@@ -77,6 +84,7 @@ data class DiscoveryBookUiState(
     val lookupFailures: Set<BookSource> = emptySet(),
     val noMoreCopies: Boolean = false,
     val lookupNeedsSources: Boolean = false,
+    val sourceRatings: RatingsPresentation? = null,
 )
 
 /**
@@ -97,6 +105,8 @@ class DiscoveryBookViewModel @Inject constructor(
     private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor? = null,
     private val homeAvailability: org.readaloud.app.data.repository.HomeAvailability? = null,
     private val offlineCatalogue: org.readaloud.app.data.repository.OfflineCatalogue? = null,
+    private val detailRatingsController: DetailRatingsController,
+    private val profileStore: DiscoveryProfileStore,
 ) : ViewModel() {
 
     private val chartMeasure = savedStateHandle.get<String>("chartMeasure")
@@ -107,6 +117,8 @@ class DiscoveryBookViewModel @Inject constructor(
     private val _state = MutableStateFlow(DiscoveryBookUiState())
     private var lookupJob: Job? = null
     private var lookupSources: Set<BookSource> = emptySet()
+    private var ratingsJob: Job? = null
+    private var ratingsGen = 0L
     private val startedRecordings = playbackRepository.observeAllPositions()
         .map { positions -> positions.map { it.bookSource to it.bookId }.toSet() }
         .distinctUntilChanged()
@@ -164,6 +176,33 @@ class DiscoveryBookViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.settings.map(DiscoveryScope::enabledSources).distinctUntilChanged().collect { enabled ->
                 if (!enabled.containsAll(lookupSources)) lookupJob?.cancel()
+            }
+        }
+        viewModelScope.launch {
+            combine(settingsRepository.settings, profileStore.chartsEnabled) { settings, chartsEnabled ->
+                Triple(DiscoveryScope.enabledSources(settings), chartsEnabled, settings.discoveryStorefront)
+            }.distinctUntilChanged().collect { (enabledSources, chartsEnabled, _) ->
+                val enabledProviders = enabledSources.map { it.name }.toMutableSet().apply {
+                    add(ExternalProviderId.APPLE_BOOKS.name)
+                    if (chartsEnabled) add(ExternalProviderId.AUDIBLE.name)
+                    _state.value.externalListing?.let { add(it.provider.name) }
+                }
+                _state.update {
+                    it.copy(
+                        sourceRatings = it.sourceRatings?.let { presentation ->
+                            filterPresentationToEnabled(presentation, enabledProviders)
+                        },
+                    )
+                }
+                val current = _state.value
+                val selectedBook = when (val key = current.key) {
+                    is DiscoveryItemKey.ConnectedRecording -> current.recordings.firstOrNull {
+                        it.source == key.source && it.id == key.recordingId
+                    }
+                    else -> current.recordings.firstOrNull { it.source in enabledSources }
+                        ?: current.recordings.firstOrNull()
+                }
+                restartDetailRatings(targetBook = selectedBook, targetListing = current.externalListing)
             }
         }
     }
@@ -284,6 +323,11 @@ class DiscoveryBookViewModel @Inject constructor(
                 missing = false,
             )
         }
+        val settings = settingsRepository.settings.first()
+        restartDetailRatings(
+            targetBook = recordings.firstOrNull { DiscoveryScope.isEnabled(it.source, settings) }
+                ?: recordings.firstOrNull(),
+        )
     }
 
     private suspend fun loadRecording(key: DiscoveryItemKey.ConnectedRecording) {
@@ -308,6 +352,7 @@ class DiscoveryBookViewModel @Inject constructor(
                 missing = false,
             )
         }
+        restartDetailRatings(targetBook = book)
     }
 
     private suspend fun loadExternal(key: DiscoveryItemKey.ExternalListing) {
@@ -356,6 +401,44 @@ class DiscoveryBookViewModel @Inject constructor(
                 offers = emptyList(),
                 missing = listing == null,
             )
+        }
+        if (listing != null) restartDetailRatings(targetListing = listing)
+    }
+
+    private fun restartDetailRatings(
+        targetBook: Book? = null,
+        targetListing: ExternalListing? = null,
+    ) {
+        val current = _state.value
+        val expectedKey = current.key ?: return
+        val listing = targetListing ?: current.externalListing
+        val target = targetBook ?: if (listing == null) current.recordings.firstOrNull() else null
+        if (listing == null && target == null) return
+        val gen = ++ratingsGen
+        ratingsJob?.cancel()
+        ratingsJob = viewModelScope.launch {
+            val result = try {
+                if (listing != null) {
+                    detailRatingsController.loadLocalForExternalListing(listing)
+                } else {
+                    val settings = settingsRepository.settings.first()
+                    detailRatingsController.loadLocalForBook(
+                        checkNotNull(target),
+                        targetStorefront = resolveExternalMarketCode(
+                            settings.discoveryStorefront,
+                            java.util.Locale.getDefault().country,
+                        ),
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            if (gen == ratingsGen && _state.value.key == expectedKey) {
+                ensureActive()
+                _state.update { it.copy(sourceRatings = result ?: it.sourceRatings) }
+            }
         }
     }
 

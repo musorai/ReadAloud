@@ -37,6 +37,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.ui.components.BookCover
+import org.readaloud.app.ui.components.RatingsSection
 import org.readaloud.app.ui.screens.settings.RecordingAccountDialog
 
 /** Test tags for the shared book view (screen.control convention). */
@@ -172,10 +173,9 @@ fun DiscoveryBookScreen(
             val listing = state.externalListing
             if (listing != null) {
                 // The listing's published evidence (chart rows and search
-                // rows alike): cover, narrator, the provider's own rating
-                // with its vote count, the chart measure that placed it,
-                // and the provider's own summary. Absent fields render
-                // nothing — never a fabricated line.
+                // rows alike): cover, narrator, chart measure and provider
+                // summary. The shared card below owns every published rating.
+                // Absent fields render nothing - never a fabricated line.
                 item(key = "external_details") {
                     Column(
                         modifier = Modifier
@@ -200,17 +200,14 @@ fun DiscoveryBookScreen(
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
-                                listing.rating?.let { rating ->
-                                    org.readaloud.app.ui.components.PublishedRating(
-                                        rating, listing.narrator, Modifier.testTag(DiscoveryBookTags.RATING_ROW),
+                                if (listing.rating?.takeIf { it.isPublished() } == null) {
+                                    Text(
+                                        stringResource(R.string.chart_no_published_rating),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 state.measureLabelRes?.let { res ->
-                                    if (listing.rating == null) {
-                                        Text(stringResource(R.string.chart_no_published_rating),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
                                     Text(
                                         text = stringResource(res),
                                         style = MaterialTheme.typography.labelLarge,
@@ -360,52 +357,30 @@ fun DiscoveryBookScreen(
                 }
             }
 
+            // One shared, scope-aware ratings card sits above personal stars.
+            // Cross-source scores combine only published, strictly matched rows.
+            state.sourceRatings?.let { presentation ->
+                item(key = "source_ratings") {
+                    RatingsSection(
+                        presentation = presentation,
+                        onOpenUrl = { url ->
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url),
+                                    ),
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
             val privateRatingKey = state.recordings.firstOrNull()?.personalRatingKey()
                 ?: state.externalListing?.let { "listing:${it.provider.name}:${it.storefront}:${it.listingId}" }
             if (privateRatingKey != null) item(key = "personal_rating") { PersonalRatingControl(privateRatingKey) }
-
-            // Ratings and charts (discovery design section 5): each
-            // recording's own published rating with its vote count, labeled
-            // by the contributing provider. Missing ratings render nothing —
-            // never a fabricated or composite score.
-            val rated = state.recordings.filter { (it.rating ?: 0.0) in 0.01..5.0 && (it.ratingCount ?: 1) > 0 }
-            if (rated.isNotEmpty()) {
-                item(key = "ratings_header") {
-                    Text(
-                        text = stringResource(R.string.discovery_book_ratings),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                items(rated, key = { "rating:${it.source.name}:${it.id}" }) { book ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(DiscoveryBookTags.RATING_ROW),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = sourceLabel(book.source),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = buildString {
-                                append(String.format("★ %.1f / 5", book.rating))
-                                book.ratingCount?.let { append(" · %,d".format(it)) }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        book.listenersCount?.let { listeners ->
-                            Text(
-                                text = String.format("%,d", listeners),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
