@@ -32,7 +32,9 @@ import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.DownloadDestination
+import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.IaAudioType
+import org.readaloud.app.domain.model.ListeningFacet
 import org.readaloud.app.domain.model.MetadataAvailability
 import org.readaloud.app.domain.model.MetadataWork
 import org.readaloud.app.domain.model.NarrationType
@@ -384,14 +386,17 @@ class SearchViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): SearchViewModel = SearchViewModel(
+    private fun createViewModel(
+        externalSearchOrchestrator: org.readaloud.app.data.repository.ExternalSearchOrchestrator =
+            dormantExternalOrchestrator(),
+    ): SearchViewModel = SearchViewModel(
         bookRepository = bookRepository,
         settingsRepository = settingsRepository,
         savedSearchRepository = savedSearchRepository,
         entitySearchRepository = entitySearchRepository,
         discoveryRepository = discoveryRepository,
         expandedDiscoveryRepository = expandedDiscoveryRepository,
-        externalSearchOrchestrator = dormantExternalOrchestrator(),
+        externalSearchOrchestrator = externalSearchOrchestrator,
     )
 
     /** The orchestrator with NO external providers: VM tests exercise the
@@ -405,6 +410,22 @@ class SearchViewModelTest {
             ),
             json = kotlinx.serialization.json.Json,
         )
+
+    private class RecordingExternalProvider : org.readaloud.app.domain.repository.ExternalCatalogRepository {
+        override val provider = org.readaloud.app.domain.model.ExternalProviderId.AUDIBLE
+        val searchCalls = mutableListOf<String>()
+
+        override fun supports(storefront: String): Boolean = true
+
+        override suspend fun search(
+            query: String,
+            storefront: String,
+            page: Int,
+        ): org.readaloud.app.domain.model.ExternalSearchPage {
+            searchCalls += query
+            return org.readaloud.app.domain.model.ExternalSearchPage(listings = emptyList(), hasMore = false)
+        }
+    }
 
     /** Minimal in-memory observation DAO for the dormant orchestrator. */
     private class FakeObservationDao :
@@ -1992,5 +2013,228 @@ class SearchViewModelTest {
         assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
         assertTrue(viewModel.uiState.value.activeGenres.isEmpty())
         assertEquals(0, viewModel.uiState.value.activeFacetCount())
+    }
+
+    // --- Discover v2 R1: scoped See-all navigation and landing reset ---
+
+    @Test
+    fun openWithScopedSourcesLandsOnResultsAndClearsNavigationFacets() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        viewModel.onDurationFacetChanged(DurationFacet.SHORT)
+        viewModel.onListeningFacetChanged(ListeningFacet.COMPLETED)
+        viewModel.onNarrationFacetChanged(NarrationType.HUMAN)
+        viewModel.onIaAudioTypeSelected(IaAudioType.PODCASTS)
+        testScheduler.advanceUntilIdle()
+        assertEquals(DiscoverPage.LANDING, viewModel.uiState.value.page)
+
+        viewModel.openWith(scopedSources = listOf(BookSource.LIBRIVOX))
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(DurationFacet.ANY, state.durationFacet)
+        assertEquals(ListeningFacet.ANY, state.listeningFacet)
+        assertNull(state.narrationFacet)
+        assertEquals(IaAudioType.ALL, state.iaAudioType)
+        assertTrue(state.searchVisible)
+        val query = discoveryRepository.searchCalls.last()
+        assertEquals(listOf(BookSource.LIBRIVOX), query.sources)
+        assertEquals(DurationFacet.ANY, query.duration)
+        assertTrue(query.text.isBlank())
+    }
+
+    @Test
+    fun openDurationResultsRunsOneScopedQueryAndBackClearsItsFacets() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        val callsBefore = discoveryRepository.searchCalls.size
+
+        viewModel.openDurationResults(DurationFacet.SHORT, listOf(BookSource.LIBRIVOX))
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(callsBefore + 1, discoveryRepository.searchCalls.size)
+        val state = viewModel.uiState.value
+        assertEquals(DurationFacet.SHORT, state.durationFacet)
+        assertEquals(listOf(BookSource.LIBRIVOX), state.sourceScope)
+        assertTrue(state.searchVisible)
+        val query = discoveryRepository.searchCalls.last()
+        assertEquals(DurationFacet.SHORT, query.duration)
+        assertEquals(listOf(BookSource.LIBRIVOX), query.sources)
+        assertTrue(query.text.isBlank())
+
+        viewModel.backToLanding()
+        testScheduler.advanceUntilIdle()
+        val landing = viewModel.uiState.value
+        assertEquals(DiscoverPage.LANDING, landing.page)
+        assertEquals(0, landing.activeFacetCount())
+        assertTrue(landing.sourceScope.isEmpty())
+        assertEquals(DurationFacet.ANY, landing.durationFacet)
+        assertEquals("landing return does not reload", callsBefore + 1, discoveryRepository.searchCalls.size)
+    }
+
+    @Test
+    fun backToLandingClearsEveryTransientNavigationFacet() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        viewModel.onLanguageFacetChanged(LanguageFacetMode.SELECTED, listOf("de"))
+        viewModel.onSourceSelected(BookSource.AKNINGA)
+        viewModel.onDurationFacetChanged(DurationFacet.LONG)
+        viewModel.onListeningFacetChanged(ListeningFacet.IN_PROGRESS)
+        viewModel.onNarrationFacetChanged(NarrationType.HUMAN)
+        viewModel.onSortFacetChanged(DiscoverySort.TITLE)
+        viewModel.onIaAudioTypeSelected(IaAudioType.PODCASTS)
+        viewModel.onFocusChanged(DiscoveryFocus.AUTHORS)
+        viewModel.onCanonicalGenreToggled("classics")
+        testScheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.activeFacetCount() > 0)
+
+        val callsBefore = discoveryRepository.searchCalls.size
+        viewModel.backToLanding()
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(DiscoverPage.LANDING, state.page)
+        assertEquals(LanguageFacetMode.PREFERRED, state.languageMode)
+        assertTrue(state.languageSelected.isEmpty())
+        assertTrue(state.sourceScope.isEmpty())
+        assertEquals(DurationFacet.ANY, state.durationFacet)
+        assertEquals(ListeningFacet.ANY, state.listeningFacet)
+        assertNull(state.narrationFacet)
+        assertEquals(DiscoverySort.RELEVANCE, state.sortFacet)
+        assertEquals(IaAudioType.ALL, state.iaAudioType)
+        assertEquals(DiscoveryFocus.ALL, state.focus)
+        assertTrue(state.activeGenres.isEmpty())
+        assertTrue(state.activeCanonicalGenreIds.isEmpty())
+        assertEquals(0, state.activeFacetCount())
+        assertEquals(callsBefore, discoveryRepository.searchCalls.size)
+    }
+
+    @Test
+    fun submittedSearchAfterScopedSeeAllDoesNotRetainItsScope() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        viewModel.openWith(scopedSources = listOf(BookSource.AKNINGA))
+        testScheduler.advanceUntilIdle()
+        viewModel.backToLanding()
+
+        viewModel.onQueryChanged("unscoped query")
+        viewModel.onSearchSubmitted()
+        testScheduler.advanceUntilIdle()
+
+        val query = discoveryRepository.searchCalls.last()
+        assertEquals("unscoped query", query.text)
+        assertTrue(query.sources.isEmpty())
+        assertEquals(DurationFacet.ANY, query.duration)
+    }
+
+    @Test
+    fun openCanonicalGenresRunsOneDeterministicallyOrderedScopedQuery() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        val callsBefore = discoveryRepository.searchCalls.size
+        val scope = listOf(BookSource.LIBRIVOX, BookSource.AKNINGA, BookSource.KNIGAVUHE)
+
+        viewModel.openCanonicalGenres(setOf("humor", "drama_comedy"), scopedSources = scope)
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(callsBefore + 1, discoveryRepository.searchCalls.size)
+        val state = viewModel.uiState.value
+        assertEquals(setOf("drama_comedy", "humor"), state.activeCanonicalGenreIds)
+        assertTrue(state.activeGenres.isEmpty())
+        assertTrue(state.query.isEmpty())
+        assertTrue(state.externalListings.isEmpty())
+        assertTrue(state.externalOutcomes.isEmpty())
+        val query = discoveryRepository.searchCalls.last()
+        assertEquals(listOf("drama_comedy", "humor"), query.canonicalGenreIds)
+        assertEquals(scope, query.sources)
+        assertTrue(query.text.isBlank())
+        assertEquals(0, query.page)
+    }
+
+    @Test
+    fun emptySeeAllSelectionsDelegateToScopedBrowse() = runTest {
+        viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+
+        var callsBefore = discoveryRepository.searchCalls.size
+        viewModel.openDurationResults(DurationFacet.ANY, listOf(BookSource.LIBRIVOX))
+        testScheduler.advanceUntilIdle()
+        assertEquals(callsBefore + 1, discoveryRepository.searchCalls.size)
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        assertEquals(DurationFacet.ANY, viewModel.uiState.value.durationFacet)
+        assertEquals(listOf(BookSource.LIBRIVOX), discoveryRepository.searchCalls.last().sources)
+
+        callsBefore = discoveryRepository.searchCalls.size
+        viewModel.openCanonicalGenres(setOf("", "  "), scopedSources = listOf(BookSource.AKNINGA))
+        testScheduler.advanceUntilIdle()
+        assertEquals(callsBefore + 1, discoveryRepository.searchCalls.size)
+        assertEquals(DiscoverPage.RESULTS, viewModel.uiState.value.page)
+        assertTrue(viewModel.uiState.value.activeCanonicalGenreIds.isEmpty())
+        assertEquals(listOf(BookSource.AKNINGA), discoveryRepository.searchCalls.last().sources)
+        assertTrue(discoveryRepository.searchCalls.last().canonicalGenreIds.isEmpty())
+    }
+
+    @Test
+    fun mappedSourcesForCanonicalIdsUnionsCoverageInEnabledOrder() {
+        val enabled = listOf(BookSource.LIBRIVOX, BookSource.AKNINGA, BookSource.KNIGAVUHE)
+        assertEquals(
+            enabled,
+            mappedSourcesForCanonicalIds(setOf("drama_comedy", "humor"), enabled),
+        )
+        assertEquals(
+            listOf(BookSource.LIBRIVOX, BookSource.AKNINGA),
+            mappedSourcesForCanonicalIds(
+                setOf("drama_comedy", "humor"),
+                listOf(BookSource.LIBRIVOX, BookSource.AKNINGA),
+            ),
+        )
+        assertEquals(
+            listOf(BookSource.LIBRIVOX),
+            mappedSourcesForCanonicalIds(setOf("drama_comedy"), enabled),
+        )
+    }
+
+    @Test
+    fun internalSeeAllNavigationRetiresExternalSearchWithoutCallingProviders() = runTest {
+        val provider = RecordingExternalProvider()
+        val orchestrator = org.readaloud.app.data.repository.ExternalSearchOrchestrator(
+            providers = setOf(provider),
+            observations = org.readaloud.app.data.repository.RoomProviderObservationRepository(
+                FakeObservationDao(),
+                org.readaloud.app.util.DiscoveryClock { 0L },
+            ),
+            json = kotlinx.serialization.json.Json,
+        )
+        viewModel = createViewModel(orchestrator)
+        testScheduler.advanceUntilIdle()
+        val navigations = listOf<Pair<String, SearchViewModel.() -> Unit>>(
+            "openWith" to { openWith(scopedSources = listOf(BookSource.LIBRIVOX)) },
+            "openDurationResults" to {
+                openDurationResults(DurationFacet.SHORT, listOf(BookSource.LIBRIVOX))
+            },
+            "openCanonicalGenres" to {
+                openCanonicalGenres(setOf("drama_comedy", "humor"), scopedSources = listOf(BookSource.LIBRIVOX))
+            },
+        )
+
+        for ((name, navigate) in navigations) {
+            viewModel.onQueryChanged("stale $name")
+            viewModel.onSearchSubmitted()
+            testScheduler.advanceUntilIdle()
+            assertTrue("$name disclosure precondition", viewModel.uiState.value.externalDisclosureVisible)
+            assertTrue("$name outcomes precondition", viewModel.uiState.value.externalOutcomes.isNotEmpty())
+
+            viewModel.navigate()
+            testScheduler.advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse("$name clears disclosure", state.externalDisclosureVisible)
+            assertTrue("$name clears listings", state.externalListings.isEmpty())
+            assertTrue("$name clears outcomes", state.externalOutcomes.isEmpty())
+            assertTrue("$name never queries external providers", provider.searchCalls.isEmpty())
+        }
     }
 }
