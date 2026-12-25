@@ -74,6 +74,16 @@ class DiscoverV2FullFlowE2ETest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -84,6 +94,9 @@ class DiscoverV2FullFlowE2ETest {
 
     @Inject
     lateinit var snapshotStore: RatingSnapshotStore
+
+    @Inject
+    lateinit var pools: org.readaloud.app.data.repository.DiscoverPoolRepository
 
     @Before
     fun setup() {
@@ -304,6 +317,9 @@ class DiscoverV2FullFlowE2ETest {
                 dismissed = false,
             )
         }
+        // Activity launch before seeding can warm DiscoverPoolRepository from leftover fakes.
+        composeRule.waitForIdle()
+        runBlocking { pools.invalidateAll() }
     }
 
     @Test

@@ -89,6 +89,13 @@ class DiscoverPoolRepository @Inject constructor(
             result
         }
 
+    /** Clears all in-memory pool caches under the per-key mutexes so no in-flight write lands after clear. */
+    suspend fun invalidateAll() {
+        audibleMutexes.values.forEach { mutex -> mutex.withLock { audibleCache.clear() } }
+        appleMutexes.values.forEach { mutex -> mutex.withLock { appleCache.clear() } }
+        litresMutexes.values.forEach { mutex -> mutex.withLock { litresCache.clear() } }
+    }
+
     private companion object {
         const val TTL_MS = 30 * 60 * 1000L
     }

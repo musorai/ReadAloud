@@ -411,4 +411,18 @@ class DiscoverPoolRepositoryTest {
         assertEquals(expected, pools.audibleNative("US"))
         assertEquals(1, charts.nativeCalls.get())
     }
+
+    @Test
+    fun invalidateAllForcesFreshReadsFromAllPools() = runTest(StandardTestDispatcher()) {
+        val charts = FakeChartsLoader().apply { nativeResult = listOf(chartRow("a1")) }
+        val pools = repository(charts)
+        pools.audibleNative("US")
+        assertEquals(1, charts.nativeCalls.get())
+        assertEquals(1, charts.nativeCalls.get())
+
+        pools.invalidateAll()
+        charts.nativeResult = listOf(chartRow("a2"))
+        assertEquals(listOf(chartRow("a2")), pools.audibleNative("US"))
+        assertEquals(2, charts.nativeCalls.get())
+    }
 }
