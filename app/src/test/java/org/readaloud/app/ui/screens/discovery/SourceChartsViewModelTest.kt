@@ -629,4 +629,53 @@ class SourceChartsViewModelTest {
         assertEquals(ShelfSource.AUDIBLE, state.selectedSource)
         assertEquals(ShelfMeasure.TOP_RATED, state.measure)
     }
+
+    @Test
+    fun resolvedRatingsUseMatchingEntriesFromEveryAlreadyLoadedPool() = runTest {
+        val audible = listing("audible-shared", ExternalProviderId.AUDIBLE).copy(
+            title = "Shared recording",
+            author = "Shared Author",
+            narrator = "Shared Narrator",
+            language = "en",
+            rating = AttributedRating("Audible", 4.6, 5.0, 120, RatingScope.RECORDING),
+        )
+        val apple = listing("apple-target", ExternalProviderId.APPLE_BOOKS).copy(
+            title = "Shared recording",
+            author = "Shared Author",
+            narrator = "Shared Narrator",
+            language = "en",
+            rating = null,
+        )
+        val charts = FakeChartsLoader().apply {
+            nativeByMarket["US"] = listOf(
+                PopularRanking.Ranked.ChartRanked(
+                    listing = audible,
+                    measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                    feedPosition = 4,
+                ),
+            )
+            ratingsResult = listOf(apple)
+        }
+        val viewModel = vm(charts)
+        advanceUntilIdle()
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
+        advanceUntilIdle()
+
+        val audibleState = viewModel.uiState.value
+        val audibleItem = audibleState.items.single()
+        assertEquals(4.6, audibleState.resolvedRatings.getValue(audibleItem.key).score, 0.0)
+        assertEquals(5, (audibleItem as SourceShelfItem.External).detailRank)
+
+        viewModel.selectSource(ShelfSource.APPLE)
+        advanceUntilIdle()
+
+        val appleState = viewModel.uiState.value
+        val appleItem = appleState.items.single()
+        val resolved = appleState.resolvedRatings.getValue(appleItem.key)
+        assertEquals(4.6, resolved.score, 0.0)
+        assertEquals("Audible US", resolved.provider)
+        assertEquals(1, (appleItem as SourceShelfItem.External).detailRank)
+        assertEquals(1, charts.nativeCalls.size)
+        assertEquals(1, charts.ratingsCalls.size)
+    }
 }

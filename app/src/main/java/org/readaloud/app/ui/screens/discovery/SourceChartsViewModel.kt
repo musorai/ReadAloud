@@ -49,6 +49,7 @@ data class SourceChartsUiState(
     val metricLabelRes: Int = R.string.popular_measure_audible_top,
     val orderNoteRes: Int = R.string.source_sub_audible_top,
     val orderNoteArg: Int? = PopularRanking.MIN_VOTES,
+    val resolvedRatings: Map<String, AttributedRating> = emptyMap(),
 )
 
 sealed interface SourceShelfItem {
@@ -284,7 +285,13 @@ class SourceChartsViewModel @Inject constructor(
                 manualMarket = true,
             )
         } else {
-            _uiState.update { it.copy(market = market, manualMarket = true) }
+            _uiState.update { state ->
+                state.copy(
+                    market = market,
+                    manualMarket = true,
+                    resolvedRatings = projectResolvedPoolRatings(state.items, rawPools.toMap(), market),
+                )
+            }
         }
     }
 
@@ -293,12 +300,14 @@ class SourceChartsViewModel @Inject constructor(
         val labels = sourceShelfLabels(current.selectedSource, measure)
         val cached = rawPools[poolKey(current.selectedSource, current.market)]
         _uiState.update { state ->
+            val items = cached?.let { projectSourceShelf(current.selectedSource, measure, it) } ?: state.items
             state.copy(
                 measure = measure,
-                items = cached?.let { projectSourceShelf(current.selectedSource, measure, it) } ?: state.items,
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
             )
         }
     }
@@ -355,16 +364,22 @@ class SourceChartsViewModel @Inject constructor(
         val key = poolKey(source, market)
         _uiState.update { state ->
             val labels = sourceShelfLabels(source, state.measure)
+            val items = if (clearItems) emptyList() else state.items
             state.copy(
                 selectedSource = source,
                 market = market,
                 manualMarket = manualMarket ?: state.manualMarket,
                 loading = true,
                 error = false,
-                items = if (clearItems) emptyList() else state.items,
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = if (clearItems) {
+                    emptyMap()
+                } else {
+                    projectResolvedPoolRatings(items, rawPools.toMap(), market)
+                },
             )
         }
         loadJob = viewModelScope.launch {
@@ -392,7 +407,9 @@ class SourceChartsViewModel @Inject constructor(
                 throw cancellation
             } catch (_: Exception) {
                 if (gen == generation) {
-                    _uiState.update { it.copy(loading = false, error = true, items = emptyList()) }
+                    _uiState.update {
+                        it.copy(loading = false, error = true, items = emptyList(), resolvedRatings = emptyMap())
+                    }
                 }
             }
         }
@@ -402,14 +419,16 @@ class SourceChartsViewModel @Inject constructor(
         val current = _uiState.value
         if (current.selectedSource != source || source !in current.availableSources) return
         val labels = sourceShelfLabels(source, current.measure)
+        val items = projectSourceShelf(source, current.measure, pool)
         _uiState.update {
             it.copy(
                 loading = false,
                 error = false,
-                items = projectSourceShelf(source, current.measure, pool),
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
             )
         }
     }
