@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,14 +70,18 @@ internal fun RatingsSection(
 
     @Composable
     fun ScopeCaption(textRes: Int) {
-        Text(
-            text = stringResource(textRes),
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
+        Box(
+            modifier = Modifier.fillMaxWidth().height(22.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = stringResource(textRes),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
     }
 
     Surface(
@@ -87,9 +90,9 @@ internal fun RatingsSection(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 7.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(40.dp),
+                modifier = Modifier.fillMaxWidth().height(20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -103,7 +106,7 @@ internal fun RatingsSection(
                 )
                 Box(
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(20.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { showHow = !showHow }
                         .padding(horizontal = 8.dp)
@@ -147,7 +150,7 @@ internal fun RatingsSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp)
+                        .height(40.dp)
                         .testTag(DiscoverV2Tags.RATINGS_COMBINED_SUMMARY),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -196,7 +199,7 @@ internal fun RatingsSection(
                 if (recRows.isNotEmpty()) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = 2.dp),
                     )
                 }
                 if (renderRecScopeAboveRows) ScopeCaption(R.string.rating_recording_scope)
@@ -211,20 +214,28 @@ internal fun RatingsSection(
                 workRows.forEach { RatingSourceRow(it, onOpenUrl) }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Text(
-                text = stringResource(R.string.discover_v2_external_book_page),
-                fontSize = 10.5.sp,
-                lineHeight = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(vertical = 2.dp),
             )
+            Box(
+                modifier = Modifier.fillMaxWidth().height(21.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = stringResource(R.string.discover_v2_external_book_page),
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
             presentation.linkOuts.forEach { link ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpenUrl(link.url) }
-                        .heightIn(min = 48.dp)
+                        .height(42.dp)
                         .testTag(DiscoverV2Tags.RATINGS_GOODREADS_LINK),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -272,7 +283,7 @@ private fun RatingSourceRow(entry: SourceRatingEntry, onOpenUrl: (String) -> Uni
         modifier = Modifier
             .fillMaxWidth()
             .then(if (urlOk) Modifier.clickable { onOpenUrl(checkNotNull(url)) } else Modifier)
-            .heightIn(min = 48.dp)
+            .height(42.dp)
             .testTag(DiscoverV2Tags.ratingRowTag(entry.providerId, entry.storefront)),
         verticalAlignment = Alignment.CenterVertically,
     ) {

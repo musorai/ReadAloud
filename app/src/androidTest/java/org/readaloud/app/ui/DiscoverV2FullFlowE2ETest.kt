@@ -569,7 +569,7 @@ class DiscoverV2FullFlowE2ETest {
         }
         val rows = composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue("at least one provider rating row must be present", rows.isNotEmpty())
-        val minPx = with(composeRule.density) { 48.dp.toPx() }
+        val minPx = with(composeRule.density) { 42.dp.toPx() - 1f }
         rows.forEach { node ->
             val tag = node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty()
             assertTrue("$tag height ${node.boundsInRoot.height} is below $minPx", node.boundsInRoot.height >= minPx)
