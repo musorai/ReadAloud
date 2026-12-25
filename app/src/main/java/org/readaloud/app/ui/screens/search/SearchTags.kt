@@ -87,6 +87,8 @@ object SearchTags {
     const val CATEGORY_ITEM = "search.categoryItem"
     const val CATEGORY_LIST = "search.categoryList"
     const val ENTITY_BROWSE_PAGE = "search.entityBrowsePage"
+    const val ENTITY_KIND_SWITCHER = "search.entityKindSwitcher"
+    fun entityKindChip(kindName: String) = "$ENTITY_KIND_SWITCHER.$kindName"
     const val ENTITY_BROWSE_FIELD = "search.entityBrowseField"
     const val ENTITY_BROWSE_SUBMIT = "search.entityBrowseSubmit"
     const val ENTITY_SUGGESTION = "search.entitySuggestion"

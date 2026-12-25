@@ -53,6 +53,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -111,6 +112,7 @@ import org.readaloud.app.ui.components.bookAttributedRating
 import org.readaloud.app.ui.components.GENRE_LABEL_RES
 import org.readaloud.app.ui.components.InterestSheet
 import org.readaloud.app.ui.components.SeriesLink
+import org.readaloud.app.ui.components.monogramOf
 import org.readaloud.app.ui.screens.discovery.ChartsAtAGlanceModule
 import org.readaloud.app.ui.screens.discovery.CollectionsMosaicsModule
 import org.readaloud.app.ui.screens.discovery.DiscoverFeedViewModel
@@ -121,12 +123,14 @@ import org.readaloud.app.ui.screens.discovery.IntentTilesModule
 import org.readaloud.app.ui.screens.discovery.ModuleVisibility
 import org.readaloud.app.ui.screens.discovery.MosaicTarget
 import org.readaloud.app.ui.screens.discovery.NewReleasesModule
+import org.readaloud.app.ui.screens.discovery.PeopleSpotlightsModule
 import org.readaloud.app.ui.screens.discovery.SeriesStartersModule
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsShelf
 import org.readaloud.app.ui.screens.discovery.SourceChartsViewModel
 import org.readaloud.app.ui.screens.discovery.SourceShelfItem
+import org.readaloud.app.ui.screens.discovery.buildPeopleSpotlights
 import org.readaloud.app.ui.screens.discovery.chartGlanceItems
 import org.readaloud.app.ui.screens.discovery.dramaComedySourcesFor
 import org.readaloud.app.ui.screens.discovery.genreModuleVisibleFor
@@ -337,12 +341,29 @@ private fun DiscoverLandingContent(
         val seriesStarters = remember(feedState.audiblePool, feedState.litresPool) {
             seriesStartersFromPools(feedState.audiblePool, feedState.litresPool, limit = 50)
         }
+        val peopleSpotlights = remember(
+            feedState.audiblePool,
+            feedState.applePool,
+            feedState.litresPool,
+            feedState.market,
+        ) {
+            buildPeopleSpotlights(
+                audibleListings = feedState.audiblePool.map { it.listing },
+                appleListings = feedState.applePool,
+                litresBooks = feedState.litresPool,
+                poolLabels = mapOf(
+                    "audible" to "Audible ${feedState.market}",
+                    "apple" to "Apple Books",
+                    "litres" to "Litres",
+                ),
+            )
+        }
         val moduleVisibility = ModuleVisibility(
             fullModulesEnabled = true,
             zeroSourcesEnabled = feedState.zeroSourcesEnabled,
             showGenre = genreModuleVisibleFor(feedState),
             showSeries = seriesStarters.size >= 3,
-            showPeople = false,
+            showPeople = peopleSpotlights.isNotEmpty(),
             showNewReleases = feedState.enabledSources.isNotEmpty(),
             showFollows = false,
         )
@@ -570,6 +591,12 @@ private fun DiscoverLandingContent(
                                     is SourceShelfItem.Connected -> onShelfConnectedBook(item.book)
                                 }
                             },
+                        )
+
+                        "people_spotlights" -> PeopleSpotlightsModule(
+                            spotlights = peopleSpotlights,
+                            onPersonClick = { spot -> viewModel.openWith(query = spot.queryName) },
+                            onDirectoryClick = { viewModel.openEntityBrowse(EntityBrowseKind.AUTHORS) },
                         )
 
                         "new_releases" -> {
@@ -864,15 +891,6 @@ private fun CategoryDirectoryContent(viewModel: SearchViewModel, state: SearchUi
 // Entity directory (wireframe entityScreen)
 // ---------------------------------------------------------------------------
 
-private fun monogramOf(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size >= 2 -> (parts[0].take(1) + parts[1].take(1)).uppercase()
-        else -> parts[0].take(2).uppercase()
-    }
-}
-
 @Composable
 private fun EntityBrowseContent(
     kind: EntityBrowseKind,
@@ -933,6 +951,42 @@ private fun EntityBrowseContent(
             .padding(horizontal = 16.dp)
             .testTag(SearchTags.ENTITY_BROWSE_PAGE),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .testTag(SearchTags.ENTITY_KIND_SWITCHER),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(EntityBrowseKind.SERIES, EntityBrowseKind.AUTHORS, EntityBrowseKind.NARRATORS).forEach { k ->
+                FilterChip(
+                    selected = kind == k,
+                    onClick = { viewModel.openEntityBrowse(k) },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                when (k) {
+                                    EntityBrowseKind.SERIES -> R.string.discover_focus_series
+                                    EntityBrowseKind.AUTHORS -> R.string.discover_focus_authors
+                                    EntityBrowseKind.NARRATORS -> R.string.discover_focus_narrators
+                                },
+                            ),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = Color.Transparent,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.weight(1f).testTag(SearchTags.entityKindChip(k.name)),
+                )
+            }
+        }
         PillFilterTextField(
             value = text,
             onValueChange = { text = it },

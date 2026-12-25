@@ -34,8 +34,10 @@ import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ExternalChart
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.testing.FakeHolder
@@ -124,6 +126,33 @@ class DiscoverRedesignE2ETest {
             BookSource.AKNINGA to akniga,
         )
         return libriVox
+    }
+
+    private fun seedPeopleSpotlights() {
+        runBlocking { profileStore.setChartsEnabled(true) }
+        val listings = (1..4).map { index ->
+            ExternalListing(
+                provider = ExternalProviderId.AUDIBLE,
+                storefront = "US",
+                listingId = "people-$index",
+                title = "People Book $index",
+                author = "Spotlight Author",
+                narrator = "Spotlight Narrator",
+                coverUrl = "https://example.com/people-$index.jpg",
+                detailUrl = "https://www.audible.com/pd/people-$index",
+                price = null,
+                currency = null,
+                rating = null,
+                language = "en",
+                releaseDate = java.time.LocalDate.of(2020, 1, 1),
+            )
+        }
+        FakeHolder.scriptedExternalCharts.charts = listOf(
+            ExternalChart(
+                measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                listings = listings,
+            ),
+        )
     }
 
     @Test
@@ -249,7 +278,7 @@ class DiscoverRedesignE2ETest {
         goToDiscover()
 
         // Approved wireframe default: Top rated tab selected first on Audible.
-        composeRule.awaitTag(SourceChartsTags.SHELF_LIST)
+        composeRule.awaitTag(SourceChartsTags.SHELF_LIST, timeoutMs = 8_000)
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag("charts.cover.B0TOPR001", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -614,5 +643,64 @@ class DiscoverRedesignE2ETest {
         composeRule.awaitTag(SearchTags.FILTER_SHEET)
         composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").performScrollTo().assertIsSelected()
         composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+    }
+
+    @Test
+    fun directoryLinkOpensEntityBrowseAndKindChipsSwitchInPlaceAndBackReturnsToLanding() {
+        seedPeopleSpotlights()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_PEOPLE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.PEOPLE_DIRECTORY).performClick()
+
+        composeRule.awaitTag(SearchTags.ENTITY_BROWSE_PAGE)
+        composeRule.onNodeWithTag(SearchTags.ENTITY_KIND_SWITCHER).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_author)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("NARRATORS")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_narrator_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_narrator)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertDoesNotExist()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("NARRATORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("SERIES")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_series_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_series)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("SERIES")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_author)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.onAllNodesWithTag(SearchTags.ENTITY_BROWSE_PAGE).assertCountEquals(0)
+    }
+
+    @Test
+    fun personCardOpensCatalogueResultsWithoutExternalStoreSearchAndBackReturnsToLanding() {
+        seedPeopleSpotlights()
+        goToDiscover()
+        val externalRequestsBefore = FakeHolder.scriptedExternalCatalog.requests.size
+        scrollLandingTo(DiscoverV2Tags.MODULE_PEOPLE)
+        composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.discover_v2_people_find))
+            .assertCountEquals(2)
+        val cardTag = DiscoverV2Tags.cardTag("people", "AUTHOR_Spotlight Author")
+        composeRule.onNodeWithTag(cardTag).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(cardTag).performClick()
+
+        composeRule.awaitTag(SearchTags.RESULTS_DETAILS)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.waitForIdle()
+        assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.MODULE_PEOPLE)
+        assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
     }
 }
