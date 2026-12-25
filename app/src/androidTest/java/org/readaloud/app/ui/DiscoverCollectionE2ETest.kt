@@ -244,7 +244,7 @@ class DiscoverCollectionE2ETest {
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(abs(restoredAnchorTop - landingAnchorTop) <= 2.0f)
 
-        composeRule.onNodeWithTag(seriesCard("series-starter-0")).performScrollTo().performClick()
+        composeRule.onNodeWithTag(seriesCard("series-starter-3")).performClick()
         composeRule.awaitTag(DiscoveryBookTags.TITLE)
         pressBack()
         composeRule.awaitTag(SearchTags.LANDING)
