@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -279,18 +280,22 @@ fun SourceChartsShelf(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
-                onClick = { onOpenSourcePage(state.selectedSource, state.measure) },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .heightIn(min = 28.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onOpenSourcePage(state.selectedSource, state.measure) }
                     .testTag(SourceChartsTags.SEE_ALL),
             ) {
                 Text(
-                    stringResource(R.string.home_see_all),
+                    text = stringResource(R.string.home_see_all),
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
         }
@@ -336,7 +341,7 @@ fun SourceChartsShelf(
                 ) { Text(stringResource(R.string.common_retry)) }
             }
             else -> LazyRow(
-                state = rememberLazyListState(),
+                state = remember(state.selectedSource, state.measure) { LazyListState() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 6.dp)

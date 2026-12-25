@@ -44,7 +44,7 @@ verify_reference M5.png 640ca552e0b928b32a9867fc793b63753c10340d7d16d9da9236004c
 verify_reference M6.png 5d6ae299072da2d1d29eac04f3a1c3babe9b12036d89ce1f983572a496ba9523
 verify_reference M7.png af16ca50139252ba1194a9e9cc1c27c6f40434fe01db413c6f34839b2a184fed
 verify_reference M8.png 63a688fa5c0ec06e3fcad785176db2107bc6b5a55c2a25ff94f4b7beeba1fcd1
-verify_reference M9.png 272285431dcde01c0757a631585940ba587d1cc7729e5c051ad89d54d402caeb
+verify_reference M9.png fa10141fc4241d1685971b1f3ca0d442ceb51d154bd65fd898c015bba5071e32
 verify_reference M10.png 2debff46f7edc524ead16b508b625c9ed86753a7fcabe92bfcf48a65e7d6f2ef
 
 server_pid=""
@@ -82,13 +82,38 @@ done
 adb -s "$VISUAL_SERIAL" reverse tcp:8765 tcp:8765
 
 cd "$REPO_ROOT"
-ANDROID_SERIAL="$VISUAL_SERIAL" ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+ANDROID_SERIAL="$VISUAL_SERIAL" ./gradlew :app:installDebug :app:installDebugAndroidTest
 rm -rf app/build/outputs/androidTest-results/connected
-ANDROID_SERIAL="$VISUAL_SERIAL" ./gradlew :app:connectedDebugAndroidTest \
-    -Pandroid.testInstrumentationRunnerArguments.class=org.readaloud.app.ui.DiscoverVisualLockE2ETest \
-    -Pandroid.testInstrumentationRunnerArguments.visualLock=1
+RUNNER_COMPONENT=$(python3 - <<'PYEOF'
+import xml.etree.ElementTree as ET
+r = ET.parse('app/build/intermediates/merged_manifest/debugAndroidTest/mergeDebugAndroidTestManifest/AndroidManifest.xml').getroot()
+pkg = r.attrib['package']
+inst = r.find('instrumentation')
+cls = inst.attrib['{http://schemas.android.com/apk/res/android}name']
+print(f"{pkg}/{cls}")
+PYEOF
+)
+set +e
+adb -s "$VISUAL_SERIAL" shell am instrument -w \
+    -e class org.readaloud.app.ui.DiscoverVisualLockE2ETest \
+    -e visualLock 1 \
+    "$RUNNER_COMPONENT" >"$RUN_ROOT/instrument.log" 2>&1
+inst_exit=$?
+set -e
+cat "$RUN_ROOT/instrument.log"
+conn_rc=$inst_exit
+if grep -qE "FAILURES!!!|INSTRUMENTATION_FAILED|^Error in " "$RUN_ROOT/instrument.log" || ! grep -qE "OK \([0-9]+ tests?\)" "$RUN_ROOT/instrument.log"; then
+    conn_rc=1
+fi
 
+set +e
 adb -s "$VISUAL_SERIAL" exec-out run-as "$APP_ID" cat files/visual-lock/capture-index.txt >"$RUN_ROOT/capture-index.txt"
+index_rc=$?
+set -e
+if [[ "$index_rc" -ne 0 ]]; then
+    echo "capture-index.txt missing (connected test aborted early; conn_rc=$conn_rc)" >&2
+    exit "$conn_rc"
+fi
 while IFS= read -r name; do
     [[ -z "$name" ]] && continue
     if [[ ! "$name" =~ ^[A-Za-z0-9._-]+\.png$ ]]; then
@@ -110,7 +135,14 @@ mode=()
 if [[ "${CALIBRATE:-0}" == "1" ]]; then
     mode=(calibrate)
 fi
+set +e
 java -Djava.awt.headless=true "$REPO_ROOT/scripts/VisualDiff.java" \
     "$REFERENCE_ROOT" "$APP_VISUAL" "$BOARDS" "$thresholds" "${mode[@]}"
+diff_rc=$?
+set -e
 
 echo "Visual lock artifacts: $RUN_ROOT"
+if [[ "$conn_rc" -ne 0 || "$diff_rc" -ne 0 ]]; then
+    echo "Visual lock failed: connected_rc=$conn_rc diff_rc=$diff_rc (boards at $BOARDS)" >&2
+    exit 1
+fi

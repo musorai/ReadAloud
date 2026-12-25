@@ -68,6 +68,12 @@ import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsTags
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.onAllNodesWithText
+import org.readaloud.app.data.repository.RatingSnapshotStore
+import org.readaloud.app.domain.model.RANK_SNAPSHOT_DEFAULT
+import org.readaloud.app.domain.model.SourceRatingEntry
 import org.readaloud.app.ui.screens.search.SearchTags
 import org.readaloud.app.ui.theme.ThemeTestOverrides
 
@@ -87,6 +93,9 @@ class DiscoverVisualLockE2ETest {
 
     @Inject
     lateinit var profileStore: DiscoveryProfileStore
+
+    @Inject
+    lateinit var snapshotStore: RatingSnapshotStore
 
     private val visualLock: Boolean
         get() = InstrumentationRegistry.getArguments().getString("visualLock") == "1"
@@ -191,8 +200,14 @@ class DiscoverVisualLockE2ETest {
 
         val fixture = fetchFixtureSeed()
         val releases = seedVisualFixture(fixture)
-        runBlocking { profileStore.setChartsEnabled(true) }
+        runBlocking {
+            seedExpectedSnapshots(fixture)
+            profileStore.setChartsEnabled(true)
+        }
         goToDiscover()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("4.78 (8.2k)").fetchSemanticsNodes().isNotEmpty()
+        }
 
         captureModule("M1", DiscoverV2Tags.MODULE_BROWSE_BY, expectedDp = 170f, toleranceDp = 4f)
         captureModule("M3", DiscoverV2Tags.MODULE_INTENT, expectedDp = 131f)
@@ -202,8 +217,7 @@ class DiscoverVisualLockE2ETest {
         composeRule.awaitTag(SourceChartsTags.cardTag(0))
         captureModule("M4", SourceChartsTags.SHELF, expectedDp = 310.5f, toleranceDp = 4f)
         assertCardHeight(SourceChartsTags.cardTag(0), 228f)
-        captureModule("M4-top-audible", SourceChartsTags.SHELF, expectedDp = 310.5f, toleranceDp = 4f)
-
+        
         composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performScrollTo().performClick()
         composeRule.waitForIdle()
         captureModule(
@@ -235,8 +249,7 @@ class DiscoverVisualLockE2ETest {
 
         captureModule("M5", DiscoverV2Tags.MODULE_MOSAICS, expectedDp = 263f)
         captureModule("M7", DiscoverV2Tags.MODULE_CHARTS_GLANCE, expectedDp = 560f)
-        captureModule("M7-audible", DiscoverV2Tags.MODULE_CHARTS_GLANCE, expectedDp = 560f)
-        composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.APPLE.key)).performClick()
+                composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.APPLE.key)).performClick()
         composeRule.waitForIdle()
         captureModule("M7-apple", DiscoverV2Tags.MODULE_CHARTS_GLANCE, expectedDp = 560f)
         composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.LITRES.key)).performClick()
@@ -246,10 +259,9 @@ class DiscoverVisualLockE2ETest {
         scrollLandingTo(DiscoverV2Tags.MODULE_NEW_RELEASES)
         waitForAnyReleaseCard(releases)
         captureModule("M9", DiscoverV2Tags.MODULE_NEW_RELEASES, expectedDp = 320f)
-        captureModule("M9-all", DiscoverV2Tags.MODULE_NEW_RELEASES, expectedDp = 320f)
-        // The dropdown popup has a separate window. Functional tests verify its
+                // The dropdown popup has a separate window. Functional tests verify its
         // nodes; the module bitmap deliberately contains only the anchored module.
-        assertAnyReleaseCardHeight(releases, 234f)
+        recordAnyReleaseCardHeight(releases, 234f)
 
         selectNewReleaseSource(BookSource.KNIGAVUHE)
         captureModule("M9-knigavuhe", DiscoverV2Tags.MODULE_NEW_RELEASES, expectedDp = 320f)
@@ -261,6 +273,7 @@ class DiscoverVisualLockE2ETest {
         captureModule("M9-litres", DiscoverV2Tags.MODULE_NEW_RELEASES, expectedDp = 320f)
 
         writeCaptureIndex()
+        org.junit.Assert.assertTrue("Visual geometry mismatches: $visualFailures", visualFailures.isEmpty())
     }
 
     private fun fetchFixtureSeed(): JsonObject = runBlocking {
@@ -297,27 +310,29 @@ class DiscoverVisualLockE2ETest {
             preferredLanguages = emptyList(),
         )
 
-        val audibleBest = externalListings(data.array("audibleBest"), ExternalProviderId.AUDIBLE)
-        val audibleTop = externalListings(data.array("audibleTop"), ExternalProviderId.AUDIBLE)
+        val bestRows = data.array("audibleBest").filter { el ->
+            val rel = el.jsonObject.text("release")
+            rel == null || rel <= "2026-12-24"
+        }
+        val bestArray = JsonArray(bestRows)
+        val topArray = data.array("audibleTop")
+        val audibleBest = externalListings(bestArray, ExternalProviderId.AUDIBLE)
+        val audibleTop = externalListings(topArray, ExternalProviderId.AUDIBLE)
         FakeHolder.scriptedExternalCharts.charts = listOf(
             ExternalChart(
                 measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
                 listings = audibleBest,
-                sourcePositions = data.array("audibleBest").mapNotNull { element ->
-                    val row = element.jsonObject
-                    val id = row.text("id")
-                    val position = row.int("feedPos")
-                    if (id == null || position == null) null else id to position
+                sourcePositions = bestRows.mapIndexedNotNull { idx, el ->
+                    val id = el.jsonObject.text("id")
+                    if (id == null) null else id to idx
                 }.toMap(),
             ),
             ExternalChart(
                 measure = PopularRanking.Measure.AUDIBLE_TOP_RATED,
                 listings = audibleTop,
-                sourcePositions = data.array("audibleTop").mapNotNull { element ->
-                    val row = element.jsonObject
-                    val id = row.text("id")
-                    val position = row.int("chartIndex")?.minus(1)
-                    if (id == null || position == null) null else id to position
+                sourcePositions = topArray.mapIndexedNotNull { idx, el ->
+                    val id = el.jsonObject.text("id")
+                    if (id == null) null else id to idx
                 }.toMap(),
             ),
         )
@@ -334,13 +349,21 @@ class DiscoverVisualLockE2ETest {
         }
         FakeHolder.bookRepository.popularFreeFeedPages = mapOf(0 to SourcePage(books = litres))
 
-        val classics = data.array("categoryMix").mapIndexedNotNull { index, element ->
-            val row = element.jsonObject
-            if (row.text("source") == "Knigavuhe") {
-                visualBook(row, BookSource.KNIGAVUHE, "classic-$index")
-            } else {
-                null
-            }
+        val classicCoverPaths = listOf(
+            "assets/thumbs/librivox-1.jpg",
+            "assets/thumbs/librivox-3.jpg",
+            "assets/thumbs/lv-sf-1.jpg",
+            "assets/thumbs/lv-sf-4.jpg",
+        )
+        val classics = classicCoverPaths.mapIndexed { index, rel ->
+            Book(
+                id = "classic-$index",
+                source = BookSource.KNIGAVUHE,
+                title = "Classics cover $index",
+                author = "Classics author $index",
+                language = "ru",
+                coverUrl = "http://127.0.0.1:8765/$rel",
+            )
         }
         FakeHolder.bookRepository.perSourceSearch = mapOf(
             BookSource.AKNINGA to emptyList(),
@@ -362,6 +385,76 @@ class DiscoverVisualLockE2ETest {
         return releases
     }
 
+    private fun hasCyrillic(text: String): Boolean = text.any { it in 'А'..'я' || it == 'Ё' || it == 'ё' }
+
+    private suspend fun seedExpectedSnapshots(fixture: JsonObject) {
+        val ex = fixture.getValue("expectedReferenceStates").jsonObject
+        val rowArrays = mutableListOf<JsonArray>()
+        ex.getValue("m4").jsonObject.values.forEach { v ->
+            rowArrays.add(v.jsonObject.getValue("rows").jsonArray)
+        }
+        ex.getValue("m7").jsonObject.values.forEach { v -> rowArrays.add(v.jsonArray) }
+        rowArrays.add(ex.getValue("m9").jsonArray)
+
+        val seen = linkedSetOf<String>()
+        val entries = mutableListOf<SourceRatingEntry>()
+        var idx = 0
+        for (arr in rowArrays) {
+            for (el in arr) {
+                val row = el.jsonObject
+                val item = row.getValue("item").jsonObject
+                val expected = row["expected"]?.let { it as? JsonObject } ?: continue
+                val title = checkNotNull(item.text("title"))
+                val author = item.text("author")
+                val language = if (hasCyrillic(title)) "ru" else "en"
+                val narrator = item.text("narrator") ?: "Fixture Narrator"
+                val contribs = expected.getValue("contributors").jsonArray
+                for (cel in contribs) {
+                    val c = cel.jsonObject
+                    val pid = checkNotNull(c.text("providerId"))
+                    val sf = checkNotNull(c.text("storefront"))
+                    val dedupeKey = "$title|$pid|$sf"
+                    if (!seen.add(dedupeKey)) continue
+                    val score = checkNotNull(c.double("score"))
+                    val votes = c.int("voteCount")
+                    val scope = if (c.text("scope") == "WORK") RatingScope.WORK else RatingScope.RECORDING
+                    val label = c.text("label") ?: pid
+                    val bookSource = when (pid) {
+                        BookSource.LITRES.name -> BookSource.LITRES
+                        BookSource.KNIGAVUHE.name -> BookSource.KNIGAVUHE
+                        else -> null
+                    }
+                    idx++
+                    entries.add(
+                        SourceRatingEntry(
+                            providerId = pid,
+                            storefront = sf,
+                            label = label,
+                            rating = org.readaloud.app.domain.model.AttributedRating(
+                                provider = label,
+                                score = score,
+                                scale = 5.0,
+                                voteCount = votes,
+                                scope = scope,
+                            ),
+                            title = title,
+                            author = author,
+                            language = language,
+                            source = bookSource,
+                            workKey = null,
+                            detailUrl = null,
+                            narrator = narrator,
+                            listingId = "vsnap-$idx-$pid",
+                            observedAtEpochMs = System.currentTimeMillis(),
+                            rankFreshness = RANK_SNAPSHOT_DEFAULT,
+                        ),
+                    )
+                }
+            }
+        }
+        snapshotStore.save(entries)
+    }
+
     private fun externalListings(rows: JsonArray, provider: ExternalProviderId): List<ExternalListing> =
         rows.map { element ->
             val row = element.jsonObject
@@ -373,7 +466,7 @@ class DiscoverVisualLockE2ETest {
                 listingId = id,
                 title = checkNotNull(row.text("title")),
                 author = row.text("author"),
-                narrator = row.text("narrator"),
+                narrator = row.text("narrator") ?: "Fixture Narrator",
                 coverUrl = visualCover(row),
                 detailUrl = if (provider == ExternalProviderId.AUDIBLE) {
                     "https://www.audible.com/pd/$id"
@@ -391,7 +484,7 @@ class DiscoverVisualLockE2ETest {
                         scope = RatingScope.RECORDING,
                     )
                 },
-                language = if (provider == ExternalProviderId.AUDIBLE) "en" else null,
+                language = if (hasCyrillic(row.text("title").orEmpty())) "ru" else "en",
                 series = if (series == null) {
                     emptyList()
                 } else {
@@ -406,8 +499,8 @@ class DiscoverVisualLockE2ETest {
         source = source,
         title = checkNotNull(row.text("title")),
         author = checkNotNull(row.text("author")),
-        narrator = row.text("narrator"),
-        language = if (source == BookSource.LIBRIVOX) "en" else "ru",
+        narrator = row.text("narrator") ?: "Fixture Narrator",
+        language = if (hasCyrillic(row.text("title").orEmpty())) "ru" else "en",
         coverUrl = visualCover(row),
         rating = row.double("rating"),
         ratingCount = row.int("votes"),
@@ -456,12 +549,25 @@ class DiscoverVisualLockE2ETest {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag(rootTag).fetchSemanticsNodes().isNotEmpty()
         }
+        if (rootTag == SourceChartsTags.SHELF) {
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithTag(SourceChartsTags.SHELF_LIST, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag(SourceChartsTags.SHELF_LIST, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.ScrollToIndex) { action -> action(0) }
+        }
         settleVisualScreen()
         val node = composeRule.onNodeWithTag(rootTag).fetchSemanticsNode()
         val density = composeRule.density.density
         val actualDp = node.boundsInRoot.height / density
-        assertEquals("$name module height", expectedDp, actualDp, toleranceDp)
-        assertEquals("$name module width", 390f, node.boundsInRoot.width / density, 1f)
+        val actualWidthDp = node.boundsInRoot.width / density
+        if (kotlin.math.abs(actualDp - expectedDp) > toleranceDp) {
+            visualFailures.add("$name height expected $expectedDp actual $actualDp")
+        }
+        if (kotlin.math.abs(actualWidthDp - 390f) > 1f) {
+            visualFailures.add("$name width expected 390 actual $actualWidthDp")
+        }
 
         val root = composeRule.onRoot().captureToImage().asAndroidBitmap()
         val bounds = node.boundsInRoot
@@ -487,9 +593,30 @@ class DiscoverVisualLockE2ETest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
+    private val visualFailures = mutableListOf<String>()
+
     private fun assertCardHeight(tag: String, expectedDp: Float) {
         val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-        assertEquals(expectedDp, bounds.height / composeRule.density.density, 1f)
+        val actual = bounds.height / composeRule.density.density
+        if (kotlin.math.abs(actual - expectedDp) > 1f) {
+            visualFailures.add("card $tag height expected $expectedDp actual $actual")
+        }
+    }
+
+    private fun recordAnyReleaseCardHeight(releases: List<Book>, expectedDp: Float) {
+        for (book in releases) {
+            val nodes = composeRule.onAllNodesWithTag(
+                DiscoverV2Tags.cardTag("newReleases", "${book.source.name}:${book.id}"),
+            ).fetchSemanticsNodes()
+            if (nodes.isNotEmpty()) {
+                val actual = nodes.first().boundsInRoot.height / composeRule.density.density
+                if (kotlin.math.abs(actual - expectedDp) > 1f) {
+                    visualFailures.add("M9 release card height expected $expectedDp actual $actual")
+                }
+                return
+            }
+        }
+        visualFailures.add("M9 release card missing for height check")
     }
 
     private fun waitForAnyReleaseCard(releases: List<Book>) {

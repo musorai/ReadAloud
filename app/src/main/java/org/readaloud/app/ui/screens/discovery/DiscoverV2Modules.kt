@@ -412,6 +412,7 @@ internal fun ChartsAtAGlanceModule(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
+                .height(552.dp)
                 .testTag(DiscoverV2Tags.CHARTS_GLANCE_CARD),
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -640,7 +641,7 @@ internal fun NewReleasesModule(
                 null
             },
         )
-        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp).height(32.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(32.dp)) {
             val selected = state.newReleasesSourceFilter
             Surface(
                 shape = RoundedCornerShape(999.dp),

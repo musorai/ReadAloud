@@ -344,6 +344,7 @@ private fun DiscoverLandingContent(
                                     Text(
                                         text = stringResource(R.string.discover_browse_by),
                                         fontSize = 15.sp,
+                                        lineHeight = 20.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Row(
@@ -357,9 +358,11 @@ private fun DiscoverLandingContent(
                                         Text(
                                             text = stringResource(R.string.browse_all_paths),
                                             fontSize = 12.sp,
+                                            lineHeight = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
+                                        Spacer(Modifier.width(2.dp))
                                         Icon(
                                             Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                             contentDescription = null,
@@ -582,12 +585,14 @@ private fun BrowseDestinationCard(
                 Text(
                     text = stringResource(titleRes),
                     fontSize = 13.sp,
+                        lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
                 Text(
                     text = stringResource(subtitleRes),
                     fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 2.dp),
