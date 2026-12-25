@@ -1,5 +1,6 @@
 package org.readaloud.app.ui.screens.discovery
 
+import org.readaloud.app.domain.model.isPublished
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,12 +42,15 @@ data class DiscoverCollectionUiState(
     val unknown: Boolean = false,
 )
 
-/** Projects verified first volumes without changing either provider's native order. */
+/** Verified book-1 starters filtered to selected interests and sorted by published/resolved rating. */
 internal fun seriesStartersFromPools(
     audibleRows: List<PopularRanking.Ranked.ChartRanked>,
     litresBooks: List<Book>,
     limit: Int = 50,
+    interestGenreIds: Set<String> = emptySet(),
+    ratingFor: (SourceShelfItem) -> org.readaloud.app.domain.model.AttributedRating? = { it.rating },
 ): List<SourceShelfItem> {
+    if (limit <= 0) return emptyList()
     val audibleItems = audibleRows.mapNotNull { row ->
         val series = row.listing.series.firstOrNull { it.position?.trim() == "1" }
             ?: return@mapNotNull null
@@ -68,10 +72,31 @@ internal fun seriesStartersFromPools(
             SeriesCrossMatcher.normalizeName(book.seriesName).takeIf { it.isNotBlank() } ?: book.id
         }
         .map { SourceShelfItem.Connected(it) }
-    return buildList<SourceShelfItem> {
-        addAll(audibleItems)
-        addAll(litresItems)
-    }.take(limit)
+    val combined = (audibleItems + litresItems).distinctBy { item ->
+        val name = when (item) {
+            is SourceShelfItem.External -> item.listing.series.firstOrNull { it.position?.trim() == "1" }?.name
+            is SourceShelfItem.Connected -> item.book.seriesName
+        }
+        SeriesCrossMatcher.normalizeName(name.orEmpty()).takeIf { it.isNotBlank() } ?: item.key
+    }
+    return combined.asSequence()
+        .filter { item ->
+            val rating = ratingFor(item)?.takeIf { it.isPublished() }
+                ?.takeIf { (it.voteCount ?: 0) >= org.readaloud.app.domain.model.PopularRanking.MIN_VOTES }
+                ?: return@filter false
+            val interestOk = when (item) {
+                is SourceShelfItem.External -> org.readaloud.app.domain.model.InterestGenreMatcher.matchesListing(item.listing, interestGenreIds)
+                is SourceShelfItem.Connected -> org.readaloud.app.domain.model.InterestGenreMatcher.matchesBook(item.book, interestGenreIds)
+            }
+            interestOk
+        }
+        .sortedWith(
+            org.readaloud.app.domain.model.byPublishedRating { item: SourceShelfItem ->
+                checkNotNull(ratingFor(item))
+            },
+        )
+        .take(limit)
+        .toList()
 }
 
 @HiltViewModel
@@ -187,7 +212,6 @@ class DiscoverCollectionViewModel @Inject constructor(
             } catch (_: Exception) {
                 emptyList()
             }
-            val items = seriesStartersFromPools(audibleRows, litresBooks, limit = 50)
             val candidates = buildRatingCandidates(
                 audibleRows = audibleRows,
                 appleListings = emptyList(),
@@ -202,6 +226,11 @@ class DiscoverCollectionViewModel @Inject constructor(
                 audiosNowEpochMs = clock.nowEpochMs(),
             )
             val index = RatingIndex.build(candidates)
+            val items = seriesStartersFromPools(
+                audibleRows, litresBooks, limit = 50,
+                interestGenreIds = settings.discoveryInterestGenreIds.toSet(),
+                ratingFor = { item -> index.resolveShelfItem(item)?.display ?: item.rating },
+            )
             val resolvedRatings = buildMap {
                 for (item in items) {
                     index.resolveShelfItem(item)?.let { put(item.key, it) }

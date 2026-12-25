@@ -174,6 +174,7 @@ class DiscoverV2FullFlowE2ETest {
         language = "en",
         series = listOfNotNull(series),
         releaseDate = LocalDate.of(2020, 1, 1),
+        genres = listOf("Science Fiction & Fantasy"),
     )
 
     private fun appleListing(index: Int) = ExternalListing(

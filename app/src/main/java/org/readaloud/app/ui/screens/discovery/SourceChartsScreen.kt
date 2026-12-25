@@ -374,7 +374,14 @@ fun SourceChartsShelf(
                     modifier = Modifier.testTag(SourceChartsTags.RETRY),
                 ) { Text(stringResource(R.string.common_retry)) }
             }
-            else -> LazyRow(
+            else -> {
+                val railItems = if (state.measure == ShelfMeasure.TOP_RATED) {
+                    val byDisplayRating = org.readaloud.app.domain.model.byPublishedRating { item: SourceShelfItem ->
+                        checkNotNull(resolveRating(item)?.display ?: item.rating)
+                    }
+                    state.items.sortedWith(byDisplayRating)
+                } else state.items
+                LazyRow(
                 state = remember(state.selectedSource, state.measure) { LazyListState() },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -384,7 +391,7 @@ fun SourceChartsShelf(
                 horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 itemsIndexed(
-                    items = state.items.take(SHELF_CARD_LIMIT),
+                    items = railItems.take(SHELF_CARD_LIMIT),
                     key = { _, item -> item.key },
                 ) { index, item ->
                     ShelfCoverCard(
@@ -395,6 +402,7 @@ fun SourceChartsShelf(
                         resolvedRating = resolveRating(item),
                         badgeText = resolveBadge(item, index),
                     )
+                }
                 }
             }
         }

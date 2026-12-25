@@ -910,7 +910,7 @@
     <string name="browse_sub_authors">Найти и подписаться</string>
     <string name="browse_sub_narrators">По исполнителю</string>
     <string name="browse_all_paths">Все разделы</string>
-    <string name="source_sub_audible_top">Общий рейтинг Audible · от %1$d оценок · порядок источника</string>
+    <string name="source_sub_audible_top">Рейтинг Audible · от %1$d оценок · лучшие по рейтингу</string>
     <string name="source_sub_audible_pop">Бестселлеры Audible · вышедшие книги · порядок чарта</string>
     <string name="source_sub_apple_top">Топ рейтинга чарта Apple Books · оценка и голоса</string>
     <string name="source_sub_apple_pop">Чарт аудиокниг Apple Books · порядок чарта</string>
@@ -979,7 +979,7 @@
     <string name="discover_v2_pick_genres_strip">Выберите жанры для вашей ленты</string>
     <string name="discover_v2_series_starters_title">Начать серию</string>
     <string name="discover_v2_book1_badge">КНИГА 1</string>
-    <string name="discover_v2_series_sub">Позиция 1 проверена в загруженных чартах и лентах</string>
+    <string name="discover_v2_series_sub">Проверенная 1-я книга · по рейтингу</string>
     <string name="discover_v2_charts_glance_title">Чарты кратко</string>
     <string name="discover_v2_litres_tab">Литрес Free</string>
     <string name="discover_v2_people_title">Авторы и чтецы</string>

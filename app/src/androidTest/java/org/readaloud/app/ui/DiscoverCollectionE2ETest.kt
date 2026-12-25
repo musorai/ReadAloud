@@ -203,7 +203,8 @@ class DiscoverCollectionE2ETest {
         composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_SERIES).assertIsDisplayed()
         val landingAnchorTop = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_SERIES)
             .fetchSemanticsNode().boundsInRoot.top
-        composeRule.onNodeWithTag(seriesCard("series-starter-0")).assertIsDisplayed()
+        // Rail is sorted by published rating: index 3 (4.7) outranks index 0 (4.4).
+        composeRule.onNodeWithTag(seriesCard("series-starter-3")).assertIsDisplayed()
         composeRule.onAllNodesWithTag(seriesCard("second-volume")).assertCountEquals(0)
         composeRule.onAllNodesWithTag(seriesCard("decimal-position")).assertCountEquals(0)
         composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.discover_v2_book1_badge))
@@ -243,7 +244,7 @@ class DiscoverCollectionE2ETest {
             .fetchSemanticsNode().boundsInRoot.top
         assertTrue(abs(restoredAnchorTop - landingAnchorTop) <= 2.0f)
 
-        composeRule.onNodeWithTag(seriesCard("series-starter-0")).performClick()
+        composeRule.onNodeWithTag(seriesCard("series-starter-0")).performScrollTo().performClick()
         composeRule.awaitTag(DiscoveryBookTags.TITLE)
         pressBack()
         composeRule.awaitTag(SearchTags.LANDING)
