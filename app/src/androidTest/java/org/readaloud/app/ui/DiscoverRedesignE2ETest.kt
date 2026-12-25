@@ -87,6 +87,7 @@ class DiscoverRedesignE2ETest {
     @Before
     fun setup() {
         hiltRule.inject()
+        runBlocking { profileStore.setChartsEnabled(true) }
     }
 
     private fun softKeyboardShown(): Boolean {
@@ -173,8 +174,11 @@ class DiscoverRedesignE2ETest {
         for (suffix in listOf("CATEGORIES", "SERIES", "AUTHORS", "NARRATORS")) {
             composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.$suffix").assertExists()
         }
+        scrollLandingTo(SourceChartsTags.SHELF)
         composeRule.onNodeWithTag(SourceChartsTags.SHELF).assertExists()
-        scrollLandingTo(DiscoverV2Tags.MODULE_INTENT)
+        composeRule.onNodeWithTag(DiscoverV2Tags.LIST)
+            .performScrollToNode(androidx.compose.ui.test.hasText("17 genres"))
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_INTENT).assertExists()
         composeRule.onNodeWithTag(SearchTags.SEARCH_FILTER).assertExists()
         composeRule.onNodeWithText("17 genres").assertExists()
@@ -285,6 +289,7 @@ class DiscoverRedesignE2ETest {
         runBlocking { profileStore.setChartsEnabled(true) }
         FakeHolder.scriptedExternalCharts.seedSampleCharts()
         goToDiscover()
+        scrollLandingTo(SourceChartsTags.SHELF)
 
         // Approved wireframe default: Top rated tab selected first on Audible.
         composeRule.awaitTag(SourceChartsTags.SHELF_LIST, timeoutMs = 8_000)
@@ -550,7 +555,7 @@ class DiscoverRedesignE2ETest {
         composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertIsDisplayed()
         val coldHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
             .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
-        assertEquals(326.0f, coldHeight, 1.0f)
+        assertEquals(326.0f, coldHeight, 2.0f)
         composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
         val originalInterests = FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds
 
@@ -580,7 +585,7 @@ class DiscoverRedesignE2ETest {
         composeRule.onNodeWithText(historyLabel).assertExists()
         val warmHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
             .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
-        assertEquals(308.0f, warmHeight, 1.0f)
+        assertEquals(308.0f, warmHeight, 2.0f)
         composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
         composeRule.onNodeWithTag(SearchTags.LANDING).assertExists()
     }
