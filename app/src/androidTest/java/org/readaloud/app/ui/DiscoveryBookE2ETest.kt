@@ -191,7 +191,7 @@ class DiscoveryBookE2ETest {
         // The route restores from the local observation: title, verified
         // link-out, and the connected candidate (ungrouped, unverified).
         composeRule.awaitTag(DiscoveryBookTags.TITLE)
-        composeRule.onNodeWithTag(DiscoveryBookTags.EXTERNAL_LINK).assertExists()
+        composeRule.awaitTag(DiscoveryBookTags.EXTERNAL_LINK)
         // NO additional external request: the route is local-only.
         assertEquals(
             requestsAfterSearch,
