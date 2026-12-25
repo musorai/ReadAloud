@@ -15,20 +15,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.data.repository.DiscoverPoolRepository
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalListing
-import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.Storefronts
 import org.readaloud.app.domain.model.byPublishedRating
 import org.readaloud.app.domain.model.qualifiesForTopRated
-import org.readaloud.app.domain.repository.BookRepository
-import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.domain.repository.SettingsRepository
 
 enum class ShelfSource(val key: String) {
@@ -223,8 +221,7 @@ internal fun projectSourceShelf(
  */
 @HiltViewModel
 class SourceChartsViewModel @Inject constructor(
-    private val charts: ExternalChartsLoader,
-    private val bookRepository: BookRepository,
+    private val pools: DiscoverPoolRepository,
     private val settingsRepository: SettingsRepository,
     private val profileStore: DiscoveryProfileStore,
 ) : ViewModel() {
@@ -378,12 +375,14 @@ class SourceChartsViewModel @Inject constructor(
             }
             try {
                 val pool: SourceChartsRawPool = when (source) {
-                    ShelfSource.AUDIBLE -> SourceChartsRawPool.Audible(charts.loadNative(market))
+                    ShelfSource.AUDIBLE -> SourceChartsRawPool.Audible(
+                        pools.audibleNative(market, forceRefresh = bypassCache),
+                    )
                     ShelfSource.APPLE -> SourceChartsRawPool.Apple(
-                        charts.loadRatings(ExternalProviderId.APPLE_BOOKS, market),
+                        pools.appleRatings(market, forceRefresh = bypassCache),
                     )
                     ShelfSource.LITRES -> SourceChartsRawPool.Litres(
-                        bookRepository.getPopularFreeFeed(BookSource.LITRES, page = 0).books,
+                        pools.litresPopularFree(page = 0, forceRefresh = bypassCache).books,
                     )
                 }
                 if (gen != generation) return@launch
