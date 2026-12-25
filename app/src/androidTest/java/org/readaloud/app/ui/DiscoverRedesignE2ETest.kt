@@ -66,6 +66,16 @@ class DiscoverRedesignE2ETest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -77,7 +87,6 @@ class DiscoverRedesignE2ETest {
     @Before
     fun setup() {
         hiltRule.inject()
-        FakeHolder.reset()
     }
 
     private fun softKeyboardShown(): Boolean {

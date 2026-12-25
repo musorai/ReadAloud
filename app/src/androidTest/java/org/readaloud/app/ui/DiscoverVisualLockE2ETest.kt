@@ -1,7 +1,18 @@
 package org.readaloud.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -37,6 +48,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -49,22 +61,30 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.R
+import org.readaloud.app.data.local.db.dao.BookDao
+import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.CombinedRatingGroup
 import org.readaloud.app.domain.model.DiscoverySourceMode
 import org.readaloud.app.domain.model.ExternalChart
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.ListingSeries
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.RatingsPresentation
 import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.domain.model.SourceRatingGroupUi
+import org.readaloud.app.domain.model.UpdateEvent
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.ui.components.RatingsSection
 import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsTags
@@ -75,6 +95,7 @@ import org.readaloud.app.data.repository.RatingSnapshotStore
 import org.readaloud.app.domain.model.RANK_SNAPSHOT_DEFAULT
 import org.readaloud.app.domain.model.SourceRatingEntry
 import org.readaloud.app.ui.screens.search.SearchTags
+import org.readaloud.app.ui.theme.ReadAloudTheme
 import org.readaloud.app.ui.theme.ThemeTestOverrides
 
 @RunWith(AndroidJUnit4::class)
@@ -96,6 +117,9 @@ class DiscoverVisualLockE2ETest {
 
     @Inject
     lateinit var snapshotStore: RatingSnapshotStore
+
+    @Inject
+    lateinit var bookDao: BookDao
 
     private val visualLock: Boolean
         get() = InstrumentationRegistry.getArguments().getString("visualLock") == "1"
@@ -196,7 +220,9 @@ class DiscoverVisualLockE2ETest {
 
     @Test
     fun captureLockedVisualStates() {
-        if (InstrumentationRegistry.getArguments().getString("visualLock") != "1") return
+        if (!visualLock) return
+        visualFailures.clear()
+        capturedNames.clear()
 
         val fixture = fetchFixtureSeed()
         val releases = seedVisualFixture(fixture)
@@ -210,6 +236,7 @@ class DiscoverVisualLockE2ETest {
         }
 
         captureModule("M1", DiscoverV2Tags.MODULE_BROWSE_BY, expectedDp = 170f, toleranceDp = 4f)
+        captureModule("M2", DiscoverV2Tags.MODULE_GENRE, expectedDp = 308f)
         captureModule("M3", DiscoverV2Tags.MODULE_INTENT, expectedDp = 131f)
 
         scrollLandingTo(SourceChartsTags.SHELF)
@@ -248,6 +275,7 @@ class DiscoverVisualLockE2ETest {
         )
 
         captureModule("M5", DiscoverV2Tags.MODULE_MOSAICS, expectedDp = 263f)
+        captureModule("M6", DiscoverV2Tags.MODULE_SERIES, expectedDp = 301f)
         captureModule("M7", DiscoverV2Tags.MODULE_CHARTS_GLANCE, expectedDp = 560f)
                 composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.APPLE.key)).performClick()
         composeRule.waitForIdle()
@@ -255,6 +283,7 @@ class DiscoverVisualLockE2ETest {
         composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.LITRES.key)).performClick()
         composeRule.waitForIdle()
         captureModule("M7-litres", DiscoverV2Tags.MODULE_CHARTS_GLANCE, expectedDp = 560f)
+        captureModule("M8", DiscoverV2Tags.MODULE_PEOPLE, expectedDp = 217f)
 
         scrollLandingTo(DiscoverV2Tags.MODULE_NEW_RELEASES)
         waitForAnyReleaseCard(releases)
@@ -271,7 +300,21 @@ class DiscoverVisualLockE2ETest {
         composeRule.onNodeWithText(composeRule.activity.getString(R.string.discover_v2_no_release_feed))
             .assertExists()
         captureModule("M9-litres", DiscoverV2Tags.MODULE_NEW_RELEASES, expectedDp = 320f)
+        captureModule("M10", DiscoverV2Tags.MODULE_FOLLOWS, expectedDp = 214f)
 
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            discoveryInterestGenreIds = emptyList(),
+            discoveryInterestSetupDone = false,
+        )
+        FakeHolder.updateRepository.events.value = emptyList()
+        FakeHolder.followRepository.follows.value = emptyList()
+        composeRule.waitForIdle()
+        captureModule("M2-cold", DiscoverV2Tags.MODULE_GENRE, expectedDp = 326f)
+        captureModule("M10-cold", DiscoverV2Tags.MODULE_FOLLOWS, expectedDp = 82f)
+
+        capturedNames += listOf("dest-5-ratings-card.png", "dest-5-ratings-card-expanded.png")
+        writeCaptureIndex()
+        captureRatingsCardStates()
         writeCaptureIndex()
         org.junit.Assert.assertTrue("Visual geometry mismatches: $visualFailures", visualFailures.isEmpty())
     }
@@ -308,6 +351,8 @@ class DiscoverVisualLockE2ETest {
             enabledSources = enabled.map { it.name },
             discoverySourceMode = DiscoverySourceMode.EXPLICIT,
             preferredLanguages = emptyList(),
+            discoveryInterestGenreIds = listOf("fantasy_scifi"),
+            discoveryInterestSetupDone = true,
         )
 
         val bestRows = data.array("audibleBest").filter { el ->
@@ -316,12 +361,35 @@ class DiscoverVisualLockE2ETest {
         }
         val bestArray = JsonArray(bestRows)
         val topArray = data.array("audibleTop")
-        val audibleBest = externalListings(bestArray, ExternalProviderId.AUDIBLE)
-        val audibleTop = externalListings(topArray, ExternalProviderId.AUDIBLE)
+        val audibleBest = externalListings(bestArray, ExternalProviderId.AUDIBLE).map { listing ->
+            if (listing.narrator == "Travis Baldree") listing.copy(narrator = null) else listing
+        }
+        val audibleTop = externalListings(topArray, ExternalProviderId.AUDIBLE).map { listing ->
+            if (listing.narrator == "Travis Baldree") listing.copy(narrator = null) else listing
+        }
+        val seriesStarters = externalListings(data.array("seriesStarters"), ExternalProviderId.AUDIBLE)
+        val travisRows = (1..3).map { index ->
+            ExternalListing(
+                provider = ExternalProviderId.AUDIBLE,
+                storefront = "US",
+                listingId = "visual-travis-$index",
+                title = "Travis Spotlight $index",
+                author = "Travis Spotlight Author $index",
+                narrator = "Travis Baldree",
+                coverUrl = "http://127.0.0.1:8765/covers/travis-$index.jpg",
+                detailUrl = "https://www.audible.com/pd/visual-travis-$index",
+                price = null,
+                currency = null,
+                rating = AttributedRating("Audible", 4.8, 5.0, 100 + index, RatingScope.RECORDING),
+                language = "en",
+                releaseDate = LocalDate.of(2020, 1, 1),
+            )
+        }
+        val audibleBestWithModules = audibleBest + seriesStarters + travisRows
         FakeHolder.scriptedExternalCharts.charts = listOf(
             ExternalChart(
                 measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
-                listings = audibleBest,
+                listings = audibleBestWithModules,
                 sourcePositions = bestRows.mapIndexedNotNull { idx, el ->
                     val id = el.jsonObject.text("id")
                     if (id == null) null else id to idx
@@ -336,7 +404,16 @@ class DiscoverVisualLockE2ETest {
                 }.toMap(),
             ),
         )
-        val apple = externalListings(data.array("appleChart"), ExternalProviderId.APPLE_BOOKS)
+        val appleOriginal = externalListings(data.array("appleChart"), ExternalProviderId.APPLE_BOOKS)
+        val thirdMatt = appleOriginal.first().copy(
+            listingId = "visual-dcc-3",
+            title = "Dungeon Crawler Carl 3",
+            narrator = "Visual Spotlight Narrator",
+            coverUrl = "http://127.0.0.1:8765/covers/dcc-3.jpg",
+            detailUrl = "https://books.apple.com/us/audiobook/id1553350213",
+            rating = AttributedRating("Apple Books", 4.0, 5.0, 100, RatingScope.RECORDING),
+        )
+        val apple = appleOriginal + thirdMatt
         FakeHolder.scriptedExternalCharts.ratings = { provider, market ->
             if (provider == ExternalProviderId.APPLE_BOOKS) {
                 apple.map { it.copy(storefront = market) }
@@ -365,9 +442,17 @@ class DiscoverVisualLockE2ETest {
                 coverUrl = "http://127.0.0.1:8765/$rel",
             )
         }
+        val genreBooks = extra.array("sfRail").mapIndexed { index, element ->
+            val row = element.jsonObject
+            val source = visualSource(row.text("source"))
+            visualBook(row, source, row.text("ratingKey") ?: "genre-$index").copy(
+                durationMs = visualDurationMs(row.text("dur")),
+            )
+        }
         FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to genreBooks.filter { it.source == BookSource.LIBRIVOX },
             BookSource.AKNINGA to emptyList(),
-            BookSource.KNIGAVUHE to classics,
+            BookSource.KNIGAVUHE to classics + genreBooks.filter { it.source == BookSource.KNIGAVUHE },
         )
 
         val releases = extra.array("newReleases").mapIndexed { index, element ->
@@ -382,6 +467,44 @@ class DiscoverVisualLockE2ETest {
         }
         val grouped = releases.groupBy { it.source }
         FakeHolder.bookRepository.perSourceBrowse = enabled.associateWith { source -> grouped[source].orEmpty() }
+
+        val followRows = extra.array("followRows").mapIndexed { index, element ->
+            val row = element.jsonObject
+            val source = visualSource(row.text("source"))
+            val bookId = "visual-follow-$index"
+            Triple(row, source, bookId)
+        }
+        runBlocking {
+            followRows.forEach { (row, source, bookId) ->
+                bookDao.insertOrIgnore(
+                    BookEntity(
+                        id = bookId,
+                        source = source.name,
+                        title = checkNotNull(row.text("title")),
+                        author = checkNotNull(row.text("author")),
+                        genre = null,
+                        description = null,
+                        coverUrl = "http://127.0.0.1:8765/${row.text("cover")?.removePrefix("/")}",
+                        durationMs = null,
+                        workKey = null,
+                    ),
+                )
+            }
+        }
+        FakeHolder.updateRepository.events.value = followRows.map { (row, source, bookId) ->
+            UpdateEvent(
+                id = "${source.name}:$bookId:AUTHOR",
+                bookSource = source,
+                bookId = bookId,
+                title = checkNotNull(row.text("title")),
+                author = row.text("author"),
+                reasonType = FollowEntityType.AUTHOR,
+                reasonLabel = checkNotNull(row.text("chip")),
+                createdAt = checkNotNull(row.long("createdAt")),
+                seen = false,
+                dismissed = false,
+            )
+        }
         return releases
     }
 
@@ -494,12 +617,28 @@ class DiscoverVisualLockE2ETest {
             )
         }
 
+    private fun visualSource(label: String?): BookSource = when (label) {
+        "LibriVox" -> BookSource.LIBRIVOX
+        "Akniga" -> BookSource.AKNINGA
+        "Knigavuhe" -> BookSource.KNIGAVUHE
+        "Internet Archive" -> BookSource.INTERNET_ARCHIVE
+        "Litres" -> BookSource.LITRES
+        else -> error("Unknown visual fixture source: $label")
+    }
+
+    private fun visualDurationMs(value: String?): Long? {
+        if (value == null) return null
+        val hours = Regex("(\\d+)h").find(value)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val minutes = Regex("(\\d+)m").find(value)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        return (hours * 60L + minutes) * 60_000L
+    }
+
     private fun visualBook(row: JsonObject, source: BookSource, id: String): Book = Book(
         id = id,
         source = source,
         title = checkNotNull(row.text("title")),
         author = checkNotNull(row.text("author")),
-        narrator = row.text("narrator") ?: "Fixture Narrator",
+        narrator = row.text("narrator"),
         language = if (hasCyrillic(row.text("title").orEmpty())) "ru" else "en",
         coverUrl = visualCover(row),
         rating = row.double("rating"),
@@ -537,6 +676,215 @@ class DiscoverVisualLockE2ETest {
         composeRule.onNodeWithTag(DiscoverV2Tags.newReleaseOption(source.name)).performClick()
         composeRule.waitForIdle()
         settleVisualScreen()
+    }
+
+    private fun dest5RatingEntry(
+        providerId: String,
+        storefront: String,
+        label: String,
+        score: Double,
+        votes: Int,
+        listingId: String,
+        detailUrl: String,
+    ) = org.readaloud.app.domain.model.SourceRatingEntry(
+        providerId = providerId,
+        storefront = storefront,
+        label = label,
+        rating = AttributedRating(label, score, 5.0, votes, RatingScope.RECORDING),
+        title = "The Primal Hunter 16: A LitRPG Adventure",
+        author = "Zogarth",
+        language = if (providerId == BookSource.LITRES.name) "ru" else "en",
+        source = if (providerId == BookSource.LITRES.name) BookSource.LITRES else null,
+        detailUrl = detailUrl,
+        narrator = "Travis Baldree",
+        listingId = listingId,
+    )
+
+    private fun dest5Presentation(): RatingsPresentation {
+        val rows = listOf(
+            dest5RatingEntry(
+                providerId = ExternalProviderId.AUDIBLE.name,
+                storefront = "US",
+                label = "Audible US",
+                score = 4.9,
+                votes = 1368,
+                listingId = "B000000001",
+                detailUrl = "https://www.audible.com/pd/B000000001",
+            ),
+            dest5RatingEntry(
+                providerId = ExternalProviderId.APPLE_BOOKS.name,
+                storefront = "US",
+                label = "Apple Books US",
+                score = 4.8,
+                votes = 4800,
+                listingId = "1553350212",
+                detailUrl = "https://books.apple.com/us/audiobook/id1553350212",
+            ),
+            dest5RatingEntry(
+                providerId = BookSource.LITRES.name,
+                storefront = "RU",
+                label = "Литрес",
+                score = 4.65,
+                votes = 2000,
+                listingId = "visual-primal-hunter",
+                detailUrl = "https://www.litres.ru/book/visual-primal-hunter/",
+            ),
+        )
+        val rawMean = (4.9 * 1368 + 4.8 * 4800 + 4.65 * 2000) / 8168.0
+        return RatingsPresentation(
+            recording = SourceRatingGroupUi(
+                rows = rows,
+                combined = CombinedRatingGroup(
+                    scope = RatingScope.RECORDING,
+                    score = 4.78,
+                    rawMean = rawMean,
+                    votes = 8168,
+                    mode = CombinedRatingGroup.Mode.WEIGHTED,
+                    contributors = rows,
+                    weightedSourceCount = 3,
+                ),
+            ),
+            work = null,
+        )
+    }
+
+    private fun captureRatingsCardStates() {
+        composeRule.setContent {
+            ReadAloudTheme(darkTheme = true, dynamicColor = false) {
+                Box(Modifier.width(390.dp).background(MaterialTheme.colorScheme.background)) {
+                    RatingsSection(
+                        presentation = dest5Presentation(),
+                        onOpenUrl = {},
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+        settleVisualScreen()
+        captureRatingsCard("dest-5-ratings-card")
+        composeRule.onNodeWithTag(DiscoverV2Tags.RATINGS_HOW).performClick()
+        composeRule.awaitTag(DiscoverV2Tags.RATINGS_HOW_BOX)
+        settleVisualScreen()
+        captureRatingsCard("dest-5-ratings-card-expanded")
+    }
+
+    private fun captureRatingsCard(name: String) {
+        val node = composeRule.onNodeWithTag(DiscoverV2Tags.RATINGS_CARD).fetchSemanticsNode()
+        val actualDp = node.boundsInRoot.height / composeRule.density.density
+        android.util.Log.i("DiscoverVisualLock", "$name card height ${actualDp}dp")
+        val bitmap = composeRule.onNodeWithTag(DiscoverV2Tags.RATINGS_CARD)
+            .captureToImage().asAndroidBitmap()
+        if (bitmap.width != 1074) {
+            visualFailures.add("$name width expected 1074px actual ${bitmap.width}px")
+        }
+        savePng("visual-lock", "$name.png", bitmap)
+    }
+
+    @Test
+    fun captureEvidenceScreenshots() {
+        if (!visualLock) return
+        val screenshotDirectory = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
+            "visual-screenshots",
+        ).apply { mkdirs() }
+        screenshotDirectory.listFiles()?.filter { it.extension == "png" }?.forEach { it.delete() }
+
+        val fixture = fetchFixtureSeed()
+        seedVisualFixture(fixture)
+        runBlocking {
+            seedExpectedSnapshots(fixture)
+            profileStore.setChartsEnabled(true)
+        }
+        goToDiscover()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodesWithText("4.78 (8.2k)").fetchSemanticsNodes().isNotEmpty()
+        }
+        settleVisualScreen()
+        captureRootScreenshot("landing-dark-top.png")
+
+        scrollLandingTo(DiscoverV2Tags.MODULE_CHARTS_GLANCE)
+        settleVisualScreen()
+        captureRootScreenshot("landing-dark-middle.png")
+        composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.APPLE.key)).performClick()
+        settleVisualScreen()
+        captureRootScreenshot("m7-apple-tab.png")
+        scrollLandingTo(DiscoverV2Tags.MODULE_FOLLOWS)
+        settleVisualScreen()
+        captureRootScreenshot("landing-dark-bottom.png")
+
+        scrollLandingTo(DiscoverV2Tags.SEE_ALL_SERIES)
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_SERIES).performClick()
+        composeRule.awaitTag(DiscoverV2Tags.COLLECTION_ROOT)
+        settleVisualScreen()
+        captureRootScreenshot("collection-page.png")
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+
+        scrollLandingTo(DiscoverV2Tags.SEE_ALL_GENRE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+        settleVisualScreen()
+        captureRootScreenshot("results-see-all.png")
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+
+        try {
+            ThemeTestOverrides.staticDarkTheme = false
+            setDeviceNightMode(dark = false)
+            composeRule.awaitTag(SearchTags.LANDING)
+            settleVisualScreen()
+            captureRootScreenshot("landing-light.png")
+        } finally {
+            setDeviceNightMode(dark = true)
+            ThemeTestOverrides.staticDarkTheme = true
+            composeRule.waitForIdle()
+        }
+
+        // Isolated detail-like evidence view: the locked card plus its recording title.
+        composeRule.setContent {
+            ReadAloudTheme(darkTheme = true, dynamicColor = false) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(
+                            text = "The Primal Hunter 16: A LitRPG Adventure",
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        RatingsSection(
+                            presentation = dest5Presentation(),
+                            onOpenUrl = {},
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        settleVisualScreen()
+        captureRootScreenshot("multi-rating-detail.png")
+    }
+
+    private fun setDeviceNightMode(dark: Boolean) {
+        val mode = if (dark) "yes" else "no"
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("cmd uimode night $mode").close()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        composeRule.waitForIdle()
+        Thread.sleep(750)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    private fun captureRootScreenshot(name: String) {
+        val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        savePng("visual-screenshots", name, bitmap)
+    }
+
+    private fun savePng(directoryName: String, name: String, bitmap: Bitmap) {
+        val directory = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.filesDir,
+            directoryName,
+        ).apply { mkdirs() }
+        File(directory, name).outputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+        }
     }
 
     private fun captureModule(
@@ -657,4 +1005,5 @@ class DiscoverVisualLockE2ETest {
 private fun JsonObject.array(key: String): JsonArray = getValue(key).jsonArray
 private fun JsonObject.text(key: String): String? = get(key)?.jsonPrimitive?.contentOrNull
 private fun JsonObject.int(key: String): Int? = get(key)?.jsonPrimitive?.intOrNull
+private fun JsonObject.long(key: String): Long? = get(key)?.jsonPrimitive?.longOrNull
 private fun JsonObject.double(key: String): Double? = get(key)?.jsonPrimitive?.doubleOrNull
