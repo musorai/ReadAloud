@@ -512,13 +512,13 @@ class AbsUploadWorkerTest {
         // send must not delete the row - the deleted marker invited a
         // duplicate upload while the first send may still be scanning. The
         // marker row ends FAILED_PENDING_SCAN (only a COPYING row is deleted).
-        var uploads = 0
+        val uploads = java.util.concurrent.atomic.AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path!!.contains("/search?q=") ->
                     MockResponse().setResponseCode(200).setBody(searchJson(null))
                 request.path!!.startsWith("/api/upload") -> {
-                    uploads++
+                    uploads.incrementAndGet()
                     // Hold the response open, so the cancel lands mid-send.
                     MockResponse().setResponseCode(200).setBody("OK")
                         .setBodyDelay(4, java.util.concurrent.TimeUnit.SECONDS)
@@ -529,12 +529,14 @@ class AbsUploadWorkerTest {
         seedDownloadedChapter("c1", 1)
 
         enqueueCopy()
-        // The marker is written right before the send.
+        // Cancel only after the marker is UPLOAD_SENT AND the send has reached the server;
+        // the marker row alone is written a few ms before OkHttp hits the socket.
         val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
-        while (FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status != CopyStatus.UPLOAD_SENT) {
+        while (FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status != CopyStatus.UPLOAD_SENT ||
+            uploads.get() < 1) {
             if (android.os.SystemClock.elapsedRealtime() > deadline) {
-                throw AssertionError("the row never reached UPLOAD_SENT; last " +
-                    FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status)
+                throw AssertionError("the upload never started; last " +
+                    FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status + " uploads=" + uploads.get())
             }
             meetCopyConstraints(AbsCopyWorker.workName(copyKey))
             android.os.SystemClock.sleep(20)
@@ -560,7 +562,7 @@ class AbsUploadWorkerTest {
         // A Retry of that row: poll-only - no second upload.
         enqueueCopy()
         assertEquals(WorkInfo.State.FAILED, awaitCopyFinished())
-        assertEquals("the retry never re-uploads", 1, uploads)
+        assertEquals("the retry never re-uploads", 1, uploads.get())
         assertEquals(CopyStatus.FAILED_PENDING_SCAN, FakeHolder.serverCopyRepository.copies.value.single().status)
     }
 

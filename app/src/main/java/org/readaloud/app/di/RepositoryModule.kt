@@ -11,10 +11,14 @@ import org.readaloud.app.data.download.DownloadRepositoryImpl
 import org.readaloud.app.data.remote.ConnectivityManagerNetworkMonitor
 import org.readaloud.app.data.remote.NetworkMonitor
 import org.readaloud.app.data.repository.BookRepositoryRouter
+import org.readaloud.app.data.repository.RoomFollowCoverSource
 import org.readaloud.app.data.repository.RoomPlaybackRepository
+import org.readaloud.app.data.repository.RoomStoredUpdateCountSource
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.DownloadRepository
+import org.readaloud.app.domain.repository.FollowCoverSource
 import org.readaloud.app.domain.repository.PlaybackRepository
+import org.readaloud.app.domain.repository.StoredUpdateCountSource
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -176,6 +180,14 @@ abstract class RepositoryModule {
 
     @Binds
     @Singleton
+    abstract fun bindFollowCoverSource(impl: RoomFollowCoverSource): FollowCoverSource
+
+    @Binds
+    @Singleton
+    abstract fun bindStoredUpdateCountSource(impl: RoomStoredUpdateCountSource): StoredUpdateCountSource
+
+    @Binds
+    @Singleton
     abstract fun bindEnrichmentRepository(
         impl: org.readaloud.app.data.repository.EnrichmentRepositoryImpl,
     ): org.readaloud.app.domain.repository.EnrichmentRepository
@@ -185,6 +197,18 @@ abstract class RepositoryModule {
     abstract fun bindTrackedWorkRepository(
         impl: org.readaloud.app.data.repository.RoomTrackedWorkRepository,
     ): org.readaloud.app.domain.repository.TrackedWorkRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLiveRatingLookup(
+        impl: org.readaloud.app.data.repository.DefaultLiveRatingLookup,
+    ): org.readaloud.app.data.repository.LiveRatingLookup
+
+    @Binds
+    @Singleton
+    abstract fun bindIaNewReleaseAvailability(
+        impl: org.readaloud.app.data.repository.DefaultIaNewReleaseAvailability,
+    ): org.readaloud.app.data.repository.IaNewReleaseAvailability
 
     companion object {
         @Provides

@@ -23,6 +23,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import javax.inject.Inject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,14 +48,29 @@ class SearchE2ETest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val notificationPermission = NotificationPermissionRule()
 
+    @Inject
+    lateinit var profileStore: org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+
     @Before
     fun setup() {
+        hiltRule.inject()
         FakeHolder.reset()
+        kotlinx.coroutines.runBlocking { profileStore.setChartsEnabled(true) }
     }
 
     private fun goToSearch() {
@@ -74,9 +90,19 @@ class SearchE2ETest {
         composeRule.onNodeWithTag(SearchTags.LANDING).assertExists()
         composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
         composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.CATEGORIES").assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.LIST)
+            .performScrollToNode(
+                hasTestTag(org.readaloud.app.ui.screens.discovery.SourceChartsTags.SHELF),
+            )
         composeRule.onNodeWithTag(
             org.readaloud.app.ui.screens.discovery.SourceChartsTags.SHELF,
         ).assertExists()
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.LIST)
+            .performScrollToNode(
+                hasTestTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.MODULE_INTENT),
+            )
+        composeRule.onNodeWithTag(org.readaloud.app.ui.screens.discovery.DiscoverV2Tags.MODULE_INTENT)
+            .assertExists()
         assertTrue(composeRule.onAllNodesWithTag(SearchTags.GENRE_CHIP_BAR).fetchSemanticsNodes().isEmpty())
         assertTrue(
             composeRule.onAllNodesWithTag("${SearchTags.RESULT_ROW}.LIBRIVOX.book1")

@@ -346,6 +346,14 @@ class SeriesAbsE2ETest {
             enabledSources = listOf(BookSource.LIBRIVOX.name, BookSource.INTERNET_ARCHIVE.name),
             searchExternalServices = true,
         )
+        // Let the back-stack Discover genre spotlight absorb the LibriVox enablement before
+        // measuring public queries issued from the private lookup screen itself.
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            FakeHolder.bookRepository.searchQueries.any {
+                it.source == BookSource.LIBRIVOX && it.genre != null
+            }
+        }
+        composeRule.waitForIdle()
         val publicBefore = FakeHolder.bookRepository.searchQueries.size
         val storefrontBefore = FakeHolder.scriptedExternalCatalog.requests.size
 
@@ -355,7 +363,7 @@ class SeriesAbsE2ETest {
         composeRule.onNodeWithTag(SearchTags.FIELD).performImeAction()
         composeRule.awaitTag(SearchTags.SCOPE_NOTE)
 
-        assertEquals(publicBefore, FakeHolder.bookRepository.searchQueries.size)
+        assertEquals(FakeHolder.bookRepository.searchQueries.toString(), publicBefore, FakeHolder.bookRepository.searchQueries.size)
         assertEquals(storefrontBefore, FakeHolder.scriptedExternalCatalog.requests.size)
         composeRule.onNodeWithTag(SearchTags.EXTERNAL_DISCLOSURE).assertDoesNotExist()
 

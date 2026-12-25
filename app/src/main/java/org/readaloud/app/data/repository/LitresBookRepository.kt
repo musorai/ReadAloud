@@ -377,6 +377,7 @@ class LitresBookRepository @Inject constructor(
         val series = series.firstOrNull()
         val mainGenre = genres.firstOrNull { it.isMain == true } ?: genres.firstOrNull()
         val marker = persons.any { p -> AUTO_SPEECH_MARKER in (p.fullName ?: "") }
+        val score = rating?.ratedAvg?.takeIf { it > 0.0 && it <= 5.0 }
         return Book(
             id = id.toString(),
             source = BookSource.LITRES,
@@ -403,8 +404,8 @@ class LitresBookRepository @Inject constructor(
             publishedYear = dateWrittenAt?.take(ISBN_YEAR_LENGTH)?.toIntOrNull()?.takeIf { it in 1000..2999 },
             releaseDate = lastReleasedAt?.parseInstant(),
             url = url?.let { absolutise(it) },
-            rating = rating?.ratedAvg,
-            ratingCount = rating?.ratedTotalCount,
+            rating = score,
+            ratingCount = if (score != null) rating?.ratedTotalCount?.takeIf { it > 0 } else null,
             // reviewCount is detail-path only until a card fixture proves it.
             reviewCount = null,
             requiresDrm = isDrm,

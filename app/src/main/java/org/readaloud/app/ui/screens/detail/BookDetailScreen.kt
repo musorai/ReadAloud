@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -50,7 +51,9 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.data.remote.librofm.LibroFmAuthManager
+import org.readaloud.app.ui.components.RatingsSection
 import org.readaloud.app.ui.components.YandexAuthDialog
+import org.readaloud.app.ui.components.compactVotesLabel
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.ui.screens.search.sourceLabelRes
 import androidx.compose.foundation.background
@@ -160,6 +163,7 @@ fun BookDetailScreen(
 
         DetailStatus.Success -> {
             val details = state.details ?: return
+            val context = LocalContext.current
             val book = details.book
             val isLibro = viewModel.source == BookSource.LIBRO_FM
             val libroAuth by viewModel.libroFmAuthState.collectAsStateWithLifecycle()
@@ -427,10 +431,16 @@ fun BookDetailScreen(
                             }
                         }
 
-                        // Source attribution + rating card (option B): the
-                        // source is always shown; stars only where the source
-                        // publishes a rating, listener/review counts for Yandex.
+                        // Source attribution stays separate from the shared,
+                        // multi-source rating presentation below it.
                         SourceAttributionCard(book = book)
+                        state.sourceRatings?.let { presentation ->
+                            RatingsSection(
+                                presentation = presentation,
+                                onOpenUrl = { url -> openExternalUrl(context, url) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            )
+                        }
 
                         // libro.fm: the merchandising rank line + bookseller
                         // reviews (LIBROFM provider design 3) - they ride the
@@ -850,11 +860,9 @@ private fun Long.toChapterDurationLabel(): String {
 }
 
 /**
- * Source attribution + rating card (detail-page option B): "found in SOURCE"
- * with the source's social proof - stars + score + rating count where the
- * source publishes a rating (akniga/Knigavuhe sites, ABS server), listener
- * and review counts for Yandex (which has no star rating at all, Y0-verified).
- * Rendered between the header and the description.
+ * Source attribution card (detail-page option B): "found in SOURCE" with
+ * listener and review counts where the source publishes them. Published star
+ * ratings render in the shared multi-source card immediately below.
  */
 @Composable
 private fun SourceAttributionCard(book: Book) {
@@ -892,22 +900,15 @@ private fun SourceAttributionCard(book: Book) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val meta = buildString {
-                book.rating?.let { rating ->
-                    append(formatRatingStars(rating))
-                    append(" ").append(rating)
-                    book.ratingCount?.let { append(" (").append(it).append(")") }
+            val locale = LocalConfiguration.current.locales[0]
+            val meta = buildList {
+                compactVotesLabel(book.listenersCount, locale)?.let { listeners ->
+                    add("$listeners " + stringResource(R.string.detail_listeners))
                 }
-                book.listenersCount?.let { listeners ->
-                    if (isNotEmpty()) append("  ·  ")
-                    append(formatCompactCount(listeners)).append(' ')
-                        .append(stringResource(R.string.detail_listeners))
+                compactVotesLabel(book.reviewCount, locale)?.let { reviews ->
+                    add("$reviews " + stringResource(R.string.detail_reviews))
                 }
-                book.reviewCount?.let { reviews ->
-                    if (isNotEmpty()) append("  ·  ").append(formatCompactCount(reviews)).append(' ')
-                        .append(stringResource(R.string.detail_reviews))
-                }
-            }
+            }.joinToString("  ·  ")
             if (meta.isNotBlank()) {
                 Text(
                     text = meta,
@@ -918,21 +919,6 @@ private fun SourceAttributionCard(book: Book) {
         }
     }
 }
-
-/** 5-star glyph line for a 0..5 rating: "★★★★☆". */
-private fun formatRatingStars(rating: Double): String {
-    val filled = rating.coerceIn(0.0, 5.0).let { kotlin.math.round(it).toInt() }
-    return "★".repeat(filled) + "☆".repeat(5 - filled)
-}
-
-/** Compact Russian-ish count: >=1000 renders as thousands ("914 тыс."). */
-private fun formatCompactCount(count: Long): String =
-    if (count >= 10_000) {
-        val thousands = count / 1000.0
-        if (thousands >= 100) "${thousands.toInt()} тыс." else "%.1f тыс.".format(thousands)
-    } else {
-        count.toString()
-    }
 
 /** Renders the API's HTML description as plain text (Task 2.5). */
 private fun String.toAnnotatedString(): AnnotatedString =

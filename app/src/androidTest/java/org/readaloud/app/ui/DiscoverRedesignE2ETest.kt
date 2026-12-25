@@ -1,7 +1,9 @@
 package org.readaloud.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.MediumTest
@@ -27,16 +30,23 @@ import org.junit.runner.RunWith
 import org.readaloud.app.MainActivity
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.ExternalChart
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
+import org.readaloud.app.testing.awaitTagGone
+import org.readaloud.app.ui.components.GENRE_LABEL_RES
+import org.readaloud.app.ui.components.InterestSheetTags
+import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsTags
@@ -56,6 +66,16 @@ class DiscoverRedesignE2ETest {
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val cleanGraphRule = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                FakeHolder.reset()
+                base.evaluate()
+            }
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
@@ -67,7 +87,7 @@ class DiscoverRedesignE2ETest {
     @Before
     fun setup() {
         hiltRule.inject()
-        FakeHolder.reset()
+        runBlocking { profileStore.setChartsEnabled(true) }
     }
 
     private fun softKeyboardShown(): Boolean {
@@ -84,6 +104,67 @@ class DiscoverRedesignE2ETest {
         composeRule.awaitTag(SearchTags.FIELD)
     }
 
+    private fun scrollLandingTo(tag: String) {
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            runCatching {
+                composeRule.onNodeWithTag(DiscoverV2Tags.LIST).performScrollToNode(hasTestTag(tag))
+            }.isSuccess
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun seedGenreBooks(): List<Book> {
+        val libriVox = (0 until 3).map { index ->
+            Book(
+                id = "genre-$index",
+                source = BookSource.LIBRIVOX,
+                title = "Genre Book $index",
+                author = "Genre Author $index",
+                coverUrl = "https://example.com/genre-$index.jpg",
+                durationMs = (index + 1) * 3_600_000L,
+            )
+        }
+        val akniga = libriVox.mapIndexed { index, book ->
+            book.copy(
+                id = "genre-akniga-$index",
+                source = BookSource.AKNINGA,
+                url = "https://akniga.org/book/genre-akniga-$index",
+            )
+        }
+        FakeHolder.bookRepository.perSourceSearch = mapOf(
+            BookSource.LIBRIVOX to libriVox,
+            BookSource.AKNINGA to akniga,
+        )
+        return libriVox
+    }
+
+    private fun seedPeopleSpotlights() {
+        runBlocking { profileStore.setChartsEnabled(true) }
+        val listings = (1..4).map { index ->
+            ExternalListing(
+                provider = ExternalProviderId.AUDIBLE,
+                storefront = "US",
+                listingId = "people-$index",
+                title = "People Book $index",
+                author = "Spotlight Author",
+                narrator = "Spotlight Narrator",
+                coverUrl = "https://example.com/people-$index.jpg",
+                detailUrl = "https://www.audible.com/pd/people-$index",
+                price = null,
+                currency = null,
+                rating = null,
+                language = "en",
+                releaseDate = java.time.LocalDate.of(2020, 1, 1),
+            )
+        }
+        FakeHolder.scriptedExternalCharts.charts = listOf(
+            ExternalChart(
+                measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                listings = listings,
+            ),
+        )
+    }
+
     @Test
     fun landingMountsPersistentSearchWithoutFocusOrIdleFeed() {
         goToDiscover()
@@ -93,7 +174,12 @@ class DiscoverRedesignE2ETest {
         for (suffix in listOf("CATEGORIES", "SERIES", "AUTHORS", "NARRATORS")) {
             composeRule.onNodeWithTag("${SearchTags.BROWSE_CARD}.$suffix").assertExists()
         }
+        scrollLandingTo(SourceChartsTags.SHELF)
         composeRule.onNodeWithTag(SourceChartsTags.SHELF).assertExists()
+        composeRule.onNodeWithTag(DiscoverV2Tags.LIST)
+            .performScrollToNode(androidx.compose.ui.test.hasText("17 genres"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_INTENT).assertExists()
         composeRule.onNodeWithTag(SearchTags.SEARCH_FILTER).assertExists()
         composeRule.onNodeWithText("17 genres").assertExists()
         composeRule.onNodeWithText("In reading order").assertExists()
@@ -203,9 +289,10 @@ class DiscoverRedesignE2ETest {
         runBlocking { profileStore.setChartsEnabled(true) }
         FakeHolder.scriptedExternalCharts.seedSampleCharts()
         goToDiscover()
+        scrollLandingTo(SourceChartsTags.SHELF)
 
         // Approved wireframe default: Top rated tab selected first on Audible.
-        composeRule.awaitTag(SourceChartsTags.SHELF_LIST)
+        composeRule.awaitTag(SourceChartsTags.SHELF_LIST, timeoutMs = 8_000)
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag("charts.cover.B0TOPR001", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -217,7 +304,7 @@ class DiscoverRedesignE2ETest {
         assertTrue(requestsAfterLoad > 0)
 
         // Switching to Popular projects cached pool: zero extra chart requests.
-        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("charts.cover.B0BEST001", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
@@ -225,7 +312,7 @@ class DiscoverRedesignE2ETest {
         composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).assertIsSelected()
         assertEquals(requestsAfterLoad, FakeHolder.scriptedExternalCharts.requests.size)
 
-        composeRule.onNodeWithTag(SourceChartsTags.SEE_ALL).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.SEE_ALL).performScrollTo().performClick()
         composeRule.awaitTag(SourceChartsTags.PAGE_LIST)
         composeRule.awaitTag(SourceChartsTags.rowTag(0))
         composeRule.onNodeWithTag(SourceChartsTags.METRIC_BUTTON).performClick()
@@ -284,9 +371,9 @@ class DiscoverRedesignE2ETest {
         )
 
         goToDiscover()
-        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performScrollTo().performClick()
         composeRule.onNodeWithTag(SourceChartsTags.sourceOption(ShelfSource.APPLE)).performClick()
-        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
@@ -301,20 +388,20 @@ class DiscoverRedesignE2ETest {
         composeRule.onNodeWithText("5.0 (3)", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("4.8 (4k)", useUnmergedTree = true).assertExists()
 
-        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_TOP_RATED).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
                 .fetchSemanticsNodes().isEmpty()
         }
         composeRule.onNodeWithText("Crowd Favorite").assertExists()
-        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.MEASURE_POPULAR).performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("charts.cover.a_low", useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals("measure toggle must not refetch Apple", callsAfterAppleLoad, ratingsCalls.get())
 
-        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performClick()
+        composeRule.onNodeWithTag(SourceChartsTags.SOURCE_BUTTON).performScrollTo().performClick()
         composeRule.onNodeWithTag(SourceChartsTags.sourceOption(ShelfSource.LITRES)).performClick()
         composeRule.waitUntil(timeoutMillis = 8_000) {
             composeRule.onAllNodesWithTag("charts.cover.rec.LITRES.zFeed", useUnmergedTree = true)
@@ -359,6 +446,203 @@ class DiscoverRedesignE2ETest {
     }
 
     @Test
+    fun phaseALandingScrollsThroughModulesAndPinnedSearchStaysVisible() {
+        goToDiscover()
+        for (tag in listOf(
+            DiscoverV2Tags.MODULE_CHARTS_GLANCE,
+            DiscoverV2Tags.MODULE_MOSAICS,
+            DiscoverV2Tags.MODULE_NEW_RELEASES,
+        )) {
+            scrollLandingTo(tag)
+            composeRule.onNodeWithTag(tag).assertExists()
+        }
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertIsDisplayed()
+        scrollLandingTo(SourceChartsTags.SHELF)
+        composeRule.onAllNodesWithTag(SourceChartsTags.SHELF).assertCountEquals(1)
+    }
+
+    @Test
+    fun chartsAtAGlanceTabsSwapInPlaceWithIdenticalCardHeight() {
+        runBlocking { profileStore.setChartsEnabled(true) }
+        FakeHolder.scriptedExternalCharts.seedSampleCharts()
+        FakeHolder.scriptedExternalCharts.ratings = { provider, market ->
+            if (provider == ExternalProviderId.APPLE_BOOKS) {
+                (1..5).map { index ->
+                    appleListing("glance-$index", "Glance Book $index", 4.5, 100 + index)
+                        .copy(storefront = market)
+                }
+            } else {
+                emptyList()
+            }
+        }
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_CHARTS_GLANCE)
+        composeRule.awaitTag(DiscoverV2Tags.CHARTS_GLANCE_CARD)
+        val initialHeight = composeRule.onNodeWithTag(DiscoverV2Tags.CHARTS_GLANCE_CARD)
+            .fetchSemanticsNode().boundsInRoot.height
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.APPLE.key)).performClick()
+        composeRule.waitForIdle()
+        val appleHeight = composeRule.onNodeWithTag(DiscoverV2Tags.CHARTS_GLANCE_CARD)
+            .fetchSemanticsNode().boundsInRoot.height
+        assertEquals(initialHeight, appleHeight, 0.0f)
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.chartsTab(ShelfSource.AUDIBLE.key)).performClick()
+        composeRule.waitForIdle()
+        val audibleHeight = composeRule.onNodeWithTag(DiscoverV2Tags.CHARTS_GLANCE_CARD)
+            .fetchSemanticsNode().boundsInRoot.height
+        assertEquals(initialHeight, audibleHeight, 0.0f)
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_CHARTS_GLANCE).performClick()
+        composeRule.awaitTag(SourceChartsTags.INFO_BUTTON)
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+    }
+
+    @Test
+    fun newReleaseAndGenreSeeAllReturnToLandingAtSameScrollWithoutActiveFilterRow() {
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_NEW_RELEASES)
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag(DiscoverV2Tags.SEE_ALL_NEW_RELEASES)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        val pillTop = composeRule.onNodeWithTag(DiscoverV2Tags.NEW_RELEASE_SOURCE_PILL)
+            .fetchSemanticsNode().boundsInRoot.top
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_NEW_RELEASES).performClick()
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.NEW_RELEASE_SOURCE_PILL)
+        composeRule.onAllNodesWithTag("search.clearActiveFilters").assertCountEquals(0)
+        val restoredPillTop = composeRule.onNodeWithTag(DiscoverV2Tags.NEW_RELEASE_SOURCE_PILL)
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(kotlin.math.abs(restoredPillTop - pillTop) <= 2.0f)
+
+        scrollLandingTo(DiscoverV2Tags.MODULE_INTENT)
+        composeRule.onNodeWithTag(DiscoverV2Tags.intentTile("drama"))
+            .performScrollTo().performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.onNodeWithText("2 sources support", substring = true).assertExists()
+        composeRule.onNodeWithText("LibriVox, Akniga", substring = true).assertExists()
+        composeRule.onAllNodesWithTag(SearchTags.COVERAGE_NOTE).assertCountEquals(0)
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.onAllNodesWithTag("search.clearActiveFilters").assertCountEquals(0)
+    }
+
+    @Test
+    fun underTwoHoursTileOpensDurationResults() {
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_INTENT)
+        composeRule.onNodeWithTag(DiscoverV2Tags.intentTile("under2h"))
+            .performScrollTo().performClick()
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+    }
+
+    @Test
+    fun genrePersonalizeSheetSaveAndDismiss() {
+        seedGenreBooks()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertIsDisplayed()
+        val coldHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
+            .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
+        assertEquals(326.0f, coldHeight, 2.0f)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        val originalInterests = FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).performClick()
+        composeRule.awaitTag(InterestSheetTags.SHEET)
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTagGone(InterestSheetTags.SHEET)
+        composeRule.onAllNodesWithTag(InterestSheetTags.SHEET).assertCountEquals(0)
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE).assertExists()
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        assertEquals(originalInterests, FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds)
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).performClick()
+        composeRule.awaitTag(InterestSheetTags.SHEET)
+        val historyLabel = composeRule.activity.getString(GENRE_LABEL_RES.getValue("history"))
+        composeRule.onNodeWithTag(InterestSheetTags.CHIP + ".history").performScrollTo().performClick()
+        composeRule.onNodeWithText(historyLabel).assertExists()
+        // No text field was opened in this journey, so the IME cannot cover Save.
+        composeRule.onNodeWithTag(InterestSheetTags.SAVE).performScrollTo().performClick()
+        composeRule.awaitTagGone(InterestSheetTags.SHEET)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            FakeHolder.settingsRepository.state.value.discoveryInterestGenreIds == listOf("history")
+        }
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.onNodeWithText(historyLabel).assertExists()
+        val warmHeight = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_GENRE)
+            .fetchSemanticsNode().boundsInRoot.height / composeRule.density.density
+        assertEquals(308.0f, warmHeight, 2.0f)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.PERSONALIZE_GENRE).assertCountEquals(1)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertExists()
+    }
+
+    @Test
+    fun genreSeeAllOpensResultsAndBackRestoresLandingWithoutFilterSummary() {
+        val seeded = seedGenreBooks()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_GENRE)
+        composeRule.awaitTag(
+            DiscoverV2Tags.cardTag("genre", "${seeded.first().source.name}:${seeded.first().id}"),
+        )
+        scrollLandingTo(DiscoverV2Tags.SEE_ALL_GENRE)
+        val seeAllTop = composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE).performClick()
+        composeRule.awaitTag(SearchTags.FILTER_SOURCES)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.awaitTag("${SearchTags.CANONICAL_GENRE_CHIP}.fantasy_scifi")
+
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.SEE_ALL_GENRE)
+        composeRule.onAllNodesWithTag("search.clearActiveFilters").assertCountEquals(0)
+        val restoredTop = composeRule.onNodeWithTag(DiscoverV2Tags.SEE_ALL_GENRE)
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(kotlin.math.abs(restoredTop - seeAllTop) <= 2.0f)
+    }
+
+    @Test
+    fun zeroSourcesLandingHidesFeedShelfAndMakesZeroPoolRequests() {
+        FakeHolder.scriptedExternalCharts.seedSampleCharts()
+        FakeHolder.settingsRepository.state.value = AppSettings(
+            enabledSources = listOf(BookSource.ABS_SERVER.name),
+        )
+        goToDiscover()
+        composeRule.awaitTag(SearchTags.NO_SOURCES)
+        composeRule.onNodeWithTag(SearchTags.MANAGE_SOURCES).assertExists()
+        composeRule.onAllNodesWithTag(SourceChartsTags.SHELF).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.MODULE_CHARTS_GLANCE).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.MODULE_NEW_RELEASES).assertCountEquals(0)
+        composeRule.waitForIdle()
+        val requests = FakeHolder.scriptedExternalCharts.requests.size
+        Thread.sleep(1_000)
+        composeRule.waitForIdle()
+        assertEquals(requests, FakeHolder.scriptedExternalCharts.requests.size)
+
+        composeRule.runOnUiThread {
+            composeRule.activity.searchViewModel.openWith(privateOrigin = true)
+        }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.LIST).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(SearchTags.LANDING).assertCountEquals(0)
+    }
+
+    @Test
     fun filterSheetLanguageChoicePersistsAcrossSheetReopen() {
         goToDiscover()
         composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("test")
@@ -373,5 +657,64 @@ class DiscoverRedesignE2ETest {
         composeRule.awaitTag(SearchTags.FILTER_SHEET)
         composeRule.onNodeWithTag("${SearchTags.LANGUAGE_TOGGLE}.all").performScrollTo().assertIsSelected()
         composeRule.onNodeWithTag(SearchTags.SHELF_DONE).performScrollTo().performClick()
+    }
+
+    @Test
+    fun directoryLinkOpensEntityBrowseAndKindChipsSwitchInPlaceAndBackReturnsToLanding() {
+        seedPeopleSpotlights()
+        goToDiscover()
+        scrollLandingTo(DiscoverV2Tags.MODULE_PEOPLE)
+        composeRule.onNodeWithTag(DiscoverV2Tags.PEOPLE_DIRECTORY).performClick()
+
+        composeRule.awaitTag(SearchTags.ENTITY_BROWSE_PAGE)
+        composeRule.onNodeWithTag(SearchTags.ENTITY_KIND_SWITCHER).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_author)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("NARRATORS")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_narrator_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_narrator)).assertExists()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertDoesNotExist()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("NARRATORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("SERIES")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_series_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_series)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("SERIES")).assertIsSelected()
+
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_title_author_browse)).assertIsDisplayed()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.entity_placeholder_author)).assertExists()
+        composeRule.onNodeWithTag(SearchTags.entityKindChip("AUTHORS")).assertIsSelected()
+
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.onAllNodesWithTag(SearchTags.ENTITY_BROWSE_PAGE).assertCountEquals(0)
+    }
+
+    @Test
+    fun personCardOpensCatalogueResultsWithoutExternalStoreSearchAndBackReturnsToLanding() {
+        seedPeopleSpotlights()
+        goToDiscover()
+        val externalRequestsBefore = FakeHolder.scriptedExternalCatalog.requests.size
+        scrollLandingTo(DiscoverV2Tags.MODULE_PEOPLE)
+        composeRule.onAllNodesWithText(composeRule.activity.getString(R.string.discover_v2_people_find))
+            .assertCountEquals(2)
+        val cardTag = DiscoverV2Tags.cardTag("people", "AUTHOR_Spotlight Author")
+        composeRule.onNodeWithTag(cardTag).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(cardTag).performClick()
+
+        composeRule.awaitTag(SearchTags.RESULTS_DETAILS)
+        composeRule.onNodeWithTag(SearchTags.LANDING).assertDoesNotExist()
+        composeRule.onNodeWithTag(SearchTags.FIELD).assertExists()
+        composeRule.waitForIdle()
+        assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
+
+        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.awaitTag(SearchTags.LANDING)
+        composeRule.awaitTag(DiscoverV2Tags.MODULE_PEOPLE)
+        assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
     }
 }

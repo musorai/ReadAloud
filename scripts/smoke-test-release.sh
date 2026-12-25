@@ -86,8 +86,11 @@ with open(xml_path, encoding="utf-8") as f:
     xml = f.read()
 best = None
 for m in re.finditer(attr + r'[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
-    x = (int(m.group(1)) + int(m.group(3))) // 2
-    y = (int(m.group(2)) + int(m.group(4))) // 2
+    x1, y1, x2, y2 = (int(m.group(i)) for i in range(1, 5))
+    if x2 <= x1 or y2 <= y1:
+        continue
+    x = (x1 + x2) // 2
+    y = (y1 + y2) // 2
     if best is None or (mode == "topmost" and y < best[1]):
         best = (x, y)
 print("NOTFOUND" if best is None else f"{best[0]} {best[1]}")
@@ -103,13 +106,14 @@ coords_containing() { # coords_containing <xml> <substring> -> centre of first n
 import re, sys
 xml = open(sys.argv[1], encoding="utf-8").read()
 pat = r'text="[^"]*' + re.escape(sys.argv[2]) + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'
-m = re.search(pat, xml)
-if not m:
-    print("NOTFOUND")
-else:
-    x = (int(m.group(1)) + int(m.group(3))) // 2
-    y = (int(m.group(2)) + int(m.group(4))) // 2
-    print(f"{x} {y}")
+out = "NOTFOUND"
+for m in re.finditer(pat, xml):
+    x1, y1, x2, y2 = (int(m.group(i)) for i in range(1, 5))
+    if x2 <= x1 or y2 <= y1:
+        continue
+    out = f"{(x1 + x2) // 2} {(y1 + y2) // 2}"
+    break
+print(out)
 PY
 }
 
@@ -135,6 +139,42 @@ scroll_until_found() { # scroll_until_found <text> <xml-out> [max_swipes]
     $ADB shell input swipe 540 1700 540 800 300; sleep 1; i=$((i+1))
   done
   return 1
+}
+
+# Landing swaps to Results on the first keystroke, which can recreate the
+# EditText mid-`input text` and drop trailing characters. Type the first char,
+# focus the mounted Results field, and append the remaining suffix without
+# clearing to blank (blank query switches back to Landing and unmounts field).
+type_text_query() { # type_text_query <text>
+  local text="$1" first rest xy
+  first="${text:0:1}"
+  rest="${text:1}"
+  $ADB shell input text "$first"
+  sleep 3
+  $ADB shell uiautomator dump "$DEVICE_DUMP" >/dev/null 2>&1
+  $ADB shell cat "$DEVICE_DUMP" > "$TMP/type-field.xml" 2>/dev/null
+  xy=$(python3 -I - "$TMP/type-field.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+out = ""
+for n in root.iter("node"):
+    a = n.attrib
+    if a.get("class") == "android.widget.EditText":
+        b = a.get("bounds", "[0,0][0,0]").replace("[", "").replace("]", ",").split(",")
+        nums = [int(v) for v in b if v != ""]
+        if len(nums) == 4 and nums[2] > nums[0] and nums[3] > nums[1]:
+            out = f"{(nums[0]+nums[2])//2} {(nums[1]+nums[3])//2}"
+            break
+print(out)
+PY
+)
+  # Move to end and append the rest WITHOUT clearing to blank (blank query returns to Landing).
+  if [ -n "$xy" ]; then
+    $ADB shell input tap $xy
+    sleep 1
+    $ADB shell input keyevent KEYCODE_MOVE_END
+  fi
+  [ -n "$rest" ] && $ADB shell input text "$rest"
 }
 
 scroll_to_top() { # swipe down repeatedly to reach the top of a long column
@@ -203,10 +243,12 @@ check "discover: field label after focus" "Search audiobooks" "$TMP/s2.xml"
 echo "=== Flow 3: book detail ==="
 C=$(coords_containing "$TMP/s2.xml" "Search audiobooks")
 tap_coords "$C"; sleep 1
-$ADB shell input text "count"
+type_text_query "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
 wait_for "Count of Monte Cristo" "$TMP/s3.xml" 25 || dump "$TMP/s3.xml"
 check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$TMP/s3.xml"
+$ADB shell input swipe 540 700 540 1200 250 >/dev/null 2>&1 || true; sleep 1
+dump "$TMP/s3.xml"
 # Results action bar carries Sources / Sort / Filters; Available/Expanded mode
 # lives inside the Filter sheet on Results.
 check "discover: results sources action" 'text="All sources"' "$TMP/s3.xml"

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -67,9 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
+import org.readaloud.app.domain.model.RatingScope
+import org.readaloud.app.domain.model.ResolvedCardRating
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCover
 
@@ -131,21 +132,10 @@ private fun hasSeries(item: SourceShelfItem): Boolean {
 
 /** Exact Bk N badge label from the approved wireframe (requires both name and position). */
 @Composable
-private fun bkBadgeLabel(item: SourceShelfItem): String? {
+internal fun bkBadgeLabel(item: SourceShelfItem): String? {
     val pos = positionOf(item) ?: return null
     if (!hasSeries(item)) return null
     return stringResource(R.string.series_bk_tag, pos)
-}
-
-/** Compact vote formatting matching wireframe fmtNum (1.4k, 14k, 1.2M). */
-private fun compactVotes(votes: Int?): String? {
-    val n = votes ?: return null
-    return when {
-        n >= 1_000_000 -> String.format(Locale.US, "%.1f", n / 1_000_000.0).removeSuffix(".0") + "M"
-        n >= 10_000 -> String.format(Locale.US, "%.0f", n / 1_000.0) + "k"
-        n >= 1_000 -> String.format(Locale.US, "%.1f", n / 1_000.0).removeSuffix(".0") + "k"
-        else -> n.toString()
-    }
 }
 
 @Composable
@@ -182,6 +172,8 @@ fun SourceChartsShelf(
     onConnectedBook: (Book) -> Unit,
     viewModel: SourceChartsViewModel = hiltViewModel(),
     modifier: Modifier = Modifier,
+    resolveRating: (SourceShelfItem) -> ResolvedCardRating? = { null },
+    resolveBadge: (SourceShelfItem, Int) -> String? = { _, index -> (index + 1).toString() },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var menuOpen by remember { mutableStateOf(false) }
@@ -224,6 +216,7 @@ fun SourceChartsShelf(
                     ),
                     modifier = Modifier
                         .testTag(SourceChartsTags.SOURCE_BUTTON)
+                        .height(28.dp)
                         .clickable { menuOpen = true },
                 ) {
                     Row(
@@ -287,18 +280,22 @@ fun SourceChartsShelf(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
-                onClick = { onOpenSourcePage(state.selectedSource, state.measure) },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .heightIn(min = 28.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onOpenSourcePage(state.selectedSource, state.measure) }
                     .testTag(SourceChartsTags.SEE_ALL),
             ) {
                 Text(
-                    stringResource(R.string.home_see_all),
+                    text = stringResource(R.string.home_see_all),
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
         }
@@ -344,7 +341,7 @@ fun SourceChartsShelf(
                 ) { Text(stringResource(R.string.common_retry)) }
             }
             else -> LazyRow(
-                state = rememberLazyListState(),
+                state = remember(state.selectedSource, state.measure) { LazyListState() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp, bottom = 6.dp)
@@ -361,6 +358,8 @@ fun SourceChartsShelf(
                         item = item,
                         state = state,
                         onClick = { openShelfItem(item, onExternalItem, onConnectedBook) },
+                        resolvedRating = resolveRating(item),
+                        badgeText = resolveBadge(item, index),
                     )
                 }
             }
@@ -383,6 +382,7 @@ private fun UnderlineSwitchTab(label: String, selected: Boolean, onClick: () -> 
         Text(
             text = label,
             fontSize = 15.sp,
+            lineHeight = 20.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -406,150 +406,40 @@ private fun ShelfCoverCard(
     item: SourceShelfItem,
     state: SourceChartsUiState,
     onClick: () -> Unit,
+    resolvedRating: ResolvedCardRating? = null,
+    badgeText: String? = (index + 1).toString(),
 ) {
-    val coverTag = when (item) {
-        is SourceShelfItem.External -> SourceChartsTags.externalCoverTag(item.listing.listingId)
-        is SourceShelfItem.Connected -> "charts.cover.rec.${item.book.source.name}.${item.book.id}"
-    }
+    val native = item.rating?.takeIf { it.isPublished() }
+    val displayRating = resolvedRating?.display ?: native
     val bk = bkBadgeLabel(item)
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        ),
-        modifier = Modifier
-            .width(125.dp)
-            .testTag(SourceChartsTags.cardTag(index)),
-    ) {
-        Column(
-            modifier = Modifier.clickable(onClick = onClick),
-        ) {
-            Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-                BookCover(
-                    coverUrl = item.coverUrl,
-                    modifier = Modifier.fillMaxSize().testTag(coverTag),
-                )
-                // .rank-badge: top-left dark badge.
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .widthIn(min = 23.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(Color(0xDB0F1410))
-                        .testTag(SourceChartsTags.rankTag(index)),
-                ) {
-                    Text(
-                        text = "${index + 1}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 5.dp),
-                    )
-                }
-                // .series-badge-cover: bottom-left Bk N badge on the cover.
-                if (bk != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xDB141E17))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                            .testTag(SourceChartsTags.SERIES_TAG),
-                    ) {
-                        Text(
-                            text = bk,
-                            color = Color(0xFFD8F2D5),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 8.dp)) {
-                Text(
-                    text = item.title,
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.heightIn(min = 29.dp),
-                )
-                if (!item.author.isNullOrBlank()) {
-                    Text(
-                        text = item.author.orEmpty(),
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                ShelfCardMetric(item = item, measure = state.measure, index = index)
-                Text(
-                    text = if (state.selectedSource == ShelfSource.LITRES) {
-                        stringResource(R.string.source_litres_free)
-                    } else {
-                        sourceSelectorLabel(state.selectedSource, state.market)
-                    },
-                    fontSize = 9.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp).testTag(SourceChartsTags.cardSourceTag(index)),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShelfCardMetric(item: SourceShelfItem, measure: ShelfMeasure, index: Int) {
-    val published = item.rating?.takeIf { it.isPublished() }
-    if (published != null) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = 4.dp).testTag(SourceChartsTags.cardRatingTag(index)),
-        ) {
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = null,
-                tint = Color(0xFFF0BE5B),
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(2.dp))
-            val scoreText = String.format(LocalConfiguration.current.locales[0], "%.1f", published.score)
-            val votesText = compactVotes(published.voteCount)
-            Text(
-                text = if (votesText != null) "$scoreText ($votesText)" else scoreText,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    } else {
-        Text(
-            text = if (measure == ShelfMeasure.POPULAR) {
-                stringResource(R.string.card_rank_position, index + 1)
-            } else {
-                stringResource(R.string.card_no_rating_yet)
+    PortraitBookCard(
+        coverUrl = item.coverUrl,
+        title = item.title,
+        author = item.author,
+        bodyStyle = PortraitCardBodyStyle.METRIC_FIRST,
+        rating = displayRating,
+        contributorLabels = resolvedRating?.contributors?.map { it.label }
+            ?: listOfNotNull(displayRating?.provider),
+        onClick = onClick,
+        modifier = Modifier.testTag(SourceChartsTags.cardTag(index)),
+        badgeText = badgeText,
+        coverPillText = bk,
+        sourceBottomText = if (state.selectedSource == ShelfSource.LITRES) {
+            stringResource(R.string.source_litres_free)
+        } else {
+            sourceSelectorLabel(state.selectedSource, state.market)
+        },
+        coverContentDescriptionTag = Modifier.testTag(
+            when (item) {
+                is SourceShelfItem.External -> SourceChartsTags.externalCoverTag(item.listing.listingId)
+                is SourceShelfItem.Connected -> "charts.cover.rec.${item.book.source.name}.${item.book.id}"
             },
-            fontSize = 10.5.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 4.dp).testTag(SourceChartsTags.cardRatingTag(index)),
-        )
-    }
+        ),
+        badgeModifier = Modifier.testTag(SourceChartsTags.rankTag(index)),
+        coverPillModifier = Modifier.testTag(SourceChartsTags.SERIES_TAG),
+        ratingModifier = Modifier.testTag(SourceChartsTags.cardRatingTag(index)),
+        sourceTextModifier = Modifier.testTag(SourceChartsTags.cardSourceTag(index)),
+    )
 }
 
 private fun openShelfItem(
@@ -800,6 +690,7 @@ fun SourceChartsScreen(
                     index = index,
                     item = item,
                     onClick = { openShelfItem(item, onExternalItem, onConnectedBook) },
+                    ratingOverride = state.resolvedRatings[item.key],
                 )
             }
         }
@@ -890,6 +781,7 @@ private fun SourceRankedRow(
     index: Int,
     item: SourceShelfItem,
     onClick: () -> Unit,
+    ratingOverride: AttributedRating? = null,
 ) {
     Column {
         Row(
@@ -962,7 +854,7 @@ private fun SourceRankedRow(
                             )
                         }
                     }
-                    PublishedMetaLine(item = item, index = index)
+                    PublishedMetaLine(item = item, index = index, ratingOverride = ratingOverride)
                 }
             }
             Spacer(Modifier.width(6.dp))
@@ -997,8 +889,12 @@ private fun SourceRankedRow(
 }
 
 @Composable
-private fun PublishedMetaLine(item: SourceShelfItem, index: Int) {
-    val published = item.rating?.takeIf { it.isPublished() }
+private fun PublishedMetaLine(
+    item: SourceShelfItem,
+    index: Int,
+    ratingOverride: AttributedRating? = null,
+) {
+    val published = (ratingOverride ?: item.rating)?.takeIf { it.isPublished() }
     if (published != null) {
         val score = String.format(LocalConfiguration.current.locales[0], "%.1f", published.score)
         val text = published.voteCount?.let { votes ->
@@ -1012,6 +908,17 @@ private fun PublishedMetaLine(item: SourceShelfItem, index: Int) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (published.scope == RatingScope.WORK) {
+            Text(
+                text = stringResource(R.string.discover_v2_book_rating_short),
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
     } else {
         Text(
             text = stringResource(R.string.card_rank_position, index + 1),

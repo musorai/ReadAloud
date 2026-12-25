@@ -957,4 +957,76 @@
     <string name="open_short">Открыть</string>
     <string name="free_feed_short">Бесплатная лента</string>
     <string name="common_clear_short">Сбросить</string>
+
+    <string name="discover_v2_intent_title">Что послушать сейчас</string>
+    <string name="discover_v2_under_2h">До 2 ч</string>
+    <string name="discover_v2_known_runtimes">Известная длительность</string>
+    <string name="discover_v2_open_catalogues">Открытые каталоги</string>
+    <string name="discover_v2_drama_comedy">Драма и комедия</string>
+    <string name="discover_v2_drama_sub">Драма + юмор</string>
+    <string name="discover_v2_in_library">В вашей библиотеке</string>
+    <string name="discover_v2_library_sub">Сохранённые и загрузки</string>
+    <string name="discover_v2_collections_title">Подборки и списки</string>
+    <string name="discover_v2_kicker_open">ОТКРЫТЫЕ КАТАЛОГИ</string>
+    <string name="discover_v2_kicker_apple">APPLE BOOKS · ПУБЛИЧНЫЙ ЧАРТ</string>
+    <string name="discover_v2_kicker_audible">AUDIBLE · БЕСТСЕЛЛЕРЫ</string>
+    <string name="discover_v2_apple_mosaic_title">Топ аудиокниг Apple Books</string>
+    <string name="discover_v2_audible_mosaic_title">Бестселлеры Audible</string>
+    <string name="discover_v2_native_order_sub">Порядок источника</string>
+    <string name="discover_v2_genre_spotlight_eyebrow">ЖАНРОВАЯ ПОДБОРКА</string>
+    <string name="discover_v2_from_interests_eyebrow">ИЗ ВАШИХ ИНТЕРЕСОВ</string>
+    <string name="discover_v2_personalize">Настроить</string>
+    <string name="discover_v2_pick_genres_strip">Выберите жанры для вашей ленты</string>
+    <string name="discover_v2_series_starters_title">Начать серию</string>
+    <string name="discover_v2_book1_badge">КНИГА 1</string>
+    <string name="discover_v2_series_sub">Позиция 1 проверена в загруженных чартах и лентах</string>
+    <string name="discover_v2_charts_glance_title">Чарты кратко</string>
+    <string name="discover_v2_litres_tab">Литрес Free</string>
+    <string name="discover_v2_people_title">Авторы и чтецы</string>
+    <string name="discover_v2_people_find">Найти аудиокниги</string>
+    <string name="discover_v2_role_author">Автор</string>
+    <string name="discover_v2_role_narrator">Чтец</string>
+    <string name="discover_v2_directory">Каталог</string>
+    <string name="discover_v2_free_on_librivox">Бесплатно на LibriVox</string>
+    <string name="discover_v2_no_release_feed">Этот источник не публикует ленту новинок</string>
+    <string name="discover_v2_follows_title">Новое по подпискам</string>
+    <string name="discover_v2_follow_cold_title">Подпишитесь на авторов или серии для персонализации ленты</string>
+    <string name="discover_v2_open_follows">Открыть подписки</string>
+    <string name="discover_v2_runtime_hm">%1$d ч %2$d мин</string>
+    <string name="discover_v2_runtime_m">%1$d мин</string>
+    <string name="discover_v2_book_rating_short">Рейтинг книги</string>
+    <string name="discover_v2_how_combined">Как считается?</string>
+    <string name="discover_v2_combined_explain_1">Средневзвешенная оценка по числу голосов, приведённая к шкале 5 звёзд.</string>
+    <string name="discover_v2_combined_explain_2">Оценки аудиозаписи и текста книги не смешиваются в одном среднем.</string>
+    <string name="discover_v2_combined_explain_3">Открыть страницу провайдера можно нажатием на строку источника.</string>
+    <string name="discover_v2_external_book_page">Страница книги вне приложения</string>
+    <string name="discover_v2_open_in_browser">Открыть в браузере</string>
+    <string name="discover_v2_linkout_tag">Ссылка</string>
+    <string name="discover_v2_collection_unknown">Эта подборка недоступна.</string>
+    <string name="discover_v2_empty_source_page">Сейчас нет книг из этого источника</string>
+
+    <plurals name="discover_v2_combined_sources_count">
+        <item quantity="one">%1$d источник записи</item>
+        <item quantity="few">%1$d источника записи</item>
+        <item quantity="many">%1$d источников записи</item>
+        <item quantity="other">%1$d источника записи</item>
+    </plurals>
+    <plurals name="discover_v2_combined_work_sources_count">
+        <item quantity="one">%1$d источник оценки книги</item>
+        <item quantity="few">%1$d источника оценки книги</item>
+        <item quantity="many">%1$d источников оценки книги</item>
+        <item quantity="other">%1$d источника оценки книги</item>
+    </plurals>
+    <plurals name="discover_v2_collection_footer_count">
+        <item quantity="one">Показана %1$d проверенная книга</item>
+        <item quantity="few">Показаны %1$d проверенные книги</item>
+        <item quantity="many">Показано %1$d проверенных книг</item>
+        <item quantity="other">Показано %1$d проверенной книги</item>
+    </plurals>
+    <plurals name="discover_v2_people_titles_count">
+        <item quantity="one">%1$d загруженная книга</item>
+        <item quantity="few">%1$d загруженные книги</item>
+        <item quantity="many">%1$d загруженных книг</item>
+        <item quantity="other">%1$d загруженной книги</item>
+    </plurals>
 </resources>

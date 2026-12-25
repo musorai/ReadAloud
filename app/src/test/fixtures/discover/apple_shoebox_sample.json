@@ -1,0 +1,852 @@
+{
+  "chartsList": {
+    "data": [
+      {
+        "kind": "book",
+        "id": "1553350212",
+        "type": "audio-books",
+        "href": "/v1/catalog/us/audio-books/1553350212?l=en-US",
+        "attributes": {
+          "artistName": "Matt Dinniman",
+          "artwork": {
+            "assetToken": "Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg",
+            "bgColor": "60530f",
+            "hasP3": false,
+            "height": 2400,
+            "textColor1": "f3d827",
+            "textColor2": "f4b49d",
+            "textColor3": "d5be22",
+            "textColor4": "d6a181",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg/{w}x{h}bb.{f}",
+            "width": 2400
+          },
+          "copyright": "© 2026 Audible Studios",
+          "editorialArtwork": {
+            "superHeroTall": {
+              "bgColor": "60530f",
+              "gradient": {},
+              "hasP3": false,
+              "height": 2240,
+              "textColor1": "f3d827",
+              "textColor2": "f4b49d",
+              "textColor3": "d5be22",
+              "textColor4": "d6a181",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+              "width": 1680
+            }
+          },
+          "formerIds": [],
+          "genreNames": [
+            "Fiction",
+            "Audiobooks",
+            "Mysteries & Thrillers",
+            "Sci-Fi & Fantasy"
+          ],
+          "hasSupplementalContent": false,
+          "isPreorder": false,
+          "name": "Dungeon Crawler Carl: Dungeon Crawler Carl, Book 1 (Unabridged)",
+          "narrator": "Jeff Hays",
+          "narratorNames": "Jeff Hays",
+          "offers": [
+            {
+              "assets": [
+                {
+                  "duration": 48697,
+                  "flavor": "standardAudio",
+                  "size": 638757030
+                }
+              ],
+              "buyParams": "productType=P&price=21990&salableAdamId=1553350212&pricingParameters=STDQ&pg=default",
+              "currencyCode": "USD",
+              "price": 21.99,
+              "priceFormatted": "$21.99",
+              "type": "buy"
+            }
+          ],
+          "previews": [
+            {
+              "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/1d/ba/30/1dba30ef-cea7-de88-dd4a-fb64dd86c837/mzaf_14285333534195496619.std.aac.p.m4a"
+            }
+          ],
+          "releaseDate": "2026-12-04",
+          "url": "https://books.apple.com/us/audiobook/dungeon-crawler-carl-dungeon-crawler-carl-book-1-unabridged/id1553350212",
+          "userRating": {
+            "ariaLabelForRatings": "4.7 stars",
+            "ratingCount": 5290,
+            "ratingCountList": [
+              186,
+              46,
+              115,
+              505,
+              4438
+            ],
+            "value": 4.7
+          },
+          "vendorIssuedId": "BK_ACX0_234484"
+        },
+        "relationships": {
+          "authors": {
+            "href": "/v1/catalog/us/audio-books/1553350212/authors?l=en-US",
+            "data": [
+              {
+                "id": "713342715",
+                "type": "authors",
+                "href": "/v1/catalog/us/authors/713342715?l=en-US"
+              }
+            ]
+          }
+        },
+        "artistName": "Matt Dinniman",
+        "artwork": {
+          "assetToken": "Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg",
+          "bgColor": "60530f",
+          "hasP3": false,
+          "height": 2400,
+          "textColor1": "f3d827",
+          "textColor2": "f4b49d",
+          "textColor3": "d5be22",
+          "textColor4": "d6a181",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg/{w}x{h}bb.{f}",
+          "width": 2400
+        },
+        "copyright": "© 2026 Audible Studios",
+        "editorialArtwork": {
+          "superHeroTall": {
+            "bgColor": "60530f",
+            "gradient": {},
+            "hasP3": false,
+            "height": 2240,
+            "textColor1": "f3d827",
+            "textColor2": "f4b49d",
+            "textColor3": "d5be22",
+            "textColor4": "d6a181",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/56/9a/39/569a391d-feeb-ae32-dcf0-768543628d5a/rm_image.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+            "width": 1680
+          }
+        },
+        "formerIds": [],
+        "genreNames": [
+          "Fiction",
+          "Audiobooks",
+          "Mysteries & Thrillers",
+          "Sci-Fi & Fantasy"
+        ],
+        "hasSupplementalContent": false,
+        "isPreorder": false,
+        "name": "Dungeon Crawler Carl: Dungeon Crawler Carl, Book 1 (Unabridged)",
+        "narrator": "Jeff Hays",
+        "narratorNames": "Jeff Hays",
+        "offers": [
+          {
+            "assets": [
+              {
+                "duration": 48697,
+                "flavor": "standardAudio",
+                "size": 638757030
+              }
+            ],
+            "buyParams": "productType=P&price=21990&salableAdamId=1553350212&pricingParameters=STDQ&pg=default",
+            "currencyCode": "USD",
+            "price": 21.99,
+            "priceFormatted": "$21.99",
+            "type": "buy"
+          }
+        ],
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/1d/ba/30/1dba30ef-cea7-de88-dd4a-fb64dd86c837/mzaf_14285333534195496619.std.aac.p.m4a"
+          }
+        ],
+        "releaseDate": "2026-12-04",
+        "url": "https://books.apple.com/us/audiobook/dungeon-crawler-carl-dungeon-crawler-carl-book-1-unabridged/id1553350212",
+        "userRating": {
+          "ariaLabelForRatings": "4.7 stars",
+          "ratingCount": 5290,
+          "ratingCountList": [
+            186,
+            46,
+            115,
+            505,
+            4438
+          ],
+          "value": 4.7
+        },
+        "vendorIssuedId": "BK_ACX0_234484"
+      },
+      {
+        "kind": "book",
+        "id": "1808184252",
+        "type": "audio-books",
+        "href": "/v1/catalog/us/audio-books/1808184252?l=en-US",
+        "attributes": {
+          "artistName": "Kathryn Stockett",
+          "artwork": {
+            "assetToken": "Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png",
+            "bgColor": "ece5d7",
+            "hasP3": false,
+            "height": 2400,
+            "textColor1": "04090f",
+            "textColor2": "06090b",
+            "textColor3": "323537",
+            "textColor4": "343534",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png/{w}x{h}bb.{f}",
+            "width": 2400
+          },
+          "editorialArtwork": {
+            "superHeroTall": {
+              "bgColor": "ece5d7",
+              "gradient": {},
+              "hasP3": false,
+              "height": 2240,
+              "textColor1": "04090f",
+              "textColor2": "06090b",
+              "textColor3": "323537",
+              "textColor4": "343534",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+              "width": 1680
+            }
+          },
+          "formerIds": [],
+          "genreNames": [
+            "Fiction",
+            "Audiobooks"
+          ],
+          "hasSupplementalContent": false,
+          "isPreorder": false,
+          "name": "The Calamity Club: A Novel",
+          "narrator": "Jenna Lamia",
+          "narratorNames": "Jenna Lamia & January LaVoy",
+          "offers": [
+            {
+              "assets": [
+                {
+                  "duration": 103473,
+                  "flavor": "standardAudio",
+                  "size": 1291042107
+                }
+              ],
+              "buyParams": "productType=P&price=19990&salableAdamId=1808184252&pricingParameters=STDQ&pg=default",
+              "currencyCode": "USD",
+              "price": 19.99,
+              "priceFormatted": "$19.99",
+              "type": "buy"
+            }
+          ],
+          "previews": [
+            {
+              "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/7e/cc/70/7ecc7033-9cfc-065d-569d-582ad1eed806/mzaf_14948162922661614286.std.aac.p.m4a"
+            }
+          ],
+          "releaseDate": "2026-05-05",
+          "url": "https://books.apple.com/us/audiobook/the-calamity-club-a-novel/id1808184252",
+          "userRating": {
+            "ariaLabelForRatings": "4.7 stars",
+            "ratingCount": 3674,
+            "ratingCountList": [
+              91,
+              28,
+              81,
+              385,
+              3089
+            ],
+            "value": 4.7
+          },
+          "vendorIssuedId": "9798347810307"
+        },
+        "relationships": {
+          "authors": {
+            "href": "/v1/catalog/us/audio-books/1808184252/authors?l=en-US",
+            "data": [
+              {
+                "id": "304011616",
+                "type": "authors",
+                "href": "/v1/catalog/us/authors/304011616?l=en-US"
+              }
+            ]
+          }
+        },
+        "artistName": "Kathryn Stockett",
+        "artwork": {
+          "assetToken": "Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png",
+          "bgColor": "ece5d7",
+          "hasP3": false,
+          "height": 2400,
+          "textColor1": "04090f",
+          "textColor2": "06090b",
+          "textColor3": "323537",
+          "textColor4": "343534",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png/{w}x{h}bb.{f}",
+          "width": 2400
+        },
+        "editorialArtwork": {
+          "superHeroTall": {
+            "bgColor": "ece5d7",
+            "gradient": {},
+            "hasP3": false,
+            "height": 2240,
+            "textColor1": "04090f",
+            "textColor2": "06090b",
+            "textColor3": "323537",
+            "textColor4": "343534",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b0/87/a3/b087a3c3-d89a-0d05-9030-18854e071ad3/9798347810307.png/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+            "width": 1680
+          }
+        },
+        "formerIds": [],
+        "genreNames": [
+          "Fiction",
+          "Audiobooks"
+        ],
+        "hasSupplementalContent": false,
+        "isPreorder": false,
+        "name": "The Calamity Club: A Novel",
+        "narrator": "Jenna Lamia",
+        "narratorNames": "Jenna Lamia & January LaVoy",
+        "offers": [
+          {
+            "assets": [
+              {
+                "duration": 103473,
+                "flavor": "standardAudio",
+                "size": 1291042107
+              }
+            ],
+            "buyParams": "productType=P&price=19990&salableAdamId=1808184252&pricingParameters=STDQ&pg=default",
+            "currencyCode": "USD",
+            "price": 19.99,
+            "priceFormatted": "$19.99",
+            "type": "buy"
+          }
+        ],
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/7e/cc/70/7ecc7033-9cfc-065d-569d-582ad1eed806/mzaf_14948162922661614286.std.aac.p.m4a"
+          }
+        ],
+        "releaseDate": "2026-05-05",
+        "url": "https://books.apple.com/us/audiobook/the-calamity-club-a-novel/id1808184252",
+        "userRating": {
+          "ariaLabelForRatings": "4.7 stars",
+          "ratingCount": 3674,
+          "ratingCountList": [
+            91,
+            28,
+            81,
+            385,
+            3089
+          ],
+          "value": 4.7
+        },
+        "vendorIssuedId": "9798347810307"
+      },
+      {
+        "kind": "book",
+        "id": "1639989728",
+        "type": "audio-books",
+        "href": "/v1/catalog/us/audio-books/1639989728?l=en-US",
+        "attributes": {
+          "artistName": "Pierce Brown",
+          "artwork": {
+            "assetToken": "Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg",
+            "bgColor": "050505",
+            "hasP3": false,
+            "height": 3000,
+            "textColor1": "ef7164",
+            "textColor2": "ea5248",
+            "textColor3": "c05b51",
+            "textColor4": "bc433b",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg/{w}x{h}bb.{f}",
+            "width": 3000
+          },
+          "copyright": "© 2014 Recorded Books",
+          "editorialArtwork": {
+            "superHeroTall": {
+              "bgColor": "050505",
+              "gradient": {},
+              "hasP3": false,
+              "height": 2240,
+              "textColor1": "ef7164",
+              "textColor2": "ea5248",
+              "textColor3": "c05b51",
+              "textColor4": "bc433b",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+              "width": 1680
+            }
+          },
+          "formerIds": [],
+          "genreNames": [
+            "Sci-Fi & Fantasy",
+            "Audiobooks"
+          ],
+          "hasSupplementalContent": false,
+          "isPreorder": false,
+          "name": "Red Rising (Red Rising)",
+          "narrator": "Tim Gerard Reynolds",
+          "narratorNames": "Tim Gerard Reynolds",
+          "offers": [
+            {
+              "assets": [
+                {
+                  "duration": 58340,
+                  "flavor": "standardAudio",
+                  "size": 585778028
+                }
+              ],
+              "buyParams": "productType=P&price=5990&salableAdamId=1639989728&pricingParameters=STDQ&pg=default",
+              "currencyCode": "USD",
+              "price": 5.99,
+              "priceFormatted": "$5.99",
+              "type": "buy"
+            }
+          ],
+          "previews": [
+            {
+              "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/99/69/e0/9969e04e-748d-1805-905e-220202c7af13/mzaf_12928114902434950233.std.aac.p.m4a"
+            }
+          ],
+          "releaseDate": "2014-02-04",
+          "url": "https://books.apple.com/us/audiobook/red-rising-red-rising/id1639989728",
+          "userRating": {
+            "ariaLabelForRatings": "4.7 stars",
+            "ratingCount": 2801,
+            "ratingCountList": [
+              57,
+              31,
+              95,
+              391,
+              2227
+            ],
+            "value": 4.7
+          },
+          "vendorIssuedId": "9781470380281"
+        },
+        "relationships": {
+          "authors": {
+            "href": "/v1/catalog/us/audio-books/1639989728/authors?l=en-US",
+            "data": [
+              {
+                "id": "650564637",
+                "type": "authors",
+                "href": "/v1/catalog/us/authors/650564637?l=en-US"
+              }
+            ]
+          }
+        },
+        "artistName": "Pierce Brown",
+        "artwork": {
+          "assetToken": "Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg",
+          "bgColor": "050505",
+          "hasP3": false,
+          "height": 3000,
+          "textColor1": "ef7164",
+          "textColor2": "ea5248",
+          "textColor3": "c05b51",
+          "textColor4": "bc433b",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg/{w}x{h}bb.{f}",
+          "width": 3000
+        },
+        "copyright": "© 2014 Recorded Books",
+        "editorialArtwork": {
+          "superHeroTall": {
+            "bgColor": "050505",
+            "gradient": {},
+            "hasP3": false,
+            "height": 2240,
+            "textColor1": "ef7164",
+            "textColor2": "ea5248",
+            "textColor3": "c05b51",
+            "textColor4": "bc433b",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/02/1e/73021e84-d2f4-d824-ca2d-9b3a60e8f7b4/9781470380281.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+            "width": 1680
+          }
+        },
+        "formerIds": [],
+        "genreNames": [
+          "Sci-Fi & Fantasy",
+          "Audiobooks"
+        ],
+        "hasSupplementalContent": false,
+        "isPreorder": false,
+        "name": "Red Rising (Red Rising)",
+        "narrator": "Tim Gerard Reynolds",
+        "narratorNames": "Tim Gerard Reynolds",
+        "offers": [
+          {
+            "assets": [
+              {
+                "duration": 58340,
+                "flavor": "standardAudio",
+                "size": 585778028
+              }
+            ],
+            "buyParams": "productType=P&price=5990&salableAdamId=1639989728&pricingParameters=STDQ&pg=default",
+            "currencyCode": "USD",
+            "price": 5.99,
+            "priceFormatted": "$5.99",
+            "type": "buy"
+          }
+        ],
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview112/v4/99/69/e0/9969e04e-748d-1805-905e-220202c7af13/mzaf_12928114902434950233.std.aac.p.m4a"
+          }
+        ],
+        "releaseDate": "2014-02-04",
+        "url": "https://books.apple.com/us/audiobook/red-rising-red-rising/id1639989728",
+        "userRating": {
+          "ariaLabelForRatings": "4.7 stars",
+          "ratingCount": 2801,
+          "ratingCountList": [
+            57,
+            31,
+            95,
+            391,
+            2227
+          ],
+          "value": 4.7
+        },
+        "vendorIssuedId": "9781470380281"
+      },
+      {
+        "kind": "book",
+        "id": "1813888019",
+        "type": "audio-books",
+        "href": "/v1/catalog/us/audio-books/1813888019?l=en-US",
+        "attributes": {
+          "artistName": "Sally Hepworth",
+          "artwork": {
+            "assetToken": "Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg",
+            "bgColor": "a10104",
+            "hasP3": false,
+            "height": 3000,
+            "textColor1": "fcc5a5",
+            "textColor2": "efbdbe",
+            "textColor3": "ea9e84",
+            "textColor4": "df9899",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg/{w}x{h}bb.{f}",
+            "width": 3000
+          },
+          "editorialArtwork": {
+            "superHeroTall": {
+              "bgColor": "a10104",
+              "gradient": {},
+              "hasP3": false,
+              "height": 2240,
+              "textColor1": "fcc5a5",
+              "textColor2": "efbdbe",
+              "textColor3": "ea9e84",
+              "textColor4": "df9899",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+              "width": 1680
+            }
+          },
+          "formerIds": [],
+          "genreNames": [
+            "Fiction",
+            "Audiobooks",
+            "Mysteries & Thrillers"
+          ],
+          "hasSupplementalContent": false,
+          "isPreorder": false,
+          "name": "Mad Mabel",
+          "narrator": "Hannah Fredericksen",
+          "narratorNames": "Hannah Fredericksen & Jenny Seedsman",
+          "offers": [
+            {
+              "assets": [
+                {
+                  "duration": 33576,
+                  "flavor": "standardAudio",
+                  "size": 476256519
+                }
+              ],
+              "buyParams": "productType=P&price=16990&salableAdamId=1813888019&pricingParameters=STDQ&pg=default",
+              "currencyCode": "USD",
+              "price": 16.99,
+              "priceFormatted": "$16.99",
+              "type": "buy"
+            }
+          ],
+          "previews": [
+            {
+              "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/13/d7/bd/13d7bda6-2baa-121f-b0f6-f3291209566c/mzaf_17206102957446603431.std.aac.p.m4a"
+            }
+          ],
+          "releaseDate": "2026-04-21",
+          "url": "https://books.apple.com/us/audiobook/mad-mabel/id1813888019",
+          "userRating": {
+            "ariaLabelForRatings": "4.5 stars",
+            "ratingCount": 1568,
+            "ratingCountList": [
+              35,
+              23,
+              92,
+              358,
+              1060
+            ],
+            "value": 4.5
+          },
+          "vendorIssuedId": "9781250433824"
+        },
+        "relationships": {
+          "authors": {
+            "href": "/v1/catalog/us/audio-books/1813888019/authors?l=en-US",
+            "data": [
+              {
+                "id": "781484389",
+                "type": "authors",
+                "href": "/v1/catalog/us/authors/781484389?l=en-US"
+              }
+            ]
+          }
+        },
+        "artistName": "Sally Hepworth",
+        "artwork": {
+          "assetToken": "Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg",
+          "bgColor": "a10104",
+          "hasP3": false,
+          "height": 3000,
+          "textColor1": "fcc5a5",
+          "textColor2": "efbdbe",
+          "textColor3": "ea9e84",
+          "textColor4": "df9899",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg/{w}x{h}bb.{f}",
+          "width": 3000
+        },
+        "editorialArtwork": {
+          "superHeroTall": {
+            "bgColor": "a10104",
+            "gradient": {},
+            "hasP3": false,
+            "height": 2240,
+            "textColor1": "fcc5a5",
+            "textColor2": "efbdbe",
+            "textColor3": "ea9e84",
+            "textColor4": "df9899",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/2e/ac/42/2eac428a-d9f4-4f1d-3c5a-1bbb4945cf1b/9781250433824.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+            "width": 1680
+          }
+        },
+        "formerIds": [],
+        "genreNames": [
+          "Fiction",
+          "Audiobooks",
+          "Mysteries & Thrillers"
+        ],
+        "hasSupplementalContent": false,
+        "isPreorder": false,
+        "name": "Mad Mabel",
+        "narrator": "Hannah Fredericksen",
+        "narratorNames": "Hannah Fredericksen & Jenny Seedsman",
+        "offers": [
+          {
+            "assets": [
+              {
+                "duration": 33576,
+                "flavor": "standardAudio",
+                "size": 476256519
+              }
+            ],
+            "buyParams": "productType=P&price=16990&salableAdamId=1813888019&pricingParameters=STDQ&pg=default",
+            "currencyCode": "USD",
+            "price": 16.99,
+            "priceFormatted": "$16.99",
+            "type": "buy"
+          }
+        ],
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/13/d7/bd/13d7bda6-2baa-121f-b0f6-f3291209566c/mzaf_17206102957446603431.std.aac.p.m4a"
+          }
+        ],
+        "releaseDate": "2026-04-21",
+        "url": "https://books.apple.com/us/audiobook/mad-mabel/id1813888019",
+        "userRating": {
+          "ariaLabelForRatings": "4.5 stars",
+          "ratingCount": 1568,
+          "ratingCountList": [
+            35,
+            23,
+            92,
+            358,
+            1060
+          ],
+          "value": 4.5
+        },
+        "vendorIssuedId": "9781250433824"
+      },
+      {
+        "kind": "book",
+        "id": "1564974812",
+        "type": "audio-books",
+        "href": "/v1/catalog/us/audio-books/1564974812?l=en-US",
+        "attributes": {
+          "artistName": "Matt Dinniman",
+          "artwork": {
+            "assetToken": "Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg",
+            "bgColor": "402534",
+            "hasP3": false,
+            "height": 2400,
+            "textColor1": "d8c627",
+            "textColor2": "c5bfbc",
+            "textColor3": "baa62a",
+            "textColor4": "aba0a1",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg/{w}x{h}bb.{f}",
+            "width": 2400
+          },
+          "copyright": "© 2026 Audible Studios",
+          "editorialArtwork": {
+            "superHeroTall": {
+              "bgColor": "402534",
+              "gradient": {},
+              "hasP3": false,
+              "height": 2240,
+              "textColor1": "d8c627",
+              "textColor2": "c5bfbc",
+              "textColor3": "baa62a",
+              "textColor4": "aba0a1",
+              "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+              "width": 1680
+            }
+          },
+          "formerIds": [],
+          "genreNames": [
+            "Fiction",
+            "Audiobooks",
+            "Sci-Fi & Fantasy",
+            "Comedy"
+          ],
+          "hasSupplementalContent": false,
+          "isPreorder": false,
+          "name": "Carl's Doomsday Scenario: Dungeon Crawler Carl, Book 2 (Unabridged)",
+          "narrator": "Jeff Hays",
+          "narratorNames": "Jeff Hays",
+          "offers": [
+            {
+              "assets": [
+                {
+                  "duration": 41285,
+                  "flavor": "standardAudio",
+                  "size": 579164310
+                }
+              ],
+              "buyParams": "productType=P&price=21990&salableAdamId=1564974812&pricingParameters=STDQ&pg=default",
+              "currencyCode": "USD",
+              "price": 21.99,
+              "priceFormatted": "$21.99",
+              "type": "buy"
+            }
+          ],
+          "previews": [
+            {
+              "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/82/7d/b1/827db1b1-f90d-0eed-d80c-c11bb45b9257/mzaf_9649845073838463521.std.aac.p.m4a"
+            }
+          ],
+          "releaseDate": "2026-12-04",
+          "url": "https://books.apple.com/us/audiobook/carls-doomsday-scenario-dungeon-crawler-carl-book-2/id1564974812",
+          "userRating": {
+            "ariaLabelForRatings": "4.7 stars",
+            "ratingCount": 3292,
+            "ratingCountList": [
+              105,
+              11,
+              62,
+              360,
+              2754
+            ],
+            "value": 4.7
+          },
+          "vendorIssuedId": "BK_ACX0_251720"
+        },
+        "relationships": {
+          "authors": {
+            "href": "/v1/catalog/us/audio-books/1564974812/authors?l=en-US",
+            "data": [
+              {
+                "id": "713342715",
+                "type": "authors",
+                "href": "/v1/catalog/us/authors/713342715?l=en-US"
+              }
+            ]
+          }
+        },
+        "artistName": "Matt Dinniman",
+        "artwork": {
+          "assetToken": "Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg",
+          "bgColor": "402534",
+          "hasP3": false,
+          "height": 2400,
+          "textColor1": "d8c627",
+          "textColor2": "c5bfbc",
+          "textColor3": "baa62a",
+          "textColor4": "aba0a1",
+          "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg/{w}x{h}bb.{f}",
+          "width": 2400
+        },
+        "copyright": "© 2026 Audible Studios",
+        "editorialArtwork": {
+          "superHeroTall": {
+            "bgColor": "402534",
+            "gradient": {},
+            "hasP3": false,
+            "height": 2240,
+            "textColor1": "d8c627",
+            "textColor2": "c5bfbc",
+            "textColor3": "baa62a",
+            "textColor4": "aba0a1",
+            "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/7a/2e/f1/7a2ef1a2-6228-8cc5-66b7-79e71af1b73d/rm_image.jpg/{w}x{h}SHT.AMTPPS01.{f}?l=en-US",
+            "width": 1680
+          }
+        },
+        "formerIds": [],
+        "genreNames": [
+          "Fiction",
+          "Audiobooks",
+          "Sci-Fi & Fantasy",
+          "Comedy"
+        ],
+        "hasSupplementalContent": false,
+        "isPreorder": false,
+        "name": "Carl's Doomsday Scenario: Dungeon Crawler Carl, Book 2 (Unabridged)",
+        "narrator": "Jeff Hays",
+        "narratorNames": "Jeff Hays",
+        "offers": [
+          {
+            "assets": [
+              {
+                "duration": 41285,
+                "flavor": "standardAudio",
+                "size": 579164310
+              }
+            ],
+            "buyParams": "productType=P&price=21990&salableAdamId=1564974812&pricingParameters=STDQ&pg=default",
+            "currencyCode": "USD",
+            "price": 21.99,
+            "priceFormatted": "$21.99",
+            "type": "buy"
+          }
+        ],
+        "previews": [
+          {
+            "url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/82/7d/b1/827db1b1-f90d-0eed-d80c-c11bb45b9257/mzaf_9649845073838463521.std.aac.p.m4a"
+          }
+        ],
+        "releaseDate": "2026-12-04",
+        "url": "https://books.apple.com/us/audiobook/carls-doomsday-scenario-dungeon-crawler-carl-book-2/id1564974812",
+        "userRating": {
+          "ariaLabelForRatings": "4.7 stars",
+          "ratingCount": 3292,
+          "ratingCountList": [
+            105,
+            11,
+            62,
+            360,
+            2754
+          ],
+          "value": 4.7
+        },
+        "vendorIssuedId": "BK_ACX0_251720"
+      }
+    ]
+  }
+}

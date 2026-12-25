@@ -15,6 +15,7 @@
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.applebooks.dto.** { *; }
 # Discovery chart-row payloads (Popular lane retention + shared book view decode)
 -keep,includedescriptorclasses class org.readaloud.app.data.repository.DefaultExternalChartsLoader$ChartListingPayload { *; }
+-keep,includedescriptorclasses class org.readaloud.app.data.repository.RatingSnapshotPayload { *; }
 -keep,includedescriptorclasses class org.readaloud.app.ui.screens.discovery.DiscoveryBookViewModel$ListingPayload { *; }
 -dontwarn kotlinx.serialization.**
 

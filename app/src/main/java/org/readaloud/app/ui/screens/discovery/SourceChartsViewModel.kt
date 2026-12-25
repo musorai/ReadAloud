@@ -15,20 +15,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.data.repository.DiscoverPoolRepository
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalListing
-import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.PopularRanking
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.Storefronts
 import org.readaloud.app.domain.model.byPublishedRating
 import org.readaloud.app.domain.model.qualifiesForTopRated
-import org.readaloud.app.domain.repository.BookRepository
-import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.domain.repository.SettingsRepository
 
 enum class ShelfSource(val key: String) {
@@ -51,6 +49,7 @@ data class SourceChartsUiState(
     val metricLabelRes: Int = R.string.popular_measure_audible_top,
     val orderNoteRes: Int = R.string.source_sub_audible_top,
     val orderNoteArg: Int? = PopularRanking.MIN_VOTES,
+    val resolvedRatings: Map<String, AttributedRating> = emptyMap(),
 )
 
 sealed interface SourceShelfItem {
@@ -223,8 +222,7 @@ internal fun projectSourceShelf(
  */
 @HiltViewModel
 class SourceChartsViewModel @Inject constructor(
-    private val charts: ExternalChartsLoader,
-    private val bookRepository: BookRepository,
+    private val pools: DiscoverPoolRepository,
     private val settingsRepository: SettingsRepository,
     private val profileStore: DiscoveryProfileStore,
 ) : ViewModel() {
@@ -287,7 +285,13 @@ class SourceChartsViewModel @Inject constructor(
                 manualMarket = true,
             )
         } else {
-            _uiState.update { it.copy(market = market, manualMarket = true) }
+            _uiState.update { state ->
+                state.copy(
+                    market = market,
+                    manualMarket = true,
+                    resolvedRatings = projectResolvedPoolRatings(state.items, rawPools.toMap(), market),
+                )
+            }
         }
     }
 
@@ -296,12 +300,14 @@ class SourceChartsViewModel @Inject constructor(
         val labels = sourceShelfLabels(current.selectedSource, measure)
         val cached = rawPools[poolKey(current.selectedSource, current.market)]
         _uiState.update { state ->
+            val items = cached?.let { projectSourceShelf(current.selectedSource, measure, it) } ?: state.items
             state.copy(
                 measure = measure,
-                items = cached?.let { projectSourceShelf(current.selectedSource, measure, it) } ?: state.items,
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
             )
         }
     }
@@ -358,16 +364,22 @@ class SourceChartsViewModel @Inject constructor(
         val key = poolKey(source, market)
         _uiState.update { state ->
             val labels = sourceShelfLabels(source, state.measure)
+            val items = if (clearItems) emptyList() else state.items
             state.copy(
                 selectedSource = source,
                 market = market,
                 manualMarket = manualMarket ?: state.manualMarket,
                 loading = true,
                 error = false,
-                items = if (clearItems) emptyList() else state.items,
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = if (clearItems) {
+                    emptyMap()
+                } else {
+                    projectResolvedPoolRatings(items, rawPools.toMap(), market)
+                },
             )
         }
         loadJob = viewModelScope.launch {
@@ -378,12 +390,14 @@ class SourceChartsViewModel @Inject constructor(
             }
             try {
                 val pool: SourceChartsRawPool = when (source) {
-                    ShelfSource.AUDIBLE -> SourceChartsRawPool.Audible(charts.loadNative(market))
+                    ShelfSource.AUDIBLE -> SourceChartsRawPool.Audible(
+                        pools.audibleNative(market, forceRefresh = bypassCache),
+                    )
                     ShelfSource.APPLE -> SourceChartsRawPool.Apple(
-                        charts.loadRatings(ExternalProviderId.APPLE_BOOKS, market),
+                        pools.appleRatings(market, forceRefresh = bypassCache),
                     )
                     ShelfSource.LITRES -> SourceChartsRawPool.Litres(
-                        bookRepository.getPopularFreeFeed(BookSource.LITRES, page = 0).books,
+                        pools.litresPopularFree(page = 0, forceRefresh = bypassCache).books,
                     )
                 }
                 if (gen != generation) return@launch
@@ -393,7 +407,9 @@ class SourceChartsViewModel @Inject constructor(
                 throw cancellation
             } catch (_: Exception) {
                 if (gen == generation) {
-                    _uiState.update { it.copy(loading = false, error = true, items = emptyList()) }
+                    _uiState.update {
+                        it.copy(loading = false, error = true, items = emptyList(), resolvedRatings = emptyMap())
+                    }
                 }
             }
         }
@@ -403,14 +419,16 @@ class SourceChartsViewModel @Inject constructor(
         val current = _uiState.value
         if (current.selectedSource != source || source !in current.availableSources) return
         val labels = sourceShelfLabels(source, current.measure)
+        val items = projectSourceShelf(source, current.measure, pool)
         _uiState.update {
             it.copy(
                 loading = false,
                 error = false,
-                items = projectSourceShelf(source, current.measure, pool),
+                items = items,
                 metricLabelRes = labels.metricLabelRes,
                 orderNoteRes = labels.orderNoteRes,
                 orderNoteArg = labels.orderNoteArg,
+                resolvedRatings = projectResolvedPoolRatings(items, rawPools.toMap(), current.market),
             )
         }
     }

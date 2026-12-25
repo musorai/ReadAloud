@@ -53,6 +53,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,7 +76,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
@@ -89,32 +89,60 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import org.readaloud.app.R
+import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryGenres
 import org.readaloud.app.domain.model.DiscoveryMode
 import org.readaloud.app.domain.model.DiscoverySort
+import org.readaloud.app.domain.model.DurationFacet
 import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRef
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.MetadataAvailability
 import org.readaloud.app.domain.model.MetadataWork
+import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.RecordingConstraints
 import org.readaloud.app.domain.model.SourceStatus
 import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.components.CompactPublishedRating
 import org.readaloud.app.ui.components.bookAttributedRating
-import org.readaloud.app.ui.components.compactRatingLabel
 import org.readaloud.app.ui.components.GENRE_LABEL_RES
+import org.readaloud.app.ui.components.InterestSheet
 import org.readaloud.app.ui.components.SeriesLink
+import org.readaloud.app.ui.components.monogramOf
+import org.readaloud.app.ui.screens.discovery.ChartsAtAGlanceModule
+import org.readaloud.app.ui.screens.discovery.CollectionsMosaicsModule
+import org.readaloud.app.ui.screens.discovery.DiscoverFeedViewModel
+import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
+import org.readaloud.app.ui.screens.discovery.FollowModuleMode
+import org.readaloud.app.ui.screens.discovery.FollowUpdatesModule
+import org.readaloud.app.ui.screens.discovery.GenreSpotlightModule
+import org.readaloud.app.ui.screens.discovery.IntentAction
+import org.readaloud.app.ui.screens.discovery.IntentTilesModule
+import org.readaloud.app.ui.screens.discovery.ModuleVisibility
+import org.readaloud.app.ui.screens.discovery.MosaicTarget
+import org.readaloud.app.ui.screens.discovery.NewReleasesModule
+import org.readaloud.app.ui.screens.discovery.PeopleSpotlightsModule
+import org.readaloud.app.ui.screens.discovery.SeriesStartersModule
 import org.readaloud.app.ui.screens.discovery.ShelfMeasure
 import org.readaloud.app.ui.screens.discovery.ShelfSource
 import org.readaloud.app.ui.screens.discovery.SourceChartsShelf
-import org.readaloud.app.ui.screens.discovery.SourceChartsTags
 import org.readaloud.app.ui.screens.discovery.SourceChartsViewModel
 import org.readaloud.app.ui.screens.discovery.SourceShelfItem
+import org.readaloud.app.ui.screens.discovery.buildPeopleSpotlights
+import org.readaloud.app.ui.screens.discovery.chartGlanceItems
+import org.readaloud.app.ui.screens.discovery.dramaComedySourcesFor
+import org.readaloud.app.ui.screens.discovery.genreModuleVisibleFor
+import org.readaloud.app.ui.screens.discovery.mosaicSpecsForPools
+import org.readaloud.app.ui.screens.discovery.newReleasesTargetScope
+import org.readaloud.app.ui.screens.discovery.openClassicsSourcesFor
+import org.readaloud.app.ui.screens.discovery.runtimeKnownSourcesFor
+import org.readaloud.app.ui.screens.discovery.seriesStartersFromPools
+import org.readaloud.app.ui.screens.discovery.shelfBadgeFor
+import org.readaloud.app.ui.screens.discovery.visibleLandingModuleKeys
 
 /**
  * Discover / Search tab. Public Discover matches the approved A+C wireframe
@@ -134,6 +162,11 @@ fun SearchScreen(
     onOpenSourceChartsPage: (ShelfSource, ShelfMeasure) -> Unit = { _, _ -> },
     onShelfExternalItem: (SourceShelfItem.External) -> Unit = {},
     onShelfConnectedBook: (Book) -> Unit = { book -> onBookClick(book, RecordingConstraints()) },
+    onOpenLibrary: () -> Unit = {},
+    onOpenCollection: (String, String?) -> Unit = { _, _ -> },
+    onOpenUpdates: () -> Unit = {},
+    onOpenFollowing: () -> Unit = {},
+    onOpenBookById: (String, String) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -151,8 +184,15 @@ fun SearchScreen(
         return
     }
 
-    BackHandler(enabled = state.page != DiscoverPage.LANDING) {
-        viewModel.backToLanding()
+    val discoverFeedViewModel: DiscoverFeedViewModel = hiltViewModel()
+    val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = feedState.interestSheetOpen || state.page != DiscoverPage.LANDING) {
+        if (feedState.interestSheetOpen) {
+            discoverFeedViewModel.dismissInterestSheet()
+        } else {
+            viewModel.backToLanding()
+        }
     }
 
     val landingListState = rememberLazyListState()
@@ -164,12 +204,18 @@ fun SearchScreen(
         DiscoverPage.LANDING -> DiscoverLandingContent(
             state = state,
             viewModel = viewModel,
+            discoverFeedViewModel = discoverFeedViewModel,
             listState = landingListState,
             onManageSources = onManageSources,
             onFilterClick = { filterSheetOpen = true },
             onOpenSourceChartsPage = onOpenSourceChartsPage,
             onShelfExternalItem = onShelfExternalItem,
             onShelfConnectedBook = onShelfConnectedBook,
+            onOpenLibrary = onOpenLibrary,
+            onOpenCollection = onOpenCollection,
+            onOpenUpdates = onOpenUpdates,
+            onOpenFollowing = onOpenFollowing,
+            onOpenBookById = onOpenBookById,
         )
         DiscoverPage.CATEGORIES -> CategoryDirectoryContent(viewModel = viewModel, state = state)
         DiscoverPage.ENTITY_BROWSE -> EntityBrowseContent(
@@ -188,6 +234,18 @@ fun SearchScreen(
             onSaveProfile = onSaveProfile,
             onFilterClick = { filterSheetOpen = true },
             onCoverageClick = { coverageDialogOpen = true },
+            resolveBookRating = { book -> feedState.ratingIndex.resolveBook(book)?.display },
+            resolveExternalRating = { listing -> feedState.ratingIndex.resolveListing(listing)?.display },
+        )
+    }
+
+    if (feedState.interestSheetOpen) {
+        InterestSheet(
+            selected = feedState.interestGenreIds,
+            favourites = feedState.interestFavourites,
+            onSave = discoverFeedViewModel::saveInterests,
+            onDismiss = discoverFeedViewModel::dismissInterestSheet,
+            onSkip = null,
         )
     }
 
@@ -214,14 +272,20 @@ fun SearchScreen(
 private fun DiscoverLandingContent(
     state: SearchUiState,
     viewModel: SearchViewModel,
+    discoverFeedViewModel: DiscoverFeedViewModel,
     listState: LazyListState,
     onManageSources: () -> Unit,
     onFilterClick: () -> Unit,
     onOpenSourceChartsPage: (ShelfSource, ShelfMeasure) -> Unit,
     onShelfExternalItem: (SourceShelfItem.External) -> Unit,
     onShelfConnectedBook: (Book) -> Unit,
-    sourceShelfViewModel: SourceChartsViewModel = hiltViewModel(),
+    onOpenLibrary: () -> Unit,
+    onOpenCollection: (String, String?) -> Unit,
+    onOpenUpdates: () -> Unit,
+    onOpenFollowing: () -> Unit,
+    onOpenBookById: (String, String) -> Unit,
 ) {
+    val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING)) {
         // Pinned search pill outside scroll (exact landingA placement).
         DiscoverSearchPill(
@@ -282,105 +346,305 @@ private fun DiscoverLandingContent(
             }
         }
 
+        LaunchedEffect(feedState.zeroSourcesEnabled) {
+            if (!feedState.zeroSourcesEnabled) discoverFeedViewModel.ensureModuleStarted("pools")
+        }
+        val seriesStarters = remember(feedState.audiblePool, feedState.litresPool) {
+            seriesStartersFromPools(feedState.audiblePool, feedState.litresPool, limit = 50)
+        }
+        val peopleSpotlights = remember(
+            feedState.audiblePool,
+            feedState.applePool,
+            feedState.litresPool,
+            feedState.market,
+        ) {
+            buildPeopleSpotlights(
+                audibleListings = feedState.audiblePool.map { it.listing },
+                appleListings = feedState.applePool,
+                litresBooks = feedState.litresPool,
+                poolLabels = mapOf(
+                    "audible" to "Audible ${feedState.market}",
+                    "apple" to "Apple Books",
+                    "litres" to "Litres",
+                ),
+            )
+        }
+        val moduleVisibility = ModuleVisibility(
+            fullModulesEnabled = true,
+            zeroSourcesEnabled = feedState.zeroSourcesEnabled,
+            showGenre = genreModuleVisibleFor(feedState),
+            showSeries = seriesStarters.size >= 3,
+            showPeople = peopleSpotlights.isNotEmpty(),
+            showNewReleases = feedState.enabledSources.isNotEmpty(),
+            showFollows = feedState.followModule.mode != FollowModuleMode.HIDDEN,
+        )
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = 14.dp),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).testTag(DiscoverV2Tags.LIST),
         ) {
-            item(key = "browse_by") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 6.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.discover_browse_by),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { viewModel.openCategories() }
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                .testTag("discover.allPaths"),
+            for (key in visibleLandingModuleKeys(moduleVisibility)) {
+                item(key = key, contentType = key) {
+                    when (key) {
+                        "browse_by" -> Box(
+                            Modifier.fillMaxWidth().testTag(DiscoverV2Tags.MODULE_BROWSE_BY),
                         ) {
-                            Text(
-                                text = stringResource(R.string.browse_all_paths),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(top = 6.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.discover_browse_by),
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { viewModel.openCategories() }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                                            .testTag("discover.allPaths"),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.browse_all_paths),
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Spacer(Modifier.width(2.dp))
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    BrowseDestinationCard(
+                                        titleRes = R.string.discover_browse_categories,
+                                        subtitleRes = R.string.browse_sub_categories,
+                                        imageVector = Icons.Outlined.GridView,
+                                        tagSuffix = "CATEGORIES",
+                                        onClick = viewModel::openCategories,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    BrowseDestinationCard(
+                                        titleRes = R.string.discover_focus_series,
+                                        subtitleRes = R.string.browse_sub_series,
+                                        imageVector = Icons.Outlined.Layers,
+                                        tagSuffix = "SERIES",
+                                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.SERIES) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp)
+                                        .padding(top = 8.dp, bottom = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    BrowseDestinationCard(
+                                        titleRes = R.string.discover_focus_authors,
+                                        subtitleRes = R.string.browse_sub_authors,
+                                        imageVector = Icons.Outlined.Person,
+                                        tagSuffix = "AUTHORS",
+                                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.AUTHORS) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    BrowseDestinationCard(
+                                        titleRes = R.string.discover_focus_narrators,
+                                        subtitleRes = R.string.browse_sub_narrators,
+                                        imageVector = Icons.Outlined.Mic,
+                                        tagSuffix = "NARRATORS",
+                                        onClick = { viewModel.openEntityBrowse(EntityBrowseKind.NARRATORS) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+
+                        "genre_spotlight" -> {
+                            LaunchedEffect(Unit) {
+                                discoverFeedViewModel.ensureModuleStarted("genre")
+                            }
+                            GenreSpotlightModule(
+                                state = feedState,
+                                onSelectGenre = discoverFeedViewModel::selectInterestGenre,
+                                onPersonalize = discoverFeedViewModel::openInterestSheet,
+                                onSeeAll = {
+                                    if (feedState.activeGenreSources.isNotEmpty()) {
+                                        viewModel.openWith(
+                                            canonicalGenreId = feedState.activeInterestGenreId,
+                                            scopedSources = feedState.activeGenreSources,
+                                        )
+                                    }
+                                },
+                                onBookClick = onShelfConnectedBook,
+                                resolvedFor = { book -> feedState.ratingIndex.resolveBook(book) },
                             )
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp),
+                        }
+
+                        "follow_updates" -> FollowUpdatesModule(
+                            state = feedState.followModule,
+                            onSeeAll = onOpenUpdates,
+                            onOpenFollowing = onOpenFollowing,
+                            onRowClick = { event ->
+                                onOpenBookById(event.bookId, event.bookSource.name)
+                            },
+                        )
+
+                        "intent_tiles" -> {
+                            val runtimeKnown = runtimeKnownSourcesFor(feedState.enabledSources)
+                            val openClassics = openClassicsSourcesFor(feedState.enabledSources)
+                            val dramaSources = dramaComedySourcesFor(feedState.enabledSources)
+                            val supportedActions = setOfNotNull(
+                                IntentAction.LIBRARY,
+                                IntentAction.UNDER_2H.takeIf { runtimeKnown.isNotEmpty() },
+                                IntentAction.CLASSICS.takeIf { openClassics.isNotEmpty() },
+                                IntentAction.DRAMA_COMEDY.takeIf { dramaSources.isNotEmpty() },
+                            )
+                            IntentTilesModule(
+                                supportedActions = supportedActions,
+                                onAction = { action ->
+                                    when (action) {
+                                        IntentAction.UNDER_2H -> if (runtimeKnown.isNotEmpty()) {
+                                            viewModel.openDurationResults(DurationFacet.SHORT, runtimeKnown)
+                                        }
+                                        IntentAction.CLASSICS -> if (openClassics.isNotEmpty()) {
+                                            viewModel.openWith(
+                                                canonicalGenreId = "classics",
+                                                scopedSources = openClassics,
+                                            )
+                                        }
+                                        IntentAction.DRAMA_COMEDY -> if (dramaSources.isNotEmpty()) {
+                                            viewModel.openCanonicalGenres(
+                                                setOf("drama_comedy", "humor"),
+                                                dramaSources,
+                                            )
+                                        }
+                                        IntentAction.LIBRARY -> onOpenLibrary()
+                                    }
+                                },
+                            )
+                        }
+
+                        "source_shelf" -> {
+                            val shelfVm: SourceChartsViewModel = hiltViewModel()
+                            val shelfState by shelfVm.uiState.collectAsStateWithLifecycle()
+                            SourceChartsShelf(
+                                onOpenSourcePage = onOpenSourceChartsPage,
+                                onExternalItem = onShelfExternalItem,
+                                onConnectedBook = onShelfConnectedBook,
+                                viewModel = shelfVm,
+                                modifier = Modifier,
+                                resolveRating = { item -> feedState.ratingIndex.resolveShelfItem(item) },
+                                resolveBadge = { item, index ->
+                                    shelfBadgeFor(item, index, shelfState.measure)
+                                },
+                            )
+                        }
+
+                        "collections_mosaics" -> {
+                            val mosaics = mosaicSpecsForPools(
+                                classicsPool = feedState.classicsPool,
+                                applePool = feedState.applePool,
+                                audiblePool = feedState.audiblePool,
+                                chartsEnabled = feedState.chartsEnabled,
+                                openClassicsSources = openClassicsSourcesFor(feedState.enabledSources),
+                            )
+                            CollectionsMosaicsModule(
+                                mosaics = mosaics,
+                                onOpen = { spec ->
+                                    when (val target = spec.target) {
+                                        is MosaicTarget.CanonicalGenre -> if (target.scopedSources.isNotEmpty()) {
+                                            viewModel.openWith(
+                                                canonicalGenreId = target.id,
+                                                scopedSources = target.scopedSources,
+                                            )
+                                        }
+                                        is MosaicTarget.SourceChart -> onOpenSourceChartsPage(
+                                            target.source,
+                                            target.measure,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
+                        "series_starters" -> SeriesStartersModule(
+                            items = seriesStarters.take(12),
+                            resolvedFor = { item -> feedState.ratingIndex.resolveShelfItem(item) },
+                            onSeeAll = { onOpenCollection("series_starters", feedState.market) },
+                            onItemClick = { item ->
+                                when (item) {
+                                    is SourceShelfItem.External -> onShelfExternalItem(item)
+                                    is SourceShelfItem.Connected -> onShelfConnectedBook(item.book)
+                                }
+                            },
+                        )
+
+                        "charts_glance" -> ChartsAtAGlanceModule(
+                            state = feedState,
+                            items = chartGlanceItems(feedState),
+                            resolvedFor = { item -> feedState.ratingIndex.resolveShelfItem(item) },
+                            onSelectTab = { discoverFeedViewModel.selectChartsGlanceTab(it) },
+                            onSeeAll = {
+                                onOpenSourceChartsPage(feedState.effectiveGlanceTab, ShelfMeasure.POPULAR)
+                            },
+                            onRowClick = { item ->
+                                when (item) {
+                                    is SourceShelfItem.External -> onShelfExternalItem(item)
+                                    is SourceShelfItem.Connected -> onShelfConnectedBook(item.book)
+                                }
+                            },
+                        )
+
+                        "people_spotlights" -> PeopleSpotlightsModule(
+                            spotlights = peopleSpotlights,
+                            onPersonClick = { spot -> viewModel.openWith(query = spot.queryName) },
+                            onDirectoryClick = { viewModel.openEntityBrowse(EntityBrowseKind.AUTHORS) },
+                        )
+
+                        "new_releases" -> {
+                            LaunchedEffect(Unit) {
+                                discoverFeedViewModel.ensureModuleStarted("new_releases")
+                            }
+                            NewReleasesModule(
+                                state = feedState,
+                                resolvedFor = { book -> feedState.ratingIndex.resolveBook(book) },
+                                onSelectFilter = {
+                                    discoverFeedViewModel.selectNewReleasesSourceFilter(it)
+                                },
+                                onSeeAll = {
+                                    val scope = newReleasesTargetScope(
+                                        feedState.newReleasesSourceFilter,
+                                        feedState.newReleasesAvailableSources,
+                                    )
+                                    if (scope.isNotEmpty()) viewModel.openWith(scopedSources = scope)
+                                },
+                                onManageSources = onManageSources,
+                                onNonFeedChartAction = {
+                                    onOpenSourceChartsPage(ShelfSource.LITRES, ShelfMeasure.POPULAR)
+                                },
+                                onBookClick = { book -> onShelfConnectedBook(book) },
                             )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BrowseDestinationCard(
-                            titleRes = R.string.discover_browse_categories,
-                            subtitleRes = R.string.browse_sub_categories,
-                            imageVector = Icons.Outlined.GridView,
-                            tagSuffix = "CATEGORIES",
-                            onClick = viewModel::openCategories,
-                            modifier = Modifier.weight(1f),
-                        )
-                        BrowseDestinationCard(
-                            titleRes = R.string.discover_focus_series,
-                            subtitleRes = R.string.browse_sub_series,
-                            imageVector = Icons.Outlined.Layers,
-                            tagSuffix = "SERIES",
-                            onClick = { viewModel.openEntityBrowse(EntityBrowseKind.SERIES) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(top = 8.dp, bottom = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BrowseDestinationCard(
-                            titleRes = R.string.discover_focus_authors,
-                            subtitleRes = R.string.browse_sub_authors,
-                            imageVector = Icons.Outlined.Person,
-                            tagSuffix = "AUTHORS",
-                            onClick = { viewModel.openEntityBrowse(EntityBrowseKind.AUTHORS) },
-                            modifier = Modifier.weight(1f),
-                        )
-                        BrowseDestinationCard(
-                            titleRes = R.string.discover_focus_narrators,
-                            subtitleRes = R.string.browse_sub_narrators,
-                            imageVector = Icons.Outlined.Mic,
-                            tagSuffix = "NARRATORS",
-                            onClick = { viewModel.openEntityBrowse(EntityBrowseKind.NARRATORS) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                 }
-            }
-
-            item(key = "source_shelf") {
-                SourceChartsShelf(
-                    onOpenSourcePage = onOpenSourceChartsPage,
-                    onExternalItem = onShelfExternalItem,
-                    onConnectedBook = onShelfConnectedBook,
-                    viewModel = sourceShelfViewModel,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
             }
         }
     }
@@ -426,12 +690,14 @@ private fun BrowseDestinationCard(
                 Text(
                     text = stringResource(titleRes),
                     fontSize = 13.sp,
+                        lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
                 Text(
                     text = stringResource(subtitleRes),
                     fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 2.dp),
@@ -645,15 +911,6 @@ private fun CategoryDirectoryContent(viewModel: SearchViewModel, state: SearchUi
 // Entity directory (wireframe entityScreen)
 // ---------------------------------------------------------------------------
 
-private fun monogramOf(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-    return when {
-        parts.isEmpty() -> "?"
-        parts.size >= 2 -> (parts[0].take(1) + parts[1].take(1)).uppercase()
-        else -> parts[0].take(2).uppercase()
-    }
-}
-
 @Composable
 private fun EntityBrowseContent(
     kind: EntityBrowseKind,
@@ -714,6 +971,42 @@ private fun EntityBrowseContent(
             .padding(horizontal = 16.dp)
             .testTag(SearchTags.ENTITY_BROWSE_PAGE),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .testTag(SearchTags.ENTITY_KIND_SWITCHER),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(EntityBrowseKind.SERIES, EntityBrowseKind.AUTHORS, EntityBrowseKind.NARRATORS).forEach { k ->
+                FilterChip(
+                    selected = kind == k,
+                    onClick = { viewModel.openEntityBrowse(k) },
+                    label = {
+                        Text(
+                            text = stringResource(
+                                when (k) {
+                                    EntityBrowseKind.SERIES -> R.string.discover_focus_series
+                                    EntityBrowseKind.AUTHORS -> R.string.discover_focus_authors
+                                    EntityBrowseKind.NARRATORS -> R.string.discover_focus_narrators
+                                },
+                            ),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = Color.Transparent,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.weight(1f).testTag(SearchTags.entityKindChip(k.name)),
+                )
+            }
+        }
         PillFilterTextField(
             value = text,
             onValueChange = { text = it },
@@ -838,6 +1131,8 @@ private fun PublicResultsContent(
     onSaveProfile: ((RecordingConstraints, String) -> Unit)?,
     onFilterClick: () -> Unit,
     onCoverageClick: () -> Unit,
+    resolveBookRating: (Book) -> AttributedRating? = { null },
+    resolveExternalRating: (org.readaloud.app.domain.model.ExternalListing) -> AttributedRating? = { null },
 ) {
     var showSources by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
@@ -986,6 +1281,8 @@ private fun PublicResultsContent(
                     onWorkClick = onWorkClick,
                     onExternalListingClick = onExternalListingClick,
                     onCoverageClick = onCoverageClick,
+                    resolveBookRowRating = resolveBookRating,
+                    resolveExternalRowRating = resolveExternalRating,
                 )
             }
             SearchStatusOverlays(
@@ -1008,9 +1305,10 @@ private fun PublicResultsContent(
 
 @Composable
 private fun CategoryCoverageCard(state: SearchUiState, onInfoClick: () -> Unit) {
-    val genreId = state.activeCanonicalGenreIds.firstOrNull()
-    val genre = genreId?.let { DiscoveryGenres.byId(it) }
-    val mappedSources = genre?.browseActions?.keys?.toList().orEmpty()
+    val mappedSources = mappedSourcesForCanonicalIds(
+        state.activeCanonicalGenreIds,
+        state.enabledSources,
+    )
     if (mappedSources.isNotEmpty()) {
         val names = mappedSources.map { stringResource(sourceLabelRes(it)) }.joinToString(", ")
         Surface(
@@ -1348,6 +1646,8 @@ private fun LazyListScope.resultRowsAndSections(
     onWorkClick: (MetadataWork) -> Unit,
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
     onCoverageClick: () -> Unit,
+    resolveBookRowRating: (Book) -> AttributedRating? = { null },
+    resolveExternalRowRating: (org.readaloud.app.domain.model.ExternalListing) -> AttributedRating? = { null },
 ) {
     val entityKinds = entityKindsForFocus(state.focus)
     val entityResults = state.entityResults
@@ -1398,6 +1698,9 @@ private fun LazyListScope.resultRowsAndSections(
             isBookmarked = state.isBookmarked(book),
             onClick = { onBookClick(book, state.displayedRecordingConstraints) },
             onBookmarkClick = { viewModel.toggleBookmark(book) },
+            resolvedRating = remember(book.source.name, book.id, resolveBookRowRating) {
+                resolveBookRowRating(book)
+            },
         )
     }
     if (state.focus == DiscoveryFocus.ALL && state.displayBooks().size > BOOK_PREVIEW_LIMIT) {
@@ -1419,8 +1722,9 @@ private fun LazyListScope.resultRowsAndSections(
     }
 
     if (state.activeCanonicalGenreIds.isNotEmpty()) {
-        val gid = state.activeCanonicalGenreIds.first()
-        val unmapped = state.enabledSources.count { DiscoveryGenres.action(gid, it) == null }
+        val unmapped = state.enabledSources.count { source ->
+            state.activeCanonicalGenreIds.none { id -> DiscoveryGenres.action(id, source) != null }
+        }
         if (unmapped > 0) {
             item(key = "unmapped_genre_chip") {
                 Row(
@@ -1440,7 +1744,12 @@ private fun LazyListScope.resultRowsAndSections(
         }
     }
 
-    externalStreamItems(state, viewModel, onExternalListingClick)
+    externalStreamItems(
+        state = state,
+        viewModel = viewModel,
+        onExternalListingClick = onExternalListingClick,
+        resolveExternalRowRating = resolveExternalRowRating,
+    )
     tailResultItems(state, viewModel, onWorkClick)
 }
 
@@ -1622,6 +1931,7 @@ private fun LazyListScope.externalStreamItems(
     onExternalListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit,
     showScopeWhenStarted: Boolean = true,
     showInlineCta: Boolean = true,
+    resolveExternalRowRating: (org.readaloud.app.domain.model.ExternalListing) -> AttributedRating? = { null },
 ) {
     if (showInlineCta && state.query.isNotBlank() &&
         state.externalOutcomes.isEmpty() && state.externalListings.isEmpty() &&
@@ -1696,7 +2006,13 @@ private fun LazyListScope.externalStreamItems(
     }
     if (!state.externalScopeConnectedOnly) {
         items(items = state.externalListings, key = { "ext:${it.provider.name}:${it.listingId}" }) { listing ->
-            ExternalListingRow(listing, onClick = { onExternalListingClick(listing) })
+            ExternalListingRow(
+                listing = listing,
+                onClick = { onExternalListingClick(listing) },
+                resolvedRating = remember(listing.provider, listing.listingId, listing.storefront) {
+                    resolveExternalRowRating(listing)
+                },
+            )
         }
     }
     if (state.externalPending > 0) {
@@ -1949,6 +2265,7 @@ private fun BookRow(
     isBookmarked: Boolean,
     onClick: () -> Unit,
     onBookmarkClick: () -> Unit,
+    resolvedRating: AttributedRating? = null,
 ) {
     Column {
         Row(
@@ -2007,12 +2324,25 @@ private fun BookRow(
                         book,
                         stringResource(sourceLabelRes(book.source)),
                     )
-                    if (publishedRating?.let { compactRatingLabel(it, LocalConfiguration.current.locales[0]) } != null) {
-                        CompactPublishedRating(
-                            rating = publishedRating,
-                            fontSize = 10.sp,
-                            modifier = Modifier.testTag("${SearchTags.ROW_RATING}.${book.source.name}.${book.id}"),
-                        )
+                    val ratingToShow = resolvedRating?.takeIf { it.isPublished() } ?: publishedRating
+                    if (ratingToShow != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CompactPublishedRating(
+                                rating = ratingToShow,
+                                fontSize = 10.sp,
+                                modifier = Modifier.testTag("${SearchTags.ROW_RATING}.${book.source.name}.${book.id}"),
+                            )
+                            if (ratingToShow.scope == RatingScope.WORK) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.discover_v2_book_rating_short),
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     } else {
                         Text(
                             text = stringResource(R.string.results_playable),
@@ -2110,6 +2440,7 @@ private fun ExternalDisclosureNotice(onAccept: () -> Unit, onConnectedOnly: () -
 private fun ExternalListingRow(
     listing: org.readaloud.app.domain.model.ExternalListing,
     onClick: () -> Unit,
+    resolvedRating: AttributedRating? = null,
 ) {
     Column {
         Row(
@@ -2140,7 +2471,21 @@ private fun ExternalListingRow(
                         background = MaterialTheme.colorScheme.surfaceVariant,
                         foreground = MaterialTheme.colorScheme.onSurface,
                     )
-                    CompactPublishedRating(rating = listing.rating, fontSize = 10.sp)
+                    val shownRating = resolvedRating?.takeIf { it.isPublished() }
+                        ?: listing.rating?.takeIf { it.isPublished() }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CompactPublishedRating(rating = shownRating, fontSize = 10.sp)
+                        if (shownRating?.scope == RatingScope.WORK) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.discover_v2_book_rating_short),
+                                fontSize = 9.5.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             Icon(

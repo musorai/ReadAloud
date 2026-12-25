@@ -100,6 +100,25 @@ class AudibleApi(private val json: Json) {
         }
     }
 
+    /** Anonymous batch product lookup by ASIN (max 25 per call, one HTTP request). */
+    suspend fun lookupByAsins(storefront: String, asins: List<String>): List<org.readaloud.app.data.remote.audible.dto.AudibleProductDto> = withContext(Dispatchers.IO) {
+        val clean = asins.map { it.trim() }.filter { it.matches(Regex("[A-Z0-9]{10}")) }.distinct().take(25)
+        if (clean.isEmpty()) return@withContext emptyList()
+        val base = (testBaseUrl ?: hostFor(storefront)).toHttpUrl()
+        val url = base.newBuilder()
+            .addPathSegments("1.0/catalog/products")
+            .addQueryParameter("asins", clean.joinToString(","))
+            .addQueryParameter("num_results", "25")
+            .addQueryParameter("response_groups", RESPONSE_GROUPS)
+            .build()
+        val response = client.newCall(Request.Builder().url(url).get().build()).await()
+        response.use {
+            val body = it.body?.string() ?: throw IllegalStateException("Audible catalog returned an empty body")
+            if (!it.isSuccessful) throw AudibleCatalogHttpException("Audible catalog HTTP ${it.code}", it.code)
+            json.decodeFromString(AudibleSearchResponseDto.serializer(), body).products
+        }
+    }
+
     /** Use the provider's child ASINs. A title search cannot establish membership. */
     internal suspend fun seriesPage(storefront: String, id: String, requested: Int?, origin: String?) = withContext(Dispatchers.IO) {
         require(id.matches(Regex("[A-Z0-9]{10}")) && (requested == null || requested in 0..100))

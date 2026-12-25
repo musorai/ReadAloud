@@ -245,6 +245,32 @@ class AknigaBookRepositoryTest {
         assertTrue(details.chapters.isNotEmpty())
     }
 
+    @Test
+    fun detailOverlaysNativeRatingAfterCacheReadBack() {
+        val details = runBlocking {
+            kotlinx.coroutines.withTimeout(60_000) {
+                repository.getBookDetails("103663", BookSource.AKNINGA)
+            }
+        }
+
+        assertEquals(5.0, details.book.rating!!, 1e-9)
+        assertEquals(2, details.book.ratingCount)
+    }
+
+    @Test
+    fun zeroDetailRatingAndVoteCountAreNotPublished() {
+        bookPageBody = fixture("book_page.html").replace("\"ratingValue\":5", "\"ratingValue\":0")
+
+        val details = runBlocking {
+            kotlinx.coroutines.withTimeout(60_000) {
+                repository.getBookDetails("103663", BookSource.AKNINGA)
+            }
+        }
+
+        assertNull(details.book.rating)
+        assertNull(details.book.ratingCount)
+    }
+
     // --- Failure honesty ---
 
     @Test

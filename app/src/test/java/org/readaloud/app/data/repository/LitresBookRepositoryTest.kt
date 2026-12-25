@@ -182,6 +182,22 @@ class LitresBookRepositoryTest {
     }
 
     @Test
+    fun getPopularFreeFeedSuppressesZeroRatingAndItsVoteCount() = runTest {
+        val body = collectionBody(1, null)
+        val zeroRatedBody = body.replace(
+            Regex("\"rated_avg\"\\s*:\\s*4\\.72"),
+            "\"rated_avg\":0.0",
+        )
+        assertTrue("the fixture rating was replaced", zeroRatedBody != body)
+        server.enqueue(MockResponse().setBody(zeroRatedBody))
+
+        val book = repository.getPopularFreeFeed(BookSource.LITRES, page = 0).books.first()
+
+        assertNull(book.rating)
+        assertNull(book.ratingCount)
+    }
+
+    @Test
     fun getPopularFreeFeedReturnsNullCursorWhenFullPageHasNoNextOffset() = runTest {
         // 24 items (fullPage from raw page size) but pagination.next_page null.
         server.enqueue(MockResponse().setBody(collectionBody(24, null)))

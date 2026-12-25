@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import coil.compose.SubcomposeAsyncImage
 
 /**
@@ -22,6 +23,7 @@ import coil.compose.SubcomposeAsyncImage
 fun BookCover(
     coverUrl: String?,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Fit,
 ) {
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
@@ -35,10 +37,12 @@ fun BookCover(
                 model = url,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
+                contentScale = contentScale,
                 success = { state ->
                     Image(
                         painter = state.painter,
                         contentDescription = null,
+                        contentScale = contentScale,
                         modifier = Modifier.fillMaxSize(),
                     )
                 },

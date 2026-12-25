@@ -197,7 +197,15 @@ class AknigaBookRepository @Inject constructor(
 
         // Cache for offline detail viewing (F1.3): write and read back the
         // persisted rows, so user-owned fields and download state survive.
-        return bookCache.cache(book, chapters)
+        // Social proof is not Room-persisted: overlay only the fresh values.
+        val persisted = bookCache.cache(book, chapters)
+        val freshRating = book.rating?.takeIf { it > 0.0 && it <= 5.0 }
+        return persisted.copy(
+            book = persisted.book.copy(
+                rating = freshRating,
+                ratingCount = if (freshRating != null) book.ratingCount?.takeIf { it > 0 } else null,
+            ),
+        )
     }
 
     override fun getBookmarks(): Flow<List<Book>> =

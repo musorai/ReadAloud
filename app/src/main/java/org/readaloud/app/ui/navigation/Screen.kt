@@ -36,6 +36,12 @@ sealed class Screen(val route: String) {
             else "discover/source-charts?" + extras.joinToString("&")
         }
     }
+    data object DiscoverCollection : Screen("discover/collection/{collectionId}?market={market}") {
+        fun createRoute(collectionId: String, market: String? = null): String {
+            val base = "discover/collection/${encodeRouteArg(collectionId)}"
+            return if (market.isNullOrBlank()) base else "$base?market=${encodeRouteArg(market)}"
+        }
+    }
     data object Profiles : Screen("discover/profiles")
     data object ProfileEdit : Screen("discover/edit-profile?id={profileId}&copy={duplicateId}&filters={profileFilters}&text={profileText}&maxMinutes={profileMaxMinutes}&sortByTitle={profileSortByTitle}") {
         fun createRoute(profileId: String? = null, duplicateId: String? = null): String = when {

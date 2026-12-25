@@ -1,11 +1,13 @@
 package org.readaloud.app.ui.screens.discovery
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -17,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.R
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.data.repository.DiscoverPoolRepository
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
 import org.readaloud.app.domain.model.Book
@@ -32,6 +35,7 @@ import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.ExternalChartsLoader
 import org.readaloud.app.testing.InMemoryPreferencesDataStore
 import org.readaloud.app.testing.TestSettingsRepository
+import org.readaloud.app.util.DiscoveryClock
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SourceChartsViewModelTest {
@@ -50,6 +54,7 @@ class SourceChartsViewModelTest {
         var nativeByMarket: MutableMap<String, List<PopularRanking.Ranked.ChartRanked>> = mutableMapOf()
         var ratingsResult: List<ExternalListing> = emptyList()
         var ratingsError: Throwable? = null
+        var nativeGate: CompletableDeferred<Unit>? = null
         val nativeCalls = mutableListOf<String>()
         val ratingsCalls = mutableListOf<Pair<ExternalProviderId, String>>()
 
@@ -58,6 +63,7 @@ class SourceChartsViewModelTest {
 
         override suspend fun loadNative(storefront: String): List<PopularRanking.Ranked.ChartRanked> {
             nativeCalls += storefront
+            nativeGate?.await()
             return nativeByMarket[storefront].orEmpty()
         }
 
@@ -142,7 +148,11 @@ class SourceChartsViewModelTest {
         books: FakeBookRepo = FakeBookRepo(),
         settings: TestSettingsRepository = TestSettingsRepository(AppSettings(discoveryStorefront = "US")),
         store: DiscoveryProfileStore = DiscoveryProfileStore(InMemoryPreferencesDataStore()),
-    ) = SourceChartsViewModel(charts, books, settings, store)
+    ) = SourceChartsViewModel(
+        DiscoverPoolRepository(charts, books, DiscoveryClock { 1_000_000L }),
+        settings,
+        store,
+    )
 
     @Test
     fun defaultAudibleLoadsOnceAndMeasureToggleUsesCache() = runTest {
@@ -469,6 +479,81 @@ class SourceChartsViewModelTest {
     }
 
     @Test
+    fun concurrentViewModelsShareOnePoolFetch() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val charts = FakeChartsLoader().apply {
+            nativeByMarket["US"] = listOf(
+                chartRow("t1", PopularRanking.Measure.AUDIBLE_TOP_RATED, 0),
+            )
+            nativeGate = gate
+        }
+        val pools = DiscoverPoolRepository(charts, FakeBookRepo(), DiscoveryClock { 1_000_000L })
+        val first = SourceChartsViewModel(
+            pools,
+            TestSettingsRepository(AppSettings(discoveryStorefront = "US")),
+            DiscoveryProfileStore(InMemoryPreferencesDataStore()),
+        )
+        val second = SourceChartsViewModel(
+            pools,
+            TestSettingsRepository(AppSettings(discoveryStorefront = "US")),
+            DiscoveryProfileStore(InMemoryPreferencesDataStore()),
+        )
+
+        runCurrent()
+        assertEquals(listOf("US"), charts.nativeCalls)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("t1"), first.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(listOf("t1"), second.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(listOf("US"), charts.nativeCalls)
+    }
+
+    @Test
+    fun refreshBypassesSharedPoolsForEverySource() = runTest {
+        val charts = FakeChartsLoader().apply {
+            nativeByMarket["US"] = listOf(
+                chartRow("a1", PopularRanking.Measure.AUDIBLE_BESTSELLERS, 0),
+            )
+            ratingsResult = listOf(listing("ap1"))
+        }
+        val books = FakeBookRepo().apply { popularBooks = listOf(litresBook("l1")) }
+        val settings = TestSettingsRepository(
+            AppSettings(discoveryStorefront = "US", enabledSources = listOf(BookSource.LITRES.name)),
+        )
+        val viewModel = vm(charts, books, settings)
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
+        advanceUntilIdle()
+        assertEquals(listOf("a1"), viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+
+        charts.nativeByMarket["US"] = listOf(
+            chartRow("a2", PopularRanking.Measure.AUDIBLE_BESTSELLERS, 0),
+        )
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("a2"), viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(2, charts.nativeCalls.size)
+
+        viewModel.selectSource(ShelfSource.APPLE)
+        advanceUntilIdle()
+        assertEquals(listOf("ap1"), viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+        charts.ratingsResult = listOf(listing("ap2"))
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("ap2"), viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId })
+        assertEquals(2, charts.ratingsCalls.size)
+
+        viewModel.selectSource(ShelfSource.LITRES)
+        advanceUntilIdle()
+        assertEquals(listOf("l1"), viewModel.uiState.value.items.map { (it as SourceShelfItem.Connected).book.id })
+        books.popularBooks = listOf(litresBook("l2"))
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf("l2"), viewModel.uiState.value.items.map { (it as SourceShelfItem.Connected).book.id })
+        assertEquals(2, books.popularCalls.size)
+    }
+
+    @Test
     fun pureProjectionAndLabelsCoverAllCombinations() {
         val best = chartRow("b1", PopularRanking.Measure.AUDIBLE_BESTSELLERS, 4)
         val top = chartRow("t1", PopularRanking.Measure.AUDIBLE_TOP_RATED, 7)
@@ -543,5 +628,54 @@ class SourceChartsViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(ShelfSource.AUDIBLE, state.selectedSource)
         assertEquals(ShelfMeasure.TOP_RATED, state.measure)
+    }
+
+    @Test
+    fun resolvedRatingsUseMatchingEntriesFromEveryAlreadyLoadedPool() = runTest {
+        val audible = listing("audible-shared", ExternalProviderId.AUDIBLE).copy(
+            title = "Shared recording",
+            author = "Shared Author",
+            narrator = "Shared Narrator",
+            language = "en",
+            rating = AttributedRating("Audible", 4.6, 5.0, 120, RatingScope.RECORDING),
+        )
+        val apple = listing("apple-target", ExternalProviderId.APPLE_BOOKS).copy(
+            title = "Shared recording",
+            author = "Shared Author",
+            narrator = "Shared Narrator",
+            language = "en",
+            rating = null,
+        )
+        val charts = FakeChartsLoader().apply {
+            nativeByMarket["US"] = listOf(
+                PopularRanking.Ranked.ChartRanked(
+                    listing = audible,
+                    measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
+                    feedPosition = 4,
+                ),
+            )
+            ratingsResult = listOf(apple)
+        }
+        val viewModel = vm(charts)
+        advanceUntilIdle()
+        viewModel.selectMeasure(ShelfMeasure.POPULAR)
+        advanceUntilIdle()
+
+        val audibleState = viewModel.uiState.value
+        val audibleItem = audibleState.items.single()
+        assertEquals(4.6, audibleState.resolvedRatings.getValue(audibleItem.key).score, 0.0)
+        assertEquals(5, (audibleItem as SourceShelfItem.External).detailRank)
+
+        viewModel.selectSource(ShelfSource.APPLE)
+        advanceUntilIdle()
+
+        val appleState = viewModel.uiState.value
+        val appleItem = appleState.items.single()
+        val resolved = appleState.resolvedRatings.getValue(appleItem.key)
+        assertEquals(4.6, resolved.score, 0.0)
+        assertEquals("Audible US", resolved.provider)
+        assertEquals(1, (appleItem as SourceShelfItem.External).detailRank)
+        assertEquals(1, charts.nativeCalls.size)
+        assertEquals(1, charts.ratingsCalls.size)
     }
 }

@@ -959,4 +959,68 @@
     <string name="open_short">Open</string>
     <string name="free_feed_short">Free feed</string>
     <string name="common_clear_short">Clear</string>
+
+    <string name="discover_v2_intent_title">Find a listen for now</string>
+    <string name="discover_v2_under_2h">Under 2 h</string>
+    <string name="discover_v2_known_runtimes">Known runtimes</string>
+    <string name="discover_v2_open_catalogues">Open catalogues</string>
+    <string name="discover_v2_drama_comedy">Drama &amp; comedy</string>
+    <string name="discover_v2_drama_sub">Drama + Humor</string>
+    <string name="discover_v2_in_library">In your library</string>
+    <string name="discover_v2_library_sub">Saved &amp; downloaded</string>
+    <string name="discover_v2_collections_title">Collections &amp; public lists</string>
+    <string name="discover_v2_kicker_open">OPEN CATALOGUES</string>
+    <string name="discover_v2_kicker_apple">APPLE BOOKS · PUBLIC CHART</string>
+    <string name="discover_v2_kicker_audible">AUDIBLE · BESTSELLERS</string>
+    <string name="discover_v2_apple_mosaic_title">Apple Books Top Audiobooks</string>
+    <string name="discover_v2_audible_mosaic_title">Audible Bestsellers</string>
+    <string name="discover_v2_native_order_sub">Provider order</string>
+    <string name="discover_v2_genre_spotlight_eyebrow">GENRE SPOTLIGHT</string>
+    <string name="discover_v2_from_interests_eyebrow">FROM YOUR INTERESTS</string>
+    <string name="discover_v2_personalize">Personalize</string>
+    <string name="discover_v2_pick_genres_strip">Pick your genres to personalize your feed</string>
+    <string name="discover_v2_series_starters_title">Start a series</string>
+    <string name="discover_v2_book1_badge">BOOK 1</string>
+    <string name="discover_v2_series_sub">Verified book 1 position in loaded charts and feeds</string>
+    <string name="discover_v2_charts_glance_title">Charts at a glance</string>
+    <string name="discover_v2_litres_tab">Litres Free</string>
+    <string name="discover_v2_people_title">Authors &amp; narrators</string>
+    <string name="discover_v2_people_find">Find audiobooks</string>
+    <string name="discover_v2_role_author">Author</string>
+    <string name="discover_v2_role_narrator">Narrator</string>
+    <string name="discover_v2_directory">Directory</string>
+    <string name="discover_v2_free_on_librivox">Free on LibriVox</string>
+    <string name="discover_v2_no_release_feed">This source does not publish a new-releases feed</string>
+    <string name="discover_v2_follows_title">New from your follows</string>
+    <string name="discover_v2_follow_cold_title">Follow authors or series to personalize your feed</string>
+    <string name="discover_v2_open_follows">Open follows</string>
+    <string name="discover_v2_runtime_hm">%1$d h %2$d m</string>
+    <string name="discover_v2_runtime_m">%1$d m</string>
+    <string name="discover_v2_book_rating_short">Book rating</string>
+    <string name="discover_v2_how_combined">How combined?</string>
+    <string name="discover_v2_combined_explain_1">Vote-weighted mean of published scores normalized to 5 stars.</string>
+    <string name="discover_v2_combined_explain_2">Audiobook recording and book-text ratings never mix in one average.</string>
+    <string name="discover_v2_combined_explain_3">Open a provider page by tapping its source row.</string>
+    <string name="discover_v2_external_book_page">External book page</string>
+    <string name="discover_v2_open_in_browser">Open in browser</string>
+    <string name="discover_v2_linkout_tag">Link-out</string>
+    <string name="discover_v2_collection_unknown">This collection is not available.</string>
+    <string name="discover_v2_empty_source_page">No items from this feed right now</string>
+
+    <plurals name="discover_v2_combined_sources_count">
+        <item quantity="one">from %1$d recording source</item>
+        <item quantity="other">from %1$d recording sources</item>
+    </plurals>
+    <plurals name="discover_v2_combined_work_sources_count">
+        <item quantity="one">from %1$d book-rating source</item>
+        <item quantity="other">from %1$d book-rating sources</item>
+    </plurals>
+    <plurals name="discover_v2_collection_footer_count">
+        <item quantity="one">Showing %1$d verified item from loaded pools</item>
+        <item quantity="other">Showing %1$d verified items from loaded pools</item>
+    </plurals>
+    <plurals name="discover_v2_people_titles_count">
+        <item quantity="one">%1$d loaded title</item>
+        <item quantity="other">%1$d loaded titles</item>
+    </plurals>
 </resources>

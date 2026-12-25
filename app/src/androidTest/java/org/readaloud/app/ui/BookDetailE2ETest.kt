@@ -2,6 +2,9 @@ package org.readaloud.app.ui
 
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.isEnabled
@@ -14,6 +17,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -22,6 +26,7 @@ import androidx.test.filters.MediumTest
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +43,8 @@ import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.NotificationPermissionRule
 import org.readaloud.app.testing.awaitTag
 import org.readaloud.app.ui.screens.detail.BookDetailTags
+import org.readaloud.app.ui.screens.discovery.DiscoverV2Tags
+import org.readaloud.app.ui.screens.discovery.DiscoveryBookTags
 import org.readaloud.app.ui.screens.search.SearchTags
 
 /**
@@ -219,6 +226,64 @@ class BookDetailE2ETest {
     fun libroDrmHasNoEnabledAudioActions() {
         openLibro("https://samples.libro.fm/sample.mp3", drm = true)
         composeRule.onNodeWithTag(BookDetailTags.LIBROFM_SAMPLE).assertDoesNotExist()
+    }
+
+    private fun openAknigaDetail(rating: Double?) {
+        val book = Book(
+            id = "detail-rating",
+            source = BookSource.AKNINGA,
+            title = "Rating Detail Book",
+            author = "Rating Author",
+            narrator = "Rating Narrator",
+            rating = rating,
+            ratingCount = if (rating == null) null else 25,
+            url = "https://akniga.org/book/detail-rating",
+        )
+        FakeHolder.settingsRepository.state.value = FakeHolder.settingsRepository.state.value.copy(
+            enabledSources = listOf(BookSource.AKNINGA.name),
+        )
+        FakeHolder.bookRepository.perSourceSearch = mapOf(BookSource.AKNINGA to listOf(book))
+        FakeHolder.bookRepository.detailsToReturn = BookDetails(book = book, chapters = emptyList())
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.awaitTag(SearchTags.FIELD)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextInput("Rating Detail")
+        val row = "${SearchTags.RESULT_ROW}.AKNINGA.detail-rating"
+        composeRule.awaitTag(row)
+        composeRule.onNodeWithTag(row).performClick()
+        composeRule.awaitTag(BookDetailTags.TITLE)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun nativeRatingUsesSharedRatingsSectionWithoutDuplicatingSourceAttribution() {
+        openAknigaDetail(rating = 4.5)
+        composeRule.awaitTag(DiscoverV2Tags.RATINGS_CARD)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.RATINGS_CARD).assertCountEquals(1)
+        composeRule.onAllNodesWithTag(DiscoveryBookTags.RATING_ROW).assertCountEquals(1)
+        composeRule.onAllNodesWithTag(
+            DiscoverV2Tags.ratingRowTag(BookSource.AKNINGA.name, "RU"),
+            useUnmergedTree = true,
+        ).assertCountEquals(1)
+        composeRule.onNodeWithTag(BookDetailTags.SOURCE_ATTRIBUTION, useUnmergedTree = true)
+            .assert(!hasAnyDescendant(hasText("★", substring = true)))
+        composeRule.onAllNodesWithText("★ 0.0", substring = true, useUnmergedTree = true)
+            .assertCountEquals(0)
+
+        composeRule.onNodeWithTag("detail.privateRating").performScrollTo()
+        composeRule.waitForIdle()
+        val ratingsTop = composeRule.onNodeWithTag(DiscoverV2Tags.RATINGS_CARD)
+            .fetchSemanticsNode().boundsInRoot.top
+        val personalTop = composeRule.onNodeWithTag("detail.privateRating")
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(ratingsTop < personalTop)
+    }
+
+    @Test
+    fun unratedDetailDoesNotRenderEmptyRatingsSection() {
+        openAknigaDetail(rating = null)
+        composeRule.onAllNodesWithTag(DiscoverV2Tags.RATINGS_CARD).assertCountEquals(0)
+        composeRule.onAllNodesWithText("★ 0.0", substring = true, useUnmergedTree = true)
+            .assertCountEquals(0)
     }
 
     @Test

@@ -6,16 +6,28 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.data.repository.DetailRatingsController
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.RatingsPresentation
+import org.readaloud.app.domain.model.filterPresentationToEnabled
+import org.readaloud.app.domain.model.resolveExternalMarketCode
 import org.readaloud.app.domain.model.Chapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,6 +96,7 @@ data class BookDetailUiState(
     val pendingAuthUrl: String? = null,
     /** Yandex session state; null for every other source (plan Y2.4). */
     val yandexAuthState: org.readaloud.app.data.remote.yandex.YandexAuthManager.State? = null,
+    val sourceRatings: RatingsPresentation? = null,
 )
 
 @HiltViewModel
@@ -104,6 +117,8 @@ class BookDetailViewModel @Inject constructor(
     private val litresRepository: org.readaloud.app.data.repository.LitresBookRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     savedStateHandle: SavedStateHandle,
+    private val detailRatingsController: DetailRatingsController,
+    private val profileStore: DiscoveryProfileStore,
 ) : ViewModel() {
 
     val bookId: String = savedStateHandle["bookId"] ?: error("bookId argument missing")
@@ -114,6 +129,8 @@ class BookDetailViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(BookDetailUiState())
     val uiState: StateFlow<BookDetailUiState> = _uiState.asStateFlow()
+    private var ratingsJob: Job? = null
+    private var ratingsGen = 0L
 
     init {
         viewModelScope.launch {
@@ -167,6 +184,24 @@ class BookDetailViewModel @Inject constructor(
                         youtubeCopyToServerEnabled = settings.youtubeCopyToServerEnabled,
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            combine(settingsRepository.settings, profileStore.chartsEnabled) { settings, chartsEnabled ->
+                Triple(DiscoveryScope.enabledSources(settings), chartsEnabled, settings.discoveryStorefront)
+            }.distinctUntilChanged().collect { (enabledSources, chartsEnabled, _) ->
+                val enabledProviders = enabledSources.map { it.name }.toMutableSet().apply {
+                    add(ExternalProviderId.APPLE_BOOKS.name)
+                    if (chartsEnabled) add(ExternalProviderId.AUDIBLE.name)
+                }
+                _uiState.update {
+                    it.copy(
+                        sourceRatings = it.sourceRatings?.let { presentation ->
+                            filterPresentationToEnabled(presentation, enabledProviders)
+                        },
+                    )
+                }
+                restartRatingsForCurrentBook()
             }
         }
         viewModelScope.launch {
@@ -645,9 +680,77 @@ class BookDetailViewModel @Inject constructor(
         }
     }
 
+    private fun restartRatingsForCurrentBook() {
+        val book = _uiState.value.details?.book ?: return
+        val gen = ++ratingsGen
+        ratingsJob?.cancel()
+        ratingsJob = viewModelScope.launch {
+            val storefront = try {
+                val settings = settingsRepository.settings.first()
+                resolveExternalMarketCode(
+                    settings.discoveryStorefront,
+                    java.util.Locale.getDefault().country,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            val local = try {
+                storefront?.let {
+                    detailRatingsController.loadLocalForBook(book, targetStorefront = it)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            publishRatingsIfCurrent(local, gen, book)
+
+            val liveResult = try {
+                storefront?.let {
+                    detailRatingsController.refreshLiveForBook(book, targetStorefront = it)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            publishRatingsIfCurrent(liveResult, gen, book)
+        }
+    }
+
+    private suspend fun publishRatingsIfCurrent(
+        result: RatingsPresentation?,
+        gen: Long,
+        book: org.readaloud.app.domain.model.Book,
+    ) {
+        fun isCurrentBook(): Boolean {
+            val current = _uiState.value.details?.book
+            return gen == ratingsGen && current != null && current.id == book.id && current.source == book.source
+        }
+        if (result == null || !isCurrentBook()) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val settings = settingsRepository.settings.first()
+        val chartsEnabled = profileStore.chartsEnabled.first()
+        val enabledProviders = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableSet().apply {
+            add(ExternalProviderId.APPLE_BOOKS.name)
+            if (chartsEnabled) add(ExternalProviderId.AUDIBLE.name)
+        }
+        if (!isCurrentBook()) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        _uiState.update { current ->
+            if (current.details?.book?.id == book.id && current.details?.book?.source == book.source) {
+                current.copy(sourceRatings = filterPresentationToEnabled(result, enabledProviders))
+            } else {
+                current
+            }
+        }
+    }
+
     fun load() {
         viewModelScope.launch {
-            _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null) }
+            _uiState.update { it.copy(status = DetailStatus.Loading, errorKind = null, sourceRatings = null) }
             catching { bookRepository.getBookDetails(bookId, source) }
                 .onSuccess { details ->
                     // Design 4.2 (UNCHANGED by contract): the detail page does
@@ -667,6 +770,16 @@ class BookDetailViewModel @Inject constructor(
                             hasCachedListeningOptions = hasCachedListeningOptions,
                         )
                     }
+                    if (!details.fromCache && !details.book.offlineMetadata) {
+                        try {
+                            detailRatingsController.persistNativeDetailRating(details.book)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            // Rating persistence must never displace successfully loaded details.
+                        }
+                    }
+                    restartRatingsForCurrentBook()
                     if (!checkAccessOnly) {
                         lookupEnrichment(details.book)
                         loadAvailableRecordings(details.book, details.book.workKey)
