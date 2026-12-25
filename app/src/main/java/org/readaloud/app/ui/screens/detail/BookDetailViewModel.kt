@@ -685,24 +685,65 @@ class BookDetailViewModel @Inject constructor(
         val gen = ++ratingsGen
         ratingsJob?.cancel()
         ratingsJob = viewModelScope.launch {
-            val result = try {
+            val storefront = try {
                 val settings = settingsRepository.settings.first()
-                detailRatingsController.loadLocalForBook(
-                    book,
-                    targetStorefront = resolveExternalMarketCode(
-                        settings.discoveryStorefront,
-                        java.util.Locale.getDefault().country,
-                    ),
+                resolveExternalMarketCode(
+                    settings.discoveryStorefront,
+                    java.util.Locale.getDefault().country,
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 null
             }
+            val local = try {
+                storefront?.let {
+                    detailRatingsController.loadLocalForBook(book, targetStorefront = it)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            publishRatingsIfCurrent(local, gen, book)
+
+            val liveResult = try {
+                storefront?.let {
+                    detailRatingsController.refreshLiveForBook(book, targetStorefront = it)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            publishRatingsIfCurrent(liveResult, gen, book)
+        }
+    }
+
+    private suspend fun publishRatingsIfCurrent(
+        result: RatingsPresentation?,
+        gen: Long,
+        book: org.readaloud.app.domain.model.Book,
+    ) {
+        fun isCurrentBook(): Boolean {
             val current = _uiState.value.details?.book
-            if (gen == ratingsGen && current != null && current.id == book.id && current.source == book.source) {
-                ensureActive()
-                _uiState.update { it.copy(sourceRatings = result ?: it.sourceRatings) }
+            return gen == ratingsGen && current != null && current.id == book.id && current.source == book.source
+        }
+        if (result == null || !isCurrentBook()) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val settings = settingsRepository.settings.first()
+        val chartsEnabled = profileStore.chartsEnabled.first()
+        val enabledProviders = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableSet().apply {
+            add(ExternalProviderId.APPLE_BOOKS.name)
+            if (chartsEnabled) add(ExternalProviderId.AUDIBLE.name)
+        }
+        if (!isCurrentBook()) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        _uiState.update { current ->
+            if (current.details?.book?.id == book.id && current.details?.book?.source == book.source) {
+                current.copy(sourceRatings = filterPresentationToEnabled(result, enabledProviders))
+            } else {
+                current
             }
         }
     }

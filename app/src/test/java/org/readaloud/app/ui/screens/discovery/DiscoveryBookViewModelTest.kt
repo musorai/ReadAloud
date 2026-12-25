@@ -1,6 +1,9 @@
 package org.readaloud.app.ui.screens.discovery
 
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -13,7 +16,9 @@ import org.junit.Before
 import org.junit.Test
 import org.readaloud.app.data.local.db.entity.BookEntity
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
+import org.readaloud.app.data.repository.LiveRatingLookup
 import org.readaloud.app.data.repository.RatingSnapshotStore
+import org.readaloud.app.data.repository.ScriptedLiveRatingLookup
 import org.readaloud.app.domain.model.AccessKind
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.AttributedRating
@@ -51,14 +56,20 @@ import org.readaloud.app.util.DiscoveryClock
  * external listing route with UNGROUPED unverified candidates.
  */
 class DiscoveryBookViewModelTest {
+    private val createdViewModels = mutableListOf<DiscoveryBookViewModel>()
+    private lateinit var mainDispatcher: kotlinx.coroutines.test.TestDispatcher
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(StandardTestDispatcher())
+        mainDispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
     }
 
     @After
     fun tearDown() {
+        createdViewModels.forEach { it.viewModelScope.cancel() }
+        mainDispatcher.scheduler.advanceUntilIdle()
+        createdViewModels.clear()
         Dispatchers.resetMain()
     }
 
@@ -113,6 +124,7 @@ class DiscoveryBookViewModelTest {
         discovery: ScriptedDiscovery = ScriptedDiscovery(),
         observationRepository: ProviderObservationRepository? = null,
         profileStore: DiscoveryProfileStore = DiscoveryProfileStore(InMemoryPreferencesDataStore()),
+        live: LiveRatingLookup = ScriptedLiveRatingLookup(),
     ): DiscoveryBookViewModel {
         val dao = FakeBookDao()
         books.forEach { runBlocking { dao.insertOrIgnore(it) } }
@@ -125,9 +137,9 @@ class DiscoveryBookViewModelTest {
             observations = observations,
             settingsRepository = settings,
             savedStateHandle = androidx.lifecycle.SavedStateHandle(mapOf("key" to routeKey, "constraints" to constraints.encode())),
-            detailRatingsController = testDetailRatingsController(settings, observations, profileStore),
+            detailRatingsController = testDetailRatingsController(settings, observations, profileStore, live = live),
             profileStore = profileStore,
-        )
+        ).also(createdViewModels::add)
     }
 
     private fun runBlocking(block: suspend () -> Unit) = kotlinx.coroutines.runBlocking { block() }
@@ -138,11 +150,12 @@ class DiscoveryBookViewModelTest {
         listingId: String,
         narrator: String? = "Simon Vance",
         language: String? = "en",
+        score: Double = 4.7,
     ) = SourceRatingEntry(
         providerId = providerId,
         storefront = storefront,
         label = providerId,
-        rating = AttributedRating(providerId, 4.7, 5.0, 25, RatingScope.RECORDING),
+        rating = AttributedRating(providerId, score, 5.0, 25, RatingScope.RECORDING),
         title = "Dune",
         author = "Frank Herbert",
         language = language,
@@ -165,11 +178,14 @@ class DiscoveryBookViewModelTest {
 
     private fun awaitSourceRatings(
         vm: DiscoveryBookViewModel,
+        predicate: (RatingsPresentation) -> Boolean = { true },
         advance: () -> Unit,
     ): RatingsPresentation {
         repeat(200) {
             advance()
-            vm.state.value.sourceRatings?.takeIf { it.hasAnyPublishedRating }?.let { return it }
+            vm.state.value.sourceRatings
+                ?.takeIf { it.hasAnyPublishedRating && predicate(it) }
+                ?.let { return it }
             // Snapshot JSON decoding uses Dispatchers.Default, outside the test scheduler.
             Thread.sleep(5)
         }
@@ -498,5 +514,90 @@ class DiscoveryBookViewModelTest {
         vm.reload()
         testScheduler.advanceUntilIdle()
         assertTrue(vm.state.value.missing)
+    }
+
+    @Test
+    fun liveRefreshReplacesTheLocalProviderRowWithoutDuplication() = runTest {
+        val live = ScriptedLiveRatingLookup().apply {
+            audibleResult = listOf(
+                ratingEntry("AUDIBLE", "US", "B0LIVE0001", score = 4.87),
+            )
+        }
+        val payload = """{"title":"Dune","author":"Frank Herbert","detailUrl":"https://www.audible.com/pd/B0LIVE0001","ratingScore":4.1,"ratingScale":5.0,"ratingVotes":100,"narrator":"Simon Vance"}"""
+        val vm = viewModel(
+            "ext:AUDIBLE:US:B0LIVE0001",
+            emptyList(),
+            payload = payload,
+            live = live,
+        )
+
+        val presentation = awaitSourceRatings(
+            vm,
+            predicate = { candidate ->
+                candidate.recording?.rows?.any {
+                    it.providerId == "AUDIBLE" && it.rating.score == 4.87
+                } == true
+            },
+            advance = { testScheduler.advanceUntilIdle() },
+        )
+
+        assertEquals(
+            1,
+            presentation.recording?.rows.orEmpty().count {
+                it.providerId == "AUDIBLE" && it.storefront == "US"
+            },
+        )
+        assertTrue(live.audibleCalls.isNotEmpty())
+        assertTrue(live.audibleCalls.all { it.first in setOf("US", "GB") })
+    }
+
+    @Test
+    fun disablingLitresDuringLiveFetchRejectsTheStaleGeneration() = runTest {
+        val settings = TestSettingsRepository(AppSettings(enabledSources = listOf(BookSource.LITRES.name)))
+        val observations = MapProviderObservationRepo()
+        seedRatings(
+            observations,
+            listOf(ratingEntry("LITRES", "RU", "123", narrator = "Reader", language = "ru")),
+        )
+        val live = ScriptedLiveRatingLookup().apply {
+            litresGate = CompletableDeferred()
+            litresStarted = CompletableDeferred()
+            litresResult = ratingEntry(
+                "LITRES",
+                "RU",
+                "123",
+                narrator = "Reader",
+                language = "ru",
+                score = 4.95,
+            )
+        }
+        val vm = viewModel(
+            "rec:LITRES:123",
+            listOf(entity("123", BookSource.LITRES.name, null).copy(language = "ru", narrator = "Reader")),
+            settings = settings,
+            observationRepository = observations,
+            live = live,
+        )
+        awaitSourceRatings(vm, advance = { testScheduler.advanceUntilIdle() })
+        var waits = 0
+        while (live.litresStarted?.isCompleted != true && waits < 200) {
+            testScheduler.advanceUntilIdle()
+            Thread.sleep(5)
+            waits++
+        }
+        testScheduler.advanceUntilIdle()
+        assertTrue(live.litresStarted?.isCompleted == true)
+
+        settings.setSourceEnabled(BookSource.LITRES.name, false)
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.state.value.sourceRatings?.recording?.rows.orEmpty().none { it.providerId == "LITRES" })
+
+        live.litresGate?.complete(Unit)
+        repeat(100) {
+            testScheduler.advanceUntilIdle()
+            Thread.sleep(2)
+        }
+
+        assertTrue(vm.state.value.sourceRatings?.recording?.rows.orEmpty().none { it.providerId == "LITRES" })
     }
 }

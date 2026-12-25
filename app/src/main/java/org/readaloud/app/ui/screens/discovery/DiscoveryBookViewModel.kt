@@ -417,27 +417,74 @@ class DiscoveryBookViewModel @Inject constructor(
         val gen = ++ratingsGen
         ratingsJob?.cancel()
         ratingsJob = viewModelScope.launch {
-            val result = try {
+            val storefront = if (listing == null) {
+                try {
+                    val settings = settingsRepository.settings.first()
+                    resolveExternalMarketCode(
+                        settings.discoveryStorefront,
+                        java.util.Locale.getDefault().country,
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            val local = try {
                 if (listing != null) {
                     detailRatingsController.loadLocalForExternalListing(listing)
+                } else if (storefront != null) {
+                    detailRatingsController.loadLocalForBook(checkNotNull(target), storefront)
                 } else {
-                    val settings = settingsRepository.settings.first()
-                    detailRatingsController.loadLocalForBook(
-                        checkNotNull(target),
-                        targetStorefront = resolveExternalMarketCode(
-                            settings.discoveryStorefront,
-                            java.util.Locale.getDefault().country,
-                        ),
-                    )
+                    null
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 null
             }
-            if (gen == ratingsGen && _state.value.key == expectedKey) {
-                ensureActive()
-                _state.update { it.copy(sourceRatings = result ?: it.sourceRatings) }
+            publishRatingsIfCurrent(local, gen, expectedKey)
+
+            val liveResult = try {
+                if (listing != null) {
+                    detailRatingsController.refreshLiveForListing(listing)
+                } else if (storefront != null) {
+                    detailRatingsController.refreshLiveForBook(checkNotNull(target), storefront)
+                } else {
+                    null
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
+            publishRatingsIfCurrent(liveResult, gen, expectedKey)
+        }
+    }
+
+    private suspend fun publishRatingsIfCurrent(
+        result: RatingsPresentation?,
+        gen: Long,
+        expectedKey: DiscoveryItemKey,
+    ) {
+        if (result == null || gen != ratingsGen || _state.value.key != expectedKey) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val settings = settingsRepository.settings.first()
+        val chartsEnabled = profileStore.chartsEnabled.first()
+        val enabledProviders = DiscoveryScope.enabledSources(settings).map { it.name }.toMutableSet().apply {
+            add(ExternalProviderId.APPLE_BOOKS.name)
+            if (chartsEnabled) add(ExternalProviderId.AUDIBLE.name)
+            _state.value.externalListing?.let { add(it.provider.name) }
+        }
+        if (gen != ratingsGen || _state.value.key != expectedKey) return
+        kotlin.coroutines.coroutineContext.ensureActive()
+        _state.update { current ->
+            if (current.key == expectedKey) {
+                current.copy(sourceRatings = filterPresentationToEnabled(result, enabledProviders))
+            } else {
+                current
             }
         }
     }
