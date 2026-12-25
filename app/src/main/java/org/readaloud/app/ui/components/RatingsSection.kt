@@ -2,6 +2,7 @@ package org.readaloud.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -124,24 +125,39 @@ internal fun RatingsSection(
                 }
             }
             if (showHow) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag(DiscoverV2Tags.RATINGS_HOW_BOX)
-                        .padding(top = 2.dp, bottom = 4.dp),
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 7.dp),
                 ) {
-                    listOf(
-                        R.string.discover_v2_combined_explain_1,
-                        R.string.discover_v2_combined_explain_2,
-                        R.string.discover_v2_combined_explain_3,
-                    ).forEach { textRes ->
-                        Text(
-                            text = stringResource(textRes),
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 2.dp),
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                                .testTag(DiscoverV2Tags.RATINGS_HOW_BOX),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            listOf(
+                                R.string.discover_v2_combined_explain_1,
+                                R.string.discover_v2_combined_explain_2,
+                                R.string.discover_v2_combined_explain_3,
+                            ).forEach { textRes ->
+                                Text(
+                                    text = stringResource(textRes),
+                                    fontSize = 9.8.sp,
+                                    lineHeight = 13.7.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }

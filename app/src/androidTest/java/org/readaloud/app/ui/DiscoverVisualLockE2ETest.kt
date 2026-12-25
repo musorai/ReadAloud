@@ -883,6 +883,32 @@ class DiscoverVisualLockE2ETest {
         }
         settleVisualScreen()
         captureRootScreenshot("multi-rating-detail.png")
+
+        // Russian locale screenshot from real app composition via per-app locale (API 35 disposable AVD).
+        try {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("cmd locale set-app-locales org.readaloud.app.debug --locales ru").close()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            composeRule.activityRule.scenario.recreate()
+            Thread.sleep(1500)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            composeRule.waitForIdle()
+            org.junit.Assert.assertEquals("Каталог", composeRule.activity.getString(R.string.discover_v2_directory))
+            goToDiscover()
+            composeRule.onNodeWithTag(DiscoverV2Tags.LIST).performScrollToNode(
+                androidx.compose.ui.test.hasTestTag(DiscoverV2Tags.MODULE_NEW_RELEASES),
+            )
+            composeRule.waitUntil(timeoutMillis = 15_000) {
+                composeRule.onAllNodesWithText("Все источники").fetchSemanticsNodes().isNotEmpty()
+            }
+            settleVisualScreen()
+            composeRule.onAllNodesWithText("All sources").assertCountEquals(0)
+            captureRootScreenshot("russian-locale.png")
+        } finally {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("cmd locale set-app-locales org.readaloud.app.debug --locales ''").close()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
     }
 
     private fun setDeviceNightMode(dark: Boolean) {
