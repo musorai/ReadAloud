@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
@@ -291,6 +292,7 @@ class DiscoverFeedViewModel @Inject constructor(
     private val followRepository: FollowRepository,
     private val followCoverSource: FollowCoverSource,
     private val storedCountSource: StoredUpdateCountSource,
+    private val liveRatingLookup: org.readaloud.app.data.repository.LiveRatingLookup = org.readaloud.app.data.repository.NoOpLiveRatingLookup,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverFeedUiState())
@@ -302,6 +304,10 @@ class DiscoverFeedViewModel @Inject constructor(
     private var nrRequestGen = 0L
     private var lastSnapshotEntries: List<SourceRatingEntry> = emptyList()
     private val indexRebuildMutex = Mutex()
+    private val cardEnrichLock = Any()
+    private val pendingCardRatings = LinkedHashMap<String, Book>()
+    private val attemptedCardKeys = mutableSetOf<String>()
+    private var cardEnrichWorkerJob: Job? = null
     private var currentConfig: ConfigSnapshot? = null
 
     private val manualSelectedGenre = MutableStateFlow<String?>(null)
@@ -333,6 +339,13 @@ class DiscoverFeedViewModel @Inject constructor(
     }.distinctUntilChanged()
 
     init {
+        viewModelScope.launch {
+            _uiState.map { state -> Triple(state.genreItems, state.newReleasesItems, state.genreLoadedOnce) }
+                .distinctUntilChanged()
+                .collect { (genreItems, releases, genreLoaded) ->
+                    scheduleCardRatingEnrichment(genreItems, releases, genreLoaded)
+                }
+        }
         startGenreCollector()
         viewModelScope.launch {
             configFlow.collectLatest { cfg -> applyConfig(cfg) }
@@ -889,6 +902,59 @@ class DiscoverFeedViewModel @Inject constructor(
         }
     }
 
+    private fun scheduleCardRatingEnrichment(
+        genreItems: List<Book>,
+        releases: List<Book>,
+        genreLoaded: Boolean,
+    ) {
+        val state = _uiState.value
+        val market = state.market
+        val index = state.ratingIndex
+        val sources = (if (genreLoaded) genreItems else emptyList()) +
+            (if (state.zeroSourcesEnabled) emptyList() else releases)
+        var added = false
+        synchronized(cardEnrichLock) {
+            for (book in sources) {
+                if (book.source == BookSource.ABS_SERVER || book.source == BookSource.YOUTUBE ||
+                    book.title.isBlank() || book.author.isNullOrBlank() || index.resolveBook(book) != null
+                ) continue
+                val key = poolGeneration.toString() + "@" + market + "|" + cardRatingBookKey(book)
+                if (key in attemptedCardKeys) continue
+                attemptedCardKeys += key
+                pendingCardRatings[key] = book
+                added = true
+            }
+        }
+        if (added && cardEnrichWorkerJob?.isActive != true) {
+            cardEnrichWorkerJob = viewModelScope.launch {
+                while (true) {
+                    val batch: List<Book> = synchronized(cardEnrichLock) {
+                        pendingCardRatings.entries.take(24).map { it.key }
+                            .mapNotNull { k -> pendingCardRatings.remove(k) }
+                    }
+                    if (batch.isEmpty()) break
+                    val current = _uiState.value
+                    val found = resolveMissingCardWorkRatings(
+                        books = batch,
+                        index = current.ratingIndex,
+                        lookup = liveRatingLookup,
+                        market = current.market,
+                        audibleAllowed = current.chartsEnabled && !current.zeroSourcesEnabled,
+                    )
+                    if (found.isNotEmpty()) {
+                        lastSnapshotEntries = (lastSnapshotEntries + found).distinct()
+                        rebuildRatingIndex(poolGeneration)
+                        try {
+                            snapshots.save(found.map { it.copy(rankFreshness = RANK_SNAPSHOT_DEFAULT) })
+                        } catch (_: Exception) {
+                            // Cache persistence failure never blocks in-memory display.
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun buildRatingIndex(
         state: DiscoverFeedUiState,
         sourceEnabled: ((String) -> Boolean)? = null,
@@ -900,7 +966,7 @@ class DiscoverFeedViewModel @Inject constructor(
                 else -> state.enabledSources.any { it.name == providerId }
             }
         }
-        val extraBooks = (state.classicsPool + state.newReleasesItems)
+        val extraBooks = (state.classicsPool + state.newReleasesItems + state.genreItems)
             .distinctBy { it.source to it.id }
         return RatingIndex.build(
             buildRatingCandidates(

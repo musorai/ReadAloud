@@ -67,6 +67,9 @@ class SourceChartsViewModelTest {
             return nativeByMarket[storefront].orEmpty()
         }
 
+        var genreTopRatedResult: List<PopularRanking.Ranked.ChartRanked> = emptyList()
+        override suspend fun loadGenreTopRated(genreId: String, storefront: String): List<PopularRanking.Ranked.ChartRanked> = genreTopRatedResult
+
         override suspend fun loadRatings(provider: ExternalProviderId, storefront: String): List<ExternalListing> {
             ratingsCalls += provider to storefront
             ratingsError?.let { throw it }
@@ -128,8 +131,11 @@ class SourceChartsViewModelTest {
         measure: PopularRanking.Measure,
         position: Int,
         market: String = "US",
+        score: Double? = if (measure == PopularRanking.Measure.AUDIBLE_TOP_RATED) 4.8 else null,
+        votes: Int? = if (measure == PopularRanking.Measure.AUDIBLE_TOP_RATED) 100 else null,
+        genres: List<String> = emptyList(),
     ) = PopularRanking.Ranked.ChartRanked(
-        listing = listing(id, ExternalProviderId.AUDIBLE, market),
+        listing = listing(id, ExternalProviderId.AUDIBLE, market, score, votes).copy(genres = genres),
         measure = measure,
         feedPosition = position,
     )
@@ -175,7 +181,7 @@ class SourceChartsViewModelTest {
         assertFalse(initial.loading)
         assertFalse(initial.error)
         assertEquals(listOf("t1", "t2"), initial.items.map { (it as SourceShelfItem.External).listing.listingId })
-        assertEquals(listOf(2, 4), initial.items.map { (it as SourceShelfItem.External).detailRank })
+        assertTrue(initial.items.all { (it as SourceShelfItem.External).detailRank == null })
         assertTrue(initial.items.all { it is SourceShelfItem.External && it.detailMeasure == "AUDIBLE_TOP_RATED" })
         assertEquals(R.string.popular_measure_audible_top, initial.metricLabelRes)
         assertEquals(R.string.source_sub_audible_top, initial.orderNoteRes)
@@ -204,6 +210,27 @@ class SourceChartsViewModelTest {
         assertEquals(listOf("US"), charts.nativeCalls)
         assertTrue(charts.ratingsCalls.isEmpty())
         assertTrue(repo.popularCalls.isEmpty())
+    }
+
+    @Test
+    fun audibleTopRatedFiltersToSelectedInterestsAndSortsByRatingIncludingGenrePool() = runTest {
+        val charts = FakeChartsLoader().apply {
+            nativeByMarket["US"] = listOf(
+                chartRow("comedy", PopularRanking.Measure.AUDIBLE_TOP_RATED, 0, score = 4.95, votes = 9_000, genres = listOf("Comedy & Humor")),
+                chartRow("sf-low", PopularRanking.Measure.AUDIBLE_TOP_RATED, 1, score = 4.6, votes = 2_000, genres = listOf("Science Fiction")),
+            )
+            genreTopRatedResult = listOf(
+                chartRow("sf-high", PopularRanking.Measure.AUDIBLE_TOP_RATED, 0, score = 4.9, votes = 5_000, genres = listOf("Science Fiction & Fantasy")),
+            )
+        }
+        val settings = TestSettingsRepository(AppSettings(discoveryStorefront = "US", discoveryInterestGenreIds = listOf("fantasy_scifi")))
+        val viewModel = vm(charts, settings = settings)
+        advanceUntilIdle()
+        assertEquals(ShelfMeasure.TOP_RATED, viewModel.uiState.value.measure)
+        assertEquals(
+            listOf("sf-high", "sf-low"),
+            viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId },
+        )
     }
 
     @Test
@@ -564,7 +591,7 @@ class SourceChartsViewModelTest {
                 .map { (it as SourceShelfItem.External).listing.listingId },
         )
         assertEquals(5, (projectSourceShelf(ShelfSource.AUDIBLE, ShelfMeasure.POPULAR, audiblePool).first() as SourceShelfItem.External).detailRank)
-        assertEquals(8, (projectSourceShelf(ShelfSource.AUDIBLE, ShelfMeasure.TOP_RATED, audiblePool).first() as SourceShelfItem.External).detailRank)
+        assertNull((projectSourceShelf(ShelfSource.AUDIBLE, ShelfMeasure.TOP_RATED, audiblePool).first() as SourceShelfItem.External).detailRank)
 
         val applePool = SourceChartsRawPool.Apple(
             listOf(listing("p1", score = 4.5, votes = 30), listing("p2", score = 4.8, votes = 10)),

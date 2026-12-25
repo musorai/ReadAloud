@@ -115,9 +115,19 @@ internal fun buildProfileItems(
                     providerRank = if (isTop) null else it.feedPosition + 1, chartMeasure = it.measure)
             }
         } else emptyList()
+        val topExternal = if (isTop && inputs.interestGenres.isNotEmpty()) {
+            external.filter { item ->
+                item.externalListing?.let {
+                    org.readaloud.app.domain.model.InterestGenreMatcher.matchesListing(it, inputs.interestGenres)
+                } == true
+            }
+        } else external
+        val topOwned = if (isTop && inputs.interestGenres.isNotEmpty()) {
+            owned.filter { org.readaloud.app.domain.model.InterestGenreMatcher.matchesBook(it.book, inputs.interestGenres) }
+        } else owned
         val items = if (profile.kind == ProfileKind.BESTSELLERS) external else {
             val ranked = ProfileRanking.rank(
-                profile, owned, enabled, inputs.includeExternalInRecommendations, inputs.finishedKeys,
+                profile, topOwned, enabled, inputs.includeExternalInRecommendations, inputs.finishedKeys,
                 completedWorks, inputs.currentBookKey, inputs.dismissedKeys, now,
                 limit = if (isTop) Int.MAX_VALUE else 30,
             )
@@ -130,7 +140,7 @@ internal fun buildProfileItems(
                     needsAccessCheck = row.access != AccessKind.FULL)
             }
             if (!isTop) catalogue else {
-                val merged = (catalogue + external).distinctBy { it.feedbackKey() }
+                val merged = (catalogue + topExternal).distinctBy { it.feedbackKey() }
                 val itemRating: (ShelfItem) -> AttributedRating = {
                     checkNotNull(it.externalListing?.rating ?: it.book?.attributedRating())
                 }

@@ -418,7 +418,9 @@ class DiscoverVisualLockE2ETest {
             }
         }
         val litres = data.array("litresFree").mapIndexed { index, element ->
-            visualBook(element.jsonObject, BookSource.LITRES, "litres-$index")
+            visualBook(element.jsonObject, BookSource.LITRES, "litres-$index").copy(
+                genres = listOf("Science Fiction & Fantasy"),
+            )
         }
         FakeHolder.bookRepository.popularFreeFeedPages = mapOf(0 to SourcePage(books = litres))
 
@@ -611,6 +613,7 @@ class DiscoverVisualLockE2ETest {
                     listOf(ListingSeries(id = "series-$id", name = series, position = row.text("position")))
                 },
                 releaseDate = row.text("release")?.let(LocalDate::parse),
+                genres = listOf("Science Fiction & Fantasy"),
             )
         }
 

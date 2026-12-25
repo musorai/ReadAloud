@@ -912,7 +912,7 @@
     <string name="browse_sub_authors">Find &amp; follow</string>
     <string name="browse_sub_narrators">By performer</string>
     <string name="browse_all_paths">All paths</string>
-    <string name="source_sub_audible_top">Audible overall rating · %1$d+ ratings · provider order</string>
+    <string name="source_sub_audible_top">Audible rating · %1$d+ ratings · best rated first</string>
     <string name="source_sub_audible_pop">Audible Bestsellers · released titles · chart order</string>
     <string name="source_sub_apple_top">Top-rated subset of Apple Books chart · score and votes</string>
     <string name="source_sub_apple_pop">Apple Books audiobooks chart · chart order</string>
@@ -981,7 +981,7 @@
     <string name="discover_v2_pick_genres_strip">Pick your genres to personalize your feed</string>
     <string name="discover_v2_series_starters_title">Start a series</string>
     <string name="discover_v2_book1_badge">BOOK 1</string>
-    <string name="discover_v2_series_sub">Verified book 1 position in loaded charts and feeds</string>
+    <string name="discover_v2_series_sub">Verified book 1 · best rated first</string>
     <string name="discover_v2_charts_glance_title">Charts at a glance</string>
     <string name="discover_v2_litres_tab">Litres Free</string>
     <string name="discover_v2_people_title">Authors &amp; narrators</string>
@@ -1023,4 +1023,5 @@
         <item quantity="one">%1$d loaded title</item>
         <item quantity="other">%1$d loaded titles</item>
     </plurals>
+    <string name="discover_v2_top_rated_genres">Genres</string>
 </resources>

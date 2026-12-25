@@ -48,6 +48,12 @@ class AudibleChartRepository @Inject constructor(
         return listOfNotNull(bestsellers, topRated).filter { it.listings.isNotEmpty() }
     }
 
+    /** Category-scoped Audible AvgRating browse carrying published category ladders and ratings. */
+    suspend fun genreTopRated(storefront: String, categoryId: String, size: Int = 50): List<org.readaloud.app.domain.model.ExternalListing> {
+        val response = api.chart(storefront, SORT_AVG_RATING, size, categoryId = categoryId)
+        return response.products.mapNotNull { AudibleListingMapper.toListing(it, provider, storefront) }
+    }
+
     private suspend fun fetchChart(
         storefront: String,
         sortBy: String,

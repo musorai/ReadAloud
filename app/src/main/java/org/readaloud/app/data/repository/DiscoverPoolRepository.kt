@@ -3,12 +3,14 @@ package org.readaloud.app.data.repository
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ExternalListing
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.PopularRanking
+import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.model.SourcePage
 import org.readaloud.app.domain.model.normalizeUsGb
 import org.readaloud.app.domain.repository.BookRepository
@@ -34,6 +36,9 @@ class DiscoverPoolRepository @Inject constructor(
 
     private val litresMutexes = ConcurrentHashMap<Int, Mutex>()
     private val litresCache = ConcurrentHashMap<Int, CachedPool<SourcePage>>()
+
+    private val audibleGenreMutex = Mutex()
+    private val audibleGenreCache = ConcurrentHashMap<String, CachedPool<List<PopularRanking.Ranked.ChartRanked>>>()
 
     private data class CachedPool<T>(val fetchedAtEpochMs: Long, val value: T)
 
@@ -89,11 +94,48 @@ class DiscoverPoolRepository @Inject constructor(
             result
         }
 
+    /** Shared interest-filtered Audible top-rated pool for selected canonical genres (30-min cache). */
+    suspend fun audibleGenreTopRated(
+        genreIds: List<String>,
+        market: String,
+        forceRefresh: Boolean = false,
+    ): List<PopularRanking.Ranked.ChartRanked> {
+        val orderedIds = genreIds.distinct().filter { org.readaloud.app.domain.model.InterestGenreMatcher.audibleCategoryId(it) != null }.take(6)
+        if (orderedIds.isEmpty()) return emptyList()
+        val cacheKey = orderedIds.sorted().joinToString("|") + "@" + market
+        return audibleGenreMutex.withLock {
+            val now = clock.nowEpochMs()
+            val cached = audibleGenreCache[cacheKey]
+            if (!forceRefresh && cached != null && now - cached.fetchedAtEpochMs < TTL_MS) {
+                return@withLock cached.value
+            }
+            val merged = kotlinx.coroutines.supervisorScope {
+                val deferred = orderedIds.map { id ->
+                    async(kotlinx.coroutines.Dispatchers.Default) {
+                        try {
+                            charts.loadGenreTopRated(id, market)
+                        } catch (c: kotlinx.coroutines.CancellationException) {
+                            throw c
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }
+                deferred.flatMap { it.await() }
+            }.filter { it.listing.rating?.isPublished() == true }
+                .distinctBy { it.listing.listingId }
+                .mapIndexed { index, row -> row.copy(measure = PopularRanking.Measure.AUDIBLE_TOP_RATED, feedPosition = index) }
+            if (merged.isNotEmpty()) audibleGenreCache[cacheKey] = CachedPool(now, merged)
+            merged
+        }
+    }
+
     /** Clears all in-memory pool caches under the per-key mutexes so no in-flight write lands after clear. */
     suspend fun invalidateAll() {
         audibleMutexes.values.forEach { mutex -> mutex.withLock { audibleCache.clear() } }
         appleMutexes.values.forEach { mutex -> mutex.withLock { appleCache.clear() } }
         litresMutexes.values.forEach { mutex -> mutex.withLock { litresCache.clear() } }
+        audibleGenreMutex.withLock { audibleGenreCache.clear() }
     }
 
     private companion object {

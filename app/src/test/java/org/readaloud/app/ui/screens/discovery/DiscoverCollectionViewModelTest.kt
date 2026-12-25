@@ -143,7 +143,7 @@ class DiscoverCollectionViewModelTest {
         position: String? = "1",
         seriesId: String = "series-$id",
         seriesName: String = "Series $id",
-        score: Double? = null,
+        score: Double? = 4.5,
         measure: PopularRanking.Measure = PopularRanking.Measure.AUDIBLE_BESTSELLERS,
         feedPosition: Int = 0,
     ): PopularRanking.Ranked.ChartRanked = PopularRanking.Ranked.ChartRanked(
@@ -172,7 +172,7 @@ class DiscoverCollectionViewModelTest {
         id: String,
         position: String? = "1",
         seriesName: String? = "Series $id",
-        score: Double? = null,
+        score: Double? = 4.5,
     ) = Book(
         id = id,
         source = BookSource.LITRES,
@@ -202,12 +202,12 @@ class DiscoverCollectionViewModelTest {
     }
 
     @Test
-    fun pureProjectionPreservesNativeOrderMeasureAndFeedRank() {
+    fun pureProjectionSortsVerifiedStartersByPublishedRating() {
         val rows = listOf(
             listing("not-a-starter", position = "2", feedPosition = 0),
             listing(
                 "low-score-first",
-                score = 2.0,
+                score = 4.1,
                 measure = PopularRanking.Measure.AUDIBLE_TOP_RATED,
                 feedPosition = 6,
             ),
@@ -218,10 +218,10 @@ class DiscoverCollectionViewModelTest {
         val first = items.first() as SourceShelfItem.External
         val second = items[1] as SourceShelfItem.External
 
-        assertEquals(listOf("low-score-first", "high-score-second"), items.externalIds())
-        assertEquals(PopularRanking.Measure.AUDIBLE_TOP_RATED.name, first.detailMeasure)
-        assertEquals(7, first.detailRank)
-        assertEquals(3, second.detailRank)
+        assertEquals(listOf("high-score-second", "low-score-first"), items.externalIds())
+        assertEquals(PopularRanking.Measure.AUDIBLE_TOP_RATED.name, second.detailMeasure)
+        assertEquals(7, second.detailRank)
+        assertEquals(3, first.detailRank)
     }
 
     @Test
@@ -477,4 +477,46 @@ class DiscoverCollectionViewModelTest {
     private companion object {
         const val NOW_MS = 1_000_000L
     }
+
+    @Test
+    fun conversationsWithZsExcludedWhenOutsideInterestsOrUnratedAndBestRatedLead() {
+        val convo = listing("convo-z", score = 4.95, feedPosition = 0).let { row ->
+            row.copy(listing = row.listing.copy(title = "Conversations with Z's", genres = listOf("Comedy & Humor", "Arts & Entertainment")))
+        }
+        val unratedSciFi = listing("unrated-sf", score = null, feedPosition = 1).let { row ->
+            row.copy(listing = row.listing.copy(genres = listOf("Science Fiction & Fantasy")))
+        }
+        val sciFiA = listing("sf-a", score = 4.72, feedPosition = 2).let { row ->
+            row.copy(listing = row.listing.copy(genres = listOf("Science Fiction & Fantasy")))
+        }
+        val sciFiB = listing("sf-b", score = 4.86, feedPosition = 5).let { row ->
+            row.copy(listing = row.listing.copy(genres = listOf("Science Fiction & Fantasy")))
+        }
+        val selected = seriesStartersFromPools(
+            listOf(convo, unratedSciFi, sciFiA, sciFiB), emptyList(),
+            interestGenreIds = setOf("fantasy_scifi"),
+        )
+        assertEquals(listOf("sf-b", "sf-a"), selected.externalIds())
+    }
+
+    @Test
+    fun lowVoteCountStartersAreExcludedFromRecommendations() {
+        val lowVotes = listing("low-votes").let { row ->
+            row.copy(listing = row.listing.copy(rating = AttributedRating("Audible", 4.9, 5.0, 5, RatingScope.RECORDING)))
+        }
+        assertTrue(seriesStartersFromPools(listOf(lowVotes), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun seriesStartersCanUseResolvedSnapshotRatingWhenNativeRatingAbsent() {
+        val unratedNative = listing("resolved-only", score = null)
+        val items = seriesStartersFromPools(
+            listOf(unratedNative), emptyList(),
+            ratingFor = {
+                AttributedRating("Audible", 4.7, 5.0, 250, RatingScope.RECORDING)
+            },
+        )
+        assertEquals(listOf("resolved-only"), items.externalIds())
+    }
+
 }

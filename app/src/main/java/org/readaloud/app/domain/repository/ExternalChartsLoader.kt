@@ -16,6 +16,9 @@ interface ExternalChartsLoader {
 
     suspend fun loadRatings(provider: ExternalProviderId, storefront: String): List<ExternalListing> = emptyList()
 
+    /** Interest-genre top-rated chart entries (published genres verified, >= vote floor) when supported. */
+    suspend fun loadGenreTopRated(genreId: String, storefront: String): List<PopularRanking.Ranked.ChartRanked> = emptyList()
+
     /**
      * Entries in native provider feed order per measure (never re-sorted by
      * rating or vote count): AUDIBLE_BESTSELLERS is released-only without a

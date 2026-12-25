@@ -76,6 +76,7 @@ class AppleBooksCatalogRepository @Inject constructor(
             currency = currency?.trim()?.takeIf { it.isNotEmpty() },
             rating = null, // no ratings in this API (capability matrix)
             language = null, // not published per listing; unknown stays unknown
+            genres = listOfNotNull(primaryGenreName?.trim()?.takeIf { it.isNotEmpty() }),
         )
     }
 

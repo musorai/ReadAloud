@@ -78,7 +78,11 @@ class WebsiteRatingFeeds @Inject constructor(base: OkHttpClient) : PublicRatingF
                     ExternalListing(ExternalProviderId.APPLE_BOOKS, market, id, title,
                         data["artistName"]?.jsonPrimitive?.contentOrNull, data["narrator"]?.jsonPrimitive?.contentOrNull,
                         art?.takeIf { it.startsWith("https://") }, link.toString(), null, null, rating,
-                        data["language"]?.jsonPrimitive?.contentOrNull)
+                        data["language"]?.jsonPrimitive?.contentOrNull,
+                        genres = data["genreNames"]?.jsonArray.orEmpty()
+                            .mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+                            .distinct(),
+                    )
                 }.getOrNull()
             }
         }

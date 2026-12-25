@@ -146,6 +146,41 @@ class DefaultExternalChartsLoader @Inject constructor(
         return entries
     }
 
+    override suspend fun loadGenreTopRated(
+        genreId: String,
+        storefront: String,
+    ): List<PopularRanking.Ranked.ChartRanked> {
+        val categoryId = org.readaloud.app.domain.model.InterestGenreMatcher.audibleCategoryId(genreId) ?: return emptyList()
+        val repo = repositories.filterIsInstance<org.readaloud.app.data.remote.audible.AudibleChartRepository>()
+            .firstOrNull { it.supports(storefront) } ?: return emptyList()
+        val zone = java.time.ZoneId.of(if (storefront == "US") "America/Los_Angeles" else "Europe/London")
+        val today = java.time.Instant.ofEpochMilli(clock.nowEpochMs()).atZone(zone).toLocalDate()
+        val listings = try {
+            repo.genreTopRated(storefront, categoryId, size = 50)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            catching { android.util.Log.w(TAG, "Genre Top rated unavailable for $genreId: ${e.message}") }
+            return emptyList()
+        }
+        val rows = listings.filter { listing ->
+            listing.rating?.qualifiesForTopRated() == true &&
+                listing.releaseDate?.let { it <= today } != false &&
+                org.readaloud.app.domain.model.InterestGenreMatcher.matchesLabels(listing.genres, listOf(genreId))
+        }.distinctBy { it.listingId }
+        for (listing in rows) {
+            retain(listing, PopularRanking.Measure.AUDIBLE_TOP_RATED, chartObservationKey(PopularRanking.Measure.AUDIBLE_TOP_RATED.name, listing.listingId))
+        }
+        return rows.mapIndexed { index, listing ->
+            PopularRanking.Ranked.ChartRanked(
+                listing = listing,
+                measure = PopularRanking.Measure.AUDIBLE_TOP_RATED,
+                feedPosition = index,
+                observedAt = clock.nowEpochMs(),
+            )
+        }
+    }
+
     private suspend fun retain(listing: ExternalListing, measure: PopularRanking.Measure, key: String) {
         val payload = ChartListingPayload(
             title = listing.title,

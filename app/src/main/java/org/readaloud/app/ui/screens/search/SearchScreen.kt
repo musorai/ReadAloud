@@ -349,8 +349,12 @@ private fun DiscoverLandingContent(
         LaunchedEffect(feedState.zeroSourcesEnabled) {
             if (!feedState.zeroSourcesEnabled) discoverFeedViewModel.ensureModuleStarted("pools")
         }
-        val seriesStarters = remember(feedState.audiblePool, feedState.litresPool) {
-            seriesStartersFromPools(feedState.audiblePool, feedState.litresPool, limit = 50)
+        val seriesStarters = remember(feedState.audiblePool, feedState.litresPool, feedState.interestGenreIds, feedState.ratingIndex) {
+            seriesStartersFromPools(
+                feedState.audiblePool, feedState.litresPool, limit = 50,
+                interestGenreIds = feedState.interestGenreIds.toSet(),
+                ratingFor = { item -> feedState.ratingIndex.resolveShelfItem(item)?.display ?: item.rating },
+            )
         }
         val peopleSpotlights = remember(
             feedState.audiblePool,
@@ -551,6 +555,7 @@ private fun DiscoverLandingContent(
                                 onConnectedBook = onShelfConnectedBook,
                                 viewModel = shelfVm,
                                 modifier = Modifier,
+                                onEditInterests = { discoverFeedViewModel.openInterestSheet() },
                                 resolveRating = { item -> feedState.ratingIndex.resolveShelfItem(item) },
                                 resolveBadge = { item, index ->
                                     shelfBadgeFor(item, index, shelfState.measure)

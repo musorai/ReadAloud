@@ -1,5 +1,7 @@
 package org.readaloud.app.ui.screens.home
 
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,7 @@ object HomeTags {
     const val EMPTY = "home.empty"
     const val BROWSE_BUTTON = "home.browseButton"
     const val SHELF_SECTION = "home.shelfSection"
+    const val TOP_RATED_GENRES = "home.topRatedGenres"
     const val SHELF_LOADING = "home.shelfLoading"
     const val SHELF_RETRY = "home.shelfRetry"
     const val CARD = "home.card"
@@ -161,6 +164,7 @@ fun HomeScreen(
                             onSeeAll = onSeeAll,
                             onChartListing = onChartListing,
                             onProfilePicks = onProfilePicks,
+                            onEditInterests = { viewModel.openInterestSheet() },
                             onListingClick = onExternalListingClick,
                             onSeriesGap = onSeriesGap,
                             // Continue-listing removal (design 2.1): the X
@@ -332,6 +336,7 @@ private fun ShelfLane(
     onRemoveItem: ((ShelfItem) -> Unit)? = null,
     onSeeAll: (String) -> Unit = {},
     onProfilePicks: (String) -> Unit,
+    onEditInterests: () -> Unit = {},
     onChartListing: (ShelfItem) -> Unit,
     onListingClick: (org.readaloud.app.domain.model.ExternalListing) -> Unit = {},
     onSeriesGap: (String, String, Int) -> Unit,
@@ -365,6 +370,24 @@ private fun ShelfLane(
                     .weight(1f)
                     .testTag("${HomeTags.SHELF_SECTION}.${shelf.type.name}$tagSuffix"),
             )
+            if (shelf.profile?.kind == ProfileKind.TOP_RATED) {
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clickable(onClick = onEditInterests)
+                        .testTag(HomeTags.TOP_RATED_GENRES),
+                ) {
+                    Text(
+                        text = stringResource(R.string.discover_v2_top_rated_genres),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
             // "See all" opens the lane's full list (paginated feeds only).
             if (shelf.seeAll || canExpand) {
                 TextButton(

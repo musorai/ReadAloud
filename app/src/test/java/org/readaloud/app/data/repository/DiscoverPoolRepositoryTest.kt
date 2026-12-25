@@ -58,6 +58,14 @@ class DiscoverPoolRepositoryTest {
             return nativeByMarket[storefront] ?: nativeResult
         }
 
+        val genreTopRatedCalls = mutableListOf<Pair<String, String>>()
+        val genreTopRatedByGenre = mutableMapOf<String, List<PopularRanking.Ranked.ChartRanked>>()
+
+        override suspend fun loadGenreTopRated(genreId: String, storefront: String): List<PopularRanking.Ranked.ChartRanked> {
+            genreTopRatedCalls += genreId to storefront
+            return genreTopRatedByGenre[genreId] ?: nativeResult
+        }
+
         override suspend fun loadRatings(
             provider: ExternalProviderId,
             storefront: String,
@@ -424,5 +432,23 @@ class DiscoverPoolRepositoryTest {
         charts.nativeResult = listOf(chartRow("a2"))
         assertEquals(listOf(chartRow("a2")), pools.audibleNative("US"))
         assertEquals(2, charts.nativeCalls.get())
+    }
+
+    @Test
+    fun audibleGenreTopRatedCombinesSelectedGenresAndCachesWithinTtl() = runTest(StandardTestDispatcher()) {
+        val charts = FakeChartsLoader()
+        val a = chartRow("sf1")
+        val b = chartRow("sf2")
+        val dup = chartRow("sf1")
+        charts.genreTopRatedByGenre["fantasy_scifi"] = listOf(a, b)
+        charts.genreTopRatedByGenre["humor"] = listOf(dup, chartRow("com1"))
+        val pools = repository(charts)
+
+        val first = pools.audibleGenreTopRated(listOf("fantasy_scifi", "humor"), "US")
+        assertEquals(listOf("sf1", "sf2", "com1"), first.map { it.listing.listingId })
+        assertTrue(first.all { it.measure == PopularRanking.Measure.AUDIBLE_TOP_RATED })
+        val again = pools.audibleGenreTopRated(listOf("humor", "fantasy_scifi"), "US")
+        assertEquals(first, again)
+        assertEquals(2, charts.genreTopRatedCalls.size)
     }
 }
