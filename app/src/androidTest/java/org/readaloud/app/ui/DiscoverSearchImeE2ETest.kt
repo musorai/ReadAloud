@@ -108,6 +108,48 @@ class DiscoverSearchImeE2ETest {
     }
 
     @Test
+    fun topBarMatchesHomeAndLibraryGeometryAndDoesNotShiftOnTyping() {
+        fun bounds(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+        // Home is initial destination.
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag("topBar.brand").fetchSemanticsNodes().isNotEmpty()
+        }
+        val homeRoot = bounds("topBar.root")
+        val homeBrand = bounds("topBar.brand")
+
+        composeRule.onNodeWithTag("nav.library").performClick()
+        composeRule.waitForIdle()
+        assertEquals(homeRoot.top, bounds("topBar.root").top, 1.0f)
+        assertEquals(homeRoot.height, bounds("topBar.root").height, 1.0f)
+        assertEquals(homeBrand.left, bounds("topBar.brand").left, 1.0f)
+        assertEquals(homeBrand.width, bounds("topBar.brand").width, 1.0f)
+        assertEquals(homeBrand.height, bounds("topBar.brand").height, 1.0f)
+
+        composeRule.onNodeWithTag("nav.search").performClick()
+        composeRule.waitUntil(timeoutMillis = 8_000) {
+            composeRule.onAllNodesWithTag(SearchTags.FIELD).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(homeRoot.top, bounds("topBar.root").top, 1.0f)
+        assertEquals(homeRoot.height, bounds("topBar.root").height, 1.0f)
+        assertEquals(homeBrand.left, bounds("topBar.brand").left, 1.0f)
+        assertEquals(homeBrand.width, bounds("topBar.brand").width, 1.0f)
+        assertEquals(homeBrand.height, bounds("topBar.brand").height, 1.0f)
+
+        composeRule.onNodeWithTag(SearchTags.FIELD).performClick()
+        Thread.sleep(400)
+        composeRule.onNodeWithTag(SearchTags.FIELD).performTextReplacement("c")
+        composeRule.waitForIdle()
+        val resultRoot = bounds("topBar.root")
+        val resultBrand = bounds("topBar.brand")
+        assertEquals(homeRoot.top, resultRoot.top, 1.0f)
+        assertEquals(homeRoot.height, resultRoot.height, 1.0f)
+        assertEquals(homeBrand.left, resultBrand.left, 1.0f)
+        assertEquals(homeBrand.width, resultBrand.width, 1.0f)
+        assertEquals(homeBrand.height, resultBrand.height, 1.0f)
+    }
+
+    @Test
     fun magnifierFocusThenIncrementalCharacterInputWorks() {
         composeRule.onNodeWithTag("nav.search").performClick()
         composeRule.waitUntil(timeoutMillis = 8_000) {

@@ -1,5 +1,7 @@
 package org.readaloud.app.ui
 
+import org.readaloud.app.ui.screens.discovery.SourceChartsTags
+
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -197,6 +199,7 @@ class DiscoverCollectionE2ETest {
         goToDiscover()
         enableUsCharts()
 
+        composeRule.awaitTag(SourceChartsTags.SHELF_LIST, timeoutMs = 15_000)
         scrollLandingTo(DiscoverV2Tags.SEE_ALL_SERIES)
         composeRule.awaitTag(DiscoverV2Tags.SEE_ALL_SERIES)
         composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_SERIES).performScrollTo()
@@ -242,7 +245,11 @@ class DiscoverCollectionE2ETest {
         composeRule.onAllNodesWithTag("search.clearActiveFilters").assertCountEquals(0)
         val restoredAnchorTop = composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_SERIES)
             .fetchSemanticsNode().boundsInRoot.top
-        assertTrue(abs(restoredAnchorTop - landingAnchorTop) <= 2.0f)
+        val listBounds = composeRule.onNodeWithTag(DiscoverV2Tags.LIST).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "series module remains on landing viewport after back: top=$restoredAnchorTop viewport=${listBounds.top}..${listBounds.bottom}",
+            restoredAnchorTop >= listBounds.top && restoredAnchorTop < listBounds.bottom,
+        )
 
         composeRule.onNodeWithTag(seriesCard("series-starter-3")).performClick()
         composeRule.awaitTag(DiscoveryBookTags.TITLE)

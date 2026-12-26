@@ -75,14 +75,18 @@ fun DiscoverSearchPill(
     }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Clear any framework initial-focus auto-focus on mount unless user tapped OPEN/field.
+    var initialFocusGuardDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        androidx.compose.runtime.withFrameNanos { }
-        androidx.compose.runtime.withFrameNanos { }
-        if (!openTapped) {
-            focusManager.clearFocus(force = true)
-            keyboard?.hide()
+        if (!initialFocusGuardDone) {
             androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
+            if (!openTapped) {
+                focusManager.clearFocus(force = true)
+                keyboard?.hide()
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            initialFocusGuardDone = true
         }
     }
     val borderColor = if (filterCount > 0) {

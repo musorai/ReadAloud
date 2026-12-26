@@ -221,6 +221,7 @@ fun SearchScreen(
             viewModel = viewModel,
             discoverFeedViewModel = discoverFeedViewModel,
             listState = landingListState,
+            modifier = Modifier.weight(1f),
             onManageSources = onManageSources,
             onFilterClick = { filterSheetOpen = true },
             onOpenSourceChartsPage = onOpenSourceChartsPage,
@@ -241,6 +242,7 @@ fun SearchScreen(
             state = state,
             viewModel = viewModel,
             listState = resultsListState,
+            modifier = Modifier.weight(1f),
             onBookClick = onBookClick,
             onEntityClick = onEntityClick,
             onWorkClick = onWorkClick,
@@ -301,9 +303,10 @@ private fun DiscoverLandingContent(
     onOpenUpdates: () -> Unit,
     onOpenFollowing: () -> Unit,
     onOpenBookById: (String, String) -> Unit,
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
-    Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING)) {
+    Column(modifier = modifier.fillMaxWidth().testTag(SearchTags.LANDING)) {
 
         if (state.query.isBlank() && state.recentQueries.isNotEmpty()) {
             RecentQueriesBar(state = state, viewModel = viewModel)
@@ -1144,6 +1147,7 @@ private fun PublicResultsContent(
     onCoverageClick: () -> Unit,
     resolveBookRating: (Book) -> AttributedRating? = { null },
     resolveExternalRating: (org.readaloud.app.domain.model.ExternalListing) -> AttributedRating? = { null },
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     var showSources by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
@@ -1158,7 +1162,7 @@ private fun PublicResultsContent(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         if (state.query.isNotBlank()) {
             UnderlineTypeTabRow(
                 focus = state.focus,

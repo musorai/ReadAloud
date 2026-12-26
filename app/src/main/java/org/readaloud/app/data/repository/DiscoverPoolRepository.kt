@@ -111,7 +111,7 @@ class DiscoverPoolRepository @Inject constructor(
             }
             val merged = kotlinx.coroutines.supervisorScope {
                 val deferred = orderedIds.map { id ->
-                    async(kotlinx.coroutines.Dispatchers.Default) {
+                    async {
                         try {
                             charts.loadGenreTopRated(id, market)
                         } catch (c: kotlinx.coroutines.CancellationException) {

@@ -321,12 +321,13 @@ fun ReadAloudApp(
                     onOpenClassicCharts = { navController.navigate(Screen.Charts.overview) },
                 )
                 else -> TopAppBar(
+                    modifier = Modifier.testTag("topBar.root"),
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
                                 painter = painterResource(R.drawable.readaloud_brand_mark),
                                 contentDescription = null,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(28.dp).testTag("topBar.brand"),
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
