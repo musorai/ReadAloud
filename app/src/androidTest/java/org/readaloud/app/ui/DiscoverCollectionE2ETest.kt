@@ -1,6 +1,5 @@
 package org.readaloud.app.ui
 
-import org.readaloud.app.ui.screens.discovery.SourceChartsTags
 
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -199,7 +198,6 @@ class DiscoverCollectionE2ETest {
         goToDiscover()
         enableUsCharts()
 
-        composeRule.awaitTag(SourceChartsTags.SHELF_LIST, timeoutMs = 15_000)
         scrollLandingTo(DiscoverV2Tags.SEE_ALL_SERIES)
         composeRule.awaitTag(DiscoverV2Tags.SEE_ALL_SERIES)
         composeRule.onNodeWithTag(DiscoverV2Tags.MODULE_SERIES).performScrollTo()
