@@ -200,7 +200,22 @@ fun SearchScreen(
     var filterSheetOpen by remember { mutableStateOf(false) }
     var coverageDialogOpen by remember { mutableStateOf(false) }
 
-    when (state.page) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (state.page == DiscoverPage.LANDING || state.page == DiscoverPage.RESULTS) {
+            // One persistent TextField instance across Landing -> Results so IME connection,
+            // focus and full body width are never recreated on the first keystroke.
+            DiscoverSearchPill(
+                query = state.query,
+                onQueryChanged = viewModel::onQueryChanged,
+                onSubmit = viewModel::onSearchSubmitted,
+                onClear = viewModel::backToLanding,
+                trailing = if (state.page == DiscoverPage.RESULTS) SearchPillTrailing.CLEAR else SearchPillTrailing.FILTER,
+                filterCount = state.activeFacetCount(),
+                onFilterClick = { filterSheetOpen = true },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        when (state.page) {
         DiscoverPage.LANDING -> DiscoverLandingContent(
             state = state,
             viewModel = viewModel,
@@ -237,6 +252,8 @@ fun SearchScreen(
             resolveBookRating = { book -> feedState.ratingIndex.resolveBook(book)?.display },
             resolveExternalRating = { listing -> feedState.ratingIndex.resolveListing(listing)?.display },
         )
+    }
+
     }
 
     if (feedState.interestSheetOpen) {
@@ -287,17 +304,6 @@ private fun DiscoverLandingContent(
 ) {
     val feedState by discoverFeedViewModel.uiState.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize().testTag(SearchTags.LANDING)) {
-        // Pinned search pill outside scroll (exact landingA placement).
-        DiscoverSearchPill(
-            query = state.query,
-            onQueryChanged = viewModel::onQueryChanged,
-            onSubmit = viewModel::onSearchSubmitted,
-            onClear = viewModel::backToLanding,
-            trailing = SearchPillTrailing.FILTER,
-            filterCount = state.activeFacetCount(),
-            onFilterClick = onFilterClick,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
 
         if (state.query.isBlank() && state.recentQueries.isNotEmpty()) {
             RecentQueriesBar(state = state, viewModel = viewModel)

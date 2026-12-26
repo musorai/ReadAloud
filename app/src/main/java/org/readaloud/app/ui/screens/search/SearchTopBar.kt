@@ -228,14 +228,7 @@ fun DiscoverPageTopBar(
                     Spacer(Modifier.width(7.dp))
                     Text(stringResource(R.string.nav_discover), fontSize = 20.sp)
                 }
-                DiscoverPage.RESULTS -> DiscoverSearchPill(
-                    query = state.query,
-                    onQueryChanged = onQueryChanged,
-                    onSubmit = onSearchSubmitted,
-                    onClear = onBackToLanding,
-                    trailing = SearchPillTrailing.CLEAR,
-                    compact = true,
-                )
+                DiscoverPage.RESULTS -> Text(stringResource(R.string.nav_discover), fontSize = 20.sp)
                 DiscoverPage.CATEGORIES -> Text(
                     stringResource(R.string.discover_browse_categories),
                     fontSize = 20.sp,
