@@ -73,10 +73,21 @@ fun DiscoverSearchPill(
             keyboard?.show()
         }
     }
-    val fieldFocusModifier = if (compact || openTapped) {
-        Modifier.focusRequester(focusRequester)
-    } else {
-        Modifier
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Clear any framework initial-focus auto-focus on mount unless user tapped OPEN/field.
+    var initialFocusGuardDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!initialFocusGuardDone) {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            if (!openTapped) {
+                focusManager.clearFocus(force = true)
+                keyboard?.hide()
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
+            }
+            initialFocusGuardDone = true
+        }
     }
     val borderColor = if (filterCount > 0) {
         MaterialTheme.colorScheme.primary
@@ -90,7 +101,7 @@ fun DiscoverSearchPill(
         modifier = modifier
             .fillMaxWidth()
             .height(if (compact) 48.dp else 52.dp)
-            .then(fieldFocusModifier)
+            .focusRequester(focusRequester)
             .border(1.dp, borderColor, RoundedCornerShape(26.dp))
             .testTag(SearchTags.FIELD),
         shape = RoundedCornerShape(26.dp),

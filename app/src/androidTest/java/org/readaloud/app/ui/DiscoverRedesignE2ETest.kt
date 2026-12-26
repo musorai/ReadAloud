@@ -712,7 +712,7 @@ class DiscoverRedesignE2ETest {
         composeRule.waitForIdle()
         assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)
 
-        composeRule.onNodeWithTag("nav.back").performClick()
+        composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
         composeRule.awaitTag(SearchTags.LANDING)
         composeRule.awaitTag(DiscoverV2Tags.MODULE_PEOPLE)
         assertEquals(externalRequestsBefore, FakeHolder.scriptedExternalCatalog.requests.size)

@@ -58,7 +58,7 @@ class DiscoverPoolRepositoryTest {
             return nativeByMarket[storefront] ?: nativeResult
         }
 
-        val genreTopRatedCalls = mutableListOf<Pair<String, String>>()
+        val genreTopRatedCalls: MutableList<Pair<String, String>> = java.util.Collections.synchronizedList(mutableListOf())
         val genreTopRatedByGenre = mutableMapOf<String, List<PopularRanking.Ranked.ChartRanked>>()
 
         override suspend fun loadGenreTopRated(genreId: String, storefront: String): List<PopularRanking.Ranked.ChartRanked> {

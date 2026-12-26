@@ -217,25 +217,18 @@ fun DiscoverPageTopBar(
     val page = state.page
     var infoOpen by remember { mutableStateOf(false) }
     TopAppBar(
+        modifier = Modifier.testTag("topBar.root"),
         title = {
             when (page) {
-                DiscoverPage.LANDING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                DiscoverPage.LANDING, DiscoverPage.RESULTS -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(R.drawable.readaloud_brand_mark),
                         contentDescription = null,
-                        modifier = Modifier.size(25.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(7.dp)),
+                        modifier = Modifier.size(28.dp).testTag("topBar.brand"),
                     )
-                    Spacer(Modifier.width(7.dp))
-                    Text(stringResource(R.string.nav_discover), fontSize = 20.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.nav_discover))
                 }
-                DiscoverPage.RESULTS -> DiscoverSearchPill(
-                    query = state.query,
-                    onQueryChanged = onQueryChanged,
-                    onSubmit = onSearchSubmitted,
-                    onClear = onBackToLanding,
-                    trailing = SearchPillTrailing.CLEAR,
-                    compact = true,
-                )
                 DiscoverPage.CATEGORIES -> Text(
                     stringResource(R.string.discover_browse_categories),
                     fontSize = 20.sp,
@@ -254,7 +247,7 @@ fun DiscoverPageTopBar(
             }
         },
         navigationIcon = {
-            if (page != DiscoverPage.LANDING) {
+            if (page == DiscoverPage.CATEGORIES || page == DiscoverPage.ENTITY_BROWSE) {
                 IconButton(
                     onClick = onBackToLanding,
                     modifier = Modifier.testTag("nav.back"),
@@ -268,29 +261,13 @@ fun DiscoverPageTopBar(
         },
         actions = {
             when (page) {
-                DiscoverPage.LANDING -> IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("nav.settings"),
-                ) {
-                    Icon(
-                        Icons.Filled.Settings,
-                        contentDescription = stringResource(R.string.nav_settings),
-                    )
-                }
-                DiscoverPage.CATEGORIES, DiscoverPage.ENTITY_BROWSE -> IconButton(
-                    onClick = { infoOpen = true },
-                    modifier = Modifier.testTag(SearchTags.CATEGORY_INFO),
-                ) {
-                    Icon(
-                        Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.discover_rating_details),
-                    )
-                }
-                DiscoverPage.RESULTS -> {
-                    val canSave = state.query.isNotBlank() || state.activeGenres.isNotEmpty() ||
-                        state.activeCanonicalGenreIds.isNotEmpty()
-                    if (canSave) {
-                        SaveSearchAction(nameSeed = state.query, onSaveSearch = onSaveSearch)
+                DiscoverPage.LANDING, DiscoverPage.RESULTS -> {
+                    if (page == DiscoverPage.RESULTS) {
+                        val canSave = state.query.isNotBlank() || state.activeGenres.isNotEmpty() ||
+                            state.activeCanonicalGenreIds.isNotEmpty()
+                        if (canSave) {
+                            SaveSearchAction(nameSeed = state.query, onSaveSearch = onSaveSearch)
+                        }
                     }
                     IconButton(
                         onClick = onOpenSettings,
@@ -302,9 +279,17 @@ fun DiscoverPageTopBar(
                         )
                     }
                 }
+                DiscoverPage.CATEGORIES, DiscoverPage.ENTITY_BROWSE -> IconButton(
+                    onClick = { infoOpen = true },
+                    modifier = Modifier.testTag(SearchTags.CATEGORY_INFO),
+                ) {
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.discover_rating_details),
+                    )
+                }
             }
         },
-        modifier = Modifier.height(54.dp),
     )
     if (infoOpen) {
         AlertDialog(

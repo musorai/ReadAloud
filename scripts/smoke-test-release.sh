@@ -141,42 +141,6 @@ scroll_until_found() { # scroll_until_found <text> <xml-out> [max_swipes]
   return 1
 }
 
-# Landing swaps to Results on the first keystroke, which can recreate the
-# EditText mid-`input text` and drop trailing characters. Type the first char,
-# focus the mounted Results field, and append the remaining suffix without
-# clearing to blank (blank query switches back to Landing and unmounts field).
-type_text_query() { # type_text_query <text>
-  local text="$1" first rest xy
-  first="${text:0:1}"
-  rest="${text:1}"
-  $ADB shell input text "$first"
-  sleep 3
-  $ADB shell uiautomator dump "$DEVICE_DUMP" >/dev/null 2>&1
-  $ADB shell cat "$DEVICE_DUMP" > "$TMP/type-field.xml" 2>/dev/null
-  xy=$(python3 -I - "$TMP/type-field.xml" <<'PY'
-import sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-out = ""
-for n in root.iter("node"):
-    a = n.attrib
-    if a.get("class") == "android.widget.EditText":
-        b = a.get("bounds", "[0,0][0,0]").replace("[", "").replace("]", ",").split(",")
-        nums = [int(v) for v in b if v != ""]
-        if len(nums) == 4 and nums[2] > nums[0] and nums[3] > nums[1]:
-            out = f"{(nums[0]+nums[2])//2} {(nums[1]+nums[3])//2}"
-            break
-print(out)
-PY
-)
-  # Move to end and append the rest WITHOUT clearing to blank (blank query returns to Landing).
-  if [ -n "$xy" ]; then
-    $ADB shell input tap $xy
-    sleep 1
-    $ADB shell input keyevent KEYCODE_MOVE_END
-  fi
-  [ -n "$rest" ] && $ADB shell input text "$rest"
-}
-
 scroll_to_top() { # swipe down repeatedly to reach the top of a long column
   local i
   for i in 1 2 3 4 5 6 7 8; do
@@ -243,7 +207,7 @@ check "discover: field label after focus" "Search audiobooks" "$TMP/s2.xml"
 echo "=== Flow 3: book detail ==="
 C=$(coords_containing "$TMP/s2.xml" "Search audiobooks")
 tap_coords "$C"; sleep 1
-type_text_query "count"
+$ADB shell input text "count"
 # The feed is network-bound; poll instead of sleeping a fixed window.
 wait_for "Count of Monte Cristo" "$TMP/s3.xml" 25 || dump "$TMP/s3.xml"
 check "search: results contain Count of Monte Cristo" "Count of Monte Cristo" "$TMP/s3.xml"
