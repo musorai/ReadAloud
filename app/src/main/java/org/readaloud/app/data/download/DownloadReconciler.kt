@@ -88,6 +88,8 @@ class DownloadReconcilerWorker @AssistedInject constructor(
             if (path == null || !File(path).exists()) {
                 chapterDao.updateDownloadStatus(
                     chapterId = row.id,
+                    bookId = row.bookId,
+                    source = row.bookSource,
                     downloaded = false,
                     localPath = null,
                     timestamp = 0L,
@@ -231,6 +233,8 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 unitRows.filter { !it.isDownloaded }.forEach { linked ->
                     chapterDao.updateDownloadStatus(
                         chapterId = linked.id,
+                        bookId = linked.bookId,
+                        source = linked.bookSource,
                         downloaded = true,
                         localPath = file.absolutePath,
                         timestamp = now,

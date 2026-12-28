@@ -110,7 +110,13 @@ class KnigavuheBookRepository @Inject constructor(
         // M9: only PLAYABLE tracks carry live audio URLs - a broken track's
         // stored URL must not be refreshed with the dead one.
         KnigavuheScraper.playableTracks(page.tracks).forEach { track ->
-            chapterDao.updateAudioUrl("$bookId-tr${track.id}", track.url, resolvedAt)
+            chapterDao.updateAudioUrl(
+                chapterId = "$bookId-tr${track.id}",
+                bookId = bookId,
+                source = BookSource.KNIGAVUHE.name,
+                audioUrl = track.url,
+                resolvedAt = resolvedAt,
+            )
         }
         true
     }.getOrDefault(false)

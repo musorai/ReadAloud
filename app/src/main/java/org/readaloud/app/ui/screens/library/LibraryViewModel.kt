@@ -162,7 +162,8 @@ class LibraryViewModel @Inject constructor(
 
     fun retryCopy(copy: org.readaloud.app.domain.model.ServerCopy) {
         viewModelScope.launch {
-            val wifiOnly = settingsRepository.settings.first().absWifiOnly
+            val settings = settingsRepository.settings.first()
+            val wifiOnly = settings.absWifiOnly
             // The re-check round (blocker 1): the marker-protecting mark. A
             // row that is UPLOAD_SENT or FAILED_PENDING_SCAN keeps its status
             // - the enqueue below starts a worker run that READS the row and
@@ -179,6 +180,11 @@ class LibraryViewModel @Inject constructor(
                 author = copy.author,
                 keepLocal = false,
                 wifiOnly = wifiOnly,
+                destination = org.readaloud.app.data.download.AbsCopyDestination(
+                    serverUrl = settings.absUrl,
+                    libraryId = settings.absLibraryId,
+                    folderId = settings.absFolderId,
+                ),
             )
         }
     }

@@ -167,7 +167,14 @@ class LibroFmDownloadWorker @AssistedInject constructor(
         downloadLocks.forBook(bookId, source.name).withLock {
             chapters.forEach { chapter ->
                 chapterDao.insertOrIgnore(chapter.toEntity().copy(isDownloaded = true, localPath = chapter.localPath))
-                chapterDao.updateDownloadStatus(chapter.id, downloaded = true, chapter.localPath, now)
+                chapterDao.updateDownloadStatus(
+                    chapterId = chapter.id,
+                    bookId = chapter.bookId,
+                    source = chapter.bookSource.name,
+                    downloaded = true,
+                    localPath = chapter.localPath,
+                    timestamp = now,
+                )
             }
         }
         // The ZIP parts go only AFTER the commit (the crash-recovery source).

@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -375,24 +378,64 @@ class AbsClientAuthTest {
     @Test
     fun reportProgressThrowsOnFailedWrite() = runTest {
         seedStoredSession()
-        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("boom"))
         try {
             client.reportProgress("item1", 1000, 2000)
             fail("expected AbsUnreachableException")
         } catch (e: AbsUnreachableException) {
             // expected
         }
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/api/me/progress/item1", request.path)
+        val keys = assertValidProgressBody(request.body.readUtf8(), 1.0, 2.0)
+        assertEquals(setOf("currentTime", "duration"), keys)
     }
 
     @Test
     fun reportProgress401RelogsInAndSucceeds() = runTest {
         seedStoredSession()
-        server.enqueue(MockResponse().setResponseCode(401)) // progress write rejected
+        server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized")) // progress write rejected
         server.enqueue(jsonResponse("""{"user":{"token":"tok2"}}"""))
-        server.enqueue(MockResponse().setResponseCode(200)) // retried write
+        server.enqueue(MockResponse().setResponseCode(200).setBody("OK").setHeader("Content-Type", "text/plain"))
         client.reportProgress("item1", 1000, 2000)
         assertEquals(3, server.requestCount)
         assertEquals("tok2", tokenHolder.token.value)
+
+        val first = server.takeRequest()
+        val login = server.takeRequest()
+        val retry = server.takeRequest()
+        assertEquals("/login", login.path)
+        assertEquals("PATCH", first.method)
+        assertEquals("PATCH", retry.method)
+        assertEquals("/api/me/progress/item1", first.path)
+        assertEquals("/api/me/progress/item1", retry.path)
+        val firstBody = first.body.readUtf8()
+        val retryBody = retry.body.readUtf8()
+        assertEquals("401 retry must resend the exact same valid body", firstBody, retryBody)
+        assertEquals(setOf("currentTime", "duration"), assertValidProgressBody(firstBody, 1.0, 2.0))
+        assertEquals(setOf("currentTime", "duration"), assertValidProgressBody(retryBody, 1.0, 2.0))
+    }
+
+    private fun assertValidProgressBody(
+        raw: String,
+        expectedCurrentTime: Double,
+        expectedDuration: Double? = null,
+    ): Set<String> {
+        val obj = kotlinx.serialization.json.Json.parseToJsonElement(raw).jsonObject
+        assertEquals(expectedCurrentTime, obj["currentTime"]?.jsonPrimitive?.double ?: Double.NaN, 1e-9)
+        assertTrue("currentTime must be a JSON number", obj["currentTime"]?.jsonPrimitive?.isString == false)
+        assertTrue("isFinished must never be sent", "isFinished" !in obj)
+        assertTrue("ebookLocation must never be sent", "ebookLocation" !in obj)
+        assertTrue("mediaProgress wrapper must never be sent", "mediaProgress" !in obj)
+        assertTrue("libraryItemId must not be sent in the single-item body", "libraryItemId" !in obj)
+        if (expectedDuration != null) {
+            assertEquals(expectedDuration, obj["duration"]?.jsonPrimitive?.double ?: Double.NaN, 1e-9)
+            assertTrue(obj["duration"]?.jsonPrimitive?.isString == false)
+        } else {
+            assertTrue("unknown duration must be omitted: $raw", "duration" !in obj)
+        }
+        return obj.keys
     }
 
     /** M27: concurrent 401s single-flight ONE re-login; the waiter skips its own. */

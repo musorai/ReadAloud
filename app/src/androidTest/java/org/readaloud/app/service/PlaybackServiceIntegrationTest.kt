@@ -53,7 +53,6 @@ import org.readaloud.app.testing.PlaybackServiceTearDown
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.Retrofit
@@ -1335,14 +1334,17 @@ class PlaybackServiceIntegrationTest {
     }
 
     /**
-     * F3.7 (H6): the ABS progress push carries BOOK-ABSOLUTE time. The book
-     * has three 3s chapters with offsets 0/3000/6000 ms; playback runs inside
-     * chapter TWO at ~1s, so the pushed `currentTime` must be
-     * chapter offset + position (>= 4s — a track-relative value would be
-     * < 3s), and the pushed duration must be the BOOK's 9s, not the
-     * chapter's 3s. The push travels through the REAL
-     * [AbsProgressReporter]/[AbsClient] of the test graph against a
-     * MockWebServer that records the body.
+     * F3.7 (H6) + PR-0A: the ABS progress push carries BOOK-ABSOLUTE time as
+     * `PATCH /api/me/progress/absbook` with a FLAT `{currentTime, duration}`
+     * body (plain `"OK"` response). Playback runs inside chapter TWO at ~1s,
+     * so the pushed `currentTime` must be chapter offset + position (>= 4s —
+     * a track-relative value would be < 3s), and the pushed duration must be
+     * the BOOK's duration, not the chapter's. Room is seeded with ten 3s
+     * tracks (30s book duration) while the played queue holds the first three
+     * real 3s audio tracks, so playback always stays well OUTSIDE ABS's 10s
+     * `markAsFinishedTimeRemaining` auto-finish window. The push travels
+     * through the REAL [AbsProgressReporter]/[AbsClient] of the test graph
+     * against a MockWebServer that records the body.
      */
     @Test
     fun absProgressPushSendsBookAbsoluteTimeAndBookDuration() {
@@ -1352,9 +1354,10 @@ class PlaybackServiceIntegrationTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.path.orEmpty()
                     return when {
-                        path.startsWith("/api/me/progress/batch") -> {
+                        request.method == "PATCH" && path == "/api/me/progress/absbook" -> {
                             progressBodies.add(request.body.readUtf8())
-                            MockResponse().setBody("OK")
+                            MockResponse().setResponseCode(200).setBody("OK")
+                                .setHeader("Content-Type", "text/plain")
                         }
                         path.startsWith("/api/me/progress") ->
                             MockResponse().setBody("[]").setHeader("Content-Type", "application/json")
@@ -1387,6 +1390,7 @@ class PlaybackServiceIntegrationTest {
 
             // Room chapters with offsets/durations: the reporter maps through
             // them (the fake repository does not cache, so they are seeded).
+            // 10 Room tracks x 3s = 30s book duration (>10s from chapter 2).
             val db = FakeHolder.database
             runBlocking {
                 db.bookDao().insertOrIgnore(
@@ -1398,24 +1402,26 @@ class PlaybackServiceIntegrationTest {
                         genre = null,
                         description = null,
                         coverUrl = null,
-                        durationMs = 9000,
+                        durationMs = 30_000,
                     ),
                 )
-                listOf(0L to "absbook-ch1", 3000L to "absbook-ch2", 6000L to "absbook-ch3")
-                    .forEachIndexed { index, (offset, id) ->
-                        db.chapterDao().insertOrIgnore(
-                            org.readaloud.app.data.local.db.entity.ChapterEntity(
-                                id = id,
-                                bookId = "absbook",
-                                bookSource = BookSource.ABS_SERVER.name,
-                                position = index + 1,
-                                title = "Chapter ${index + 1}",
-                                audioUrl = "file://${audioDirFile(if (index == 1) "test-a.mp3" else "test-b.mp3")}",
-                                durationMs = 3000,
-                                startOffsetMs = offset,
-                            ),
-                        )
-                    }
+                val roomTracks = (0 until 10).map { index ->
+                    (index * 3000L) to ("absbook-ch" + (index + 1))
+                }
+                roomTracks.forEachIndexed { index, (offset, id) ->
+                    db.chapterDao().insertOrIgnore(
+                        org.readaloud.app.data.local.db.entity.ChapterEntity(
+                            id = id,
+                            bookId = "absbook",
+                            bookSource = BookSource.ABS_SERVER.name,
+                            position = index + 1,
+                            title = "Chapter ${index + 1}",
+                            audioUrl = "file://${audioDirFile(if (index == 1) "test-a.mp3" else "test-b.mp3")}",
+                            durationMs = 3000,
+                            startOffsetMs = offset,
+                        ),
+                    )
+                }
             }
             FakeHolder.bookRepository.detailsToReturn = BookDetails(
                 book = Book(id = "absbook", source = BookSource.ABS_SERVER, title = "ABS Playback", author = "Tester"),
@@ -1455,21 +1461,19 @@ class PlaybackServiceIntegrationTest {
 
                 val body = progressBodies.last { pushedCurrentTime(it) >= 3.9 }
                 val payload = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject
-                val mediaProgress = payload["mediaProgress"]?.jsonArray?.firstOrNull()?.jsonObject
-                assertNotNull("the push must carry mediaProgress", mediaProgress)
-                assertEquals(
-                    "absbook",
-                    mediaProgress!!["libraryItemId"]?.jsonPrimitive?.content,
-                )
-                val currentTime = mediaProgress["currentTime"]?.jsonPrimitive?.double
-                val duration = mediaProgress["duration"]?.jsonPrimitive?.double
+                assertEquals("flat single-item payload keys, never batch wrapper", setOf("currentTime", "duration"), payload.keys)
+                assertTrue("isFinished must never be sent", "isFinished" !in payload)
+                assertTrue("libraryItemId must never be sent", "libraryItemId" !in payload)
+                assertTrue("ebookLocation must never be sent", "ebookLocation" !in payload)
+                val currentTime = payload["currentTime"]?.jsonPrimitive?.double
+                val duration = payload["duration"]?.jsonPrimitive?.double
                 assertTrue(
                     "currentTime must be BOOK-ABSOLUTE (chapter offset 3s + >=0.9s), was $currentTime",
                     currentTime != null && currentTime >= 3.9 && currentTime < 6.5,
                 )
                 assertEquals(
-                    "the pushed duration must be the BOOK's 9s",
-                    9.0,
+                    "the pushed duration must be the BOOK's 30s",
+                    30.0,
                     duration!!,
                     0.01,
                 )
@@ -1483,11 +1487,10 @@ class PlaybackServiceIntegrationTest {
         }
     }
 
-    /** The currentTime (seconds) of the first mediaProgress entry of a push body. */
+    /** The currentTime (seconds) of the flat single-item push body. */
     private fun pushedCurrentTime(body: String): Double =
         kotlinx.serialization.json.Json.parseToJsonElement(body)
-            .jsonObject["mediaProgress"]?.jsonArray?.firstOrNull()
-            ?.jsonObject?.get("currentTime")?.jsonPrimitive?.double ?: 0.0
+            .jsonObject["currentTime"]?.jsonPrimitive?.double ?: 0.0
 
     /**
      * Review MAJOR-3: the resume's server-progress fetch is ONE per-item call
@@ -1739,7 +1742,7 @@ class PlaybackServiceIntegrationTest {
                 // "Download": the worker's write path, on the same row.
                 runBlocking {
                     database.chapterDao().updateDownloadStatus(
-                        "1111-s1", true, audioDirFile("test-a.mp3"), System.currentTimeMillis(),
+                        "1111-s1", "1111", BookSource.LIBRIVOX.name, true, audioDirFile("test-a.mp3"), System.currentTimeMillis(),
                     )
                 }
 

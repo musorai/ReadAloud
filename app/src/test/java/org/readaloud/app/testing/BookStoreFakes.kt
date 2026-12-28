@@ -191,12 +191,35 @@ class FakeChapterDao : ChapterDao {
     override suspend fun getChapters(bookId: String, source: String): List<ChapterEntity> =
         chapters.filter { it.bookId == bookId && it.bookSource == source }
             .sortedBy { it.position }
-    override suspend fun getChapter(chapterId: String): ChapterEntity? =
-        chapters.firstOrNull { it.id == chapterId }
-    override suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long) {}
-    override suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long) {
+    override suspend fun getChapter(chapterId: String, bookId: String, source: String): ChapterEntity? =
+        chapters.firstOrNull { it.id == chapterId && it.bookId == bookId && it.bookSource == source }
+    override suspend fun findChapterOwner(chapterId: String): org.readaloud.app.data.local.db.dao.ChapterOwner? =
+        chapters.firstOrNull { it.id == chapterId }?.let {
+            org.readaloud.app.data.local.db.dao.ChapterOwner(it.bookId, it.bookSource)
+        }
+    override suspend fun updateDownloadStatus(
+        chapterId: String,
+        bookId: String,
+        source: String,
+        downloaded: Boolean,
+        localPath: String?,
+        timestamp: Long,
+    ) {
         chapters.replaceAll { current ->
-            if (current.id == chapterId) {
+            if (current.id == chapterId && current.bookId == bookId && current.bookSource == source) {
+                current.copy(
+                    isDownloaded = downloaded,
+                    localPath = localPath,
+                    downloadedAt = if (downloaded) timestamp else null,
+                )
+            } else {
+                current
+            }
+        }
+    }
+    override suspend fun updateAudioUrl(chapterId: String, bookId: String, source: String, audioUrl: String, resolvedAt: Long) {
+        chapters.replaceAll { current ->
+            if (current.id == chapterId && current.bookId == bookId && current.bookSource == source) {
                 current.copy(audioUrl = audioUrl, urlResolvedAt = resolvedAt)
             } else {
                 current

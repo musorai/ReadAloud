@@ -31,9 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -111,7 +109,7 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var positionSaveJob: Job? = null
+    private var positionSaveLoop: PositionSaveLoop? = null
     private var loadJob: Job? = null
     private var consecutiveErrors = 0
 
@@ -216,7 +214,7 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(playerListener)
         mediaSession = session
-        startPositionSaving(player)
+        ensurePositionSavingStarted()
     }
 
     /**
@@ -324,7 +322,8 @@ class PlaybackService : MediaSessionService() {
         // is exactly why the save runs on appScope: a permanent delete can
         // never slip between the save and the clear and resurrect the row.
         finishPlayback(mediaSession?.player)
-        positionSaveJob?.cancel()
+        positionSaveLoop?.cancel()
+        positionSaveLoop = null
         loadJob?.cancel()
         serviceScope.cancel()
         mediaSession?.run {
@@ -340,9 +339,13 @@ class PlaybackService : MediaSessionService() {
      * ONE media item, tagged [EXTRA_PREVIEW]. Deliberately bypasses the
      * real-book bookkeeping - the session holder is cleared (a preview is
      * not a book: the mini-player and Continue Listening must not show it),
-     * the position saver never starts (and `positionSnapshot` would return
-     * null for these extras anyway), and nothing touches `lastPlayed`.
-     * Starting a real book (loadAndPlay) replaces the item wholesale.
+     * preview ticks are SKIPPED by the position-save loop (and
+     * `positionSnapshot` would return null for these extras anyway), and
+     * nothing touches `lastPlayed`. Starting a real book (loadAndPlay)
+     * replaces the item wholesale. The outgoing real book is saved once
+     * BEFORE the queue is replaced, and the periodic position-save loop
+     * STAYS ALIVE across the preview (report L76/L4911: cancelling it here
+     * used to kill periodic saves for the rest of the service's life).
      */
     private fun playPreview(
         title: String,
@@ -362,8 +365,6 @@ class PlaybackService : MediaSessionService() {
         rebuildJob?.cancel()
         ++loadGeneration
         userLoadInFlight = false
-        positionSaveJob?.cancel()
-        positionSaveJob = null
         playbackSessionHolder.clear()
         val item = MediaItem.Builder()
             .setUri(url)
@@ -382,6 +383,7 @@ class PlaybackService : MediaSessionService() {
         player.setMediaItem(item)
         player.prepare()
         player.playWhenReady = true
+        ensurePositionSavingStarted()
     }
 
     private fun loadAndPlay(
@@ -392,6 +394,7 @@ class PlaybackService : MediaSessionService() {
         playWhenReady: Boolean,
     ) {
         val player = mediaSession?.player ?: return
+        ensurePositionSavingStarted()
         // A new user request clears the previous load's error banner and its
         // fresh-URL state (F2 review findings 5 and 12), and cancels any
         // error-driven rebuild in flight (re-check finding 1): a rebuild must
@@ -1001,14 +1004,29 @@ class PlaybackService : MediaSessionService() {
         return Uri.parse(chapter.audioUrl)
     }
 
-    private fun startPositionSaving(player: ExoPlayer) {
-        positionSaveJob = serviceScope.launch {
-            while (isActive) {
-                delay(POSITION_SAVE_INTERVAL_MS)
-                checkRecoveryProgress(player)
-                saveCurrentPosition(player)
-            }
-        }
+    /**
+     * Idempotently ensures the position-save loop is active (called from
+     * `onCreate`, `loadAndPlay` and `playPreview`). The loop survives preview
+     * transitions — preview ticks skip BOTH recovery checks and position
+     * saves — and reads `mediaSession?.player` on every tick through a
+     * provider rather than capturing a potentially stale player instance.
+     */
+    private fun ensurePositionSavingStarted() {
+        val loop = positionSaveLoop ?: PositionSaveLoop(
+            scope = serviceScope,
+            intervalMs = POSITION_SAVE_INTERVAL_MS,
+            isPreviewNow = {
+                mediaSession?.player?.currentMediaItem?.mediaMetadata?.extras
+                    ?.getBoolean(EXTRA_PREVIEW) == true
+            },
+            onCheckRecovery = {
+                mediaSession?.player?.let { checkRecoveryProgress(it) }
+            },
+            onSavePosition = {
+                mediaSession?.player?.let { saveCurrentPosition(it) }
+            },
+        ).also { positionSaveLoop = it }
+        loop.ensureStarted()
     }
 
     /**

@@ -192,7 +192,7 @@ class YoutubeDownloadAndCopyWorkerTest {
         if (localFile != null) {
             localFile.parentFile!!.mkdirs()
             localFile.writeBytes(mediaBytes)
-            database.chapterDao().updateDownloadStatus(id, true, localFile.absolutePath, System.currentTimeMillis())
+            database.chapterDao().updateDownloadStatus(id, ytBookId, BookSource.YOUTUBE.name, true, localFile.absolutePath, System.currentTimeMillis())
         }
     }
 
@@ -214,11 +214,14 @@ class YoutubeDownloadAndCopyWorkerTest {
     }
 
     private fun enqueueCopy(): WorkInfo.State {
+        // Snapshot the settings seeded in setUp for the immutable destination.
+        val settings = FakeHolder.settingsRepository.state.value
+        val dest = AbsCopyDestination(settings.absUrl, settings.absLibraryId, settings.absFolderId)
         AbsCopyWorker.enqueue(
             context, copyKey, ytBookId, BookSource.YOUTUBE.name, "YT Copy Book", "Chan",
-            keepLocal = true, wifiOnly = false, replace = true,
+            keepLocal = true, wifiOnly = false, destination = dest, replace = true,
         )
-        val uniqueName = AbsCopyWorker.workName(copyKey)
+        val uniqueName = AbsCopyWorker.workName(copyKey, AbsCopyWorker.destinationScopeKey(dest))
         val deadline = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < deadline) {
             val infos = workManager.getWorkInfosForUniqueWork(uniqueName).get()

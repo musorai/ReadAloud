@@ -208,7 +208,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                     // worker that reaches this point after a delete sees the
                     // stop and writes nothing.
                     if (isStopped) return@withLock Result.success()
-                    chapterDao.markUnitDownloaded(unitRows.map { it.id }, recovery.absolutePath, System.currentTimeMillis())
+                    chapterDao.markUnitDownloaded(bookId, source, unitRows.map { it.id }, recovery.absolutePath, System.currentTimeMillis())
                     downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
                     chainNext(bookId, source, unit.key, chain, copyAfter)
                 }
@@ -232,7 +232,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
         // The rotation path may have refreshed the stored URL mid-fetch; the
         // final name follows the CURRENT row URL, and the extension falls back
         // to the response Content-Type when the URL carries none.
-        val finalUrl = chapterDao.getChapter(unit.chapters.first().id)?.audioUrl ?: unit.audioUrl
+        val finalUrl = chapterDao.getChapter(unit.chapters.first().id, bookId, source)?.audioUrl ?: unit.audioUrl
         val final = unitFile(dir, unit.key, finalUrl, outcome.contentType)
         return@withContext bookLock.withLock {
             // The FINALIZE section (H15/M3): isStopped check, rename and the
@@ -244,7 +244,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             if (final.exists()) final.delete()
             if (!part.renameTo(final)) return@withLock retryOrFail(unit.key, chain)
             reportProgress(1, 1, unit.key)
-            chapterDao.markUnitDownloaded(unitRows.map { it.id }, final.absolutePath, System.currentTimeMillis())
+            chapterDao.markUnitDownloaded(bookId, source, unitRows.map { it.id }, final.absolutePath, System.currentTimeMillis())
             downloadRepository.enforceCacheLimit(triggerBookId = bookId, triggerSource = BookSource.fromStored(source))
             chainNext(bookId, source, unit.key, chain, copyAfter)
         }
@@ -755,6 +755,11 @@ class ChapterDownloadWorker @AssistedInject constructor(
             author = book.author,
             keepLocal = true,
             wifiOnly = settings.absWifiOnly,
+            destination = AbsCopyDestination(
+                serverUrl = settings.absUrl,
+                libraryId = settings.absLibraryId,
+                folderId = settings.absFolderId,
+            ),
             replace = AbsCopyWorker.shouldReplace(context, "$source:$bookId"),
         )
     }
@@ -805,7 +810,32 @@ class ChapterDownloadWorker @AssistedInject constructor(
         /** Root tag of EVERY download work item: the visible-state query (F4.3) reads it. */
         const val WORK_TAG_ROOT = "download"
 
-        fun bookTag(bookId: String) = "book:$bookId"
+        /** Source-scoped per-book tag (Phase 0, report L75): ids are only unique per source. */
+        fun bookTag(bookId: String, source: String) = "book:$source:$bookId"
+
+        /**
+         * Pre-upgrade tag `"book:<bookId>"` (report L4912): NEVER added to newly
+         * enqueued work and NEVER passed to `cancelAllWorkByTag` (it is shared
+         * across sources for the same bookId). Used only to LOOK UP legacy
+         * in-flight work and filter it by recorded source-scoped `workTag` tag (see
+         * `DownloadRepositoryImpl.legacyDownloadWorkInfos`).
+         */
+        fun legacyBookTag(bookId: String) = "book:$bookId"
+
+        /**
+         * Pure filter for a legacy-tagged job's candidate book/source fields:
+         * matches THIS source exactly (`inputSource == source`, never guess a
+         * missing source — null source returns false) and `inputBookId` either
+         * equals [bookId] or is null (the legacy tag already encodes
+         * `book:<bookId>`). Pure strings so it is unit-testable on the JVM
+         * without constructing `WorkInfo`.
+         */
+        internal fun isLegacyDownloadForBook(
+            inputBookId: String?,
+            inputSource: String?,
+            bookId: String,
+            source: String,
+        ): Boolean = (inputBookId == null || inputBookId == bookId) && inputSource == source
 
         /** Per-book tag that INCLUDES the source (F4.3): ids are only unique per source. */
         fun workTag(bookId: String, source: String) = "download:$source:$bookId"
@@ -860,7 +890,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(WORK_TAG_ROOT)
                 .addTag(workTag(bookId, source))
-                .addTag(bookTag(bookId))
+                .addTag(bookTag(bookId, source))
                 .build()
             return WorkManager.getInstance(context).enqueueUniqueWork(
                 workName(bookId, source, unitKey),

@@ -48,16 +48,22 @@ class CopyWifiSettingWatcher @Inject constructor(
         }
     }
 
-    /** Re-enqueue every COPYING job whose copy work is ENQUEUED (not RUNNING). */
+    /**
+     * Re-enqueue every COPYING job whose copy work is ENQUEUED (not RUNNING).
+     * Finds pending work by the stable book tag + legacy unique name (never
+     * only the new destination-hashed unique name) and snapshots the CURRENT
+     * ABS destination from Settings for the replacement request (never
+     * marker rows — those keep `UPLOAD_SENT`/`FAILED_PENDING_SCAN` and their
+     * status is untouched here; `replace` is true only when every pending
+     * item is ENQUEUED, so no RUNNING upload is ever cancelled).
+     */
     private suspend fun reEnqueueWaitingCopies(wifiOnly: Boolean) {
         val workManager = androidx.work.WorkManager.getInstance(context)
+        val settings = settingsRepository.settings.first()
         serverCopyRepository.observeCopies().first()
             .filter { it.status == CopyStatus.COPYING }
             .forEach { copy ->
-                val pending = workManager
-                    .getWorkInfosForUniqueWork(AbsCopyWorker.workName(copy.bookKey))
-                    .get()
-                    .filter { !it.state.isFinished }
+                val pending = AbsCopyWorker.pendingBookCopyWork(workManager, copy.bookKey)
                 if (pending.isNotEmpty() && pending.all { it.state == androidx.work.WorkInfo.State.ENQUEUED }) {
                     AbsCopyWorker.enqueue(
                         context = context,
@@ -68,6 +74,11 @@ class CopyWifiSettingWatcher @Inject constructor(
                         author = copy.author,
                         keepLocal = false,
                         wifiOnly = wifiOnly,
+                        destination = AbsCopyDestination(
+                            serverUrl = settings.absUrl,
+                            libraryId = settings.absLibraryId,
+                            folderId = settings.absFolderId,
+                        ),
                         replace = true,
                     )
                 }

@@ -43,6 +43,16 @@ class AbsProgressReporter @Inject constructor(
      * server position stays "unknown", never finished (M16). Stale
      * downloaded rows are excluded ([ChapterDao.getVisibleChapters], review
      * MINOR-5).
+     *
+     * `markAsFinishedTimeRemaining` deferral (report L1161): on ABS, a
+     * progress PATCH carrying `duration > 0` with less than 10 seconds of
+     * `duration - currentTime` remaining (INCLUDING negative remaining, i.e.
+     * position past the duration) flips the server's `isFinished = true`.
+     * Pushes inside that <10 s window are deferred here in the remote-push
+     * policy layer (never in `AbsClient.reportProgress`, which stays a raw
+     * transport call) until/instead of marking the book finished prematurely;
+     * local `playback_positions` saves in `PlaybackService` are separate and
+     * unaffected.
      */
     override suspend fun report(bookId: String, chapterId: String, positionMs: Long, durationMs: Long) {
         val chapters = chapterDao.getVisibleChapters(
@@ -52,9 +62,21 @@ class AbsProgressReporter @Inject constructor(
         val (bookAbsoluteMs, bookDurationMs, inFirstChapter) =
             absReportCoordinates(chapters, chapterId, positionMs)
         if (!inFirstChapter && bookDurationMs == null) return // coordinates unknown (M16)
+        if (shouldDeferAbsAudioPush(bookAbsoluteMs, bookDurationMs)) return
         absClient.reportProgress(bookId, bookAbsoluteMs, bookDurationMs)
     }
 }
+
+/**
+ * Pure `markAsFinishedTimeRemaining` guard for ABS audio progress pushes:
+ * ABS's `checkForFinished`/`isFinished` side effect fires when `duration > 0`
+ * and `duration - currentTime < 10` seconds (strictly less than 10_000 ms,
+ * negative remaining included). Unknown or non-positive durations never
+ * trigger the window. Pure JVM predicate so the policy is unit-testable
+ * without mocking `AbsClient`.
+ */
+internal fun shouldDeferAbsAudioPush(bookAbsoluteMs: Long, bookDurationMs: Long?): Boolean =
+    bookDurationMs != null && bookDurationMs > 0L && (bookDurationMs - bookAbsoluteMs) < 10_000L
 
 /**
  * Pure coordinate half of [AbsProgressReporter.report]: the CACHED chapter

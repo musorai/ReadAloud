@@ -54,8 +54,15 @@ interface AbsApi {
     @GET
     suspend fun progress(@Url url: String): AbsProgress
 
+    /**
+     * Single-item progress write: `PATCH /api/me/progress/:id` (ABS
+     * `MeController.updateMediaProgress`, res.sendStatus(200) answers plain
+     * text `"OK"`). Takes a FLAT JSON object (`currentTime` seconds, optional
+     * `duration` seconds) — never the `{"mediaProgress":[...]}` batch wrapper,
+     * which ABS answers `400 'Missing request payload'`.
+     */
     @PATCH
-    suspend fun progressUpdate(@Url url: String, @Body body: RequestBody): Response<ResponseBody>
+    suspend fun updateMediaProgress(@Url url: String, @Body body: RequestBody): Response<ResponseBody>
 
     /**
      * D3 (F4.8 prerequisite): the server reads a raw array as `400 Bad Request`;

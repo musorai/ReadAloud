@@ -291,10 +291,16 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     override suspend fun cancelBook(bookId: String, source: BookSource) {
-        // Both tags: the source-scoped tag of the F4.3 work and the legacy
-        // `book:<id>` tag the pre-F4 chain used (F4.3/F4.4).
+        // Source-scoped tags (`download:<source>:<id>` and `book:<source>:<id>`).
         catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.workTag(bookId, source.name)).await() }
-        catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId)).await() }
+        catching { workManager.cancelAllWorkByTag(ChapterDownloadWorker.bookTag(bookId, source.name)).await() }
+        // Pre-upgrade in-flight jobs carry legacy `book:<id>`: NEVER
+        // cancelAllWorkByTag on that unscoped tag (it would kill another
+        // source's same-bookId legacy jobs). Filter each candidate to THIS
+        // (bookId, source) and cancel matching legacy jobs individually.
+        legacyDownloadWorkInfos(bookId, source.name).forEach { info ->
+            catching { workManager.cancelWorkById(info.id).await() }
+        }
         // Minor 1 (review on 2fe45e0): the prune is SCOPED to this book. A
         // global pruneWork() would wipe every other book's finished records -
         // cancelling book A must not remove book B's "Download failed" row
@@ -313,7 +319,9 @@ class DownloadRepositoryImpl @Inject constructor(
     private suspend fun pruneBookWork(bookId: String, source: BookSource) {
         catching {
             (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source.name)).get() +
-                workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+                workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId, source.name)).get() +
+                legacyDownloadWorkInfos(bookId, source.name))
+                .distinctBy { it.id }
                 .filter { it.state == WorkInfo.State.FAILED }
                 .forEach { info ->
                     val unitKey = info.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY)
@@ -485,9 +493,41 @@ class DownloadRepositoryImpl @Inject constructor(
      *  Defaults to TRUE on a query error: eviction must fail safe and skip. */
     private fun hasActiveWork(bookId: String, source: String): Boolean = catching {
         (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source)).get() +
-            workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+            workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId, source)).get() +
+            legacyDownloadWorkInfos(bookId, source))
+            .distinctBy { it.id }
             .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
     }.getOrDefault(true)
+
+    /**
+     * Pre-upgrade `book:<bookId>`-tagged work belonging to THIS `(bookId, source)`
+     * ONLY. Another source's legacy jobs are never returned, so they are never
+     * cancelled, pruned or counted as active downloads of this book.
+     *
+     * WorkManager 2.12's `WorkInfo` has NO public `inputData` getter (`javap`
+     * verified: id/state/tags/outputData/progress only), so inputData cannot be
+     * read off `WorkInfo`. Pre-upgrade jobs enqueued since F4.3 carry BOTH
+     * `book:<bookId>` (`legacyBookTag`) AND their source-scoped `workTag`
+     * (`"download:<source>:<bookId>"`) in `WorkInfo.tags` — `tags` IS on
+     * `WorkInfo`. The job's recorded source is derived ONLY from that tag
+     * (`inputSource = source` iff the exact `workTag(bookId, source)` tag is
+     * present, else null) and passed through [ChapterDownloadWorker.isLegacyDownloadForBook],
+     * which refuses null/unknown sources. Never guesses a source: a legacy-only
+     * job with no `workTag` of this source is left untouched rather than
+     * risking cancelling another source's download.
+     */
+    private fun legacyDownloadWorkInfos(bookId: String, source: String): List<WorkInfo> = catching {
+        workManager.getWorkInfosByTag(ChapterDownloadWorker.legacyBookTag(bookId)).get()
+            .filter { info ->
+                val hasMatchingSourceTag = info.tags.contains(ChapterDownloadWorker.workTag(bookId, source))
+                ChapterDownloadWorker.isLegacyDownloadForBook(
+                    inputBookId = bookId, // legacyBookTag(bookId) query already matched bookId
+                    inputSource = if (hasMatchingSourceTag) source else null,
+                    bookId = bookId,
+                    source = source,
+                )
+            }
+    }.getOrDefault(emptyList())
 
     override fun getCacheStats(): Flow<CacheStats> =
         combine(

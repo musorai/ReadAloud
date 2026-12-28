@@ -13,6 +13,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -314,35 +316,50 @@ class AbsClient @Inject constructor(
         api.progress(base + "api/me/progress/$itemId")
     }
 
-    /** currentTimeMs/durationMs are milliseconds; the API stores seconds. */
+    /**
+     * currentTimeMs/durationMs are milliseconds; the API stores seconds.
+     *
+     * PR-0A: ABS's batch endpoint (`POST/PATCH api/me/progress/batch/update`,
+     * `batchUpdateMediaProgress`) expects a RAW JSON ARRAY and checks
+     * `req.body.length`, so the old `{"mediaProgress":[...]}` wrapper got
+     * `400 'Missing request payload'` on every push. Send instead
+     * `PATCH api/me/progress/<itemId>` (`MeController` single-item update,
+     * answers `200` plain `"OK"`) with a FLAT object:
+     * - `currentTime` = seconds double (always present);
+     * - `duration` = seconds double ONLY when known and > 0 (MINOR-4: an
+     *   unknown duration is OMITTED, never sent as 0, which would overwrite
+     *   the server's stored duration);
+     * - NEVER `isFinished` (on ABS `isFinished: false` resets `currentTime`
+     *   to 0; omitting it avoids both that reset and auto-finishing), never
+     *   `libraryItemId`, `mediaProgress` or `ebookLocation: null` (the URL
+     *   path already identifies the item).
+     * [withAuthRetry] closes the 401 `errorBody` before its single silent
+     * re-login and re-sends this reusable [RequestBody] on the retry.
+     */
     suspend fun reportProgress(itemId: String, currentTimeMs: Long, durationMs: Long?) {
-        // MINOR-4: an UNKNOWN duration must be OMITTED, not sent as 0 (0
-        // would overwrite the server's stored duration). The payload is
-        // serialized with explicitNulls = false for exactly that.
         val payloadJson = Json(json) { explicitNulls = false }
-        val batch = AbsProgressBatch(
-            mediaProgress = listOf(
-                AbsProgressUpdate(
-                    libraryItemId = itemId,
-                    currentTime = currentTimeMs / 1000.0,
-                    duration = durationMs?.takeIf { it > 0 }?.let { it / 1000.0 },
-                ),
-            ),
-        )
-        val body = payloadJson.encodeToString(AbsProgressBatch.serializer(), batch)
+        val payload = buildJsonObject {
+            put("currentTime", currentTimeMs / 1000.0)
+            if (durationMs != null && durationMs > 0) {
+                put("duration", durationMs / 1000.0)
+            }
+        }
+        val body = payloadJson.encodeToString(payload)
             .toRequestBody("application/json".toMediaType())
         val response = withAuthRetry { base ->
-            api.progressUpdate(
-                base + "api/me/progress/batch/update",
+            api.updateMediaProgress(
+                base + "api/me/progress/$itemId",
                 body,
             )
         }
         // A failed progress write is a real failure, not silence (M27/M28).
-        if (!response.isSuccessful) {
+        // Close BOTH body and errorBody so no socket/response leaks.
+        try {
+            if (!response.isSuccessful) throw AbsUnreachableException()
+        } finally {
+            response.body()?.close()
             response.errorBody()?.close()
-            throw AbsUnreachableException()
         }
-        response.body()?.close()
     }
 
     suspend fun downloadItem(itemId: String): Response<ResponseBody> = withAuthRetry { base ->

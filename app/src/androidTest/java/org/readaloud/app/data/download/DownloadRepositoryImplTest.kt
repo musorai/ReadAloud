@@ -154,7 +154,7 @@ class DownloadRepositoryImplTest {
         val file = File(bookDir(sourceName, bookIdValue), "c1.mp3")
         file.parentFile!!.mkdirs()
         file.writeBytes(ByteArray(32) { 1 })
-        database.chapterDao().updateDownloadStatus("c1", true, file.absolutePath, 777L)
+        database.chapterDao().updateDownloadStatus("c1", bookIdValue, sourceName, true, file.absolutePath, 777L)
         // An orphan file with NO chapter row (the C1 leftovers deleteDownload exists for).
         File(bookDir(sourceName, bookIdValue), "orphan.mp3").writeBytes(ByteArray(8) { 2 })
     }
@@ -179,7 +179,7 @@ class DownloadRepositoryImplTest {
 
         // Whatever was queued or running under the book's tags is finished.
         val infos = WorkManager.getInstance(context)
-            .getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get()
+            .getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId, source.name)).get()
         assertTrue(infos.all { it.state.isFinished })
     }
 
@@ -203,7 +203,7 @@ class DownloadRepositoryImplTest {
                 androidx.work.Constraints.Builder()
                     .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
             )
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         val workManager = WorkManager.getInstance(context)
         workManager.enqueueUniqueWork(
@@ -218,7 +218,7 @@ class DownloadRepositoryImplTest {
         // remains under the tag must be finished either way.
         listOf(
             ChapterDownloadWorker.workTag(bookId, source.name),
-            ChapterDownloadWorker.bookTag(bookId),
+            ChapterDownloadWorker.bookTag(bookId, source.name),
         ).forEach { tag ->
             val infos = workManager.getWorkInfosByTag(tag).get()
             assertTrue(
@@ -227,7 +227,7 @@ class DownloadRepositoryImplTest {
             )
         }
         assertFalse(bookDir().exists())
-        val row = database.chapterDao().getChapter("c2")!!
+        val row = database.chapterDao().getChapter("c2", bookId, source.name)!!
         assertTrue(!row.isDownloaded)
         assertTrue("chapter rows are kept", database.chapterDao().getChapters(bookId, source.name).size == 2)
     }
@@ -235,9 +235,12 @@ class DownloadRepositoryImplTest {
     @Test
     fun deleteDownloadCancelsWorkUnderBothTags() = runBlocking {
         seedBookAndChapters()
-        // The F4.3 per-book tag (source included) carries the chain work; the
-        // legacy `book:<id>` tag carries the pre-F4 items. Cancel hits both;
-        // the prune (minor 3) removes the finished records.
+        // The source-scoped tags carry new work; a legacy `book:<id>`-only tag
+        // carries pre-upgrade items. Legacy items are cancelled per-id ONLY
+        // when their inputData source matches THIS source — another source's
+        // legacy job with the same bookId must survive untouched.
+        val unmetConnected = androidx.work.Constraints.Builder()
+            .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()
         val doomed = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -247,12 +250,35 @@ class DownloadRepositoryImplTest {
                     ChapterDownloadWorker.KEY_CHAIN to false,
                 ),
             )
-            .setConstraints(
-                androidx.work.Constraints.Builder()
-                    .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
-            )
+            .setConstraints(unmetConnected)
             .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
+            .build()
+        val legacyOurs = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to source.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "c1",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .setConstraints(unmetConnected)
+            .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
+            .addTag(ChapterDownloadWorker.legacyBookTag(bookId))
+            .build()
+        val legacyOtherSource = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
+            .setInputData(
+                workDataOf(
+                    ChapterDownloadWorker.KEY_BOOK_ID to bookId,
+                    ChapterDownloadWorker.KEY_SOURCE to BookSource.AKNINGA.name,
+                    ChapterDownloadWorker.KEY_UNIT_KEY to "x",
+                    ChapterDownloadWorker.KEY_CHAIN to false,
+                ),
+            )
+            .setConstraints(unmetConnected)
+            .addTag(ChapterDownloadWorker.workTag(bookId, BookSource.AKNINGA.name))
+            .addTag(ChapterDownloadWorker.legacyBookTag(bookId))
             .build()
         val workManager = WorkManager.getInstance(context)
         workManager.enqueueUniqueWork(
@@ -260,16 +286,32 @@ class DownloadRepositoryImplTest {
             ExistingWorkPolicy.KEEP,
             doomed,
         )
+        workManager.enqueue(legacyOurs)
+        workManager.enqueue(legacyOtherSource)
 
-        repository.cancelBook(bookId, source)
+        try {
+            repository.cancelBook(bookId, source)
 
-        (listOf(ChapterDownloadWorker.workTag(bookId, source.name)) +
-            listOf(ChapterDownloadWorker.bookTag(bookId))).forEach { tag ->
-            val infos = workManager.getWorkInfosByTag(tag).get()
-            assertTrue(
-                "no active work survives the cancel under $tag: ${infos.map { it.state }}",
-                infos.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
+            (listOf(ChapterDownloadWorker.workTag(bookId, source.name)) +
+                listOf(ChapterDownloadWorker.bookTag(bookId, source.name))).forEach { tag ->
+                val infos = workManager.getWorkInfosByTag(tag).get()
+                assertTrue(
+                    "no active work survives the cancel under $tag: ${infos.map { it.state }}",
+                    infos.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
+                )
+            }
+            assertEquals(
+                "legacy job of THIS source is cancelled by id",
+                WorkInfo.State.CANCELLED,
+                workManager.getWorkInfoById(legacyOurs.id).get()!!.state,
             )
+            assertEquals(
+                "another source's legacy job with the same bookId is NEVER cancelled",
+                WorkInfo.State.ENQUEUED,
+                workManager.getWorkInfoById(legacyOtherSource.id).get()!!.state,
+            )
+        } finally {
+            workManager.cancelWorkById(legacyOtherSource.id)
         }
     }
 
@@ -314,7 +356,7 @@ class DownloadRepositoryImplTest {
         // cancel-before-lock order must leave NO row marked and NO file
         // behind.
         database.chapterDao().updateAudioUrl(
-            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+            "c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         server.enqueue(
             MockResponse()
@@ -339,7 +381,7 @@ class DownloadRepositoryImplTest {
                     .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
             )
             .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         workManager.enqueueUniqueWork(
             ChapterDownloadWorker.workName(bookId, source.name, "c2"),
@@ -369,7 +411,7 @@ class DownloadRepositoryImplTest {
         while (true) {
             val active = catching {
                 (workManager.getWorkInfosByTag(ChapterDownloadWorker.workTag(bookId, source.name)).get() +
-                    workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId)).get())
+                    workManager.getWorkInfosByTag(ChapterDownloadWorker.bookTag(bookId, source.name)).get())
                     .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
             }.getOrDefault(true)
             if (!active) return
@@ -386,7 +428,7 @@ class DownloadRepositoryImplTest {
     fun aChainMemberPostedAfterTheFirstCancelIsRemovedByTheDelete() = runBlocking {
         seedBookAndChapters()
         database.chapterDao().updateAudioUrl(
-            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+            "c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         val workManager = WorkManager.getInstance(context)
         val bookLock = downloadLocks.forBook(bookId, source.name)
@@ -399,7 +441,7 @@ class DownloadRepositoryImplTest {
                 androidx.work.Constraints.Builder()
                     .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
             )
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         workManager.enqueue(marker)
 
@@ -493,7 +535,7 @@ class DownloadRepositoryImplTest {
         // server so a fetch never leaves the test (a real-network answer to
         // the fake URL would make the unit succeed or retry nondeterministically).
         database.chapterDao().updateAudioUrl(
-            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+            "c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         val workManager = WorkManager.getInstance(context)
         val doomedA = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
@@ -507,7 +549,7 @@ class DownloadRepositoryImplTest {
             )
             .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
             .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         workManager.enqueueUniqueWork(
             ChapterDownloadWorker.workName(bookId, source.name, "c2"),
@@ -515,7 +557,7 @@ class DownloadRepositoryImplTest {
             doomedA,
         )
         database.chapterDao().updateAudioUrl(
-            "b-c1", server.url("/audio/b-c1.mp3").toString(), System.currentTimeMillis(),
+            "b-c1", bookB, source.name, server.url("/audio/b-c1.mp3").toString(), System.currentTimeMillis(),
         )
         val doomedB = OneTimeWorkRequestBuilder<ChapterDownloadWorker>()
             .setInputData(
@@ -528,7 +570,7 @@ class DownloadRepositoryImplTest {
             )
             .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
             .addTag(ChapterDownloadWorker.workTag(bookB, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookB))
+            .addTag(ChapterDownloadWorker.bookTag(bookB, source.name))
             .build()
         workManager.enqueueUniqueWork(
             ChapterDownloadWorker.workName(bookB, source.name, "b-c1"),
@@ -595,8 +637,8 @@ class DownloadRepositoryImplTest {
             ),
         )
         database.chapterDao().cacheChapters(bookB, source.name, rowsB)
-        database.chapterDao().updateAudioUrl("c1", server.url("/audio/c1.mp3").toString(), System.currentTimeMillis())
-        database.chapterDao().updateAudioUrl("c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis())
+        database.chapterDao().updateAudioUrl("c1", bookId, source.name, server.url("/audio/c1.mp3").toString(), System.currentTimeMillis())
+        database.chapterDao().updateAudioUrl("c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis())
 
         // Book A retried as a chain: c1 succeeds, the chained c2 unit runs.
         server.enqueue(bytesResponse(ByteArray(10) { 1 }))
@@ -605,8 +647,8 @@ class DownloadRepositoryImplTest {
         awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c1"))
         awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c2"))
         runBlocking {
-            assertTrue(database.chapterDao().getChapter("c1")!!.isDownloaded)
-            assertTrue("chain = true chains into the next unit", database.chapterDao().getChapter("c2")!!.isDownloaded)
+            assertTrue(database.chapterDao().getChapter("c1", bookId, source.name)!!.isDownloaded)
+            assertTrue("chain = true chains into the next unit", database.chapterDao().getChapter("c2", bookId, source.name)!!.isDownloaded)
         }
 
         // Book B retried single: b1 succeeds, b2 is never enqueued.
@@ -614,10 +656,10 @@ class DownloadRepositoryImplTest {
         repository.retryUnit(bookB, source, "b-1", chain = false)
         awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookB, source.name, "b-1"))
         runBlocking {
-            assertTrue(database.chapterDao().getChapter("b-1")!!.isDownloaded)
+            assertTrue(database.chapterDao().getChapter("b-1", bookB, source.name)!!.isDownloaded)
             assertTrue(
                 "chain = false stays single",
-                !database.chapterDao().getChapter("b-2")!!.isDownloaded,
+                !database.chapterDao().getChapter("b-2", bookB, source.name)!!.isDownloaded,
             )
         }
         val workManager = WorkManager.getInstance(context)
@@ -632,7 +674,7 @@ class DownloadRepositoryImplTest {
     fun aDownloadAfterACancelReplacesThePendingPrune() = runBlocking {
         seedBookAndChapters()
         database.chapterDao().updateAudioUrl(
-            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+            "c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         val workManager = WorkManager.getInstance(context)
         // The unit fails; the cancel replaces the failed chain with the no-op
@@ -649,7 +691,7 @@ class DownloadRepositoryImplTest {
             )
             .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
             .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         workManager.enqueueUniqueWork(
             ChapterDownloadWorker.workName(bookId, source.name, "c2"),
@@ -690,7 +732,7 @@ class DownloadRepositoryImplTest {
         awaitUniqueFinished(workName = ChapterDownloadWorker.workName(bookId, source.name, "c2"))
         val target = File(bookDir(), "c2.mp3")
         runBlocking {
-            val row = database.chapterDao().getChapter("c2")!!
+            val row = database.chapterDao().getChapter("c2", bookId, source.name)!!
             assertTrue("the download ran after the cancelled failure", row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -723,7 +765,7 @@ class DownloadRepositoryImplTest {
         // through the F4.3 work state... the seeded rows carry fake URLs, so
         // point c2 at the server first.
         database.chapterDao().updateAudioUrl(
-            "c2", server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
+            "c2", bookId, source.name, server.url("/audio/c2.mp3").toString(), System.currentTimeMillis(),
         )
         server.enqueue(MockResponse().setResponseCode(404))
         val workManager = WorkManager.getInstance(context)
@@ -738,7 +780,7 @@ class DownloadRepositoryImplTest {
             )
             .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
             .addTag(ChapterDownloadWorker.workTag(bookId, source.name))
-            .addTag(ChapterDownloadWorker.bookTag(bookId))
+            .addTag(ChapterDownloadWorker.bookTag(bookId, source.name))
             .build()
         workManager.enqueueUniqueWork(
             ChapterDownloadWorker.workName(bookId, source.name, "c2"),
@@ -793,7 +835,7 @@ class DownloadRepositoryImplTest {
         val file = File(bookDir(sourceName, bookIdValue), "${bookIdValue}-ch1.mp3")
         file.parentFile!!.mkdirs()
         file.writeBytes(ByteArray(sizeBytes) { 1 })
-        database.chapterDao().updateDownloadStatus(chapter.id, true, file.absolutePath, downloadedAt)
+        database.chapterDao().updateDownloadStatus(chapter.id, chapter.bookId, chapter.bookSource, true, file.absolutePath, downloadedAt)
         database.bookDao().setPinned(bookIdValue, sourceName, pinned)
         lastPlayedAt?.let { database.bookDao().touchLastPlayed(bookIdValue, sourceName, it) }
         file
@@ -853,7 +895,7 @@ class DownloadRepositoryImplTest {
                     .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build(),
             )
             .addTag(ChapterDownloadWorker.workTag("active", source.name))
-            .addTag(ChapterDownloadWorker.bookTag("active"))
+            .addTag(ChapterDownloadWorker.bookTag("active", source.name))
             .build()
         // The work stays ENQUEUED (the CONNECTED constraint is never met in
         // the test): the eviction must see it as queued-or-running work and
@@ -945,7 +987,7 @@ class DownloadRepositoryImplTest {
         }
         database.chapterDao().cacheChapters("akniga", BookSource.AKNINGA.name, rows)
         rows.forEach { row ->
-            database.chapterDao().updateDownloadStatus(row.id, true, shared.absolutePath, 1_000L)
+            database.chapterDao().updateDownloadStatus(row.id, row.bookId, row.bookSource, true, shared.absolutePath, 1_000L)
         }
         seedDownloadedBook("single", source.name, 10, lastPlayedAt = 100L)
 
@@ -1033,11 +1075,11 @@ class DownloadRepositoryImplTest {
         var copied = false
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             val driver = WorkManagerTestInitHelper.getTestDriver(context)
-            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId)).get()
+            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId, source.name)).get()
                 .filter { !it.state.isFinished }
                 .forEach { driver?.setAllConstraintsMet(it.id) }
-            workManager.getWorkInfosForUniqueWork(
-                org.readaloud.app.data.download.AbsCopyWorker.workName("$source:$bookId"),
+            workManager.getWorkInfosByTag(
+                org.readaloud.app.data.download.AbsCopyWorker.COPY_BOOK_TAG_PREFIX + "$source:$bookId",
             ).get()
                 .filter { !it.state.isFinished }
                 .forEach { driver?.setAllConstraintsMet(it.id) }
@@ -1137,11 +1179,11 @@ class DownloadRepositoryImplTest {
         var copied = false
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             val driver = WorkManagerTestInitHelper.getTestDriver(context)
-            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId)).get()
+            workManager.getWorkInfosByTag(org.readaloud.app.data.download.ChapterDownloadWorker.bookTag(bookId, source.name)).get()
                 .filter { !it.state.isFinished }
                 .forEach { driver?.setAllConstraintsMet(it.id) }
-            workManager.getWorkInfosForUniqueWork(
-                org.readaloud.app.data.download.AbsCopyWorker.workName("$source:$bookId"),
+            workManager.getWorkInfosByTag(
+                org.readaloud.app.data.download.AbsCopyWorker.COPY_BOOK_TAG_PREFIX + "$source:$bookId",
             ).get()
                 .filter { !it.state.isFinished }
                 .forEach { driver?.setAllConstraintsMet(it.id) }

@@ -212,7 +212,7 @@ class AbsUploadWorkerTest {
                     ),
                 ),
             )
-            database.chapterDao().updateDownloadStatus(id, true, file.absolutePath, 100L)
+            database.chapterDao().updateDownloadStatus(id, bookId, source, true, file.absolutePath, 100L)
         }
         return file
     }
@@ -232,6 +232,12 @@ class AbsUploadWorkerTest {
         }
     }
 
+    private fun copyDestination() = AbsCopyDestination(
+        serverUrl = server.url("/").toString(),
+        libraryId = libraryId,
+        folderId = "folder1",
+    )
+
     private fun enqueueCopy() {
         AbsCopyWorker.enqueue(
             context = context,
@@ -242,23 +248,30 @@ class AbsUploadWorkerTest {
             author = author,
             keepLocal = false,
             wifiOnly = false,
+            destination = copyDestination(),
         )
     }
 
-    /** Satisfies the CONNECTED constraint (M19) for the copy's pending work. */
-    private fun meetCopyConstraints(uniqueName: String) {
+    /** Non-finished OR finished work infos for this book's copy tag (plus legacy unique name). */
+    private fun copyWorkInfos(bookKey: String): List<WorkInfo> =
+        (workManager.getWorkInfosByTag(AbsCopyWorker.COPY_BOOK_TAG_PREFIX + bookKey).get() +
+            workManager.getWorkInfosForUniqueWork(AbsCopyWorker.legacyWorkName(bookKey)).get())
+            .distinctBy { it.id }
+
+    /** Satisfies the CONNECTED constraint (M19) for the book copy's pending work. */
+    private fun meetCopyConstraints(bookKey: String) {
         val driver = WorkManagerTestInitHelper.getTestDriver(context) ?: return
-        workManager.getWorkInfosForUniqueWork(uniqueName).get()
+        copyWorkInfos(bookKey)
             .filter { !it.state.isFinished }
             .forEach { driver.setAllConstraintsMet(it.id) }
     }
 
-    /** Polls the copy's unique work until it is finished and returns the state. */
-    private fun awaitCopyFinished(uniqueName: String = AbsCopyWorker.workName(copyKey)): WorkInfo.State {
+    /** Polls the copy's work until it is finished and returns the state. */
+    private fun awaitCopyFinished(bookKey: String = copyKey): WorkInfo.State {
         val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
         while (true) {
-            val info = workManager.getWorkInfosForUniqueWork(uniqueName).get().firstOrNull()
-            if (info != null) meetCopyConstraints(uniqueName)
+            val info = copyWorkInfos(bookKey).firstOrNull()
+            if (info != null) meetCopyConstraints(bookKey)
             if (info != null && info.state.isFinished) return info.state
             if (android.os.SystemClock.elapsedRealtime() > deadline) {
                 throw AssertionError("the copy never finished; last ${info?.state}")
@@ -538,7 +551,7 @@ class AbsUploadWorkerTest {
                 throw AssertionError("the upload never started; last " +
                     FakeHolder.serverCopyRepository.copies.value.singleOrNull()?.status + " uploads=" + uploads.get())
             }
-            meetCopyConstraints(AbsCopyWorker.workName(copyKey))
+            meetCopyConstraints(copyKey)
             android.os.SystemClock.sleep(20)
         }
         AbsCopyWorker.cancel(context, copyKey)
@@ -820,7 +833,7 @@ class AbsUploadWorkerTest {
                     ),
                 ),
             )
-            database.chapterDao().updateDownloadStatus("cb-ch0", true, bookDir().resolve("cb-ch0.mp3").apply {
+            database.chapterDao().updateDownloadStatus("cb-ch0", bookId, akniga, true, bookDir().resolve("cb-ch0.mp3").apply {
                 parentFile!!.mkdirs(); writeBytes(ByteArray(40) { 3 })
             }.absolutePath, 100L)
         }
@@ -860,12 +873,13 @@ class AbsUploadWorkerTest {
             author = author,
             keepLocal = false,
             wifiOnly = false,
+            destination = copyDestination(),
         )
         val deadline = android.os.SystemClock.elapsedRealtime() + 30_000
         var aknigaState: WorkInfo.State? = null
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            val infos = workManager.getWorkInfosForUniqueWork(AbsCopyWorker.workName(copyKeyAkniga)).get()
-            meetCopyConstraints(AbsCopyWorker.workName(copyKeyAkniga))
+            val infos = copyWorkInfos(copyKeyAkniga)
+            meetCopyConstraints(copyKeyAkniga)
             aknigaState = infos.firstOrNull()?.state
             if (aknigaState?.isFinished == true) break
             Thread.sleep(20)
@@ -950,8 +964,9 @@ class AbsUploadWorkerTest {
             author = author,
             keepLocal = false,
             wifiOnly = false,
+            destination = copyDestination(),
         )
-        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished(AbsCopyWorker.workName(copyKeyAkniga)))
+        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished(copyKeyAkniga))
         assertEquals("the upload happened exactly once", 1, uploads)
         assertTrue(
             "the chapters post retried the bounded loop",
@@ -1001,8 +1016,9 @@ class AbsUploadWorkerTest {
             author = author,
             keepLocal = false,
             wifiOnly = false,
+            destination = copyDestination(),
         )
-        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished(AbsCopyWorker.workName("$akniga:$bookId")))
+        assertEquals(WorkInfo.State.SUCCEEDED, awaitCopyFinished("$akniga:$bookId"))
         val copy = FakeHolder.serverCopyRepository.copies.value.single()
         assertEquals(CopyStatus.COPIED, copy.status)
         assertEquals("existing-item", copy.itemId)
@@ -1056,8 +1072,8 @@ class AbsUploadWorkerTest {
             bookDir().mkdirs()
             visibleFile.writeBytes(ByteArray(32) { 1 })
             staleFile.writeBytes(ByteArray(9) { 9 })
-            database.chapterDao().updateDownloadStatus("c1", true, visibleFile.absolutePath, 100L)
-            database.chapterDao().updateDownloadStatus("c9", true, staleFile.absolutePath, 100L)
+            database.chapterDao().updateDownloadStatus("c1", bookId, source, true, visibleFile.absolutePath, 100L)
+            database.chapterDao().updateDownloadStatus("c9", bookId, source, true, staleFile.absolutePath, 100L)
             database.chapterDao().markStale(bookId, source, listOf("c9"))
         }
 

@@ -265,10 +265,10 @@ class LibroFmDownloadE2ETest {
         // Layer 4 (plan L3.6/P9): no session -> the fresh entitlement gate
         // fails the copy visibly; nothing uploads, nothing is marked copied.
         secretStore.delete(SecretKey.LIBRO_FM_TOKEN)
-        org.readaloud.app.testing.FakeHolder.settingsRepository.state.value =
-            org.readaloud.app.domain.model.AppSettings(
-                absUrl = server.url("/").toString(),
-            )
+        val appSettings = org.readaloud.app.domain.model.AppSettings(
+            absUrl = server.url("/").toString(),
+        )
+        org.readaloud.app.testing.FakeHolder.settingsRepository.state.value = appSettings
         val copyKey = "librofm-copy-e2e"
         org.readaloud.app.data.download.AbsCopyWorker.enqueue(
             context = androidx.test.core.app.ApplicationProvider.getApplicationContext(),
@@ -279,19 +279,24 @@ class LibroFmDownloadE2ETest {
             author = "Frank Herbert",
             keepLocal = false,
             wifiOnly = false,
+            destination = org.readaloud.app.data.download.AbsCopyDestination(
+                serverUrl = appSettings.absUrl,
+                libraryId = appSettings.absLibraryId,
+                folderId = appSettings.absFolderId,
+            ),
         )
         // The CONNECTED constraint (wifiOnly=false) needs the test driver.
         val appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val driver = androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(appContext)
             ?: error("no test driver")
-        workManager.getWorkInfosForUniqueWork(
-            org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey),
+        workManager.getWorkInfosByTag(
+            org.readaloud.app.data.download.AbsCopyWorker.COPY_BOOK_TAG_PREFIX + copyKey,
         ).get().filter { !it.state.isFinished }.forEach { driver.setAllConstraintsMet(it.id) }
         val deadline = System.currentTimeMillis() + 15_000
         var state: WorkInfo.State? = null
         while (System.currentTimeMillis() < deadline) {
-            state = workManager.getWorkInfosForUniqueWork(
-                org.readaloud.app.data.download.AbsCopyWorker.workName(copyKey),
+            state = workManager.getWorkInfosByTag(
+                org.readaloud.app.data.download.AbsCopyWorker.COPY_BOOK_TAG_PREFIX + copyKey,
             ).get().firstOrNull()?.state
             if (state != null && state.isFinished) break
             Thread.sleep(200)

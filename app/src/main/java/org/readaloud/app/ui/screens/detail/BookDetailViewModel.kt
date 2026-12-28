@@ -631,6 +631,11 @@ class BookDetailViewModel @Inject constructor(
             author = details.book.author,
             keepLocal = keepLocal,
             wifiOnly = settings.absWifiOnly,
+            destination = org.readaloud.app.data.download.AbsCopyDestination(
+                serverUrl = settings.absUrl,
+                libraryId = settings.absLibraryId,
+                folderId = settings.absFolderId,
+            ),
         )
     }
 

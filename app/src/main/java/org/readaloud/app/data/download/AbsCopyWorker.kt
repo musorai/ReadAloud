@@ -46,6 +46,20 @@ import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
 
 /**
+ * Immutable ABS destination snapshot taken at ENQUEUE time (report L76/L83):
+ * `(serverUrl, libraryId, folderId)` from the Settings snapshot read by the
+ * caller at enqueue. The worker uses ONLY these values (never re-reading
+ * `settings.absLibraryId`/`absFolderId` mid-run or on retry) so editing
+ * Settings while a copy is queued or retrying cannot move the upload to a
+ * different library/folder half-way through.
+ */
+data class AbsCopyDestination(
+    val serverUrl: String,
+    val libraryId: String,
+    val folderId: String,
+)
+
+/**
  * Copies one book to the user's Audiobookshelf server (review remediation
  * plan F4.8, finding H12).
  *
@@ -126,6 +140,12 @@ class AbsCopyWorker @AssistedInject constructor(
         val title = inputData.getString(KEY_TITLE) ?: bookId
         val author = inputData.getString(KEY_AUTHOR) ?: ""
         val keepLocal = inputData.getBoolean(KEY_KEEP_LOCAL, false)
+        // Immutable destination snapshot from inputData — read ONCE here and
+        // used for lookup, upload and every scan-poll lookup. Never read
+        // absLibraryId/absFolderId from settingsRepository in this worker.
+        val destLibraryId = inputData.getString(KEY_DEST_LIBRARY_ID).orEmpty()
+        val destFolderId = inputData.getString(KEY_DEST_FOLDER_ID).orEmpty()
+        val destServerUrl = inputData.getString(KEY_DEST_SERVER_URL).orEmpty()
 
         // Layer 4 (LIBROFM provider design 7, plan L3.6 - the L1.5
         // default-deny RELAXED by the owned gate): a background-started
@@ -211,6 +231,22 @@ class AbsCopyWorker @AssistedInject constructor(
         // first ABS request; no-op when the app process already did it.
         absSessionBootstrap.awaitReady()
 
+        // Destination server consistency guard: AbsClient always talks to the
+        // CURRENTLY configured ABS server. If the user connected a different
+        // ABS server after enqueue, never look up/upload on that other server
+        // for a snapshot naming this copy's original server. Normalized with
+        // AbsUrls.normalize so `http://host` and `http://host/` never false-mismatch.
+        val snapshotServer = AbsUrls.normalize(destServerUrl)
+        val currentServer = absClient.normalize(absClient.configuredUrl())
+        if (snapshotServer.isNotBlank() && snapshotServer != currentServer) {
+            android.util.Log.w(
+                "AbsCopyWorker",
+                "ABS server changed since enqueue (snapshot=$snapshotServer, current=$currentServer); " +
+                    "refusing copy $bookKey without uploading",
+            )
+            return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+        }
+
         // The row's status decides the mode (read BEFORE any write): an
         // earlier upload of this book may be in flight or pending a scan -
         // the COPYING upsert below must never clobber that marker (M1).
@@ -228,8 +264,6 @@ class AbsCopyWorker @AssistedInject constructor(
         // copy notification, and its Cancel action is WorkManager's cancel
         // pending intent for THIS work id (M21).
         foregroundStarter.start(this@AbsCopyWorker, foregroundInfo(bookKey, title))
-
-        val settings = settingsRepository.settings.first()
 
         val stagingDir = verifiedStagingDir(bookKey)
         var terminal = false
@@ -259,7 +293,7 @@ class AbsCopyWorker @AssistedInject constructor(
                 // re-upload on the next Retry); the akniga offsets simply
                 // cannot be posted without chapter rows.
                 val result = awaitScannedOrPendingScan(
-                    bookKey, bookId, title, author, source, postChapterMarks, chapters,
+                    bookKey, bookId, title, author, source, postChapterMarks, chapters, destLibraryId,
                 )
                 // The poll ends in success or a terminal failure only - a
                 // reschedule never comes back from it.
@@ -275,7 +309,7 @@ class AbsCopyWorker @AssistedInject constructor(
             // The MANDATORY pre-upload lookup. A lookup that THROWS never
             // reaches the upload (B1): retryOrFail, staging kept.
             val lookup = catching {
-                absClient.findItemByTitleAuthor(settings.absLibraryId, title, author)
+                absClient.findItemByTitleAuthor(destLibraryId, title, author)
             }
             when (val outcome = lookup.getOrNull()) {
                 is AbsTitleAuthorLookup.Found -> {
@@ -396,14 +430,14 @@ class AbsCopyWorker @AssistedInject constructor(
             val response = absClient.upload(
                 title = title,
                 author = author,
-                libraryId = settings.absLibraryId,
-                folderId = settings.absFolderId,
+                libraryId = destLibraryId,
+                folderId = destFolderId,
                 files = files,
             )
             when (response.code()) {
                 200 -> {
                     val result = awaitScannedOrPendingScan(
-                        bookKey, bookId, title, author, source, postChapterMarks, chapters,
+                        bookKey, bookId, title, author, source, postChapterMarks, chapters, destLibraryId,
                     )
                     // The poll ends in success or a terminal failure only - a
                     // reschedule never comes back from it.
@@ -439,7 +473,7 @@ class AbsCopyWorker @AssistedInject constructor(
                     // 2.38 "exists" 500 is not an "exists" verdict).
                     response.body()?.close()
                     val result = awaitScannedOrPendingScan(
-                        bookKey, bookId, title, author, source, postChapterMarks, chapters,
+                        bookKey, bookId, title, author, source, postChapterMarks, chapters, destLibraryId,
                     )
                     // The poll ends in success or a terminal failure only - a
                     // reschedule never comes back from it.
@@ -502,13 +536,13 @@ class AbsCopyWorker @AssistedInject constructor(
         source: String,
         isAkniga: Boolean,
         chapters: List<org.readaloud.app.data.local.db.entity.ChapterEntity>,
+        destLibraryId: String,
     ): Result {
-        val settings = settingsRepository.settings.first()
         repeat(backoff.scanAttempts) { attempt ->
             if (isStopped) return pendingScan(bookKey, title, author, bookId, source)
             delay(backoff.scanBaseMs shl attempt)
             val outcome = catching {
-                absClient.findItemByTitleAuthor(settings.absLibraryId, title, author)
+                absClient.findItemByTitleAuthor(destLibraryId, title, author)
             }.getOrNull()
             if (outcome is AbsTitleAuthorLookup.Found) {
                 val itemId = outcome.item.id
@@ -871,26 +905,89 @@ class AbsCopyWorker @AssistedInject constructor(
         const val KEY_TITLE = "title"
         const val KEY_AUTHOR = "author"
         const val KEY_KEEP_LOCAL = "keep_local"
+        /** Immutable destination snapshot keys (absUrl / absLibraryId / absFolderId at enqueue). */
+        const val KEY_DEST_SERVER_URL = "dest_server_url"
+        const val KEY_DEST_LIBRARY_ID = "dest_library_id"
+        const val KEY_DEST_FOLDER_ID = "dest_folder_id"
         private const val MAX_RETRIES = 3
 
         /** Root tag of every copy work item: the queue's work-state view (F4.9). */
         const val COPY_TAG_ROOT = "copy"
 
-        /** Per-book tag prefix ("copy:<bookKey>") of every copy work item. */
+        /**
+         * Per-book tag prefix (`"copy:<bookKey>"`) of every copy work item.
+         * Kept on NEW enqueues so book-scoped lookups/cancels find both
+         * post-upgrade and pre-upgrade jobs.
+         */
         const val COPY_BOOK_TAG_PREFIX = "copy:"
 
-        fun workName(bookKey: String) = "abs-copy:$bookKey"
+        /** Destination tag prefix (`"copy-dest:<destScope>"`). */
+        const val COPY_DEST_TAG_PREFIX = "copy-dest:"
+
+        /** Pre-upgrade unique work name (`"abs-copy:<bookKey>"`) — lookup/cancel of pre-upgrade jobs only. */
+        fun legacyWorkName(bookKey: String) = "abs-copy:$bookKey"
+
+        /** Destination-scoped unique work name for new enqueues (`"abs-copy:<destScope>:<bookKey>"`). */
+        fun workName(bookKey: String, destScope: String) = "abs-copy:$destScope:$bookKey"
+
+        /**
+         * Compact deterministic scope key for an [AbsCopyDestination]: the
+         * first 16 hex chars of SHA-256 over `"<normalizedServerUrl>|<libraryId>|<folderId>"`.
+         * Pure JVM (`AbsUrls.normalize` + `java.security.MessageDigest`, no
+         * Android framework classes) and trailing-slash-insensitive on serverUrl.
+         */
+        fun destinationScopeKey(destination: AbsCopyDestination): String {
+            val material = "${AbsUrls.normalize(destination.serverUrl)}|${destination.libraryId}|${destination.folderId}"
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(material.toByteArray(Charsets.UTF_8))
+            val hex = "0123456789abcdef"
+            val out = StringBuilder(16)
+            for (i in 0 until 8) {
+                val v = digest[i].toInt() and 0xFF
+                out.append(hex[v ushr 4]).append(hex[v and 0x0F])
+            }
+            return out.toString()
+        }
+
+        /**
+         * Finds non-finished copy work for [bookKey] regardless of enqueue era:
+         * jobs carrying the stable `COPY_BOOK_TAG_PREFIX + bookKey` tag (both
+         * pre- and post-upgrade enqueues carry it) UNION legacy unique-name
+         * jobs, distinct by work id. Shared by `shouldReplace`,
+         * `CopyWifiSettingWatcher` and tests so a destination-scoped unique
+         * name never hides a book's pending work.
+         */
+        internal fun pendingBookCopyWork(
+            workManager: WorkManager,
+            bookKey: String,
+        ): List<WorkInfo> =
+            (workManager.getWorkInfosByTag(COPY_BOOK_TAG_PREFIX + bookKey).get() +
+                workManager.getWorkInfosForUniqueWork(legacyWorkName(bookKey)).get())
+                .distinctBy { it.id }
+                .filter { !it.state.isFinished }
 
         /** The copy's network constraint: Wi-Fi-only copies wait for UNMETERED (M19). */
         fun requiredNetworkType(wifiOnly: Boolean): NetworkType =
             if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
 
         /**
-         * Enqueues one copy job. M19: the constraint is UNMETERED when the
-         * user gated copies on Wi-Fi, else CONNECTED. [replace] is for the
-         * M8 re-enqueue on a Wi-Fi setting change (only ENQUEUED copies are
-         * replaced, never a running upload) and the M22 re-download (the
-         * same rule, from the download chain).
+         * Enqueues one copy job with an immutable [destination] snapshot in
+         * `inputData`. Unique work name is destination-scoped
+         * (`workName(bookKey, destinationScopeKey(destination))`) so two
+         * different books (and explicitly separated destination scopes) never
+         * share a unique name; tags carry `COPY_TAG_ROOT`,
+         * `COPY_BOOK_TAG_PREFIX + bookKey` (kept stable for book-scoped cancel,
+         * `shouldReplace`, `CopyWifiSettingWatcher` and queue views) and
+         * `COPY_DEST_TAG_PREFIX + destScope`.
+         *
+         * M19: the constraint is UNMETERED when the user gated copies on Wi-Fi,
+         * else CONNECTED. [replace] is for the M8 re-enqueue on a Wi-Fi setting
+         * change (only ENQUEUED copies are replaced, never a running upload)
+         * and the M22 re-download (the same rule, from the download chain).
+         * When [replace] is true, existing pending work of THIS book under the
+         * legacy unique name or another destination scope is also cancelled
+         * first — `ExistingWorkPolicy.REPLACE` alone only replaces the exact
+         * same unique name.
          */
         fun enqueue(
             context: Context,
@@ -901,8 +998,10 @@ class AbsCopyWorker @AssistedInject constructor(
             author: String,
             keepLocal: Boolean,
             wifiOnly: Boolean,
+            destination: AbsCopyDestination,
             replace: Boolean = false,
         ) {
+            val destScope = destinationScopeKey(destination)
             val request = OneTimeWorkRequestBuilder<AbsCopyWorker>()
                 .setInputData(
                     workDataOf(
@@ -912,6 +1011,9 @@ class AbsCopyWorker @AssistedInject constructor(
                         KEY_TITLE to title,
                         KEY_AUTHOR to author,
                         KEY_KEEP_LOCAL to keepLocal,
+                        KEY_DEST_SERVER_URL to destination.serverUrl,
+                        KEY_DEST_LIBRARY_ID to destination.libraryId,
+                        KEY_DEST_FOLDER_ID to destination.folderId,
                     ),
                 )
                 .setConstraints(
@@ -920,25 +1022,30 @@ class AbsCopyWorker @AssistedInject constructor(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(COPY_TAG_ROOT)
                 .addTag(COPY_BOOK_TAG_PREFIX + bookKey)
+                .addTag(COPY_DEST_TAG_PREFIX + destScope)
                 .build()
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork(
-                    workName(bookKey),
-                    if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-                    request,
-                )
+            val workManager = WorkManager.getInstance(context)
+            if (replace) {
+                workManager.cancelAllWorkByTag(COPY_BOOK_TAG_PREFIX + bookKey)
+                workManager.cancelUniqueWork(legacyWorkName(bookKey))
+            }
+            workManager.enqueueUniqueWork(
+                workName(bookKey, destScope),
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                request,
+            )
         }
 
         /** REPLACE only when the existing copy work is ENQUEUED (M2: never a running upload). */
         fun shouldReplace(context: Context, bookKey: String): Boolean {
-            val pending = WorkManager.getInstance(context)
-                .getWorkInfosForUniqueWork(workName(bookKey)).get()
-                .filter { !it.state.isFinished }
+            val pending = pendingBookCopyWork(WorkManager.getInstance(context), bookKey)
             return pending.isNotEmpty() && pending.all { it.state == WorkInfo.State.ENQUEUED }
         }
 
         fun cancel(context: Context, bookKey: String) {
-            WorkManager.getInstance(context).cancelUniqueWork(workName(bookKey))
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelAllWorkByTag(COPY_BOOK_TAG_PREFIX + bookKey)
+            workManager.cancelUniqueWork(legacyWorkName(bookKey))
         }
     }
 }

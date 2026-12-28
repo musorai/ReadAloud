@@ -96,6 +96,15 @@ interface ChapterDao {
      * everything" (a failed parse or a temporarily non-playable page must not
      * wipe a book's chapters). Never touches files.
      *
+     * Non-schema cross-owner PK honesty (Phase 0): `chapters.id` is still a
+     * single-column PRIMARY KEY until Phase 1A's `instance_id` migration. If an
+     * incoming chapter's `id` already belongs to a DIFFERENT `(book_id,
+     * book_source)`, we NEVER delete, overwrite or insert over that owner's row
+     * (that would destroy the other book's download state/metadata): the
+     * collision is logged with `Log.w` and this chapter is skipped for this
+     * book, while every non-colliding chapter of this book caches normally.
+     * `updateChapterFields` also stays scoped by `(id, book_id, book_source)`.
+     *
      * The stale set is computed in Kotlin from the persisted rows (persisted
      * ids minus incoming ids): chunked NOT IN deletes would destroy the rows
      * of the other chunks on any book with more chapters than the chunk size.
@@ -104,6 +113,15 @@ interface ChapterDao {
     suspend fun cacheChapters(bookId: String, source: String, chapters: List<ChapterEntity>) {
         if (chapters.isEmpty()) return
         for (chapter in chapters) {
+            val owner = findChapterOwner(chapter.id)
+            if (owner != null && (owner.bookId != bookId || owner.bookSource != source)) {
+                android.util.Log.w(
+                    "ChapterDao",
+                    "chapter PK collision: ${chapter.id} of $source/$bookId is already owned by " +
+                        "${owner.bookSource}/${owner.bookId}; skipping cross-owner row write",
+                )
+                continue
+            }
             insertOrIgnore(chapter)
             updateChapterFields(
                 bookId = bookId,
@@ -181,16 +199,29 @@ interface ChapterDao {
             claimed.add(match.id)
             updateDownloadStatus(
                 chapterId = match.id,
+                bookId = bookId,
+                source = source,
                 downloaded = true,
                 localPath = stale.localPath,
                 timestamp = stale.downloadedAt ?: System.currentTimeMillis(),
             )
-            updateDownloadStatus(chapterId = stale.id, downloaded = false, localPath = null, timestamp = 0L)
+            updateDownloadStatus(
+                chapterId = stale.id,
+                bookId = bookId,
+                source = source,
+                downloaded = false,
+                localPath = null,
+                timestamp = 0L,
+            )
         }
     }
 
-    @Query("SELECT * FROM chapters WHERE id = :chapterId")
-    suspend fun getChapter(chapterId: String): ChapterEntity?
+    @Query("SELECT * FROM chapters WHERE id = :chapterId AND book_id = :bookId AND book_source = :source")
+    suspend fun getChapter(chapterId: String, bookId: String, source: String): ChapterEntity?
+
+    /** The current owning (book_id, book_source) of a global chapter PK, for collision diagnostics. */
+    @Query("SELECT book_id, book_source FROM chapters WHERE id = :chapterId LIMIT 1")
+    suspend fun findChapterOwner(chapterId: String): ChapterOwner?
 
     /** Every flagged row across books - the reconciler's missing-file pass (F4.6). */
     @Query("SELECT * FROM chapters WHERE is_downloaded = 1")
@@ -200,13 +231,16 @@ interface ChapterDao {
      * Marks the whole unit downloaded in ONE transaction (F4.1/F4.4): all rows
      * of a unit share local_path, and a delete racing the worker must never
      * observe a half-marked unit. Runs under the per-book [DownloadLocks] lock
-     * together with the worker's isStopped check and the rename.
+     * together with the worker's isStopped check and the rename. Scoped by
+     * `(bookId, source)` so a colliding chapter id of another book is never flagged.
      */
     @Transaction
-    suspend fun markUnitDownloaded(ids: List<String>, localPath: String, timestamp: Long) {
+    suspend fun markUnitDownloaded(bookId: String, source: String, ids: List<String>, localPath: String, timestamp: Long) {
         ids.forEach { id ->
             updateDownloadStatus(
                 chapterId = id,
+                bookId = bookId,
+                source = source,
                 downloaded = true,
                 localPath = localPath,
                 timestamp = timestamp,
@@ -220,19 +254,32 @@ interface ChapterDao {
         SET is_downloaded = :downloaded,
             local_path = :localPath,
             downloaded_at = CASE WHEN :downloaded THEN :timestamp ELSE NULL END
-        WHERE id = :chapterId
+        WHERE id = :chapterId AND book_id = :bookId AND book_source = :source
         """
     )
-    suspend fun updateDownloadStatus(chapterId: String, downloaded: Boolean, localPath: String?, timestamp: Long)
+    suspend fun updateDownloadStatus(
+        chapterId: String,
+        bookId: String,
+        source: String,
+        downloaded: Boolean,
+        localPath: String?,
+        timestamp: Long,
+    )
 
     @Query(
         """
         UPDATE chapters
         SET audio_url = :audioUrl, url_resolved_at = :resolvedAt
-        WHERE id = :chapterId
+        WHERE id = :chapterId AND book_id = :bookId AND book_source = :source
         """
     )
-    suspend fun updateAudioUrl(chapterId: String, audioUrl: String, resolvedAt: Long)
+    suspend fun updateAudioUrl(
+        chapterId: String,
+        bookId: String,
+        source: String,
+        audioUrl: String,
+        resolvedAt: Long,
+    )
 
     @Query("SELECT COUNT(*) FROM chapters WHERE book_id = :bookId AND book_source = :source AND is_downloaded = 1")
     suspend fun countDownloaded(bookId: String, source: String): Int
@@ -351,4 +398,10 @@ data class DownloadedPathRow(
     @androidx.room.ColumnInfo(name = "book_source") val bookSource: String,
     @androidx.room.ColumnInfo(name = "local_path") val localPath: String,
     val downloadedAt: Long?,
+)
+
+/** Owning `(book_id, book_source)` of a chapter PK ([ChapterDao.findChapterOwner]). */
+data class ChapterOwner(
+    @androidx.room.ColumnInfo(name = "book_id") val bookId: String,
+    @androidx.room.ColumnInfo(name = "book_source") val bookSource: String,
 )

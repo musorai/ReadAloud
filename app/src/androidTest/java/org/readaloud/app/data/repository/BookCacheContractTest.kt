@@ -169,7 +169,7 @@ class BookCacheContractTest {
                 ),
             )
             database.chapterDao().updateDownloadStatus(
-                chapterId, true, downloadedFile(chapterId).absolutePath, 777L,
+                chapterId, bookId, source, true, downloadedFile(chapterId).absolutePath, 777L,
             )
         }
     }
@@ -194,7 +194,7 @@ class BookCacheContractTest {
             (book.cachedAt ?: 0L) > 50L,
         )
 
-        val downloaded = database.chapterDao().getChapter(downloadedChapterId)!!
+        val downloaded = database.chapterDao().getChapter(downloadedChapterId, bookId, source)!!
         assertTrue("the download flag survives the chapter refresh", downloaded.isDownloaded)
         assertEquals(
             "the local path survives the chapter refresh",
@@ -203,7 +203,7 @@ class BookCacheContractTest {
         )
         assertEquals(777L, downloaded.downloadedAt)
 
-        val stale = database.chapterDao().getChapter(staleDownloadedChapterId)!!
+        val stale = database.chapterDao().getChapter(staleDownloadedChapterId, bookId, source)!!
         assertTrue("the downloaded stale row stays for the reconciler", stale.isDownloaded)
     }
 

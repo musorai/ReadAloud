@@ -183,7 +183,7 @@ class DownloadReconcilerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
         runBlocking {
-            val row = database.chapterDao().getChapter("c1")!!
+            val row = database.chapterDao().getChapter("c1", bookId, source.name)!!
             assertTrue("the verified file is re-linked", row.isDownloaded)
             assertEquals(file.absolutePath, row.localPath)
         }
@@ -214,7 +214,7 @@ class DownloadReconcilerTest {
         runBlocking {
             assertTrue(
                 "no re-link on cached details",
-                !database.chapterDao().getChapter("c1")!!.isDownloaded,
+                !database.chapterDao().getChapter("c1", bookId, source.name)!!.isDownloaded,
             )
         }
         assertNull(
@@ -252,7 +252,7 @@ class DownloadReconcilerTest {
 
         runBlocking {
             listOf("c1", "c2").forEach { id ->
-                val row = database.chapterDao().getChapter(id)!!
+                val row = database.chapterDao().getChapter(id, bookId, source.name)!!
                 assertTrue("$id is re-linked", row.isDownloaded)
                 assertEquals("both rows share the first verified file", first.absolutePath, row.localPath)
             }
@@ -313,7 +313,7 @@ class DownloadReconcilerTest {
         runBlocking {
             assertTrue(
                 "the row keeps no flags",
-                !database.chapterDao().getChapter("c1")!!.isDownloaded,
+                !database.chapterDao().getChapter("c1", bookId, source.name)!!.isDownloaded,
             )
         }
     }
@@ -344,7 +344,7 @@ class DownloadReconcilerTest {
         runBlocking {
             assertTrue(
                 "no re-link happened without verification",
-                !database.chapterDao().getChapter("c1")!!.isDownloaded,
+                !database.chapterDao().getChapter("c1", bookId, source.name)!!.isDownloaded,
             )
         }
     }
@@ -364,7 +364,7 @@ class DownloadReconcilerTest {
         runBlocking {
             assertTrue(
                 "the listed chapter is untouched",
-                database.chapterDao().getChapter("c1")!!.id == "c1",
+                database.chapterDao().getChapter("c1", bookId, source.name)!!.id == "c1",
             )
         }
     }
@@ -374,12 +374,12 @@ class DownloadReconcilerTest {
         seedBook()
         seedChapters(chapterRow("c1", 1, "https://stored.example/c1.mp3"))
         // Flagged, but the file is gone (backup restore that excluded downloads).
-        database.chapterDao().updateDownloadStatus("c1", true, "/nonexistent/path/c1.mp3", 555L)
+        database.chapterDao().updateDownloadStatus("c1", bookId, source.name, true, "/nonexistent/path/c1.mp3", 555L)
 
         val info = runReconcilerFirstAttempt()
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
-        val row = database.chapterDao().getChapter("c1")!!
+        val row = database.chapterDao().getChapter("c1", bookId, source.name)!!
         assertTrue("the flags are cleared, the row stays (F9.1)", !row.isDownloaded && row.localPath == null)
     }
 
@@ -397,16 +397,16 @@ class DownloadReconcilerTest {
         val file = File(bookDir(), "old1.mp3")
         file.parentFile!!.mkdirs()
         file.writeBytes(ByteArray(12) { 1 })
-        database.chapterDao().updateDownloadStatus("old1", true, file.absolutePath, 888L)
+        database.chapterDao().updateDownloadStatus("old1", bookId, source.name, true, file.absolutePath, 888L)
 
         val info = runReconcilerFirstAttempt()
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
-        val visible = database.chapterDao().getChapter("new1")!!
+        val visible = database.chapterDao().getChapter("new1", bookId, source.name)!!
         assertTrue("the visible row now carries the download", visible.isDownloaded)
         assertEquals("the file link moved", file.absolutePath, visible.localPath)
         assertEquals("the original download date is preserved", 888L, visible.downloadedAt)
-        val stale = database.chapterDao().getChapter("old1")!!
+        val stale = database.chapterDao().getChapter("old1", bookId, source.name)!!
         assertTrue("the stale row released the link", !stale.isDownloaded && stale.localPath == null)
         assertTrue("the file stays reachable through the visible row", file.exists())
     }

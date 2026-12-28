@@ -3,7 +3,9 @@ package org.readaloud.app.data.remote.abs
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -341,25 +343,76 @@ class AbsProgressMergeTest {
     }
 
     /**
-     * Review MINOR-4: a KNOWN duration is sent; an UNKNOWN duration is OMITTED
-     * from the payload (never sent as 0, which would overwrite the server's
-     * stored duration).
+     * Review MINOR-4 + PR-0A: PATCH to the single-item endpoint with a FLAT
+     * body; a KNOWN duration is sent; an UNKNOWN duration (null or 0) is
+     * OMITTED (never sent as 0, which would overwrite the server's stored
+     * duration); isFinished/libraryItemId/mediaProgress are never sent.
      */
     @Test
     fun progressPayloadOmitsAnUnknownDurationAndSendsAKnownOne() = runTest {
         AbsMockHarness().use { harness ->
-            harness.enqueueJson("OK")
+            harness.enqueuePlainOk()
             harness.client.reportProgress("li", 4_000L, 24_000L)
-            var body = harness.takeRequestBody()
-            assertTrue(body.contains("\"currentTime\":4.0"))
-            assertTrue("the known duration is sent: $body", body.contains("\"duration\":24.0"))
+            var request = harness.server.takeRequest()
+            assertEquals("PATCH", request.method)
+            assertEquals("/api/me/progress/li", request.path)
+            var obj = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals(setOf("currentTime", "duration"), obj.keys)
+            assertEquals(4.0, obj["currentTime"]!!.jsonPrimitive.double, 1e-9)
+            assertEquals(24.0, obj["duration"]!!.jsonPrimitive.double, 1e-9)
+            assertTrue(!obj["currentTime"]!!.jsonPrimitive.isString)
+            assertTrue(!obj["duration"]!!.jsonPrimitive.isString)
+            assertTrue("isFinished" !in obj && "libraryItemId" !in obj && "ebookLocation" !in obj && "mediaProgress" !in obj)
 
-            harness.enqueueJson("OK")
+            harness.enqueuePlainOk()
             harness.client.reportProgress("li", 4_000L, null)
-            body = harness.takeRequestBody()
-            assertTrue(body.contains("\"currentTime\":4.0"))
-            assertTrue("the unknown duration must be omitted: $body", !body.contains("duration"))
+            request = harness.server.takeRequest()
+            assertEquals("PATCH", request.method)
+            assertEquals("/api/me/progress/li", request.path)
+            obj = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals(setOf("currentTime"), obj.keys)
+            assertEquals(4.0, obj["currentTime"]!!.jsonPrimitive.double, 1e-9)
+
+            harness.enqueuePlainOk()
+            harness.client.reportProgress("li", 4_000L, 0L)
+            obj = json.parseToJsonElement(harness.server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals("zero duration is unknown and must be omitted", setOf("currentTime"), obj.keys)
         }
+    }
+
+    private fun AbsMockHarness.enqueuePlainOk() {
+        server.enqueue(
+            okhttp3.mockwebserver.MockResponse().setResponseCode(200).setBody("OK")
+                .setHeader("Content-Type", "text/plain"),
+        )
+    }
+
+    /** Ebook fields on newer ABS progress records decode cleanly alongside lastUpdate. */
+    @Test
+    fun progressRecordDecodesEbookFieldsAndKeepsDefaults() {
+        val withEbook = json.decodeFromString(
+            AbsProgress.serializer(),
+            """{"libraryItemId":"li","currentTime":12.5,"duration":100.0,"isFinished":false,"lastUpdate":42,"ebookLocation":"epubcfi(/6/4)","ebookProgress":0.25}""",
+        )
+        assertEquals("epubcfi(/6/4)", withEbook.ebookLocation)
+        assertEquals(0.25, withEbook.ebookProgress!!, 1e-9)
+        assertEquals(42L, withEbook.lastUpdate)
+
+        // Live audio fixture carries "ebookLocation": null and "ebookProgress": 0.
+        val audioOnly = json.decodeFromString(
+            AbsProgress.serializer(),
+            File("src/test/fixtures/abs/live/progress_get.json").readText(),
+        )
+        assertNull(audioOnly.ebookLocation)
+        assertEquals(0.0, audioOnly.ebookProgress!!, 1e-9)
+
+        // A record with both fields absent falls back to the null defaults.
+        val minimal = json.decodeFromString(
+            AbsProgress.serializer(),
+            """{"libraryItemId":"li","currentTime":4.2}""",
+        )
+        assertNull(minimal.ebookLocation)
+        assertNull(minimal.ebookProgress)
     }
 
     private fun entity(

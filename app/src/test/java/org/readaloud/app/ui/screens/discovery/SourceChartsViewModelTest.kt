@@ -225,10 +225,25 @@ class SourceChartsViewModelTest {
         }
         val settings = TestSettingsRepository(AppSettings(discoveryStorefront = "US", discoveryInterestGenreIds = listOf("fantasy_scifi")))
         val viewModel = vm(charts, settings = settings)
+        // DiscoverPoolRepository.audibleGenreTopRated fans out on real
+        // Dispatchers.Default threads; virtual-time advanceUntilIdle() alone
+        // returns once test-scheduler tasks drain, before those background
+        // threads finish. Bounded real-time poll with yields advances the
+        // test scheduler between checks; exact assertions below still fail
+        // on timeout if the pool never lands.
+        val expectedIds = listOf("sf-high", "sf-low")
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline &&
+            viewModel.uiState.value.items.map { (it as? SourceShelfItem.External)?.listing?.listingId } != expectedIds
+        ) {
+            advanceUntilIdle()
+            Thread.sleep(10)
+            kotlinx.coroutines.yield()
+        }
         advanceUntilIdle()
         assertEquals(ShelfMeasure.TOP_RATED, viewModel.uiState.value.measure)
         assertEquals(
-            listOf("sf-high", "sf-low"),
+            expectedIds,
             viewModel.uiState.value.items.map { (it as SourceShelfItem.External).listing.listingId },
         )
     }

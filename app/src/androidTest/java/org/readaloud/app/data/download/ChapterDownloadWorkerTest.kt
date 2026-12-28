@@ -171,7 +171,7 @@ class ChapterDownloadWorkerTest {
                 ),
             )
             .addTag(ChapterDownloadWorker.workTag(bookIdValue, sourceName))
-            .addTag(ChapterDownloadWorker.bookTag(bookIdValue))
+            .addTag(ChapterDownloadWorker.bookTag(bookIdValue, sourceName))
             .build()
         val id = request.id
         workManager.enqueueUniqueWork(
@@ -226,7 +226,7 @@ class ChapterDownloadWorkerTest {
                 // Chain members are enqueued by the running worker with the
                 // CONNECTED constraint (M19): satisfy it for each new item.
                 meetConstraints(ChapterDownloadWorker.workTag(bookIdValue, sourceName))
-                meetConstraints(ChapterDownloadWorker.bookTag(bookIdValue))
+                meetConstraints(ChapterDownloadWorker.bookTag(bookIdValue, sourceName))
                 if (info.state.isFinished) return info
             }
             if (android.os.SystemClock.elapsedRealtime() > deadline) {
@@ -260,7 +260,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
         runBlocking {
-            val row = chapterDao.getChapter("c1")!!
+            val row = chapterDao.getChapter("c1", bookId, source)!!
             assertTrue("the complete local file is marked downloaded", row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -272,7 +272,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, c2.state)
         val c2File = targetFile("c2")
         runBlocking {
-            assertTrue(chapterDao.getChapter("c2")!!.isDownloaded)
+            assertTrue(chapterDao.getChapter("c2", bookId, source)!!.isDownloaded)
         }
         assertEquals(10, c2File.length())
     }
@@ -294,7 +294,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
         runBlocking {
-            assertTrue(chapterDao.getChapter("c1")!!.isDownloaded)
+            assertTrue(chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
         }
         // Request 1: the recovery probe carries a Range; request 2 is the
         // fresh plain GET after the total mismatch.
@@ -323,7 +323,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
         runBlocking {
-            assertTrue(chapterDao.getChapter("c1")!!.isDownloaded)
+            assertTrue(chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
         }
         server.takeRequest()
         val second = server.takeRequest()
@@ -358,7 +358,7 @@ class ChapterDownloadWorkerTest {
         assertNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
         assertNull("no fourth request: the worker must not loop on 416", server.takeRequest(1, java.util.concurrent.TimeUnit.SECONDS))
         runBlocking {
-            assertTrue("the chapter stays unflagged", !chapterDao.getChapter("c1")!!.isDownloaded)
+            assertTrue("the chapter stays unflagged", !chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
         }
         // Minor 2: the failure output carries the chain shape for Retry.
         assertFalse(info.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, true))
@@ -392,7 +392,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(10, target.length())
         assertFalse(part.exists())
         runBlocking {
-            val row = chapterDao.getChapter("c1")!!
+            val row = chapterDao.getChapter("c1", bookId, source)!!
             assertTrue(row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -445,7 +445,7 @@ class ChapterDownloadWorkerTest {
         val target = File(File(context.filesDir, "downloads/$kvSource/kvbook"), "kvbook-tr1.mp3")
         assertEquals(20, target.length())
         runBlocking {
-            val row = chapterDao.getChapter("kvbook-tr1")!!
+            val row = chapterDao.getChapter("kvbook-tr1", "kvbook", kvSource)!!
             assertTrue(row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -474,7 +474,7 @@ class ChapterDownloadWorkerTest {
         assertEquals("the .part was completed and renamed atomically", "0123456789", String(target.readBytes()))
         assertFalse("the .part file is gone after the rename", part.exists())
         runBlocking {
-            val row = chapterDao.getChapter("c1")!!
+            val row = chapterDao.getChapter("c1", bookId, source)!!
             assertTrue(row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -521,7 +521,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.ENQUEUED, retried.state)
         assertEquals("the retry is the second run", 1, retried.runAttemptCount)
         runBlocking {
-            assertTrue("the HTML answer never marks the chapter downloaded", !chapterDao.getChapter("c1")!!.isDownloaded)
+            assertTrue("the HTML answer never marks the chapter downloaded", !chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
         }
         assertFalse("the HTML was rejected before any byte was written", targetFile("c1").exists())
     }
@@ -545,7 +545,7 @@ class ChapterDownloadWorkerTest {
         assertEquals("the retry is the second run", 1, retried.runAttemptCount)
 
         runBlocking {
-            assertTrue("the chapter is not marked downloaded on a failed attempt", !chapterDao.getChapter("c1")!!.isDownloaded)
+            assertTrue("the chapter is not marked downloaded on a failed attempt", !chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
         }
         assertTrue("the partial .part is kept for the Range resume", File(bookDir(), "c1.part").exists())
     }
@@ -565,8 +565,8 @@ class ChapterDownloadWorkerTest {
         assertEquals(WorkInfo.State.SUCCEEDED, info.state)
 
         runBlocking {
-            assertTrue(chapterDao.getChapter("c1")!!.isDownloaded)
-            assertTrue("c2 stays unflagged", !chapterDao.getChapter("c2")!!.isDownloaded)
+            assertTrue(chapterDao.getChapter("c1", bookId, source)!!.isDownloaded)
+            assertTrue("c2 stays unflagged", !chapterDao.getChapter("c2", bookId, source)!!.isDownloaded)
         }
         // Exactly one request (the unit's own fetch): no chain into c2.
         assertNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
@@ -616,7 +616,7 @@ class ChapterDownloadWorkerTest {
         assertEquals(30, file.length())
         runBlocking {
             rows.forEach { row ->
-                val stored = chapterDao.getChapter(row.id)!!
+                val stored = chapterDao.getChapter(row.id, row.bookId, row.bookSource)!!
                 assertTrue("${row.id} is downloaded", stored.isDownloaded)
                 assertEquals("all chapters of the unit share one local path", file.absolutePath, stored.localPath)
             }
@@ -683,7 +683,7 @@ class ChapterDownloadWorkerTest {
         assertTrue("third request was ${second.path}", second.path!!.startsWith(CDN_FRESH_PATH))
         assertEquals("bytes=3-", second.getHeader("Range"))
         runBlocking {
-            val row = chapterDao.getChapter("kvbook-tr1")!!
+            val row = chapterDao.getChapter("kvbook-tr1", "kvbook", kvSource)!!
             assertTrue(row.isDownloaded)
             assertEquals(target.absolutePath, row.localPath)
         }
@@ -701,7 +701,7 @@ class ChapterDownloadWorkerTest {
         val info = workManager.awaitFinishedWork(id)
         assertEquals("the fallback path completes the download", WorkInfo.State.SUCCEEDED, info.state)
         assertEquals(String(body), String(targetFile("c1").readBytes()))
-        runBlocking { assertTrue(chapterDao.getChapter("c1")!!.isDownloaded) }
+        runBlocking { assertTrue(chapterDao.getChapter("c1", bookId, source)!!.isDownloaded) }
     }
 
     /** A minimal CoroutineWorker the [androidx.work.testing.TestListenableWorkerBuilder] can build

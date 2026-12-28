@@ -58,7 +58,9 @@ class DiscoverPoolRepositoryTest {
             return nativeByMarket[storefront] ?: nativeResult
         }
 
-        val genreTopRatedCalls = mutableListOf<Pair<String, String>>()
+        // Thread-safe: audibleGenreTopRated fans out on Dispatchers.Default (parallel threads);
+        // an unsynchronized mutableListOf loses concurrent += writes under load.
+        val genreTopRatedCalls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
         val genreTopRatedByGenre = mutableMapOf<String, List<PopularRanking.Ranked.ChartRanked>>()
 
         override suspend fun loadGenreTopRated(genreId: String, storefront: String): List<PopularRanking.Ranked.ChartRanked> {

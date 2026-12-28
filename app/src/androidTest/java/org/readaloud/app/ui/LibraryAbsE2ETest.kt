@@ -169,6 +169,7 @@ class LibraryAbsE2ETest {
                 FakeHolder.settingsRepository.state.value.copy(absWifiOnly = true)
             // The copy's WORK ITEM must exist (ENQUEUED under the unmet
             // constraint): the "Waiting for Wi-Fi" label derives from it (M8).
+            val currentSettings = FakeHolder.settingsRepository.state.value
             org.readaloud.app.data.download.AbsCopyWorker.enqueue(
                 context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext,
                 bookKey = "LIBRIVOX:book2",
@@ -178,6 +179,11 @@ class LibraryAbsE2ETest {
                 author = "",
                 keepLocal = false,
                 wifiOnly = true,
+                destination = org.readaloud.app.data.download.AbsCopyDestination(
+                    serverUrl = currentSettings.absUrl,
+                    libraryId = currentSettings.absLibraryId,
+                    folderId = currentSettings.absFolderId,
+                ),
             )
         }
         FakeHolder.wifiOn.value = false
@@ -291,8 +297,8 @@ class LibraryAbsE2ETest {
             var copied = false
             while (android.os.SystemClock.elapsedRealtime() < deadline) {
                 val driver = androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(context)
-                workManager.getWorkInfosForUniqueWork(
-                    org.readaloud.app.data.download.AbsCopyWorker.workName("LIBRIVOX:book2"),
+                workManager.getWorkInfosByTag(
+                    org.readaloud.app.data.download.AbsCopyWorker.COPY_BOOK_TAG_PREFIX + "LIBRIVOX:book2",
                 ).get()
                     .filter { !it.state.isFinished }
                     .forEach { driver?.setAllConstraintsMet(it.id) }

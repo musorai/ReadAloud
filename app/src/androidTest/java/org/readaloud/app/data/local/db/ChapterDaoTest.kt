@@ -78,7 +78,7 @@ class ChapterDaoTest {
 
     private suspend fun seedDownloadedChapter(chapter: ChapterEntity, path: String = "/data/${chapter.id}.mp3") {
         chapterDao.insertOrIgnore(chapter)
-        chapterDao.updateDownloadStatus(chapter.id, true, path, 777L)
+        chapterDao.updateDownloadStatus(chapter.id, chapter.bookId, chapter.bookSource, true, path, 777L)
     }
 
     @Test
@@ -96,12 +96,12 @@ class ChapterDaoTest {
     fun refreshUpdatesFieldsButKeepsDownloadState() = runTest {
         seedBook()
         seedDownloadedChapter(chapter("c1", title = "Old Title"))
-        chapterDao.updateAudioUrl("c1", "https://example.test/resolved.mp3", 4242L)
+        chapterDao.updateAudioUrl("c1", "b1", "LIBRIVOX", "https://example.test/resolved.mp3", 4242L)
         chapterDao.cacheChapters(
             "b1", "LIBRIVOX",
             listOf(chapter("c1", title = "New Title", audioUrl = "https://example.test/fresh.mp3")),
         )
-        val row = chapterDao.getChapter("c1")!!
+        val row = chapterDao.getChapter("c1", "b1", "LIBRIVOX")!!
         assertEquals("New Title", row.title)
         assertEquals("https://example.test/fresh.mp3", row.audioUrl)
         assertTrue("download flag survives a chapter refresh", row.isDownloaded)
@@ -125,7 +125,7 @@ class ChapterDaoTest {
         )
         assertEquals("Book (2nd ed.)", database.bookDao().getById("b1", "LIBRIVOX")!!.title)
         assertEquals(2, chapterDao.getChapters("b1", "LIBRIVOX").size)
-        assertTrue(chapterDao.getChapter("c2")!!.isDownloaded)
+        assertTrue(chapterDao.getChapter("c2", "b1", "LIBRIVOX")!!.isDownloaded)
     }
 
     @Test
@@ -142,7 +142,7 @@ class ChapterDaoTest {
         database.bookDao().setBookmarked("b1", "LIBRIVOX", true)
         val book = database.bookDao().getById("b1", "LIBRIVOX")!!
         assertTrue(book.isBookmarked)
-        assertTrue(chapterDao.getChapter("c1")!!.isDownloaded)
+        assertTrue(chapterDao.getChapter("c1", "b1", "LIBRIVOX")!!.isDownloaded)
     }
 
     @Test
@@ -215,7 +215,7 @@ class ChapterDaoTest {
         assertEquals(1200, chapterDao.getChapters("b1", "LIBRIVOX").size)
 
         // One stale row carries download state: it must survive the shrink.
-        chapterDao.updateDownloadStatus("c1200", true, "/data/c1200.mp3", 1L)
+        chapterDao.updateDownloadStatus("c1200", "b1", "LIBRIVOX", true, "/data/c1200.mp3", 1L)
         chapterDao.cacheChapters("b1", "LIBRIVOX", all.take(600))
         val rows = chapterDao.getChapters("b1", "LIBRIVOX").map { it.id }
         assertEquals(601, rows.size) // 600 fresh + the downloaded stale c1200
@@ -226,8 +226,8 @@ class ChapterDaoTest {
     fun updateAudioUrlWritesTheResolvedStamp() = runTest {
         seedBook()
         chapterDao.cacheChapters("b1", "LIBRIVOX", listOf(chapter("c1")))
-        chapterDao.updateAudioUrl("c1", "https://example.test/rotated.mp3", 4242L)
-        val row = chapterDao.getChapter("c1")!!
+        chapterDao.updateAudioUrl("c1", "b1", "LIBRIVOX", "https://example.test/rotated.mp3", 4242L)
+        val row = chapterDao.getChapter("c1", "b1", "LIBRIVOX")!!
         assertEquals("https://example.test/rotated.mp3", row.audioUrl)
         assertEquals(4242L, row.urlResolvedAt)
     }
@@ -246,8 +246,8 @@ class ChapterDaoTest {
     fun updateDownloadStatusClearsStateWhenMarkedNotDownloaded() = runTest {
         seedBook()
         seedDownloadedChapter(chapter("c1"))
-        chapterDao.updateDownloadStatus("c1", false, null, 0L)
-        val row = chapterDao.getChapter("c1")!!
+        chapterDao.updateDownloadStatus("c1", "b1", "LIBRIVOX", false, null, 0L)
+        val row = chapterDao.getChapter("c1", "b1", "LIBRIVOX")!!
         assertTrue(!row.isDownloaded)
         assertNull(row.localPath)
         assertNull(row.downloadedAt)
@@ -278,7 +278,7 @@ class ChapterDaoTest {
         )
 
         // The stale row survives on disk (the F4.6 reconciler owns it)...
-        val stored = chapterDao.getChapter("c0-old")
+        val stored = chapterDao.getChapter("c0-old", "b1", "LIBRIVOX")
         assertNotNull("the stale downloaded row must be kept", stored)
         assertTrue("and it must be MARKED stale", stored!!.isStale)
         assertTrue(stored.isDownloaded)
@@ -298,7 +298,7 @@ class ChapterDaoTest {
         )
         // First re-cache: c2-old leaves the listing and is marked.
         chapterDao.cacheChapters("b1", "LIBRIVOX", listOf(chapter("c1")))
-        assertTrue(chapterDao.getChapter("c2-old")!!.isStale)
+        assertTrue(chapterDao.getChapter("c2-old", "b1", "LIBRIVOX")!!.isStale)
 
         // A later listing BRINGS the id back (a flaky source): the mark clears.
         chapterDao.cacheChapters(
@@ -306,7 +306,7 @@ class ChapterDaoTest {
             "LIBRIVOX",
             listOf(chapter("c1"), chapter("c2-old", position = 2)),
         )
-        val row = chapterDao.getChapter("c2-old")!!
+        val row = chapterDao.getChapter("c2-old", "b1", "LIBRIVOX")!!
         assertTrue("a row back in the listing is visible again", !row.isStale)
         assertEquals(2, chapterDao.getVisibleChapters("b1", "LIBRIVOX").size)
     }
