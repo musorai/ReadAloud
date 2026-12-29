@@ -44,6 +44,7 @@ import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SeriesCrossMatcher
 import org.readaloud.app.domain.model.WorkIdentity
+import org.readaloud.app.domain.model.persistedJson
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
@@ -90,6 +91,7 @@ class LibraryAudioRepository @Inject constructor(
     private val collection: LibraryImportRepository,
     private val books: BookRepository,
     private val settings: SettingsRepository,
+    private val json: Json = persistedJson,
 ) {
     private val dao = database.libraryAudioDao()
     private val actions = Mutex()
@@ -127,8 +129,9 @@ class LibraryAudioRepository @Inject constructor(
             val localOptions = downloads[WorkIdentity.normalizeTitle(holding.book.title)].orEmpty()
                 .filter { it.source != BookSource.ABS_SERVER && matches(holding.book, it) }.map { it.audioOption() }
             val group = byHolding[holding.key.routeId].orEmpty().filter { it.basis == basis(holding.book) }
-            val remoteOptions = group.flatMap { Json.decodeFromString<List<LibraryAudioOption>>(it.recordings) }
-                .filter { it.matchesAccount(prefs) }
+            val remoteOptions = group.flatMap {
+                runCatching { json.decodeFromString<List<LibraryAudioOption>>(it.recordings) }.getOrDefault(emptyList())
+            }.filter { it.matchesAccount(prefs) }
             val options = (localOptions + remoteOptions).distinctBy { it.source to it.id }
             val state = when {
                 options.isNotEmpty() -> LibraryAudioState.FOUND
@@ -240,7 +243,7 @@ class LibraryAudioRepository @Inject constructor(
                     it.isFreshFor(source, fingerprint, now)
                 }
             }
-        }.sortedWith(compareByDescending<LibraryHolding> { it.rating == 5 }
+        }.sortedWith(compareByDescending<LibraryHolding> { isFiveStarSchedulingRating(it.rating) }
             .thenBy { it.status == LibraryReadingStatus.FINISHED }
             .thenBy { results[it.key.routeId]?.minOfOrNull(LibraryAudioResult::checkedAt) ?: 0L })
         val slice = pending.take(MAX_HOLDINGS_PER_RUN)
@@ -319,7 +322,7 @@ class LibraryAudioRepository @Inject constructor(
             else -> LibraryAudioState.NO_MATCH
         }
         return LibraryAudioResult(holding.key.routeId, source.name, generation, System.currentTimeMillis(),
-            basis(holding.book), state.name, Json.encodeToString(options))
+            basis(holding.book), state.name, json.encodeToString(options))
     }
 
     private fun schedule(policy: LibraryScanPolicy, now: Boolean, replace: Boolean = false) {
@@ -373,6 +376,8 @@ class LibraryAudioRepository @Inject constructor(
         const val REFRESH_MS = 14 * 24 * 60 * 60 * 1000L
     }
 }
+
+internal fun isFiveStarSchedulingRating(rating: Number?): Boolean = rating?.toDouble() == 5.0
 
 internal fun libraryPersonalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
 

@@ -26,6 +26,7 @@ internal object AmazonLibraryArchive {
     private const val MAX_ENTRY = 4 * 1024 * 1024
     private const val MAX_KINDLE_TOTAL = 32 * 1024 * 1024L
     private val asin = Regex("[A-Z0-9]{10}")
+    private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
     suspend fun parse(input: InputStream, cacheDir: File): ParsedLibraryFile {
         val staged = File.createTempFile("library-import-", ".zip", cacheDir)
@@ -92,18 +93,23 @@ internal object AmazonLibraryArchive {
         }.orEmpty()
         var total = 0L
         val rows = mutableListOf<List<String>>()
-        for (entry in entries) {
+        for (entry in entries.sortedBy { it.name }) {
             val bytes = readEntry(archive, entry, 256 * 1024)
             total += bytes.size
             if (total > MAX_KINDLE_TOTAL) throw ImportReadException(ImportIssue.TOO_LARGE)
             val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-            checkJsonDepth(text, 16)
+            checkArchiveJsonDepth(text, 16)
             val item = try {
-                Json.parseToJsonElement(text) as? JsonObject
+                json.parseToJsonElement(text) as? JsonObject
             } catch (_: SerializationException) {
                 null
-            } ?: throw ImportReadException(ImportIssue.INVALID_ARCHIVE)
+            }
+            if (item == null) {
+                // Preserve a per-entry warning count through the existing rejected-row summary.
+                rows.add(emptyList())
+                continue
+            }
             val resource = item["resource"] as? JsonObject ?: throw ImportReadException(ImportIssue.INVALID_ARCHIVE)
             if (resource.string("resourceType") != "KindleEBook") continue
             val rights = item["rights"] as? JsonArray ?: throw ImportReadException(ImportIssue.INVALID_ARCHIVE)
@@ -170,6 +176,26 @@ internal object AmazonLibraryArchive {
             throw ImportReadException(ImportIssue.INVALID_ARCHIVE)
         }
         return bytes
+    }
+
+    private fun checkArchiveJsonDepth(text: String, limit: Int) {
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        text.forEach { char ->
+            if (quoted) {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> quoted = false
+                }
+            } else when (char) {
+                '"' -> quoted = true
+                '[', '{' -> if (++depth > limit) throw ImportReadException(ImportIssue.INVALID_JSON)
+                ']', '}' -> depth--
+            }
+        }
+        // The lenient parser below diagnoses malformed structure per entry.
     }
 
     private fun JsonObject.string(field: String) = (get(field) as? JsonPrimitive)?.content.orEmpty()

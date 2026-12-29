@@ -19,10 +19,14 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.domain.model.persistedJson
 
 /** A bounded, on-device index of catalogue metadata already returned to the app. */
 @Singleton
-class OfflineCatalogue @Inject constructor(private val database: ReadAloudDatabase) {
+class OfflineCatalogue @Inject constructor(
+    private val database: ReadAloudDatabase,
+    private val json: Json = persistedJson,
+) {
     private val dao = database.offlineCatalogueDao()
 
     internal fun partition(source: BookSource, settings: AppSettings): String? {
@@ -53,7 +57,7 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
                     genres = (book.genres + listOfNotNull(book.genre)).map(::normalize).distinct().joinToString("|", "|", "|"),
                     language = LanguageTags.primarySubtag(book.language.orEmpty()),
                     observedAt = now,
-                    payload = Json.encodeToString(stored),
+                    payload = json.encodeToString(stored),
                 )
             }.toList()
         if (rows.isEmpty()) return
@@ -65,7 +69,9 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
 
     suspend fun find(source: BookSource, id: String, settings: AppSettings): Book? =
         partition(source, settings)?.let { key ->
-            dao.find(source.name, key, id)?.let { Json.decodeFromString<Book>(it.payload) }
+            dao.find(source.name, key, id)?.let { row ->
+                runCatching { json.decodeFromString<Book>(row.payload) }.getOrNull()
+            }
         }
 
     suspend fun read(source: BookSource, partition: String, query: DiscoveryQuery, settings: AppSettings, page: Int): SourcePage {
@@ -104,7 +110,9 @@ class OfflineCatalogue @Inject constructor(private val database: ReadAloudDataba
         }
         val rows = dao.read(SimpleSQLiteQuery(sql, args.toTypedArray()))
         return SourcePage(
-            books = rows.take(limit).map { Json.decodeFromString<Book>(it.payload) },
+            books = rows.mapNotNull { row ->
+                runCatching { json.decodeFromString<Book>(row.payload) }.getOrNull()
+            }.take(limit),
             fromCache = true,
             fullPage = rows.size > limit,
         )

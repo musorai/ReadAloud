@@ -1,8 +1,14 @@
 package org.readaloud.app.domain.model
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+
+/** Matches the network Json policy for version-tolerant persisted payloads. */
+internal val persistedJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    isLenient = true
+}
 
 /** Edition filters from a displayed Discover result. Contains no search text or account data. */
 @Serializable
@@ -12,14 +18,15 @@ data class RecordingConstraints(
     val narration: NarrationType? = null,
     val duration: DurationFacet = DurationFacet.ANY,
     val listening: ListeningFacet = ListeningFacet.ANY,
+    private val decodingFailed: Boolean = false,
 ) {
     fun matches(book: Book): Boolean =
-        (sources.isEmpty() || book.source in sources) &&
+        !decodingFailed && (sources.isEmpty() || book.source in sources) &&
             DiscoveryFilters.matchesLanguage(book.language, languages) &&
             (narration != NarrationType.HUMAN || book.narrationType != NarrationType.SYNTHETIC) &&
             duration.matches(book.durationMs)
 
-    fun encode(): String = Json.encodeToString(serializer(), this)
+    fun encode(): String = persistedJson.encodeToString(serializer(), this)
 
     companion object {
         fun from(query: DiscoveryQuery): RecordingConstraints = RecordingConstraints(
@@ -30,10 +37,12 @@ data class RecordingConstraints(
             listening = query.listening,
         )
 
-        fun decode(value: String?): RecordingConstraints = try {
-            if (value.isNullOrBlank()) RecordingConstraints() else Json.decodeFromString(serializer(), value)
-        } catch (_: SerializationException) {
-            RecordingConstraints()
-        }
+        fun decode(value: String?, prior: RecordingConstraints? = null): RecordingConstraints =
+            if (value.isNullOrBlank()) {
+                prior ?: RecordingConstraints()
+            } else {
+                runCatching { persistedJson.decodeFromString(serializer(), value) }
+                    .getOrElse { prior ?: RecordingConstraints(decodingFailed = true) }
+            }
     }
 }

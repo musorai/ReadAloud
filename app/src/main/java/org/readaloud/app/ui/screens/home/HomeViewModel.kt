@@ -72,6 +72,8 @@ import org.readaloud.app.domain.model.ShelfItem
 import org.readaloud.app.domain.model.ShelfType
 import javax.inject.Inject
 
+internal fun isHomeFavouriteRating(rating: Number?): Boolean = (rating?.toDouble() ?: 0.0) >= 4.0
+
 /**
  * Home tab state: continue-listening list, and new releases for the preferred
  * source. The lanes are rebuilt by the pure [buildHomeShelves]; the
@@ -374,7 +376,7 @@ class HomeViewModel @Inject constructor(
             viewModelScope.launch {
                 imports.holdings.collect { holdings ->
                     importedHoldings.value = holdings
-                    libraryFavourites = holdings.asSequence().filter { (it.rating ?: 0) >= 4 }
+                    libraryFavourites = holdings.asSequence().filter { isHomeFavouriteRating(it.rating) }
                         .map { DiscoveryFavourite(it.book.title, it.book.author) }.distinct().take(100).toList()
                     recomputeShelves()
                 }
