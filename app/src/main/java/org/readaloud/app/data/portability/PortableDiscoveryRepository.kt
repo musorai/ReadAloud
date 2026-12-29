@@ -24,11 +24,42 @@ import org.readaloud.app.data.local.db.entity.PortableRestoreJournal
 import org.readaloud.app.data.local.db.entity.RecommendationFeedbackEventEntity
 import org.readaloud.app.data.local.db.entity.WorkStateEntity
 import org.readaloud.app.data.local.prefs.PortablePreferences
-import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toDomainOrNull
 import org.readaloud.app.data.local.toEntity
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.FollowEntityType
+import org.readaloud.app.domain.model.isPrivateSource
+
+internal fun collectPortablePosition(
+    position: PlaybackPositionEntity,
+    cachedBook: Book?,
+): Pair<String, JsonElement>? {
+    val source = BookSource.fromStoredOrNull(position.bookSource) ?: return null
+    if (source.isPrivateSource()) return null
+    val book = cachedBook
+        ?.takeIf { it.id == position.bookId && it.source == source }
+        ?.portable()
+        ?: Book(position.bookId, source, title = "", author = "", offlineMetadata = true)
+    return "position|${portableId(source.name, position.bookId)}" to
+        Json.encodeToJsonElement(PortablePosition(book, position))
+}
+
+private fun Book.portable() = copy(
+    coverUrl = null, url = null, description = null, rating = null, ratingCount = null,
+    listenersCount = null, reviewCount = null, offlineMetadata = true,
+)
+
+private fun portableId(vararg parts: String) = Json.encodeToString(parts.toList())
+
+private fun hasExternalWorkAuthority(workKey: String) = workKey.startsWith("rec:") &&
+    BookSource.fromStoredOrNull(workKey.removePrefix("rec:").substringBefore(':'))?.isPrivateSource() == true
+
+private fun hasExternalFeedbackAuthority(event: RecommendationFeedbackEventEntity) =
+    BookSource.fromStoredOrNull(event.targetKey.substringBefore(':', ""))?.isPrivateSource() == true
+
+@Serializable
+private data class PortablePosition(val book: Book, val position: PlaybackPositionEntity)
 
 class StaleRestoreException : IllegalStateException("The library changed since preview")
 
@@ -40,7 +71,6 @@ class PortableDiscoveryRepository @Inject constructor(
     private val writing = Mutex()
     private val library = database.libraryImportDao()
     private val journal = database.portableRestoreDao()
-    private val abs = BookSource.ABS_SERVER.name
 
     suspend fun values(): Map<String, JsonElement> = writing.withLock {
         finishPending()
@@ -92,7 +122,7 @@ class PortableDiscoveryRepository @Inject constructor(
                     }
                     "edit" -> {
                         val edit = Json.decodeFromJsonElement<LibraryBookEdit>(value)
-                        require(name == id(edit.source, edit.library, edit.identity))
+                        require(name == portableId(edit.source, edit.library, edit.identity))
                         holdingKey(name)
                         require(edit.completion == null || LibraryReadingStatus.entries.any { it.name == edit.completion })
                         require(edit.rating == null || edit.rating in 1..5)
@@ -107,14 +137,21 @@ class PortableDiscoveryRepository @Inject constructor(
                             item.position.bookSource == item.book.source.name)
                     }
                     "bookmark" -> validateBook(name, Json.decodeFromJsonElement(value))
-                    "read" -> require(Json.decodeFromJsonElement<WorkStateEntity>(value).workKey == name)
+                    "read" -> {
+                        val state = Json.decodeFromJsonElement<WorkStateEntity>(value)
+                        require(state.workKey == name && !hasExternalWorkAuthority(state.workKey))
+                    }
                     "follow" -> {
                         val follow = Json.decodeFromJsonElement<FollowEntity>(value)
+                        val source = BookSource.fromStoredOrNull(follow.source)
                         require(follow.type != FollowEntityType.AVAILABILITY_FOUND.name &&
-                            FollowEntityType.fromStored(follow.type) != null && BookSource.entries.any { it.name == follow.source && it.name != abs } &&
+                            FollowEntityType.fromStored(follow.type) != null && source?.isPrivateSource() == false &&
                             follow.id == name && name == "${follow.type}:${follow.source}:${follow.externalId}")
                     }
-                    "feedback" -> require(Json.decodeFromJsonElement<RecommendationFeedbackEventEntity>(value).id == name)
+                    "feedback" -> {
+                        val event = Json.decodeFromJsonElement<RecommendationFeedbackEventEntity>(value)
+                        require(event.id == name && !hasExternalFeedbackAuthority(event))
+                    }
                     else -> error("Unknown backup record kind")
                 }
             } ?: require(key.substringBefore('|') in ROOM_KINDS)
@@ -130,27 +167,28 @@ class PortableDiscoveryRepository @Inject constructor(
     private suspend fun collect(): Map<String, JsonElement> = buildMap {
         putAll(preferences.values())
         library.activeItems().forEach { row ->
-            put("holding|${id(row.source, row.library, row.identity)}", Json.parseToJsonElement(row.payload))
+            put("holding|${portableId(row.source, row.library, row.identity)}", Json.parseToJsonElement(row.payload))
         }
         library.allEdits().forEach { entry ->
-            put("edit|${id(entry.source, entry.library, entry.identity)}", Json.encodeToJsonElement(entry))
+            put("edit|${portableId(entry.source, entry.library, entry.identity)}", Json.encodeToJsonElement(entry))
         }
-        database.workStateDao().observeAll().first().filterNot { it.workKey.startsWith("rec:$abs:") }.forEach { entry ->
+        database.workStateDao().observeAll().first().filterNot { hasExternalWorkAuthority(it.workKey) }.forEach { entry ->
             put("read|${entry.workKey}", Json.encodeToJsonElement(entry))
         }
-        database.followDao().observeAll().first().filter { it.source != abs }.forEach { entry ->
-            put("follow|${entry.id}", Json.encodeToJsonElement(entry))
-        }
-        database.recommendationFeedbackDao().all().filterNot { it.targetKey.startsWith("$abs:") }.forEach { entry ->
+        database.followDao().observeAll().first()
+            .filter { BookSource.fromStoredOrNull(it.source)?.isPrivateSource() == false }
+            .forEach { entry -> put("follow|${entry.id}", Json.encodeToJsonElement(entry)) }
+        database.recommendationFeedbackDao().all().filterNot(::hasExternalFeedbackAuthority).forEach { entry ->
             put("feedback|${entry.id}", Json.encodeToJsonElement(entry))
         }
         val books = database.bookDao()
-        database.playbackPositionDao().observeAll().first().filter { it.bookSource != abs }.forEach { position ->
-            val book = books.getById(position.bookId, position.bookSource)?.toDomain()?.portable() ?: return@forEach
-            put("position|${id(book.source.name, book.id)}", Json.encodeToJsonElement(PortablePosition(book, position)))
+        database.playbackPositionDao().observeAll().first().forEach { position ->
+            val cached = books.getById(position.bookId, position.bookSource)?.toDomainOrNull()
+            collectPortablePosition(position, cached)?.let { (key, value) -> put(key, value) }
         }
-        books.observeBookmarks().first().filter { it.source != abs }.forEach { row ->
-            put("bookmark|${id(row.source, row.id)}", Json.encodeToJsonElement(row.toDomain().portable()))
+        books.observeBookmarks().first().forEach { row ->
+            val book = row.toDomainOrNull()?.takeUnless { it.source.isPrivateSource() }?.portable() ?: return@forEach
+            put("bookmark|${portableId(book.source.name, book.id)}", Json.encodeToJsonElement(book))
         }
     }
 
@@ -200,25 +238,15 @@ class PortableDiscoveryRepository @Inject constructor(
         }
     }
 
-    private fun Book.portable() = copy(
-        coverUrl = null, url = null, description = null, rating = null, ratingCount = null,
-        listenersCount = null, reviewCount = null, offlineMetadata = true,
-    )
-
     private fun validateBook(name: String, book: Book) {
-        require(book.source != BookSource.ABS_SERVER && book.id.isNotBlank() && id(book.source.name, book.id) == name)
+        require(!book.source.isPrivateSource() && book.id.isNotBlank() && portableId(book.source.name, book.id) == name)
     }
 
     private fun holdingKey(name: String): List<String> = Json.decodeFromString<List<String>>(name).also {
         require(it.size == 3 && LibraryFileFormat.entries.any { format -> format.name == it[0] } && it[2].isNotBlank())
     }
 
-    private fun id(vararg parts: String) = Json.encodeToString(parts.toList())
-
     private data class Change(val key: String, val before: JsonElement?, val after: JsonElement?)
-
-    @Serializable
-    private data class PortablePosition(val book: Book, val position: PlaybackPositionEntity)
 
     private companion object {
         val ROOM_KINDS = setOf("holding", "edit", "position", "bookmark", "read", "follow", "feedback")

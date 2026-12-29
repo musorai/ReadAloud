@@ -11,6 +11,9 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 @Serializable
 data class PortableRecord(val version: Long, val value: JsonElement?)
@@ -49,7 +52,7 @@ data class PortableMerge(
     }
 }
 
-/** Three-way merge compares content against the last acknowledged version. */
+/** Three-way merge compares content against the last acknowledged version; positions use their edit time. */
 fun mergePortable(base: PortableSnapshot, local: PortableSnapshot, remote: PortableSnapshot): PortableMerge {
     val merged = linkedMapOf<String, PortableRecord>()
     val conflicts = mutableListOf<PortableConflict>()
@@ -57,10 +60,12 @@ fun mergePortable(base: PortableSnapshot, local: PortableSnapshot, remote: Porta
         val left = local.records[key]
         val right = remote.records[key]
         val old = base.records[key]
+        val positionChoice = if (left != null && right != null) newerPosition(key, left, right) else null
         val choice = when {
             left == null -> right
             right == null -> left
             left.value == right.value -> if (left.version >= right.version) left else right
+            positionChoice != null -> positionChoice
             old != null && left.value == old.value -> right
             old != null && right.value == old.value -> left
             else -> {
@@ -72,6 +77,20 @@ fun mergePortable(base: PortableSnapshot, local: PortableSnapshot, remote: Porta
     }
     return PortableMerge(PortableSnapshot(records = merged), conflicts)
 }
+
+private fun newerPosition(key: String, local: PortableRecord, remote: PortableRecord): PortableRecord? {
+    if (!key.startsWith("position|")) return null
+    val localUpdatedAt = local.positionUpdatedAt() ?: return null
+    val remoteUpdatedAt = remote.positionUpdatedAt() ?: return null
+    return when {
+        localUpdatedAt > remoteUpdatedAt -> local
+        remoteUpdatedAt > localUpdatedAt -> remote
+        else -> null
+    }
+}
+
+private fun PortableRecord.positionUpdatedAt(): Long? =
+    (((value as? JsonObject)?.get("position") as? JsonObject)?.get("updatedAt") as? JsonPrimitive)?.longOrNull
 
 /** Password-protected envelope. The fixed header is authenticated alongside the snapshot. */
 object DiscoveryBackup {
