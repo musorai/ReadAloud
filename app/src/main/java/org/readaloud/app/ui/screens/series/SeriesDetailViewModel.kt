@@ -75,6 +75,9 @@ data class SeriesDetailUiState(
     val incomplete: Boolean = false,
 )
 
+internal fun seriesSourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
 /**
  * Phase 13 (plan Task 13.3): the series detail page. Ordered books come from
  * the source's own series filter; completion is per-recording playback state;
@@ -96,8 +99,8 @@ class SeriesDetailViewModel @Inject constructor(
 
     // F7.10 (M38): Navigation decoded the route arguments once; no second
     // decode (it corrupted "+" to space and threw on a trailing "%").
-    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
-        .getOrDefault(BookSource.ABS_SERVER)
+    val source: BookSource = seriesSourceFromStored(savedStateHandle["source"])
+        ?: error("Unknown series source")
     val seriesId: String = savedStateHandle.get<String>("seriesId").orEmpty()
     val seriesName: String = savedStateHandle.get<String>("seriesName").orEmpty()
 

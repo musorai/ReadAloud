@@ -99,6 +99,22 @@ data class BookDetailUiState(
     val sourceRatings: RatingsPresentation? = null,
 )
 
+internal fun detailSourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
+internal fun previewMediaIdOrNull(source: BookSource, bookId: String): String? = when (source) {
+    BookSource.LIBRO_FM -> "librofm-preview-$bookId"
+    BookSource.LITRES -> "litres-preview-$bookId"
+    BookSource.LIBRIVOX,
+    BookSource.AKNINGA,
+    BookSource.ABS_SERVER,
+    BookSource.INTERNET_ARCHIVE,
+    BookSource.KNIGAVUHE,
+    BookSource.YANDEX_BOOKS,
+    BookSource.YOUTUBE,
+    -> null
+}
+
 @HiltViewModel
 class BookDetailViewModel @Inject constructor(
     private val bookRepository: BookRepository,
@@ -122,8 +138,8 @@ class BookDetailViewModel @Inject constructor(
 ) : ViewModel() {
 
     val bookId: String = savedStateHandle["bookId"] ?: error("bookId argument missing")
-    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
-        .getOrDefault(BookSource.LIBRIVOX)
+    val source: BookSource = detailSourceFromStored(savedStateHandle["source"])
+        ?: error("Unknown book detail source")
 
     private val checkAccessOnly: Boolean = savedStateHandle["checkAccess"] ?: false
 
@@ -285,10 +301,7 @@ class BookDetailViewModel @Inject constructor(
         }
 
     private var previewController: MediaController? = null
-    private val previewId get() = when (source) {
-        BookSource.LIBRO_FM -> "librofm-preview-$bookId"
-        else -> "litres-preview-$bookId"
-    }
+    private val previewId get() = previewMediaIdOrNull(source, bookId)
 
     private fun setSample(sample: SampleState) {
         _uiState.update { it.copy(sample = sample) }
@@ -324,11 +337,12 @@ class BookDetailViewModel @Inject constructor(
     }
 
     private fun togglePreview(url: String) {
+        val mediaId = previewId ?: return
         val state = _uiState.value
         val book = state.details?.book ?: return
         if (state.sample == SampleState.Loading) return
         val controller = previewController
-        if (controller?.isConnected == true && controller.currentMediaItem?.mediaId == previewId) {
+        if (controller?.isConnected == true && controller.currentMediaItem?.mediaId == mediaId) {
             when (state.sample) {
                 SampleState.Playing -> return controller.pause()
                 SampleState.Paused -> return controller.play()
@@ -359,7 +373,7 @@ class BookDetailViewModel @Inject constructor(
                 c.sendPlayPreview(
                     title = book.title, author = book.author, url = url,
                     artworkUrl = book.coverUrl, source = source.name, bookId = bookId,
-                    mediaId = previewId,
+                    mediaId = mediaId,
                     label = context.getString(if (source == BookSource.LITRES) {
                         org.readaloud.app.R.string.detail_litres_trial
                     } else org.readaloud.app.R.string.detail_librofm_sample),

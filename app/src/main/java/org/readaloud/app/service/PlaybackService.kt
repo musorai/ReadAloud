@@ -76,6 +76,9 @@ import java.io.IOException
 import javax.inject.Inject
 import kotlin.math.pow
 
+internal fun playbackSourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
 /**
  * Media3 playback service (Tasks 3.2/3.3/3.4; review remediation plan F2).
  *
@@ -382,10 +385,11 @@ class PlaybackService : MediaSessionService() {
                 PlaybackCommands.COMMAND_PLAY_BOOK -> {
                     val bookId = args.getString(PlaybackCommands.ARG_BOOK_ID)
                     val sourceName = args.getString(PlaybackCommands.ARG_SOURCE)
-                    if (bookId != null && sourceName != null) {
+                    val source = playbackSourceFromStored(sourceName)
+                    if (bookId != null && source != null) {
                         loadAndPlay(
                             bookId = bookId,
-                            source = BookSource.fromStored(sourceName),
+                            source = source,
                             chapterId = args.getString(PlaybackCommands.ARG_CHAPTER_ID)
                                 ?.takeIf { it.isNotBlank() },
                             startPositionMs = args.getLong(PlaybackCommands.ARG_POSITION_MS, -1L),
@@ -1311,7 +1315,8 @@ class PlaybackService : MediaSessionService() {
         val extras = mediaSession?.player?.currentMediaItem?.mediaMetadata?.extras ?: return null
         val bookId = extras.getString(EXTRA_TAG_BOOK_ID) ?: return null
         val sourceName = extras.getString(EXTRA_TAG_SOURCE) ?: return null
-        return bookId to BookSource.fromStored(sourceName)
+        val source = playbackSourceFromStored(sourceName) ?: return null
+        return bookId to source
     }
 
     /** A suspended sleep continuation may mutate only the item and load generation it captured. */
@@ -1486,9 +1491,9 @@ class PlaybackService : MediaSessionService() {
         val frozen = pausedSnapshot?.takeIf { useFrozen && !player.isPlaying && it.bookId == currentBookId }
         val bookId = frozen?.bookId ?: currentBookId
         val chapterId = frozen?.chapterId ?: extras.getString(EXTRA_TAG_CHAPTER_ID) ?: return null
-        val source = frozen?.source ?: BookSource.fromStored(
-            extras.getString(EXTRA_TAG_SOURCE) ?: return null,
-        )
+        val source = frozen?.source ?: playbackSourceFromStored(
+            extras.getString(EXTRA_TAG_SOURCE),
+        ) ?: return null
         return PositionSnapshot(
             bookId = bookId,
             source = source,

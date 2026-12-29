@@ -79,6 +79,22 @@ class D12PlaybackSettingsStore @Inject constructor(private val dataStore: DataSt
     suspend fun interruptedFadeVolume(): Float? = dataStore.data.first()[KEY_INTERRUPTED_FADE]
 }
 
+internal data class StoredSourceSelection(
+    val sourceNames: List<String>,
+    val unknownOnly: Boolean,
+)
+
+internal fun decodeStoredSourceSelection(value: String?): StoredSourceSelection {
+    val tokens = value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    val sourceNames = tokens.mapNotNull { BookSource.fromStoredOrNull(it)?.name }
+    return StoredSourceSelection(
+        sourceNames = sourceNames,
+        // An unknown-only allowlist is an explicit all-off selection, never an
+        // empty DEFAULT list that would silently enable every public source.
+        unknownOnly = tokens.isNotEmpty() && sourceNames.isEmpty(),
+    )
+}
+
 class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : SettingsRepository {
 
     override val settings: Flow<AppSettings> = dataStore.data
@@ -88,19 +104,20 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map(::decodeSettings)
 
-    private fun decodeSettings(prefs: Preferences): AppSettings =
-        AppSettings(
+    private fun decodeSettings(prefs: Preferences): AppSettings {
+        val sourceSelection = decodeStoredSourceSelection(prefs[KEY_ENABLED_SOURCES])
+        return AppSettings(
                 preferredSource = prefs[KEY_PREFERRED_SOURCE]
                     ?.let { catching { SourcePreference.valueOf(it) }.getOrNull() }
                     ?: SourcePreference.AUTO,
-                enabledSources = prefs[KEY_ENABLED_SOURCES]
-                    ?.split(',')
-                    ?.map { it.trim() }
-                    ?.filter { it.isNotEmpty() }
-                    .orEmpty(),
-                discoverySourceMode = prefs[KEY_DISCOVERY_SOURCE_MODE]
-                    ?.let { catching { DiscoverySourceMode.valueOf(it) }.getOrNull() }
-                    ?: DiscoverySourceMode.DEFAULT,
+                enabledSources = sourceSelection.sourceNames,
+                discoverySourceMode = if (sourceSelection.unknownOnly) {
+                    DiscoverySourceMode.EXPLICIT
+                } else {
+                    prefs[KEY_DISCOVERY_SOURCE_MODE]
+                        ?.let { catching { DiscoverySourceMode.valueOf(it) }.getOrNull() }
+                        ?: DiscoverySourceMode.DEFAULT
+                },
                 browseSort = prefs[KEY_BROWSE_SORT]
                     ?.let { catching { BrowseSort.valueOf(it) }.getOrNull() }
                     ?: BrowseSort.NEWEST,
@@ -187,6 +204,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             playbackPitchByBook = prefs.pitchByBook(),
             skipSilenceEnabled = prefs[KEY_SKIP_SILENCE] ?: false,
         )
+    }
 
     override suspend fun setEnabledSources(sources: List<String>) {
         dataStore.edit { it[KEY_ENABLED_SOURCES] = sources.joinToString(",") }

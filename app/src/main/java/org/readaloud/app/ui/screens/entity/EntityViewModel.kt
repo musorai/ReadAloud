@@ -15,7 +15,6 @@ import org.readaloud.app.domain.model.EntityPageKind
 import org.readaloud.app.domain.model.EntityRefTarget
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.FollowRepository
-import org.readaloud.app.util.catching
 import javax.inject.Inject
 
 data class EntityUiState(
@@ -43,6 +42,9 @@ data class SeriesEntry(
     val seriesId: String?,
 )
 
+internal fun entitySourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
 /**
  * Phase 12: an entity page (author / series / narrator / genre). Books come
  * from the source's own filter vocabulary; the follow state is provider-scoped
@@ -59,8 +61,8 @@ class EntityViewModel @Inject constructor(
     // decode (it corrupted "+" to space and threw on a trailing "%").
     val kind: EntityPageKind =
         EntityPageKind.fromStored(savedStateHandle["kind"]) ?: EntityPageKind.AUTHOR
-    val source: BookSource = catching { BookSource.valueOf(savedStateHandle["source"] ?: "") }
-        .getOrDefault(BookSource.ABS_SERVER)
+    val source: BookSource = entitySourceFromStored(savedStateHandle["source"])
+        ?: error("Unknown entity source")
     val id: String = savedStateHandle.get<String>("entityId").orEmpty()
     val name: String = savedStateHandle.get<String>("entityName").orEmpty()
 

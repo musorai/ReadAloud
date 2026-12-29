@@ -53,6 +53,9 @@ data class PlayerUiState(
     val chapters: List<PlayerChapter> = emptyList(),
 )
 
+internal fun playerSourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -63,9 +66,8 @@ class PlayerViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val routeBookId: String = savedStateHandle["bookId"] ?: ""
-    private val routeSource: BookSource = catching {
-        BookSource.valueOf(savedStateHandle["source"] ?: "")
-    }.getOrDefault(BookSource.LIBRIVOX)
+    private val routeSource: BookSource = playerSourceFromStored(savedStateHandle["source"])
+        ?: error("Unknown player source")
 
     /**
      * The Player route carries the request (F2.4): book id and source are in

@@ -36,6 +36,9 @@ import org.readaloud.app.service.PlaybackSessionHolder
 import org.readaloud.app.util.catching
 import java.io.File
 
+internal fun downloadSourceFromStored(value: String?): BookSource? =
+    value?.let { BookSource.fromStoredOrNull(it) }
+
 /**
  * Download management over the per-UNIT WorkManager chain (review remediation
  * plan F4.1-F4.7).
@@ -219,7 +222,8 @@ class DownloadRepositoryImpl @Inject constructor(
     }
 
     private suspend fun buildWorkUi(key: WorkKey): DownloadWorkUi? {
-        val tag = ChapterDownloadWorker.workTag(key.bookId, key.source)
+        val source = downloadSourceFromStored(key.source) ?: return null
+        val tag = ChapterDownloadWorker.workTag(key.bookId, source.name)
         val infos = catching { workManager.getWorkInfosByTag(tag).get() }.getOrDefault(emptyList())
         if (infos.isEmpty()) return null
         val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
@@ -228,8 +232,8 @@ class DownloadRepositoryImpl @Inject constructor(
         return when {
             running != null -> DownloadWorkUi(
                 bookId = key.bookId,
-                source = BookSource.fromStored(key.source),
-                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                source = source,
+                book = bookDao.getById(key.bookId, source.name)?.toDomain(),
                 progressPercent = running.progress.getInt(ChapterDownloadWorker.KEY_PROGRESS, -1)
                     .takeIf { it >= 0 },
                 failed = false,
@@ -238,8 +242,8 @@ class DownloadRepositoryImpl @Inject constructor(
             )
             queued != null -> DownloadWorkUi(
                 bookId = key.bookId,
-                source = BookSource.fromStored(key.source),
-                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                source = source,
+                book = bookDao.getById(key.bookId, source.name)?.toDomain(),
                 progressPercent = null,
                 failed = false,
                 failedUnitKey = null,
@@ -247,8 +251,8 @@ class DownloadRepositoryImpl @Inject constructor(
             )
             failed != null -> DownloadWorkUi(
                 bookId = key.bookId,
-                source = BookSource.fromStored(key.source),
-                book = bookDao.getById(key.bookId, key.source)?.toDomain(),
+                source = source,
+                book = bookDao.getById(key.bookId, source.name)?.toDomain(),
                 progressPercent = null,
                 failed = true,
                 failedUnitKey = failed.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY),
@@ -464,19 +468,20 @@ class DownloadRepositoryImpl @Inject constructor(
                     // section (M3), with the same second awaited cancel inside
                     // the lock (Major-1) so an escaping chain enqueue cannot
                     // survive the eviction.
-                    downloadLocks.forBook(candidate.bookId, candidate.source).withLock {
-                        cancelBook(candidate.bookId, BookSource.fromStored(candidate.source))
-                        if (candidate.source == BookSource.LIBRO_FM.name) {
+                    val source = downloadSourceFromStored(candidate.source) ?: return@forEach
+                    downloadLocks.forBook(candidate.bookId, source.name).withLock {
+                        cancelBook(candidate.bookId, source)
+                        if (source == BookSource.LIBRO_FM) {
                             // LIBROFM row-existence invariant (plan L3.5/P5):
                             // eviction deletes rows + progress like an explicit
                             // delete - empty-URL rows never survive their audio.
-                            chapterDao.deleteForBook(candidate.bookId, candidate.source)
-                            playbackRepository.clearPosition(candidate.bookId, BookSource.fromStored(candidate.source))
+                            chapterDao.deleteForBook(candidate.bookId, source.name)
+                            playbackRepository.clearPosition(candidate.bookId, source)
                         } else {
-                            chapterDao.clearDownloadState(candidate.bookId, candidate.source)
+                            chapterDao.clearDownloadState(candidate.bookId, source.name)
                         }
                         catching {
-                            File(File(context.filesDir, "downloads"), "${candidate.source}/${candidate.bookId}")
+                            File(File(context.filesDir, "downloads"), "${source.name}/${candidate.bookId}")
                                 .deleteRecursively()
                         }
                     }
