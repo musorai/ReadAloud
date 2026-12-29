@@ -44,6 +44,8 @@ import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.SearchQuery
 import org.readaloud.app.domain.model.SeriesCrossMatcher
 import org.readaloud.app.domain.model.WorkIdentity
+import org.readaloud.app.domain.model.isPrivateSource
+import org.readaloud.app.domain.model.normalizedAccountKey
 import org.readaloud.app.domain.model.persistedJson
 import org.readaloud.app.domain.repository.BookRepository
 import org.readaloud.app.domain.repository.SettingsRepository
@@ -65,7 +67,8 @@ data class LibraryAudioOption(
     val seriesPosition: String? = null,
 ) {
     fun matchesAccount(settings: AppSettings): Boolean =
-        source != BookSource.ABS_SERVER || account?.let { it == libraryPersonalOrigin(settings) } == true
+        !source.isPrivateSource() ||
+            (account != null && account == libraryPersonalOrigin(settings))
 }
 
 data class LibraryAudioEvidence(
@@ -122,12 +125,17 @@ class LibraryAudioRepository @Inject constructor(
         val reusePublic = policy != null && policy.state != LibraryConsentState.REVOKED.name &&
             policy.eligibility == sourceNames(publicSources(prefs))
         val byHolding = entries.filter {
-            if (it.recipient == BookSource.ABS_SERVER.name) it.generation == personalOrigin(prefs) && BookSource.ABS_SERVER in eligible
-            else reusePublic && it.generation == policy.generation && it.recipient in eligibleNames && it.recipient in policy.recipients.split(',')
+            val recipient = BookSource.fromStoredOrNull(it.recipient)
+            if (recipient?.isPrivateSource() == true) {
+                it.generation == personalOrigin(prefs) && recipient in eligible
+            } else {
+                reusePublic && it.generation == policy.generation &&
+                    it.recipient in eligibleNames && it.recipient in policy.recipients.split(',')
+            }
         }.groupBy(LibraryAudioResult::holdingId)
         holdings.associate { holding ->
             val localOptions = downloads[WorkIdentity.normalizeTitle(holding.book.title)].orEmpty()
-                .filter { it.source != BookSource.ABS_SERVER && matches(holding.book, it) }.map { it.audioOption() }
+                .filter { !it.source.isPrivateSource() && matches(holding.book, it) }.map { it.audioOption() }
             val group = byHolding[holding.key.routeId].orEmpty().filter { it.basis == basis(holding.book) }
             val remoteOptions = group.flatMap {
                 runCatching { json.decodeFromString<List<LibraryAudioOption>>(it.recordings) }.getOrDefault(emptyList())
@@ -147,7 +155,7 @@ class LibraryAudioRepository @Inject constructor(
     suspend fun checkPersonal(holding: LibraryHolding) {
         val prefs = settings.settings.first()
         if (!DiscoveryScope.isEnabled(BookSource.ABS_SERVER, prefs)) return
-        val origin = personalOrigin(prefs)
+        val origin = personalOrigin(prefs) ?: return
         val result = lookup(holding, BookSource.ABS_SERVER, origin)
         database.withTransaction {
             val current = settings.settings.first()
@@ -314,7 +322,7 @@ class LibraryAudioRepository @Inject constructor(
         }
         val options = response?.books.orEmpty()
             .filter { it.source == source && matches(holding.book, it) }
-            .distinctBy(Book::id).take(20).map { it.audioOption(generation.takeIf { source == BookSource.ABS_SERVER }) }
+            .distinctBy(Book::id).take(20).map { it.audioOption(generation.takeIf { source.isPrivateSource() }) }
         val state = when {
             options.isNotEmpty() -> LibraryAudioState.FOUND
             response == null -> LibraryAudioState.FAILED
@@ -353,7 +361,7 @@ class LibraryAudioRepository @Inject constructor(
 
     private fun personalOrigin(prefs: AppSettings) = libraryPersonalOrigin(prefs)
     private fun publicSources(prefs: AppSettings) = DiscoveryScope.enabledSources(prefs)
-        .filter { it != BookSource.ABS_SERVER && it != BookSource.YOUTUBE } // YouTube uploader != author: never library-match
+        .filter { !it.isPrivateSource() && it != BookSource.YOUTUBE } // YouTube uploader != author: never library-match
     private fun sourceNames(sources: Collection<BookSource>) = sources.sortedBy(BookSource::ordinal).joinToString(",", transform = BookSource::name)
     private fun parseSources(names: String) = BookSource.entries.filterTo(mutableSetOf()) { it.name in names.split(',') }
     private fun LibraryAudioResult.isFreshFor(source: BookSource, fingerprint: String, now: Long): Boolean {
@@ -379,7 +387,18 @@ class LibraryAudioRepository @Inject constructor(
 
 internal fun isFiveStarSchedulingRating(rating: Number?): Boolean = rating?.toDouble() == 5.0
 
-internal fun libraryPersonalOrigin(prefs: AppSettings) = libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
+internal fun libraryPersonalOrigin(prefs: AppSettings): String? {
+    val normalized = BookSource.ABS_SERVER
+        .normalizedAccountKey(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
+    if (normalized != null) return libraryDigest(normalized)
+    // Preserve URL-only legacy holdings under their exact old identity. They
+    // remain scoped to that URL/library and are never mapped to a named user.
+    return if (prefs.absUrl.isNotBlank() && prefs.absUsername.isBlank()) {
+        libraryDigest(prefs.absUrl, prefs.absUsername, prefs.absLibraryId)
+    } else {
+        null
+    }
+}
 
 private fun Book.audioOption(account: String? = null) =
     LibraryAudioOption(id, source, title, narrator, workKey, seriesId, seriesName, account, seriesPosition)

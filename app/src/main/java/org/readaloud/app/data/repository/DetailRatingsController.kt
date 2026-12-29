@@ -18,6 +18,7 @@ import org.readaloud.app.domain.model.RatingMatchTarget
 import org.readaloud.app.domain.model.RatingScope
 import org.readaloud.app.domain.model.RatingsPresentation
 import org.readaloud.app.domain.model.SourceRatingEntry
+import org.readaloud.app.domain.model.allowsExternalLookup
 import org.readaloud.app.domain.model.buildRatingsPresentation
 import org.readaloud.app.domain.model.dedupeSourceEntries
 import org.readaloud.app.domain.model.defaultProviderBrandLabel
@@ -136,9 +137,11 @@ class DetailRatingsController @Inject constructor(
         book: Book,
         targetStorefront: String,
         extraCandidates: List<SourceRatingEntry> = emptyList(),
+        explicitExternalLookupConsent: Boolean = false,
     ): RatingsPresentation {
-        // A private server book never participates in public provider lookups.
-        if (book.source == BookSource.ABS_SERVER) {
+        // Private metadata may seed public providers only for this explicitly
+        // consented book; the default path remains entirely local.
+        if (!book.source.allowsExternalLookup(explicitExternalLookupConsent)) {
             return loadLocalForBook(book, targetStorefront, extraCandidates)
         }
         val nativeObserved = clock.nowEpochMs()

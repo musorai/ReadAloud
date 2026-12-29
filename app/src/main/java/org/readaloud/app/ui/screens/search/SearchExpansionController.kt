@@ -67,6 +67,19 @@ internal class SearchExpansionController(
             outcomes = s.outcomes,
         )
         val query = session.baseQuery(state = s, text = s.query)
+        if (isClosedPrivateQuery(s, query)) {
+            // No ABS fallback and no OpenLibrary call for an inconsistent
+            // private origin whose public-only scope sanitized to zero.
+            state.update {
+                it.copy(
+                    expandedLoading = false,
+                    expandedFailed = false,
+                    expandedWorks = emptyList(),
+                    showPrivateScopeConfirm = false,
+                )
+            }
+            return
+        }
         try {
             val result = catching {
                 expandedDiscoveryRepository.expand(query, available, confirmedPrivateScope)

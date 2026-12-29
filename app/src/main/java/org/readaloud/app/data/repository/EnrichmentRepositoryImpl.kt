@@ -13,9 +13,9 @@ import org.readaloud.app.data.local.db.entity.EnrichmentEntity
 import org.readaloud.app.data.remote.enrichment.OlDoc
 import org.readaloud.app.data.remote.enrichment.OpenLibraryApi
 import org.readaloud.app.domain.model.Book
-import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.EnrichmentConfidence
 import org.readaloud.app.domain.model.EnrichmentRecord
+import org.readaloud.app.domain.model.allowsExternalLookup
 import org.readaloud.app.domain.repository.EnrichmentRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 
@@ -52,7 +52,16 @@ class EnrichmentRepositoryImpl internal constructor(
     override fun observeFor(bookKey: String): Flow<EnrichmentRecord?> =
         dao.observe(bookKey).map { it?.toDomain() }
 
-    override suspend fun lookup(book: Book): EnrichmentRecord? {
+    override suspend fun lookup(book: Book): EnrichmentRecord? = lookupInternal(book, null)
+
+    /** A per-book consent boundary for private-source bibliographic lookups. */
+    suspend fun lookup(book: Book, explicitExternalLookupConsent: Boolean): EnrichmentRecord? =
+        lookupInternal(book, explicitExternalLookupConsent)
+
+    private suspend fun lookupInternal(
+        book: Book,
+        explicitExternalLookupConsent: Boolean?,
+    ): EnrichmentRecord? {
         val bookKey = "${book.source.name}:${book.id}"
         // Cached results (including unlinked/ambiguous/empty ones) end the
         // lookup, until the record's TTL runs out (M51).
@@ -64,11 +73,10 @@ class EnrichmentRepositoryImpl internal constructor(
         val settings = settingsRepository.settings.first()
         // Opt-in gate: default off means nothing ever leaves the device.
         if (!settings.enrichmentEnabled) return null
-        // S5 (plan F3.11): the user's own Audiobookshelf server is private
-        // scope. Sending its titles/Authors to a public provider needs the
-        // same private-scope confirmation as expanded discovery; without it,
-        // server books are skipped entirely.
-        if (book.source == BookSource.ABS_SERVER && !settings.expansionDisclosureAccepted) return null
+        // Legacy callers retain their original disclosure behavior; callers
+        // with a per-book decision pass it explicitly to the overload above.
+        val consent = explicitExternalLookupConsent ?: settings.expansionDisclosureAccepted
+        if (!book.source.allowsExternalLookup(consent)) return null
         if (book.title.isBlank()) return null
 
         val query = buildString {

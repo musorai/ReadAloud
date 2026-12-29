@@ -1089,6 +1089,23 @@ class SearchViewModel @Inject constructor(
                 )
             }
         }
+        if (isClosedPrivateQuery(_uiState.value, query)) {
+            // A public-only scope sanitized to zero sources is CLOSED, never
+            // the repository's empty-list convention for every public source.
+            _uiState.update {
+                it.copy(
+                    status = SearchStatus.Success,
+                    errorKind = null,
+                    isLoadingMore = false,
+                    pageComplete = true,
+                    canLoadMore = false,
+                    pendingSources = emptyList(),
+                    appendError = null,
+                    expandedLoading = false,
+                )
+            }
+            return
+        }
         if (_uiState.value.zeroSourcesEnabled) {
             _uiState.update { it.copy(status = SearchStatus.Success, isLoadingMore = false, pageComplete = true) }
             return

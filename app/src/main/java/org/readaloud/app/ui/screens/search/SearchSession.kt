@@ -7,10 +7,15 @@ import org.readaloud.app.domain.model.CatalogGenres
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoveryResults
+import org.readaloud.app.domain.model.isPrivateSource
 import org.readaloud.app.domain.repository.DiscoveryRepository
 import org.readaloud.app.domain.repository.EntitySearchRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
+
+/** An inconsistent private scope is closed: empty sources never mean public fan-out. */
+internal fun isClosedPrivateQuery(state: SearchUiState, query: DiscoveryQuery): Boolean =
+    state.privateOrigin && query.sources.isEmpty()
 
 /**
  * The search session (unified catalogue design 7): builds the federated
@@ -62,7 +67,11 @@ internal class SearchSession(
             } else {
                 state.focus
             },
-            sources = if (state.privateOrigin) listOf(BookSource.ABS_SERVER) else state.sourceScope,
+            sources = if (state.privateOrigin) {
+                state.sourceScope.filter(BookSource::isPrivateSource)
+            } else {
+                state.sourceScope
+            },
             languages = languages,
             languagesAll = state.languageMode == LanguageFacetMode.ALL,
             genres = genres,

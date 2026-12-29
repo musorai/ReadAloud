@@ -1,13 +1,13 @@
 package org.readaloud.app.ui.screens.search
 
 import org.readaloud.app.domain.model.BrowseSort
-import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryFocus
 import org.readaloud.app.domain.model.DiscoveryQuery
 import org.readaloud.app.domain.model.DiscoverySort
 import org.readaloud.app.domain.model.EntityType
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.SavedSearchQuery
+import org.readaloud.app.domain.model.isPrivateSource
 
 /**
  * The one SavedSearchQuery <-> UI state mapping (design 8, M34/M35): save
@@ -76,7 +76,7 @@ internal object SavedSearchMapper {
                 activeCanonicalGenreIds = canonicalIds,
                 // An explicit saved scope stays scoped (design 8).
                 sourceScope = listOfNotNull(query.source),
-                privateOrigin = query.source == BookSource.ABS_SERVER,
+                privateOrigin = query.source?.isPrivateSource() == true,
                 // Design 8 + B10: text and mode are restored together.
                 discoveryMode = query.discoveryMode,
                 expandedWorks = emptyList(),

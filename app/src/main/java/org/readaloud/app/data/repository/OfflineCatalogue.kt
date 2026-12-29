@@ -19,6 +19,8 @@ import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.IaAudioType
 import org.readaloud.app.domain.model.LanguageTags
 import org.readaloud.app.domain.model.SourcePage
+import org.readaloud.app.domain.model.isPrivateSource
+import org.readaloud.app.domain.model.normalizedAccountKey
 import org.readaloud.app.domain.model.persistedJson
 
 /** A bounded, on-device index of catalogue metadata already returned to the app. */
@@ -31,11 +33,13 @@ class OfflineCatalogue @Inject constructor(
 
     internal fun partition(source: BookSource, settings: AppSettings): String? {
         if (!DiscoveryScope.isEnabled(source, settings)) return null
-        if (source != BookSource.ABS_SERVER) return "public"
-        if (settings.absUrl.isBlank() || settings.absUsername.isBlank()) return null
-        val key = listOf(settings.absUrl, settings.absUsername, settings.absLibraryId)
-            .joinToString("") { "${it.length}:$it" }
-        return MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        val account = source.normalizedAccountKey(
+            settings.absUrl,
+            settings.absUsername,
+            settings.absLibraryId,
+        ) ?: return null
+        if (!source.isPrivateSource()) return account
+        return MessageDigest.getInstance("SHA-256").digest(account.toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
 

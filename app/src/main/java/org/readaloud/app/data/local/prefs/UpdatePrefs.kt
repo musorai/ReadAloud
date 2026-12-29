@@ -2,7 +2,11 @@ package org.readaloud.app.data.local.prefs
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import java.security.MessageDigest
+import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.isPrivateSource
+import org.readaloud.app.domain.model.normalizedAccountKey
 
 /**
  * Epoch millis of the last completed pre-F8 scan; the upgrade seed. F8.2 made
@@ -28,3 +32,20 @@ val KEY_BASELINES_SEEDED = booleanPreferencesKey("baselines_seeded")
  * release's scan logic - its first complete scan emits nothing.
  */
 fun baselineKey(source: BookSource) = longPreferencesKey("baseline_source_${source.name}")
+
+/**
+ * Account-scoped scan baseline. Public catalogues retain their stable legacy
+ * key. ABS keys include only a digest of normalized URL/user/library identity;
+ * a missing account fails closed and the old private key is never reused.
+ */
+fun baselineKey(source: BookSource, settings: AppSettings) = run {
+    val account = source.normalizedAccountKey(
+        settings.absUrl,
+        settings.absUsername,
+        settings.absLibraryId,
+    ) ?: return@run null
+    if (!source.isPrivateSource()) return@run baselineKey(source)
+    val digest = MessageDigest.getInstance("SHA-256").digest(account.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+    longPreferencesKey("baseline_source_${source.name}_$digest")
+}
