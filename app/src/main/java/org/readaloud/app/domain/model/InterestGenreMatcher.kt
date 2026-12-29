@@ -20,7 +20,7 @@ object InterestGenreMatcher {
         "science_nonfiction" to "18580540011",
         "biography" to "18571951011",
         "psychology_philosophy" to "18574651011",
-        "poetry" to "18574426011",
+        // Poetry has no verified Audible category in the canonical genre map.
         "children" to "18572091011",
         "romance" to "18580518011",
         "drama_comedy" to "18574450011",
@@ -62,6 +62,7 @@ object InterestGenreMatcher {
         BookSource.KNIGAVUHE,
         BookSource.LIBRIVOX,
         BookSource.ABS_SERVER,
+        BookSource.LITRES,
     )
 
     private val tokensByGenre: Map<String, Set<String>> = DiscoveryGenres.ALL.associate { genre ->

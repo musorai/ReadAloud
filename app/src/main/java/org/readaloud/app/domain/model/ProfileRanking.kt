@@ -117,7 +117,7 @@ object ProfileRanking {
             return qualified.sortedWith(
                 byPublishedRating { candidate: ProfileCandidate -> checkNotNull(candidate.rating) }
                     .thenBy { RecommendationEngine.key(it.book) },
-            ).map { candidate ->
+            ).distinctBy { RecommendationEngine.identityKey(it.book) }.map { candidate ->
                 val rating = checkNotNull(candidate.rating)
                 val shrunk = publishedRatingShrinkage(rating)
                 ProfileRank(candidate.book, shrunk, ProfileReason.QUALITY, candidate.access)
@@ -177,7 +177,7 @@ object ProfileRanking {
             val book = rank.book
             val author = SeriesCrossMatcher.authorTokens(book.author)
             val group = book.seriesId?.takeIf(String::isNotBlank)?.let { book.source to it }
-            val key = book.workKey?.takeIf(String::isNotBlank)?.let { "work:$it" } ?: RecommendationEngine.key(book)
+            val key = RecommendationEngine.identityKey(book)
             if (key in works || author.isNotEmpty() && (authors[author] ?: 0) >= 2 ||
                 group != null && group in series
             ) return

@@ -140,11 +140,11 @@ internal fun buildProfileItems(
                     needsAccessCheck = row.access != AccessKind.FULL)
             }
             if (!isTop) catalogue else {
-                val merged = (catalogue + topExternal).distinctBy { it.feedbackKey() }
+                val merged = (catalogue + topExternal).distinctBy { it.profileIdentityKey() }
                 val itemRating: (ShelfItem) -> AttributedRating = {
                     checkNotNull(it.externalListing?.rating ?: it.book?.attributedRating())
                 }
-                merged.sortedWith(byPublishedRating(itemRating).thenBy { it.feedbackKey() })
+                merged.sortedWith(byPublishedRating(itemRating).thenBy { it.profileIdentityKey() })
             }
         }
         profile.id to items
@@ -153,6 +153,12 @@ internal fun buildProfileItems(
 
 private fun Book.attributedRating(): AttributedRating? = rating?.takeIf { ratingCount != 0 }?.let { score ->
     AttributedRating(source.name, score, 5.0, ratingCount, RatingScope.RECORDING)
+}
+
+private fun ShelfItem.profileIdentityKey(): String = book?.let {
+    org.readaloud.app.domain.model.RecommendationEngine.identityKey(it)
+} ?: checkNotNull(externalListing).let {
+    org.readaloud.app.domain.model.RecommendationEngine.identityKey(it)
 }
 
 private fun ProfileReason.label() = when (this) {

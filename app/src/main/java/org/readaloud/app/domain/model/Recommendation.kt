@@ -94,6 +94,13 @@ object RecommendationEngine {
 
     fun key(book: Book): String = "${book.source.name}:${book.id}"
 
+    /** Canonical work-level identity, falling back to the recording only for a blank/absent work key. */
+    fun identityKey(book: Book): String =
+        book.workKey?.trim()?.takeIf(String::isNotEmpty)?.let { "work:$it" } ?: "rec:${key(book)}"
+
+    fun identityKey(listing: ExternalListing): String =
+        "listing:${listing.provider.name}:${listing.storefront}:${listing.listingId}"
+
     fun plan(candidates: List<Book>, signals: RecommendationSignals): List<Recommendation> {
         val authors = signals.follows
             .filter { it.type == FollowEntityType.AUTHOR }
@@ -138,7 +145,7 @@ object RecommendationEngine {
             }
 
             // Work-level dedupe when the identity exists, recording-level otherwise.
-            val dedupeKey = book.workKey ?: bookKey
+            val dedupeKey = identityKey(book)
             if (!seen.add(dedupeKey)) continue
 
             val booksByAuthor = favouriteWorks[SeriesCrossMatcher.authorTokens(book.author)].orEmpty()
@@ -191,20 +198,10 @@ object RecommendationEngine {
      * book of the source an interest match).
      */
     private fun interestReasonFor(book: Book, interestGenres: Set<String>): RecommendationReason? {
-        val published = (listOfNotNull(book.genre) + book.genres)
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        if (published.isEmpty()) return null
-        for (genreId in interestGenres) {
-            val tokens = buildSet {
-                DiscoveryGenres.action(genreId, book.source)?.let { add(it.lowercase()) }
-                DiscoveryGenres.catalogueLabel(genreId, book.source)?.let { add(it.lowercase()) }
-                add(genreId.lowercase())
-            }
-            if (published.any { it in tokens }) return RecommendationReason.InterestGenre(genreId)
+        val genreId = interestGenres.firstOrNull {
+            InterestGenreMatcher.matchesBook(book, listOf(it))
         }
-        return null
+        return genreId?.let(RecommendationReason::InterestGenre)
     }
 
     /**
