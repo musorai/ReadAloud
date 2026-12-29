@@ -22,6 +22,16 @@ interface ServerCopyRepository {
     suspend fun markCopyingUnlessSent(copy: ServerCopy): Boolean
 
     /**
+     * Records a failure without ever overwriting an upload marker (the
+     * marker-first ordering invariant; `AbsCopyWorker` server-mismatch
+     * pre-check fix). Inserts [copy] when no row exists; on an existing
+     * unmarked row updates ONLY `status` (preserving `itemId`, `copiedAt` and
+     * the stored title/author/bookId/source); leaves UPLOAD_SENT and
+     * FAILED_PENDING_SCAN rows completely untouched (they stay poll-only).
+     */
+    suspend fun upsertFailureUnlessMarked(copy: ServerCopy)
+
+    /**
      * The conditional delete (the marker-edge-cases round): deletes the row
      * unless it is UPLOAD_SENT or FAILED_PENDING_SCAN (the send may still be
      * scanning - a deleted marker invites a duplicate upload). Returns true

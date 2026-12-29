@@ -35,6 +35,7 @@ import org.readaloud.app.data.local.prefs.SecureSecretStore
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CopyStatus
+import org.readaloud.app.domain.model.ServerCopy
 import org.readaloud.app.testing.FakeHolder
 import org.readaloud.app.testing.WorkManagerTestRule
 import java.io.File
@@ -1222,6 +1223,230 @@ class AbsUploadWorkerTest {
             "other copies need plain CONNECTED",
             androidx.work.NetworkType.CONNECTED,
             AbsCopyWorker.requiredNetworkType(wifiOnly = false),
+        )
+    }
+
+    // --- Destination server mismatch vs upload markers (marker-first) ---
+
+    /**
+     * Answers search NotFound so that ANY run that wrongly proceeds to a fresh
+     * copy WILL upload (making a lost marker immediately visible as an upload
+     * POST). Records every HTTP request line plus upload bodies and counts.
+     */
+    private inner class ServerMismatchRecordingDispatcher : Dispatcher() {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val uploadBodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var uploadRequests = 0
+            private set
+        var searchRequests = 0
+            private set
+        var audioRequests = 0
+            private set
+
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.path.orEmpty()
+            requests.add("${request.method} $path")
+            return when {
+                path.startsWith("/login") ->
+                    MockResponse().setResponseCode(200).setBody(loginJson())
+                path.contains("/search?q=") -> {
+                    searchRequests++
+                    MockResponse().setResponseCode(200).setBody(searchJson(null))
+                }
+                path.startsWith("/api/upload") -> {
+                    uploadRequests++
+                    uploadBodies.add(request.body?.readUtf8().orEmpty())
+                    MockResponse().setResponseCode(200).setBody("OK")
+                }
+                path.startsWith("/audio/") -> {
+                    audioRequests++
+                    MockResponse().setResponseCode(200).setBody(okioBuffer(ByteArray(16) { 7 }))
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        fun uploadPostCount(): Int = requests.count { it == "POST /api/upload" }
+        fun itemPostCount(): Int = requests.count { it.startsWith("POST /api/items") }
+    }
+
+    /** A valid ABS server URL different from the currently configured MockWebServer URL. */
+    private fun otherServerDestination() = AbsCopyDestination(
+        serverUrl = "http://127.0.0.1:1/",
+        libraryId = "other-lib",
+        folderId = "other-folder",
+    )
+
+    /** Enqueues a copy and waits for THAT new work item (by id) to reach a finished state. */
+    private fun enqueueAndAwaitNewWork(destination: AbsCopyDestination): WorkInfo {
+        val beforeIds = copyWorkInfos(copyKey).map { it.id }.toSet()
+        AbsCopyWorker.enqueue(
+            context = context,
+            bookKey = copyKey,
+            bookId = bookId,
+            source = source,
+            title = title,
+            author = author,
+            keepLocal = false,
+            wifiOnly = false,
+            destination = destination,
+        )
+        val deadline = android.os.SystemClock.elapsedRealtime() + 60_000
+        while (true) {
+            meetCopyConstraints(copyKey)
+            val newWork = copyWorkInfos(copyKey).firstOrNull { it.id !in beforeIds }
+            if (newWork != null && newWork.state.isFinished) return newWork
+            if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                throw AssertionError("the new copy work never finished; last state ${newWork?.state}")
+            }
+            android.os.SystemClock.sleep(20)
+        }
+    }
+
+    @Test
+    fun serverMismatchKeepsUploadSentMarkerWithZeroWritesOrUploads() {
+        val dispatcher = ServerMismatchRecordingDispatcher()
+        server.dispatcher = dispatcher
+        seedDownloadedChapter("c1", 1)
+        val seeded = ServerCopy(
+            bookKey = copyKey,
+            itemId = "item-already-sent",
+            status = CopyStatus.UPLOAD_SENT,
+            copiedAt = 1_700_000_123_456L,
+            bookId = bookId,
+            source = source,
+            title = title,
+            author = author,
+        )
+        runBlocking { FakeHolder.serverCopyRepository.upsert(seeded) }
+
+        val info = enqueueAndAwaitNewWork(otherServerDestination())
+
+        assertEquals("mismatch on a marker row refuses non-retry", WorkInfo.State.FAILED, info.state)
+        assertEquals("exactly one attempt executed (non-retry)", 1, info.runAttemptCount)
+        val row = runBlocking { FakeHolder.serverCopyRepository.get(copyKey) }!!
+        assertEquals("marker status must survive server mismatch", CopyStatus.UPLOAD_SENT, row.status)
+        assertEquals("marker row (itemId/copiedAt/metadata) must be untouched", seeded, row)
+        assertEquals("zero upload POSTs on mismatch", 0, dispatcher.uploadRequests)
+        assertEquals("zero /api/upload POSTs on mismatch", 0, dispatcher.uploadPostCount())
+        assertEquals("zero upload bodies on mismatch", 0, dispatcher.uploadBodies.size)
+        assertEquals("zero /api/items POSTs on mismatch", 0, dispatcher.itemPostCount())
+        assertEquals("zero MockWebServer requests on refused mismatch", 0, server.requestCount)
+        assertEquals("zero HTTP requests of any kind on refused mismatch", 0, dispatcher.requests.size)
+    }
+
+    @Test
+    fun serverMismatchKeepsFailedPendingScanMarkerWithZeroWritesOrUploads() {
+        val dispatcher = ServerMismatchRecordingDispatcher()
+        server.dispatcher = dispatcher
+        seedDownloadedChapter("c1", 1)
+        val seeded = ServerCopy(
+            bookKey = copyKey,
+            itemId = "item-pending-scan",
+            status = CopyStatus.FAILED_PENDING_SCAN,
+            copiedAt = 1_700_000_654_321L,
+            bookId = bookId,
+            source = source,
+            title = title,
+            author = author,
+        )
+        runBlocking { FakeHolder.serverCopyRepository.upsert(seeded) }
+
+        val info = enqueueAndAwaitNewWork(otherServerDestination())
+
+        assertEquals("mismatch on FAILED_PENDING_SCAN refuses non-retry", WorkInfo.State.FAILED, info.state)
+        assertEquals("exactly one attempt executed (non-retry)", 1, info.runAttemptCount)
+        val row = runBlocking { FakeHolder.serverCopyRepository.get(copyKey) }!!
+        assertEquals("marker status must survive server mismatch", CopyStatus.FAILED_PENDING_SCAN, row.status)
+        assertEquals("marker row (itemId/copiedAt/metadata) must be untouched", seeded, row)
+        assertEquals("zero upload POSTs on mismatch", 0, dispatcher.uploadRequests)
+        assertEquals("zero /api/upload POSTs on mismatch", 0, dispatcher.uploadPostCount())
+        assertEquals("zero upload bodies on mismatch", 0, dispatcher.uploadBodies.size)
+        assertEquals("zero /api/items POSTs on mismatch", 0, dispatcher.itemPostCount())
+        assertEquals("zero MockWebServer requests on refused mismatch", 0, server.requestCount)
+        assertEquals("zero HTTP requests of any kind on refused mismatch", 0, dispatcher.requests.size)
+    }
+
+    @Test
+    fun serverMismatchMarksUnmarkedCopyingRowFailedWithoutUploading() {
+        val dispatcher = ServerMismatchRecordingDispatcher()
+        server.dispatcher = dispatcher
+        seedDownloadedChapter("c1", 1)
+        runBlocking {
+            FakeHolder.serverCopyRepository.upsert(
+                ServerCopy(
+                    bookKey = copyKey,
+                    itemId = "unmarked-item",
+                    status = CopyStatus.COPYING,
+                    copiedAt = 1_700_000_111_222L,
+                    bookId = bookId,
+                    source = source,
+                    title = title,
+                    author = author,
+                ),
+            )
+        }
+
+        val info = enqueueAndAwaitNewWork(otherServerDestination())
+
+        assertEquals(WorkInfo.State.FAILED, info.state)
+        assertEquals("exactly one attempt executed (non-retry)", 1, info.runAttemptCount)
+        val row = runBlocking { FakeHolder.serverCopyRepository.get(copyKey) }!!
+        assertEquals("an unmarked COPYING row records FAILED on server mismatch", CopyStatus.FAILED, row.status)
+        assertEquals("unmarked fields stay intact", "unmarked-item", row.itemId)
+        assertEquals(0, dispatcher.uploadRequests)
+        assertEquals("zero /api/upload POSTs on mismatch", 0, dispatcher.uploadPostCount())
+        assertEquals("zero upload bodies on mismatch", 0, dispatcher.uploadBodies.size)
+        assertEquals("zero /api/items POSTs on mismatch", 0, dispatcher.itemPostCount())
+        assertEquals("no upload request reached MockWebServer", 0, server.requestCount)
+    }
+
+    @Test
+    fun serverMismatchRefusalThenReconnectRunsPollOnlyWithoutReuploading() {
+        val dispatcher = ServerMismatchRecordingDispatcher()
+        server.dispatcher = dispatcher
+        seedDownloadedChapter("c1", 1)
+        val seeded = ServerCopy(
+            bookKey = copyKey,
+            itemId = "item-in-flight",
+            status = CopyStatus.UPLOAD_SENT,
+            copiedAt = 1_700_000_123_456L,
+            bookId = bookId,
+            source = source,
+            title = title,
+            author = author,
+        )
+        runBlocking { FakeHolder.serverCopyRepository.upsert(seeded) }
+
+        // 1. Destination server mismatch: refused non-retry.
+        val mismatchInfo = enqueueAndAwaitNewWork(otherServerDestination())
+        assertEquals(WorkInfo.State.FAILED, mismatchInfo.state)
+        assertEquals(1, mismatchInfo.runAttemptCount)
+
+        // 2. Back on the matching ABS server: the surviving UPLOAD_SENT marker
+        //    must turn this run poll-only (title/author scan poll, never a new
+        //    upload even though the search still answers NotFound).
+        val reconnectInfo = enqueueAndAwaitNewWork(copyDestination())
+
+        assertEquals("poll-only scan bound ends non-retry FAILED", WorkInfo.State.FAILED, reconnectInfo.state)
+        assertEquals("poll-only ended non-retry on its first attempt", 1, reconnectInfo.runAttemptCount)
+        assertEquals(
+            "poll-only after refused mismatch NEVER uploads a second time",
+            0,
+            dispatcher.uploadRequests,
+        )
+        assertEquals("zero upload POSTs after reconnect", 0, dispatcher.uploadPostCount())
+        assertEquals("zero upload bodies after reconnect", 0, dispatcher.uploadBodies.size)
+        assertEquals("no audio fetched for a re-upload", 0, dispatcher.audioRequests)
+        assertTrue(
+            "poll-only ran the title/author scan lookup on the matching server",
+            dispatcher.searchRequests >= copyBackoff.scanAttempts,
+        )
+        val rowAfter = runBlocking { FakeHolder.serverCopyRepository.get(copyKey) }!!
+        assertEquals(
+            "marker-family status stays poll-only (never plain FAILED)",
+            CopyStatus.FAILED_PENDING_SCAN,
+            rowAfter.status,
         )
     }
 }

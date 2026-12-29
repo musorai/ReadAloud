@@ -109,4 +109,77 @@ class ServerCopyDaoTest {
         )
         assertEquals("FAILED_PENDING_SCAN", database.serverCopyDao().get("LIBRIVOX:b1")!!.status)
     }
+
+    @Test
+    fun upsertFailureUnlessMarkedPreservesMarkersAndAllRowFields() = runBlocking {
+        val uploadSent = entity("UPLOAD_SENT", bookKey = "LIBRIVOX:up").copy(
+            itemId = "item-up",
+            copiedAt = 1_700_000_000_111L,
+            title = "Uploaded Title",
+            author = "Uploaded Author",
+            bookId = "b-up",
+        )
+        val pendingScan = entity("FAILED_PENDING_SCAN", bookKey = "LIBRIVOX:scan").copy(
+            itemId = "item-scan",
+            copiedAt = 1_700_000_000_222L,
+            title = "Pending Title",
+            author = "Pending Author",
+            bookId = "b-scan",
+        )
+        database.serverCopyDao().upsert(uploadSent)
+        database.serverCopyDao().upsert(pendingScan)
+
+        // A failure arriving after the upload was sent (e.g. the destination
+        // server-mismatch guard or a post-upload failure path) must touch
+        // NEITHER the marker status NOR any other column.
+        database.serverCopyDao().upsertFailureUnlessMarked(
+            entity("FAILED", bookKey = "LIBRIVOX:up").copy(title = "Clobbered Title"),
+        )
+        database.serverCopyDao().upsertFailureUnlessMarked(
+            entity("FAILED", bookKey = "LIBRIVOX:scan").copy(title = "Clobbered Title"),
+        )
+
+        val upRow = database.serverCopyDao().get("LIBRIVOX:up")!!
+        assertEquals("UPLOAD_SENT", upRow.status)
+        assertEquals(uploadSent, upRow)
+        val scanRow = database.serverCopyDao().get("LIBRIVOX:scan")!!
+        assertEquals("FAILED_PENDING_SCAN", scanRow.status)
+        assertEquals(pendingScan, scanRow)
+    }
+
+    @Test
+    fun upsertFailureUnlessMarkedUpdatesStatusOnlyOnUnmarkedRowsAndInsertsWhenAbsent() = runBlocking {
+        val copying = entity("COPYING", bookKey = "LIBRIVOX:copying").copy(
+            itemId = "kept-item",
+            copiedAt = 1_700_000_000_333L,
+            title = "Kept Title",
+            author = "Kept Author",
+            bookId = "kept-book",
+            source = "LIBRIVOX",
+        )
+        database.serverCopyDao().upsert(copying)
+
+        database.serverCopyDao().upsertFailureUnlessMarked(
+            entity("FAILED", bookKey = "LIBRIVOX:copying").copy(
+                itemId = "ignored-item",
+                copiedAt = 999L,
+                title = "Failure Title",
+                author = "Failure Author",
+                bookId = "failure-book",
+            ),
+        )
+        val updated = database.serverCopyDao().get("LIBRIVOX:copying")!!
+        assertEquals("FAILED", updated.status)
+        assertEquals("only status changes on an existing unmarked row", copying.copy(status = "FAILED"), updated)
+
+        val inserted = entity("FAILED", bookKey = "LIBRIVOX:absent").copy(
+            itemId = "inserted-item",
+            copiedAt = 1_700_000_000_444L,
+            title = "Inserted Title",
+            author = "Inserted Author",
+            bookId = "inserted-book",
+        )
+        database.serverCopyDao().upsertFailureUnlessMarked(inserted)
+        assertEquals(inserted, database.serverCopyDao().get("LIBRIVOX:absent"))
+    }
 }

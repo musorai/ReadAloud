@@ -227,6 +227,14 @@ class AbsCopyWorker @AssistedInject constructor(
             }
         }
 
+        // The row's status decides the mode (read BEFORE any write and BEFORE
+        // the destination server guard): an earlier upload of this book may
+        // be in flight or pending a scan - neither the COPYING upsert below nor
+        // the server-mismatch refusal may clobber that marker (M1).
+        val existing = serverCopyRepository.get(bookKey)
+        val uploadAlreadySent = existing?.status == CopyStatus.UPLOAD_SENT ||
+            existing?.status == CopyStatus.FAILED_PENDING_SCAN
+
         // F3.1 (H10): restore the stored session in this process before the
         // first ABS request; no-op when the app process already did it.
         absSessionBootstrap.awaitReady()
@@ -244,15 +252,18 @@ class AbsCopyWorker @AssistedInject constructor(
                 "ABS server changed since enqueue (snapshot=$snapshotServer, current=$currentServer); " +
                     "refusing copy $bookKey without uploading",
             )
+            if (uploadAlreadySent) {
+                // Marker-first on server mismatch: a row already UPLOAD_SENT or
+                // FAILED_PENDING_SCAN is poll-only and must NOT be rewritten to
+                // FAILED (which invited a duplicate upload once the server
+                // matched again). Refuse non-retry with ZERO database writes
+                // and ZERO ABS network/upload calls; once the configured server
+                // matches the snapshot again, a run resumes poll-only.
+                return@withContext Result.failure()
+            }
             return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
         }
 
-        // The row's status decides the mode (read BEFORE any write): an
-        // earlier upload of this book may be in flight or pending a scan -
-        // the COPYING upsert below must never clobber that marker (M1).
-        val existing = serverCopyRepository.get(bookKey)
-        val uploadAlreadySent = existing?.status == CopyStatus.UPLOAD_SENT ||
-            existing?.status == CopyStatus.FAILED_PENDING_SCAN
         if (!uploadAlreadySent) {
             serverCopyRepository.upsert(
                 ServerCopy(bookKey, status = CopyStatus.COPYING, bookId = bookId, source = source, title = title, author = author),
@@ -448,24 +459,24 @@ class AbsCopyWorker @AssistedInject constructor(
                     // A request-level rejection: nothing was created.
                     response.body()?.close()
                     terminal = true
-                    failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+                    requestRejected(bookKey, CopyStatus.FAILED, title, author, bookId, source)
                 }
                 403 -> {
                     response.body()?.close()
                     terminal = true
-                    failure(bookKey, CopyStatus.FAILED_FORBIDDEN, title, author, bookId, source)
+                    requestRejected(bookKey, CopyStatus.FAILED_FORBIDDEN, title, author, bookId, source)
                 }
                 404 -> {
                     response.body()?.close()
                     terminal = true
-                    failure(bookKey, CopyStatus.FAILED_NOT_FOUND, title, author, bookId, source)
+                    requestRejected(bookKey, CopyStatus.FAILED_NOT_FOUND, title, author, bookId, source)
                 }
                 401 -> {
                     // F3.6's withAuthRetry already performed the one silent
                     // re-login; a surfaced 401 is a broken session.
                     response.body()?.close()
                     terminal = true
-                    failure(bookKey, CopyStatus.FAILED_AUTH, title, author, bookId, source)
+                    requestRejected(bookKey, CopyStatus.FAILED_AUTH, title, author, bookId, source)
                 }
                 else -> {
                     // 409 or any 5xx: AMBIGUOUS - the server may have created
@@ -837,6 +848,18 @@ class AbsCopyWorker @AssistedInject constructor(
         return Result.failure()
     }
 
+    /**
+     * Marker-protected terminal non-retry failure (marker-first ordering):
+     * writes through [ServerCopyRepository.upsertFailureUnlessMarked] so NO
+     * failure routed through here (destination server-mismatch refusal on
+     * unmarked rows, entitlement-gate refusals, empty-chapter/staging-count
+     * checks and non-marker retry-cap-outs) can overwrite an UPLOAD_SENT or
+     * FAILED_PENDING_SCAN marker row or its `itemId`/`copiedAt`. Unmarked rows
+     * record [status] while keeping their stored metadata; absent rows are
+     * inserted. Ambiguous outcomes never call this for a marker row (they go
+     * through `awaitScannedOrPendingScan`/`pendingScan`/`retryOrFail`), and the
+     * four definitive request-level HTTP rejections use [requestRejected].
+     */
     private suspend fun failure(
         bookKey: String?,
         status: CopyStatus,
@@ -853,6 +876,41 @@ class AbsCopyWorker @AssistedInject constructor(
                 // session-expired offers re-login, not a generic retry.
             }
         }
+        bookKey?.let {
+            serverCopyRepository.upsertFailureUnlessMarked(
+                ServerCopy(
+                    it,
+                    status = status,
+                    bookId = bookId,
+                    source = source,
+                    title = title,
+                    author = author,
+                ),
+            )
+        }
+        return Result.failure()
+    }
+
+    /**
+     * Definitive request-level HTTP rejections of THIS run's upload (400, 403,
+     * 404, and 401 after the one silent re-login): ABS explicitly refused the
+     * request, so NOTHING was created and the send is NOT ambiguous (unlike
+     * 409/5xx/IO). Only a non-marker run reaches `upload` (`uploadAlreadySent`
+     * rows already returned through poll-only above), and the `UPLOAD_SENT`
+     * row present here was written by THIS run moments before this very POST
+     * - so recording the specific terminal rejection status over that own
+     * pre-send marker (as `statusMaps400ToFailed`, `statusMaps403ToForbidden`,
+     * `statusMaps404ToNotFound` and `unauthorizedAfterOneReLoginMapsToAuthFailure`
+     * require) never clobbers an earlier in-flight upload marker.
+     */
+    private suspend fun requestRejected(
+        bookKey: String?,
+        status: CopyStatus,
+        title: String,
+        author: String,
+        bookId: String,
+        source: String,
+    ): Result {
         bookKey?.let {
             serverCopyRepository.upsert(
                 ServerCopy(

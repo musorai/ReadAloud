@@ -845,6 +845,28 @@ class FakeServerCopyRepository : org.readaloud.app.domain.repository.ServerCopyR
         return marked
     }
 
+    override suspend fun upsertFailureUnlessMarked(
+        copy: org.readaloud.app.domain.model.ServerCopy,
+    ) {
+        // Mirrors ServerCopyDao.upsertFailureUnlessMarked atomically on the
+        // StateFlow: insert when absent; on an unmarked row update ONLY status
+        // (preserving itemId/copiedAt/metadata); UPLOAD_SENT and
+        // FAILED_PENDING_SCAN rows stay completely untouched (poll-only).
+        copies.update { current ->
+            val existing = current.firstOrNull { it.bookKey == copy.bookKey }
+            when {
+                existing == null ->
+                    (current + copy).sortedBy { it.bookKey }
+                existing.status == org.readaloud.app.domain.model.CopyStatus.UPLOAD_SENT ||
+                    existing.status == org.readaloud.app.domain.model.CopyStatus.FAILED_PENDING_SCAN ->
+                    current
+                else ->
+                    (current.filterNot { it.bookKey == copy.bookKey } +
+                        existing.copy(status = copy.status)).sortedBy { it.bookKey }
+            }
+        }
+    }
+
     fun resetAll() {
         copies.value = emptyList()
     }

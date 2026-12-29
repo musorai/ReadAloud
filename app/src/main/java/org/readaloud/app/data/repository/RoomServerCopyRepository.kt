@@ -54,6 +54,21 @@ class RoomServerCopyRepository @Inject constructor(
             ),
         )
 
+    override suspend fun upsertFailureUnlessMarked(copy: ServerCopy) {
+        dao.upsertFailureUnlessMarked(
+            ServerCopyEntity(
+                bookKey = copy.bookKey,
+                itemId = copy.itemId,
+                status = copy.status.name,
+                copiedAt = copy.copiedAt,
+                bookId = copy.bookId,
+                source = copy.source,
+                title = copy.title,
+                author = copy.author,
+            ),
+        )
+    }
+
     private fun ServerCopyEntity.toDomain() = ServerCopy(
         bookKey = bookKey,
         itemId = itemId,

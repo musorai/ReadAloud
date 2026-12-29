@@ -66,4 +66,36 @@ interface ServerCopyDao {
         insertOrIgnore(entity)
         return updateStatusToCopyingUnlessMarked(entity.bookKey) > 0
     }
+
+    /**
+     * Marker-safe status update for failure paths (the marker-first ordering
+     * invariant and the `AbsCopyWorker` server-mismatch pre-check fix): sets
+     * `status = :status` ONLY when the row is NOT UPLOAD_SENT and NOT
+     * FAILED_PENDING_SCAN, touching no other column. Returns the number of
+     * updated rows (0 when the upload marker protected the row).
+     */
+    @Query(
+        "UPDATE server_copies SET status = :status " +
+            "WHERE book_key = :bookKey AND status NOT IN ('UPLOAD_SENT', 'FAILED_PENDING_SCAN')",
+    )
+    suspend fun updateStatusUnlessMarked(bookKey: String, status: String): Int
+
+    /**
+     * Marker-safe failure write, mirroring [markCopyingUnlessSent] for terminal
+     * failures (marker-first ordering; `AbsCopyWorker` server-mismatch fix):
+     * - row absent: [insertOrIgnore] inserts [entity] with its `status` and
+     *   passed fields;
+     * - row present and unmarked: [updateStatusUnlessMarked] updates ONLY
+     *   `status`, preserving `itemId`, `copiedAt`, `title`, `author`, `source`
+     *   and `bookId` (a clobbered `itemId`/`status` invites a fresh upload);
+     * - row present and marked UPLOAD_SENT or FAILED_PENDING_SCAN: touches
+     *   nothing (0 rows updated). The send may still be scanning on the server;
+     *   overwriting the marker with FAILED is what used to allow a duplicate
+     *   upload on the next run.
+     */
+    @Transaction
+    suspend fun upsertFailureUnlessMarked(entity: ServerCopyEntity) {
+        insertOrIgnore(entity)
+        updateStatusUnlessMarked(entity.bookKey, entity.status)
+    }
 }
