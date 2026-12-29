@@ -34,6 +34,13 @@ object PlaybackCommands {
      * only from this app's own controllers (the same grant as PLAY_BOOK).
      */
     const val COMMAND_PLAY_PREVIEW = "org.readaloud.app.command.PLAY_PREVIEW"
+    const val COMMAND_START_SLEEP_TIMER = "org.readaloud.app.command.START_SLEEP_TIMER"
+    const val COMMAND_START_CHAPTER_SLEEP_TIMER = "org.readaloud.app.command.START_CHAPTER_SLEEP_TIMER"
+    const val COMMAND_CANCEL_SLEEP_TIMER = "org.readaloud.app.command.CANCEL_SLEEP_TIMER"
+    const val COMMAND_SET_SHAKE_MODE = "org.readaloud.app.command.SET_SHAKE_MODE"
+    const val COMMAND_UNDO_SLEEP_REWIND = "org.readaloud.app.command.UNDO_SLEEP_REWIND"
+    const val COMMAND_SET_PITCH = "org.readaloud.app.command.SET_PITCH"
+    const val COMMAND_SET_SKIP_SILENCE = "org.readaloud.app.command.SET_SKIP_SILENCE"
 
     // Argument keys inside the per-call bundle of sendCustomCommand.
     const val ARG_BOOK_ID = "arg_book_id"
@@ -54,6 +61,10 @@ object PlaybackCommands {
     const val ARG_PREVIEW_BOOK_ID = "arg_preview_book_id"
     const val ARG_PREVIEW_MEDIA_ID = "arg_preview_media_id"
     const val ARG_PREVIEW_LABEL = "arg_preview_label"
+    const val ARG_MINUTES = "arg_minutes"
+    const val ARG_SHAKE_MODE = "arg_shake_mode"
+    const val ARG_PITCH_SEMITONES = "arg_pitch_semitones"
+    const val ARG_ENABLED = "arg_enabled"
 
     fun sessionCommand(action: String): SessionCommand = SessionCommand(action, Bundle.EMPTY)
 
@@ -93,6 +104,39 @@ suspend fun MediaController.sendStop() {
         Bundle.EMPTY,
     ).await()
 }
+
+private suspend fun MediaController.sendD12Command(action: String, args: Bundle = Bundle.EMPTY) {
+    sendCustomCommand(PlaybackCommands.sessionCommand(action), args).await()
+}
+
+suspend fun MediaController.sendStartSleepTimer(minutes: Long) =
+    sendD12Command(PlaybackCommands.COMMAND_START_SLEEP_TIMER, Bundle().apply {
+        putLong(PlaybackCommands.ARG_MINUTES, minutes)
+    })
+
+suspend fun MediaController.sendStartChapterSleepTimer() =
+    sendD12Command(PlaybackCommands.COMMAND_START_CHAPTER_SLEEP_TIMER)
+
+suspend fun MediaController.sendCancelSleepTimer() =
+    sendD12Command(PlaybackCommands.COMMAND_CANCEL_SLEEP_TIMER)
+
+suspend fun MediaController.sendShakeMode(mode: ShakeMode) =
+    sendD12Command(PlaybackCommands.COMMAND_SET_SHAKE_MODE, Bundle().apply {
+        putString(PlaybackCommands.ARG_SHAKE_MODE, mode.name)
+    })
+
+suspend fun MediaController.sendUndoSleepRewind() =
+    sendD12Command(PlaybackCommands.COMMAND_UNDO_SLEEP_REWIND)
+
+suspend fun MediaController.sendPitch(semitones: Int) =
+    sendD12Command(PlaybackCommands.COMMAND_SET_PITCH, Bundle().apply {
+        putInt(PlaybackCommands.ARG_PITCH_SEMITONES, semitones)
+    })
+
+suspend fun MediaController.sendSkipSilence(enabled: Boolean) =
+    sendD12Command(PlaybackCommands.COMMAND_SET_SKIP_SILENCE, Bundle().apply {
+        putBoolean(PlaybackCommands.ARG_ENABLED, enabled)
+    })
 
 /** Sends `PLAY_PREVIEW` through THIS controller (the caller's own connection). */
 suspend fun MediaController.sendPlayPreview(

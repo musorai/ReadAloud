@@ -34,6 +34,32 @@ class PlaybackSessionHolder @Inject constructor() {
     private val _current = MutableStateFlow<SessionBook?>(null)
     val current: StateFlow<SessionBook?> = _current.asStateFlow()
 
+    /** Live timer state is session state, never a persisted Settings default. */
+    private val _sleepTimer = MutableStateFlow(SleepTimerState())
+    val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
+
+    data class SleepRewindNotice(
+        val bookId: String,
+        val source: BookSource,
+        val rewindSeconds: Int,
+        val firedAtMs: Long,
+    )
+
+    private val _sleepRewindNotice = MutableStateFlow<SleepRewindNotice?>(null)
+    val sleepRewindNotice: StateFlow<SleepRewindNotice?> = _sleepRewindNotice.asStateFlow()
+
+    fun updateSleepTimer(state: SleepTimerState) {
+        _sleepTimer.value = state
+    }
+
+    fun showSleepRewind(bookId: String, source: BookSource, rewindSeconds: Int, firedAtMs: Long) {
+        _sleepRewindNotice.value = SleepRewindNotice(bookId, source, rewindSeconds, firedAtMs)
+    }
+
+    fun clearSleepRewindNotice() {
+        _sleepRewindNotice.value = null
+    }
+
     /** Called by PlaybackService when a queue is successfully set up. */
     fun set(bookId: String, source: BookSource) {
         _current.value = SessionBook(bookId, source)
@@ -42,5 +68,7 @@ class PlaybackSessionHolder @Inject constructor() {
     /** Called on ACTION_STOP and onDestroy. */
     fun clear() {
         _current.value = null
+        _sleepTimer.value = SleepTimerState()
+        _sleepRewindNotice.value = null
     }
 }

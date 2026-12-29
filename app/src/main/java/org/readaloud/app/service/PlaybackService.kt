@@ -1,17 +1,32 @@
 package org.readaloud.app.service
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.annotation.OptIn
 import androidx.annotation.VisibleForTesting
 import androidx.core.os.bundleOf
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -31,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +60,7 @@ import org.readaloud.app.data.remote.abs.isUsableMappedStart
 import org.readaloud.app.data.remote.abs.mapBookPositionToChapter
 import org.readaloud.app.data.remote.abs.resolveStartIndex
 import org.readaloud.app.data.remote.abs.serverResumePositionMs
+import org.readaloud.app.data.local.prefs.D12PlaybackSettingsStore
 import org.readaloud.app.di.ApplicationScope
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.data.remote.librofm.LibroFmPlayback
@@ -57,6 +74,7 @@ import org.readaloud.app.util.catching
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
+import kotlin.math.pow
 
 /**
  * Media3 playback service (Tasks 3.2/3.3/3.4; review remediation plan F2).
@@ -92,6 +110,12 @@ class PlaybackService : MediaSessionService() {
 
     @Inject lateinit var progressReporter: ProgressReporter
 
+    @Inject lateinit var d12Settings: D12PlaybackSettingsStore
+
+    @Inject lateinit var settingsDataStore: DataStore<Preferences>
+
+    @Inject lateinit var positionEditFence: PlaybackPositionEditFence
+
     @Inject @AbsQualified
     lateinit var absOkHttpClient: OkHttpClient
 
@@ -112,6 +136,32 @@ class PlaybackService : MediaSessionService() {
     private var positionSaveLoop: PositionSaveLoop? = null
     private var loadJob: Job? = null
     private var consecutiveErrors = 0
+
+    private lateinit var sleepTimerController: SleepTimerController
+    private lateinit var sleepRewindUndoStore: SleepRewindUndoStore
+    private var smartAutoRewind = SmartAutoRewind()
+    private var pausedDecoderGuard = PausedDecoderGuard()
+    private var currentDetails: BookDetails? = null
+    private var pausedSnapshot: PositionSnapshot? = null
+    private var sleepEditInProgress = false
+    private var rebuildingPausedDecoder = false
+    private var skipNextSmartRewind = false
+    private var fadeRecoveryVolume: Float? = null
+    private var shakeSensitivity = ShakeSensitivity.MEDIUM
+    @Volatile private var shakeSensorRegistered = false
+    private var skipSilenceEnabled = false
+
+    private val shakeSensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.values.size >= 3) {
+                sleepTimerController.onShake(
+                    event.values[0], event.values[1], event.values[2], shakeSensitivity,
+                )
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
 
     /** The current item already had its one error-driven recovery (fresh-URL rebuild). */
     private var retriedCurrentItem = false
@@ -152,6 +202,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_TAG_BOOK_ID = "tag_book_id"
         const val EXTRA_TAG_SOURCE = "tag_source"
         const val EXTRA_TAG_CHAPTER_ID = "tag_chapter_id"
+        const val EXTRA_TAG_CHAPTER_START_MS = "tag_chapter_start_ms"
         /** The libro.fm sample marker (design 3): present on preview items only. */
         const val EXTRA_PREVIEW = "tag_preview"
         const val PREVIEW_MEDIA_ID = "librofm-preview"
@@ -174,6 +225,8 @@ class PlaybackService : MediaSessionService() {
 
         /** Playback must run this far past the recovery point before the error state resets (finding 2). */
         private const val RECOVERY_PROGRESS_MS = 10_000L
+        private val MIN_PITCH = 2.0.pow(-6.0 / 12.0).toFloat()
+        private val MAX_PITCH = 2.0.pow(6.0 / 12.0).toFloat()
 
         /** HTTP statuses whose URLs are stale rather than the network being down (D7). */
         private val REBUILD_HTTP_CODES = setOf(401, 403, 404, 410)
@@ -214,7 +267,50 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(playerListener)
         mediaSession = session
+        initialiseD12(player)
         ensurePositionSavingStarted()
+    }
+
+    private fun initialiseD12(player: ExoPlayer) {
+        sleepRewindUndoStore = SleepRewindUndoStore(settingsDataStore)
+        sleepTimerController = SleepTimerController(
+            scope = serviceScope,
+            elapsedRealtime = SystemClock::elapsedRealtime,
+            currentPlaybackBookMs = ::currentPlaybackBookMs,
+            userVolume = { mediaSession?.player?.volume ?: 1f },
+            onEffect = ::onSleepTimerEffect,
+        )
+        serviceScope.launch {
+            settingsRepository.settings.collect { settings ->
+                shakeSensitivity = catching { ShakeSensitivity.valueOf(settings.shakeSensitivity) }
+                    .getOrDefault(ShakeSensitivity.MEDIUM)
+                val mode = catching { ShakeMode.valueOf(settings.shakeMode) }.getOrDefault(ShakeMode.OFF)
+                sleepTimerController.setShakeMode(mode)
+            }
+        }
+        serviceScope.launch {
+            var persistedFade: Float? = null
+            sleepTimerController.state.collect { state ->
+                playbackSessionHolder.updateSleepTimer(state)
+                if (state.fadeStartVolume != persistedFade) {
+                    persistedFade = state.fadeStartVolume
+                    d12Settings.saveInterruptedFade(state.fadeStartVolume)
+                }
+            }
+        }
+        serviceScope.launch {
+            d12Settings.interruptedFadeVolume()?.let { volume ->
+                player.volume = volume
+                d12Settings.saveInterruptedFade(null)
+            }
+        }
+    }
+
+    private fun currentPlaybackBookMs(): Long {
+        val player = mediaSession?.player ?: return 0L
+        val start = player.currentMediaItem?.mediaMetadata?.extras
+            ?.getLong(EXTRA_TAG_CHAPTER_START_MS, 0L) ?: 0L
+        return start + player.currentPosition.coerceAtLeast(0L)
     }
 
     /**
@@ -252,6 +348,13 @@ class PlaybackService : MediaSessionService() {
                 .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_BOOK))
                 .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_STOP))
                 .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_PLAY_PREVIEW))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_START_SLEEP_TIMER))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_START_CHAPTER_SLEEP_TIMER))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_CANCEL_SLEEP_TIMER))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_SET_SHAKE_MODE))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_UNDO_SLEEP_REWIND))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_SET_PITCH))
+                .add(PlaybackCommands.sessionCommand(PlaybackCommands.COMMAND_SET_SKIP_SILENCE))
                 .build(),
             defaultPlayerCommands(),
         )
@@ -308,19 +411,216 @@ class PlaybackService : MediaSessionService() {
                 }
 
                 PlaybackCommands.COMMAND_STOP -> stopPlayback()
+                PlaybackCommands.COMMAND_START_SLEEP_TIMER ->
+                    sleepTimerController.startPreset(args.getLong(PlaybackCommands.ARG_MINUTES, 0L))
+                PlaybackCommands.COMMAND_START_CHAPTER_SLEEP_TIMER -> startChapterSleepTimer()
+                PlaybackCommands.COMMAND_CANCEL_SLEEP_TIMER -> sleepTimerController.cancelTimer()
+                PlaybackCommands.COMMAND_SET_SHAKE_MODE -> {
+                    val mode = args.getString(PlaybackCommands.ARG_SHAKE_MODE)
+                        ?.let { catching { ShakeMode.valueOf(it) }.getOrNull() } ?: ShakeMode.OFF
+                    sleepTimerController.setShakeMode(mode)
+                    serviceScope.launch { d12Settings.setShakeMode(mode.name) }
+                }
+                PlaybackCommands.COMMAND_UNDO_SLEEP_REWIND -> undoSleepRewind()
+                PlaybackCommands.COMMAND_SET_PITCH -> setPitch(
+                    args.getInt(PlaybackCommands.ARG_PITCH_SEMITONES, 0),
+                )
+                PlaybackCommands.COMMAND_SET_SKIP_SILENCE -> setSkipSilence(
+                    args.getBoolean(PlaybackCommands.ARG_ENABLED, false),
+                )
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
     }
 
+    private fun startChapterSleepTimer() {
+        val player = mediaSession?.player ?: return
+        val details = currentDetails ?: return
+        val chapterId = player.currentMediaItem?.mediaId ?: return
+        val chapters = details.chapters.sortedBy { it.position }
+        val index = chapters.indexOfFirst { it.id == chapterId }.takeIf { it >= 0 } ?: return
+        fun end(chapter: Chapter): Long? = chapter.durationMs?.let { chapter.startOffsetMs + it }
+        val chapterEnd = end(chapters[index]) ?: return
+        val bookDuration = chapters.mapNotNull(::end).maxOrNull() ?: return
+        sleepTimerController.startEndOfChapter(
+            currentPlaybackBookMs = currentPlaybackBookMs(),
+            chapterEndBookMs = chapterEnd,
+            nextChapterEndBookMs = chapters.getOrNull(index + 1)?.let(::end),
+            bookDurationMs = bookDuration,
+        )
+    }
+
+    private fun setPitch(semitones: Int) {
+        val player = mediaSession?.player ?: return
+        val clamped = semitones.coerceIn(-6, 6)
+        val pitch = 2.0.pow(clamped / 12.0).toFloat()
+        player.setPlaybackParameters(PlaybackParameters(player.playbackParameters.speed, pitch))
+        currentIdentity()?.let { (bookId, source) ->
+            serviceScope.launch { d12Settings.setPitchForBook("${source.name}:$bookId", clamped) }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun setSkipSilence(enabled: Boolean) {
+        val player = mediaSession?.player as? ExoPlayer ?: return
+        player.skipSilenceEnabled = enabled
+        skipSilenceEnabled = enabled
+        serviceScope.launch { d12Settings.setSkipSilence(enabled) }
+    }
+
+    private fun onSleepTimerEffect(effect: SleepTimerEffect) {
+        when (effect) {
+            is SleepTimerEffect.SetVolume -> {
+                val fadeStart = sleepTimerController.state.value.fadeStartVolume
+                if (fadeStart != null && fadeRecoveryVolume == null) fadeRecoveryVolume = fadeStart
+                mediaSession?.player?.volume = effect.volume.coerceIn(0f, 1f)
+                if (fadeStart == null && fadeRecoveryVolume == effect.volume) fadeRecoveryVolume = null
+            }
+            is SleepTimerEffect.RegisterShakeSensor -> registerShakeSensor(effect)
+            SleepTimerEffect.UnregisterShakeSensor -> unregisterShakeSensor()
+            SleepTimerEffect.DoubleBuzz -> doubleBuzz()
+            SleepTimerEffect.TimerFired -> onSleepTimerFired()
+        }
+    }
+
+    private fun registerShakeSensor(effect: SleepTimerEffect.RegisterShakeSensor) {
+        if (shakeSensorRegistered) return
+        val manager = getSystemService(SensorManager::class.java) ?: return
+        val sensor = manager.getDefaultSensor(effect.sensorType) ?: return
+        shakeSensorRegistered = manager.registerListener(
+            shakeSensorListener, sensor, effect.samplingPeriodUs,
+        )
+    }
+
+    private fun unregisterShakeSensor() {
+        getSystemService(SensorManager::class.java)?.unregisterListener(shakeSensorListener)
+        shakeSensorRegistered = false
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission") // guarded explicitly above the vibrator calls
+    private fun doubleBuzz() {
+        // VIBRATE is not declared by the existing manifest. Never turn the shake
+        // effect into a crash (or a speaker/screen substitute) when it is unavailable.
+        if (checkSelfPermission(Manifest.permission.VIBRATE) != PackageManager.PERMISSION_GRANTED) return
+        val effect = VibrationEffect.createWaveform(longArrayOf(0, 80, 80, 80), -1)
+        if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
+        } else {
+            getSystemService(Vibrator::class.java)?.vibrate(effect)
+        }
+    }
+
+    private fun onSleepTimerFired() {
+        if (sleepEditInProgress) return
+        val player = mediaSession?.player ?: return
+        val firedAt = System.currentTimeMillis()
+        val checkpoint = positionSnapshot(
+            player, positionEditedAtMs = firedAt, timeListenedSeconds = 0L, useFrozen = false,
+        ) ?: return
+        sleepEditInProgress = true
+        val generationAtStart = loadGeneration
+        positionEditFence.markEdited(checkpoint.bookId, firedAt)
+        fadeRecoveryVolume?.let { player.volume = it }
+        fadeRecoveryVolume = null
+        val checkpointSave = serviceScope.launch { persistSnapshot(checkpoint) }
+        player.pause()
+        serviceScope.launch {
+            try {
+                checkpointSave.join()
+                val rewindSeconds = settingsRepository.settings.first().sleepRewindSeconds
+                    .coerceAtLeast(0)
+                if (!sleepEditIsCurrent(generationAtStart, checkpoint.bookId, checkpoint.source)) {
+                    return@launch
+                }
+                val rewoundTo = (checkpoint.positionMs - rewindSeconds * 1_000L).coerceAtLeast(0L)
+                withContext(Dispatchers.Main.immediate) {
+                    smartAutoRewind.onSeekWhilePaused()
+                    player.seekTo(rewoundTo)
+                    pausedDecoderGuard.onPausedSeek(rewoundTo, currentPlaybackBookMs())
+                    sleepRewindUndoStore.recordSleepRewind(
+                        rewoundFromMs = checkpoint.positionMs,
+                        rewoundToMs = rewoundTo,
+                        bookId = checkpoint.bookId,
+                        instanceId = checkpoint.source.name,
+                        firedAtMs = firedAt,
+                    )
+                }
+                if (!sleepEditIsCurrent(generationAtStart, checkpoint.bookId, checkpoint.source)) {
+                    return@launch
+                }
+                positionSnapshot(
+                    player, positionEditedAtMs = firedAt, timeListenedSeconds = 0L, useFrozen = false,
+                )?.let { persistSnapshot(it) }
+                if (!sleepEditIsCurrent(generationAtStart, checkpoint.bookId, checkpoint.source)) {
+                    return@launch
+                }
+                playbackSessionHolder.showSleepRewind(
+                    checkpoint.bookId, checkpoint.source, rewindSeconds, firedAt,
+                )
+            } finally {
+                sleepEditInProgress = false
+            }
+        }
+    }
+
+    private fun undoSleepRewind() {
+        val player = mediaSession?.player ?: return
+        val identity = currentIdentity() ?: return
+        val (bookId, source) = identity
+        val editedAt = System.currentTimeMillis()
+        val generationAtStart = loadGeneration
+        sleepEditInProgress = true
+        positionEditFence.markEdited(bookId, editedAt)
+        serviceScope.launch {
+            try {
+                val undo = sleepRewindUndoStore.takeSleepRewindUndo(
+                    bookId, source.name, player.currentPosition,
+                ) ?: return@launch
+                if (!sleepEditIsCurrent(generationAtStart, bookId, source)) return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    // Explicit Undo is the paused seek; smart resume must not rewind it again.
+                    smartAutoRewind.onSeekWhilePaused()
+                    player.seekTo(undo.rewoundFromMs)
+                    pausedDecoderGuard.onPausedSeek(undo.rewoundFromMs, currentPlaybackBookMs())
+                }
+                positionSnapshot(
+                    player, positionEditedAtMs = editedAt, timeListenedSeconds = 0L, useFrozen = false,
+                )?.let { persistSnapshot(it) }
+                if (!sleepEditIsCurrent(generationAtStart, bookId, source)) return@launch
+                playbackSessionHolder.clearSleepRewindNotice()
+            } finally {
+                sleepEditInProgress = false
+            }
+        }
+    }
+
+    @VisibleForTesting
+    fun simulateFadeAndFireForTest() {
+        val player = mediaSession?.player ?: return
+        sleepTimerController.cancelTimer()
+        fadeRecoveryVolume = player.volume
+        player.volume *= 0.1f
+        onSleepTimerFired()
+    }
+
+    @VisibleForTesting
+    fun savePositionAtForTest(positionMs: Long, positionEditedAtMs: Long) {
+        val player = mediaSession?.player ?: return
+        val snapshot = positionSnapshot(
+            player, positionEditedAtMs = positionEditedAtMs, useFrozen = false,
+        )?.copy(positionMs = positionMs) ?: return
+        serviceScope.launch { persistSnapshot(snapshot) }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
-        latestInstance = null
         // Exit path (F2.5): save, then holder.clear(), in ONE NonCancellable
         // job on the APPLICATION scope. serviceScope dies right below, which
         // is exactly why the save runs on appScope: a permanent delete can
         // never slip between the save and the clear and resurrect the row.
+        sleepTimerController.destroy()
         finishPlayback(mediaSession?.player)
         positionSaveLoop?.cancel()
         positionSaveLoop = null
@@ -332,6 +632,7 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+        latestInstance = null
     }
 
     /**
@@ -360,6 +661,8 @@ class PlaybackService : MediaSessionService() {
         retriedCurrentItem = false
         consecutiveErrors = 0
         recoveryPositionMs = C.TIME_UNSET
+        sleepTimerController.cancelTimer()
+        currentDetails = null
         saveCurrentPosition(player, force = true)
         loadJob?.cancel()
         rebuildJob?.cancel()
@@ -386,6 +689,7 @@ class PlaybackService : MediaSessionService() {
         ensurePositionSavingStarted()
     }
 
+    @OptIn(UnstableApi::class)
     private fun loadAndPlay(
         bookId: String,
         source: BookSource,
@@ -395,6 +699,7 @@ class PlaybackService : MediaSessionService() {
     ) {
         val player = mediaSession?.player ?: return
         ensurePositionSavingStarted()
+        sleepTimerController.cancelTimer()
         // A new user request clears the previous load's error banner and its
         // fresh-URL state (F2 review findings 5 and 12), and cancels any
         // error-driven rebuild in flight (re-check finding 1): a rebuild must
@@ -538,11 +843,20 @@ class PlaybackService : MediaSessionService() {
                 // queue. Read BEFORE setMediaItems: a cancellation at this
                 // suspension point must not leave a half-built queue in the
                 // player (F2 review finding 3).
-                val speed = settingsRepository.settings.first().playbackSpeed
+                val settings = settingsRepository.settings.first()
+                val speed = settings.playbackSpeed
+                val pitch = d12Settings.pitchForBook(
+                    "${source.name}:$bookId", settings.defaultPlaybackPitchSemitones,
+                )
+                skipSilenceEnabled = d12Settings.skipSilence(settings.skipSilenceEnabled)
 
                 // ONE call: items, start index and start position together, so
                 // no transition save can write the incoming book at 0:00
                 // (F2.5, H3).
+                currentDetails = details
+                pausedSnapshot = null
+                pausedDecoderGuard = PausedDecoderGuard()
+                smartAutoRewind = SmartAutoRewind()
                 player.setMediaItems(items, startIndex, if (safePosition >= 0) safePosition else 0L)
                 // A stand-down (finding 5) that fired while THIS fetch ran
                 // publishes the OLD book's error and its recovery point AFTER
@@ -557,8 +871,13 @@ class PlaybackService : MediaSessionService() {
                 // count of 2 into B: B's first decoder error would then stop
                 // playback instead of skipping (last-check nit a).
                 consecutiveErrors = 0
-                player.setPlaybackSpeed(speed)
+                player.setPlaybackParameters(
+                    PlaybackParameters(speed, 2.0.pow(pitch / 12.0).toFloat()),
+                )
+                (player as? ExoPlayer)?.skipSilenceEnabled = skipSilenceEnabled
                 player.prepare()
+                // A freshly requested queue position is explicit, not a pause/resume.
+                skipNextSmartRewind = true
                 player.playWhenReady = playWhenReady
 
                 // Continue-listing removal design 4.4/4.5, wired at the single
@@ -603,6 +922,7 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun stopPlayback() {
         val player = mediaSession?.player
+        sleepTimerController.cancelTimer()
         // Cancel any rebuild in flight and invalidate its generation (second
         // re-check finding 2): a rebuild resuming after STOP would
         // setMediaItems and force playWhenReady = true while the holder is
@@ -689,6 +1009,18 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             val (action, kind) = classify(error)
+            if (action == ErrorAction.SKIP_CHAPTER && pausedDecoderGuard.onDecoderError(
+                    // ExoPlayer clears isPlaying before onPlayerError even when the
+                    // failure interrupted active playback; playWhenReady retains the
+                    // user's paused vs playing intent for this paused-only quarantine.
+                    isPlaying = player.isPlaying || player.playWhenReady,
+                    reportedPositionMs = player.currentPosition,
+                    reportedDurationMs = player.duration.takeIf { it > 0L },
+                )
+            ) {
+                sleepTimerController.onPlaybackChanged(false)
+                return
+            }
             when (action) {
                 ErrorAction.PAUSE_AND_REPORT -> pauseAndReport(kind)
                 ErrorAction.SKIP_CHAPTER -> skipChapter(player, kind)
@@ -702,6 +1034,7 @@ class PlaybackService : MediaSessionService() {
                 errorSkipInProgress = false
                 return
             }
+            if (pausedDecoderGuard.shouldIgnoreTransition()) return
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                 // A queue replacement saves the outgoing book itself before
                 // setMediaItems (F2.5); a save here would write the incoming
@@ -729,15 +1062,62 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val player = mediaSession?.player ?: return
+            sleepTimerController.onPlaybackChanged(isPlaying)
             if (!isPlaying) {
+                smartAutoRewind.onPause()
+                pausedSnapshot = positionSnapshot(player, useFrozen = false)
+                pausedDecoderGuard.onPause(player.currentPosition, currentPlaybackBookMs())
                 // (finding 8) same suppression as above.
                 if (errorSkipInProgress) return
-                saveCurrentPosition(mediaSession?.player, force = true)
+                saveCurrentPosition(player, force = true)
+                return
             }
+            if (!pausedDecoderGuard.canPlay()) return
+            val smartTarget = smartAutoRewind.resumePosition(
+                currentPositionMs = player.currentPosition,
+                playbackSpeed = player.playbackParameters.speed,
+            )
+            if (skipNextSmartRewind) {
+                skipNextSmartRewind = false
+            } else if (smartTarget != null && smartTarget != player.currentPosition) {
+                player.seekTo(smartTarget)
+            }
+            pausedSnapshot = null
             // isPlaying == true is NOT a reset point (finding 2): READY fires
             // on every recovery attempt, so a source that 403s a later range
             // request would loop rebuild -> READY -> 403. The tick and AUTO
             // transitions reset.
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                sleepTimerController.onPlaybackChanged(false)
+            } else if (!pausedDecoderGuard.canPlay()) {
+                mediaSession?.player?.let(::rebuildPausedDecoder)
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val player = mediaSession?.player ?: return
+            if (!player.isPlaying) {
+                smartAutoRewind.onSeekWhilePaused()
+                pausedSnapshot = positionSnapshot(player, useFrozen = false)
+                pausedDecoderGuard.onPausedSeek(player.currentPosition, currentPlaybackBookMs())
+            }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            val clamped = playbackParameters.pitch.coerceIn(MIN_PITCH, MAX_PITCH)
+            if (clamped != playbackParameters.pitch) {
+                mediaSession?.player?.setPlaybackParameters(
+                    PlaybackParameters(playbackParameters.speed, clamped),
+                )
+            }
         }
     }
 
@@ -783,10 +1163,47 @@ class PlaybackService : MediaSessionService() {
         errorSkipInProgress = true
         player.seekToNext()
         player.prepare()
+        skipNextSmartRewind = true
         player.playWhenReady = resumeWhenReady
         // The recovery gate (finding 2): the counters reset only when the tick
         // sees ~10 s of playback past this point (or an AUTO transition).
         recoveryPositionMs = player.currentPosition.coerceAtLeast(0)
+    }
+
+    /** A paused decoder quarantine reopens only through the latest generation's rebuild. */
+    private fun rebuildPausedDecoder(player: Player) {
+        if (rebuildingPausedDecoder) return
+        val identity = currentIdentity() ?: return
+        val generation = pausedDecoderGuard.rebuildGeneration
+        val userGeneration = loadGeneration
+        val currentIndex = player.currentMediaItemIndex
+        val currentChapterId = pausedSnapshot?.chapterId ?: player.currentMediaItem?.mediaId
+        val positionMs = pausedDecoderGuard.frozenPausedPositionMs ?: player.currentPosition
+        rebuildingPausedDecoder = true
+        player.playWhenReady = false
+        rebuildJob = serviceScope.launch {
+            try {
+                val details = catching {
+                    bookRepository.getBookDetails(identity.first, identity.second)
+                }.getOrNull() ?: return@launch
+                val items = queueItems(details, identity.second) ?: return@launch
+                if (generation != pausedDecoderGuard.rebuildGeneration || userGeneration != loadGeneration) {
+                    return@launch
+                }
+                if (!pausedDecoderGuard.onRebuilt(generation)) return@launch
+                val byId = currentChapterId?.let { id -> items.indexOfFirst { it.mediaId == id } } ?: -1
+                val index = if (byId >= 0) byId else currentIndex.coerceAtMost(items.lastIndex)
+                val resumePosition = if (byId >= 0) positionMs else 0L
+                currentDetails = details
+                player.setMediaItems(items, index, resumePosition)
+                player.prepare()
+                pausedSnapshot = null
+                skipNextSmartRewind = true
+                player.playWhenReady = true
+            } finally {
+                rebuildingPausedDecoder = false
+            }
+        }
     }
 
     /**
@@ -874,6 +1291,7 @@ class PlaybackService : MediaSessionService() {
             val resumePosition = if (byId >= 0) positionMs else 0L
             player.setMediaItems(items, index, resumePosition)
             player.prepare()
+            skipNextSmartRewind = true
             player.playWhenReady = resumeWhenReady
             // The recovery gate (finding 2): counters reset only after ~10 s
             // of playback past this point in the 5s tick.
@@ -895,6 +1313,10 @@ class PlaybackService : MediaSessionService() {
         val sourceName = extras.getString(EXTRA_TAG_SOURCE) ?: return null
         return bookId to BookSource.fromStored(sourceName)
     }
+
+    /** A suspended sleep continuation may mutate only the item and load generation it captured. */
+    private fun sleepEditIsCurrent(generationAtStart: Int, bookId: String, source: BookSource): Boolean =
+        generationAtStart == loadGeneration && currentIdentity() == (bookId to source)
 
     /** The chapter MediaItems of a queue; null for an empty (unplayable) chapter list. */
     private fun queueItems(details: BookDetails, source: BookSource): List<MediaItem>? {
@@ -983,6 +1405,7 @@ class PlaybackService : MediaSessionService() {
                             EXTRA_TAG_BOOK_ID to details.book.id,
                             EXTRA_TAG_SOURCE to source.name,
                             EXTRA_TAG_CHAPTER_ID to chapter.id,
+                            EXTRA_TAG_CHAPTER_START_MS to chapter.startOffsetMs,
                         ) as Bundle,
                     )
                     .build(),
@@ -1045,26 +1468,36 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun saveCurrentPosition(player: Player?, force: Boolean = false) {
-        if (player == null) return
+        if (player == null || sleepEditInProgress) return
         if (!force && !player.isPlaying) return
         val snapshot = positionSnapshot(player) ?: return
         serviceScope.launch { persistSnapshot(snapshot) }
     }
 
     /** Reads the position data off the player synchronously, before anything can release it. */
-    private fun positionSnapshot(player: Player): PositionSnapshot? {
+    private fun positionSnapshot(
+        player: Player,
+        positionEditedAtMs: Long = System.currentTimeMillis(),
+        timeListenedSeconds: Long? = null,
+        useFrozen: Boolean = true,
+    ): PositionSnapshot? {
         val extras = player.currentMediaItem?.mediaMetadata?.extras ?: return null
-        val bookId = extras.getString(EXTRA_TAG_BOOK_ID) ?: return null
-        val chapterId = extras.getString(EXTRA_TAG_CHAPTER_ID) ?: return null
-        val sourceName = extras.getString(EXTRA_TAG_SOURCE) ?: return null
-        val source = BookSource.fromStored(sourceName)
+        val currentBookId = extras.getString(EXTRA_TAG_BOOK_ID) ?: return null
+        val frozen = pausedSnapshot?.takeIf { useFrozen && !player.isPlaying && it.bookId == currentBookId }
+        val bookId = frozen?.bookId ?: currentBookId
+        val chapterId = frozen?.chapterId ?: extras.getString(EXTRA_TAG_CHAPTER_ID) ?: return null
+        val source = frozen?.source ?: BookSource.fromStored(
+            extras.getString(EXTRA_TAG_SOURCE) ?: return null,
+        )
         return PositionSnapshot(
             bookId = bookId,
             source = source,
             chapterId = chapterId,
-            positionMs = player.currentPosition.coerceAtLeast(0),
+            positionMs = (frozen?.positionMs ?: player.currentPosition).coerceAtLeast(0),
             durationMs = player.duration.coerceAtLeast(0),
             isAbs = source == BookSource.ABS_SERVER,
+            positionEditedAtMs = positionEditedAtMs,
+            timeListenedSeconds = timeListenedSeconds,
         )
     }
 
@@ -1075,6 +1508,8 @@ class PlaybackService : MediaSessionService() {
         val positionMs: Long,
         val durationMs: Long,
         val isAbs: Boolean,
+        val positionEditedAtMs: Long,
+        val timeListenedSeconds: Long?,
     )
 
     private suspend fun persistSnapshot(snapshot: PositionSnapshot) {
@@ -1084,23 +1519,27 @@ class PlaybackService : MediaSessionService() {
             // duration) lives behind it.
             catching {
                 progressReporter.report(
-                    snapshot.bookId,
-                    snapshot.chapterId,
-                    snapshot.positionMs,
-                    snapshot.durationMs,
+                    bookId = snapshot.bookId,
+                    chapterId = snapshot.chapterId,
+                    positionMs = snapshot.positionMs,
+                    durationMs = snapshot.durationMs,
+                    positionEditedAtMs = snapshot.positionEditedAtMs,
+                    timeListenedSeconds = snapshot.timeListenedSeconds,
                 )
             }
         }
-        catching {
-            playbackRepository.savePosition(
-                PlaybackPosition(
-                    bookId = snapshot.bookId,
-                    bookSource = snapshot.source,
-                    chapterId = snapshot.chapterId,
-                    positionMs = snapshot.positionMs,
-                    updatedAt = System.currentTimeMillis(),
-                ),
-            )
+        positionEditFence.withWrite(snapshot.bookId, snapshot.positionEditedAtMs) {
+            catching {
+                playbackRepository.savePosition(
+                    PlaybackPosition(
+                        bookId = snapshot.bookId,
+                        bookSource = snapshot.source,
+                        chapterId = snapshot.chapterId,
+                        positionMs = snapshot.positionMs,
+                        updatedAt = snapshot.positionEditedAtMs,
+                    ),
+                )
+            }
         }
     }
 

@@ -156,6 +156,17 @@ data class AppSettings(
      * a configured ABS server to take effect. Stored in DataStore (no Room migration).
      */
     val youtubeCopyToServerEnabled: Boolean = false,
+    /** D12 preferences/defaults only; the armed timer and its fade live in PlaybackSessionHolder. */
+    val sleepRewindSeconds: Int = 30,
+    val autoSleepEnabled: Boolean = false,
+    val autoSleepStartMinutes: Int = 22 * 60,
+    val autoSleepEndMinutes: Int = 6 * 60,
+    val shakeMode: String = "OFF",
+    val shakeSensitivity: String = "MEDIUM",
+    val defaultPlaybackPitchSemitones: Int = 0,
+    /** Per-book semitone overrides keyed by "SOURCE:bookId"; values are clamped to ±6. */
+    val playbackPitchByBook: Map<String, Int> = emptyMap(),
+    val skipSilenceEnabled: Boolean = false,
 ) {
     companion object {
         // M30: decimal gigabytes, the SAME unit the Settings chips use, so the

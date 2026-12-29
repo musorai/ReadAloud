@@ -30,6 +30,54 @@ import org.readaloud.app.domain.model.PopularShelfMigration
 import org.readaloud.app.domain.model.SourcePreference
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
+import javax.inject.Inject
+
+private val KEY_SLEEP_REWIND_SECONDS = intPreferencesKey("sleep_rewind_seconds")
+private val KEY_AUTO_SLEEP_ENABLED = booleanPreferencesKey("auto_sleep_enabled")
+private val KEY_AUTO_SLEEP_START = intPreferencesKey("auto_sleep_start_minutes")
+private val KEY_AUTO_SLEEP_END = intPreferencesKey("auto_sleep_end_minutes")
+private val KEY_SHAKE_MODE = stringPreferencesKey("shake_mode")
+private val KEY_SHAKE_SENSITIVITY = stringPreferencesKey("shake_sensitivity")
+private val KEY_DEFAULT_PITCH = intPreferencesKey("default_playback_pitch_semitones")
+private val KEY_PITCH_BY_BOOK = stringPreferencesKey("playback_pitch_by_book")
+private val KEY_SKIP_SILENCE = booleanPreferencesKey("skip_silence_enabled")
+private val KEY_INTERRUPTED_FADE = floatPreferencesKey("active_interrupted_fade_volume")
+
+private fun Preferences.pitchByBook(): Map<String, Int> = this[KEY_PITCH_BY_BOOK]?.let { encoded ->
+    catching { Json.decodeFromString<Map<String, Int>>(encoded) }.getOrNull()
+}.orEmpty().mapValues { (_, pitch) -> pitch.coerceIn(-6, 6) }
+
+/** D12 writes stay in DataStore; active timer state is never mistaken for a preference. */
+class D12PlaybackSettingsStore @Inject constructor(private val dataStore: DataStore<Preferences>) {
+    suspend fun setPitchForBook(bookKey: String, semitones: Int) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PITCH_BY_BOOK] = Json.encodeToString(
+                prefs.pitchByBook() + (bookKey to semitones.coerceIn(-6, 6)),
+            )
+        }
+    }
+
+    suspend fun pitchForBook(bookKey: String, default: Int): Int =
+        dataStore.data.first().pitchByBook()[bookKey] ?: default.coerceIn(-6, 6)
+
+    suspend fun setSkipSilence(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKIP_SILENCE] = enabled }
+    }
+
+    suspend fun skipSilence(default: Boolean): Boolean = dataStore.data.first()[KEY_SKIP_SILENCE] ?: default
+
+    suspend fun setShakeMode(mode: String) {
+        dataStore.edit { it[KEY_SHAKE_MODE] = mode }
+    }
+
+    suspend fun saveInterruptedFade(volume: Float?) {
+        dataStore.edit { prefs ->
+            if (volume == null) prefs.remove(KEY_INTERRUPTED_FADE) else prefs[KEY_INTERRUPTED_FADE] = volume
+        }
+    }
+
+    suspend fun interruptedFadeVolume(): Float? = dataStore.data.first()[KEY_INTERRUPTED_FADE]
+}
 
 class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : SettingsRepository {
 
@@ -129,6 +177,15 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
             searchExternalServices = prefs[KEY_DISCOVERY_SEARCH_EXTERNAL] ?: true,
             externalSearchDisclosureSeen = prefs[KEY_DISCOVERY_DISCLOSURE_SEEN] ?: false,
             discoveryStorefront = prefs[KEY_DISCOVERY_STOREFRONT] ?: "AUTO",
+            sleepRewindSeconds = (prefs[KEY_SLEEP_REWIND_SECONDS] ?: 30).coerceAtLeast(0),
+            autoSleepEnabled = prefs[KEY_AUTO_SLEEP_ENABLED] ?: false,
+            autoSleepStartMinutes = prefs[KEY_AUTO_SLEEP_START] ?: 22 * 60,
+            autoSleepEndMinutes = prefs[KEY_AUTO_SLEEP_END] ?: 6 * 60,
+            shakeMode = prefs[KEY_SHAKE_MODE] ?: "OFF",
+            shakeSensitivity = prefs[KEY_SHAKE_SENSITIVITY] ?: "MEDIUM",
+            defaultPlaybackPitchSemitones = (prefs[KEY_DEFAULT_PITCH] ?: 0).coerceIn(-6, 6),
+            playbackPitchByBook = prefs.pitchByBook(),
+            skipSilenceEnabled = prefs[KEY_SKIP_SILENCE] ?: false,
         )
 
     override suspend fun setEnabledSources(sources: List<String>) {

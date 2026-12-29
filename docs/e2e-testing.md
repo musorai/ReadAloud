@@ -244,6 +244,34 @@ is skipped anywhere.
   `PlaybackService` + ExoPlayer + MediaController against bundled 3-second test
   MP3s (`app/src/androidTest/assets/test-a.mp3`, `test-b.mp3`) served from
   `file://` URLs.
+- **D12 playback integrity:** `Phase0PlaybackIntegrityTest` uses the same real
+  service/session/controller path with a generated local WAV and a recording
+  reporter. Run it alone on the assigned emulator:
+
+  ```bash
+  ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.readaloud.app.service.Phase0PlaybackIntegrityTest
+  ```
+
+  The seven cases pin timer checkpoint/pause/volume-restore/30s rewind with zero
+  listening delta and a shared edit timestamp; once-only Undo across a service
+  restart before smart rewind; per-book clamped pitch through speed and second-
+  controller changes plus skip-silence; generation-safe paused-decoder rebuild
+  and sensor cleanup; rejection of stale local/remote saves across the sleep
+  edit fence; and generation/identity re-checks that prevent a suspended sleep
+  or Undo continuation from seeking, persisting or notifying against a newly
+  loaded item. The raw ABS body remains the separately verified flat
+  `currentTime`/`duration` payload—no `lastUpdate` or listening-delta field is
+  invented.
+
+### D12 service/control matrix
+
+| Surface | Contract | Verification |
+|---|---|---|
+| Own `MediaController` only | Authenticated custom commands arm preset/end-of-chapter timers, cancel, select shake mode, consume sleep Undo, set per-book pitch (±6 semitones), and toggle skip-silence. They are not exported intent controls and are not granted to foreign packages. | `Phase0PlaybackIntegrityTest` plus the existing package-grant tests |
+| System UI / Bluetooth / lockscreen | Default transport commands remain available. Speed changes preserve the current pitch and ExoPlayer skip-silence state; D12 custom commands are not added to the system grant. | `pitchSpeedSkipSilenceAndLockscreenPreserveParameters` |
+| Sleep effects | Linear-acceleration listening exists only while armed + playing + shake-enabled, with prompt pause/end/destroy cleanup and API-31-guarded double buzz. Timer state is exposed by `PlaybackSessionHolder`, separately from DataStore defaults. | `timerEndPausesRestoresAndPushesZeroListeningTime`, `pausedDecoderRebuildAndSensorCleanupAreGenerationSafe` |
+| Rewind notice host | `sleep_rewind_snackbar` formats the actual localized rewind duration and `jump_undo_label` is the separate action. Five minutes is Undo **eligibility**, not snackbar display time: a host snackbar uses 8s, pauses on touch/focus, and uses Indefinite + Close for TalkBack. | Service state covered here; presentation timing belongs to the later UI host |
+| Position integrity | Service saves and `ProgressReporter` share a per-book monotonic edit-time mutex. Sleep checkpoint and rewind carry `firedAt` and zero listening delta; Undo precedes smart resume; paused decoder positions remain frozen until the latest rebuild generation; suspended sleep/Undo continuations re-check load generation and item identity before mutation. | All seven `Phase0PlaybackIntegrityTest` cases |
 
 ## Adding a control test
 
@@ -292,6 +320,9 @@ is skipped anywhere.
 | Detail | Download all | BookDetailE2ETest.downloadAllEnqueues | L1 |
 | Player | Play/pause | PlaybackServiceIntegrationTest.playPauseAndSpeed | L2 |
 | Player | Speed control | PlaybackServiceIntegrationTest.playPauseAndSpeed | L2 |
+| Player | D12 timer, rewind/Undo, edit fence and generation-safe continuations | Phase0PlaybackIntegrityTest.timerEndPausesRestoresAndPushesZeroListeningTime / undoPrecedesSmartRewindAcrossServiceRestart / staleSaveCannotOverwriteSleepEditFence / sleepContinuationAfterPlayBookDoesNotRewindReplacement / undoContinuationAfterItemChangeDoesNotSeekReplacement | L2 |
+| Player | Pitch, skip-silence, system speed controls | Phase0PlaybackIntegrityTest.pitchSpeedSkipSilenceAndLockscreenPreserveParameters | L2 |
+| Player | Paused decoder and shake-sensor lifecycle | Phase0PlaybackIntegrityTest.pausedDecoderRebuildAndSensorCleanupAreGenerationSafe | L2 |
 | Player | Seek | PlaybackServiceIntegrationTest.seekWithinChapter | L2 |
 | Player | Auto-advance + position save | PlaybackServiceIntegrationTest.autoAdvanceToNextChapter | L2 |
 | Player | Queue from repository | PlaybackServiceIntegrationTest.queueLoadedFromRepository | L2 |

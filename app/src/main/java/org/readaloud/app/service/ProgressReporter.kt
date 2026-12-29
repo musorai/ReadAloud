@@ -4,9 +4,47 @@ import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.readaloud.app.data.remote.abs.AbsClient
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Per-book monotonic edit fence shared by local service saves and remote reporters.
+ * A sleep/Undo edit is published synchronously before any player callback can save;
+ * queued older writes then fail closed instead of overwriting the edited position.
+ */
+@Singleton
+class PlaybackPositionEditFence @Inject constructor() {
+    private class BookState {
+        val mutex = Mutex()
+        @Volatile var latestEditMs = Long.MIN_VALUE
+    }
+
+    private val states = ConcurrentHashMap<String, BookState>()
+
+    fun markEdited(bookId: String, positionEditedAtMs: Long) {
+        val state = states.computeIfAbsent(bookId) { BookState() }
+        synchronized(state) {
+            state.latestEditMs = maxOf(state.latestEditMs, positionEditedAtMs)
+        }
+    }
+
+    suspend fun <T> withWrite(
+        bookId: String,
+        positionEditedAtMs: Long,
+        block: suspend () -> T,
+    ): T? {
+        val state = states.computeIfAbsent(bookId) { BookState() }
+        return state.mutex.withLock {
+            if (positionEditedAtMs < state.latestEditMs) return@withLock null
+            state.latestEditMs = maxOf(state.latestEditMs, positionEditedAtMs)
+            block()
+        }
+    }
+}
 
 /**
  * Progress reporting seam (review remediation plan F2.5, A17): the service
@@ -22,13 +60,21 @@ interface ProgressReporter {
      * for that chapter when known (0 when not). The implementation maps to the
      * source's coordinate space (ABS: book-absolute time).
      */
-    suspend fun report(bookId: String, chapterId: String, positionMs: Long, durationMs: Long)
+    suspend fun report(
+        bookId: String,
+        chapterId: String,
+        positionMs: Long,
+        durationMs: Long,
+        positionEditedAtMs: Long = System.currentTimeMillis(),
+        timeListenedSeconds: Long? = null,
+    )
 }
 
 @Singleton
 class AbsProgressReporter @Inject constructor(
     private val absClient: AbsClient,
     private val chapterDao: org.readaloud.app.data.local.db.dao.ChapterDao,
+    private val editFence: PlaybackPositionEditFence,
 ) : ProgressReporter {
 
     /**
@@ -54,16 +100,28 @@ class AbsProgressReporter @Inject constructor(
      * local `playback_positions` saves in `PlaybackService` are separate and
      * unaffected.
      */
-    override suspend fun report(bookId: String, chapterId: String, positionMs: Long, durationMs: Long) {
-        val chapters = chapterDao.getVisibleChapters(
-            bookId,
-            org.readaloud.app.domain.model.BookSource.ABS_SERVER.name,
-        )
-        val (bookAbsoluteMs, bookDurationMs, inFirstChapter) =
-            absReportCoordinates(chapters, chapterId, positionMs)
-        if (!inFirstChapter && bookDurationMs == null) return // coordinates unknown (M16)
-        if (shouldDeferAbsAudioPush(bookAbsoluteMs, bookDurationMs)) return
-        absClient.reportProgress(bookId, bookAbsoluteMs, bookDurationMs)
+    override suspend fun report(
+        bookId: String,
+        chapterId: String,
+        positionMs: Long,
+        durationMs: Long,
+        positionEditedAtMs: Long,
+        timeListenedSeconds: Long?,
+    ) {
+        editFence.withWrite(bookId, positionEditedAtMs) {
+            val chapters = chapterDao.getVisibleChapters(
+                bookId,
+                org.readaloud.app.domain.model.BookSource.ABS_SERVER.name,
+            )
+            val (bookAbsoluteMs, bookDurationMs, inFirstChapter) =
+                absReportCoordinates(chapters, chapterId, positionMs)
+            if (!inFirstChapter && bookDurationMs == null) return@withWrite // coordinates unknown (M16)
+            if (shouldDeferAbsAudioPush(bookAbsoluteMs, bookDurationMs)) return@withWrite
+            // Sleep's zero listening delta and edit time are internal ordering context.
+            // The verified ABS transport remains flat currentTime/duration only: neither
+            // timeListened nor an unverified lastUpdate wire field is invented here.
+            absClient.reportProgress(bookId, bookAbsoluteMs, bookDurationMs)
+        }
     }
 }
 
