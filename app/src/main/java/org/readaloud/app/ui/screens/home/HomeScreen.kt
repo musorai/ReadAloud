@@ -66,6 +66,7 @@ import org.readaloud.app.domain.model.ShelfState
 import org.readaloud.app.domain.model.ShelfType
 import org.readaloud.app.ui.components.BookCard
 import org.readaloud.app.ui.components.CoverAction
+import org.readaloud.app.ui.components.InterestSheetTags
 import org.readaloud.app.ui.components.SeriesMenuItems
 import org.readaloud.app.util.catching
 
@@ -80,10 +81,10 @@ object HomeTags {
     const val SNACKBAR = "home.snackbar"
     // Discovery personalization (discovery design section 1).
     const val INTEREST_INVITATION = "home.interestInvitation"
-    const val INTEREST_SHEET = "home.interestSheet"
-    const val INTEREST_CHIP = "home.interestChip"
-    const val INTEREST_SAVE = "home.interestSave"
-    const val INTEREST_SKIP = "home.interestSkip"
+    val INTEREST_SHEET: String get() = InterestSheetTags.SHEET
+    val INTEREST_CHIP: String get() = InterestSheetTags.CHIP
+    val INTEREST_SAVE: String get() = InterestSheetTags.SAVE
+    val INTEREST_SKIP: String get() = InterestSheetTags.SKIP
     const val GENRE_LANE = "home.genreLane"
     const val GENRE_CHIP = "home.genreChip"
     const val SEE_ALL = "home.seeAll"

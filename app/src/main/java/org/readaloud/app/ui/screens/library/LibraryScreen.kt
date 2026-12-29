@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +76,7 @@ object LibraryTags {
     const val FOLLOWING = "library.following"
     const val SAVED_SEARCHES = "library.savedSearches"
     const val UPDATES = "library.updates"
+    const val SAVED_FILTER = "library.filter.saved"
 }
 
 /**
@@ -94,6 +96,7 @@ fun LibraryScreen(
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val trashCount by viewModel.trashCount.collectAsStateWithLifecycle()
+    val savedOnly by viewModel.savedOnly.collectAsStateWithLifecycle()
     // Continue-listing removal (design 2.1): LibraryScreen and DownloadsScreen
     // gain the SnackbarHost for the undo snackbar (neither had one).
     val snackbarHostState = remember { SnackbarHostState() }
@@ -146,7 +149,7 @@ fun LibraryScreen(
                 onClick = onSavedSearchesClick,
                 modifier = Modifier.testTag(LibraryTags.SAVED_SEARCHES),
             ) {
-                Text(stringResource(R.string.library_saved), maxLines = 1)
+                Text(stringResource(R.string.saved_searches_title), maxLines = 1)
             }
             TextButton(
                 onClick = onUpdatesClick,
@@ -154,6 +157,15 @@ fun LibraryScreen(
             ) {
                 Text(stringResource(R.string.library_updates), maxLines = 1)
             }
+            val savedLabel = stringResource(R.string.library_saved)
+            FilterChip(
+                selected = savedOnly,
+                onClick = viewModel::toggleSavedOnly,
+                label = { Text(savedLabel, maxLines = 1) },
+                modifier = Modifier
+                    .testTag(LibraryTags.SAVED_FILTER)
+                    .semantics { contentDescription = savedLabel },
+            )
             // Trash entry (design 2.2): numeric-only badge, hidden at zero -
             // the entry row already fits three entries tightly and once
             // squeezed in another locale.

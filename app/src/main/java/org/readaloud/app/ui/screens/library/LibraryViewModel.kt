@@ -3,6 +3,7 @@ package org.readaloud.app.ui.screens.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -67,6 +68,12 @@ class LibraryViewModel @Inject constructor(
     private val networkMonitor: org.readaloud.app.data.remote.NetworkMonitor,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
+
+    val savedOnly = MutableStateFlow(false)
+
+    fun toggleSavedOnly() {
+        savedOnly.value = !savedOnly.value
+    }
 
     val settings: StateFlow<org.readaloud.app.domain.model.AppSettings> =
         settingsRepository.settings
@@ -217,7 +224,7 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    val rows: StateFlow<List<LibraryRow>> =
+    private val allRows: StateFlow<List<LibraryRow>> =
         combine(
             bookRepository.getBookmarks(),
             playbackRepository.observeContinueListening(includeFinished = true),
@@ -303,6 +310,11 @@ class LibraryViewModel @Inject constructor(
                     isServerSource = row.book.source == BookSource.ABS_SERVER,
                 )
             }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val rows: StateFlow<List<LibraryRow>> =
+        combine(allRows, savedOnly) { rows, saved ->
+            if (saved) rows.filter { it.isBookmarked } else rows
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun removeBookmark(book: Book) {
