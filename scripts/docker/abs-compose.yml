@@ -1,0 +1,21 @@
+services:
+  abs:
+    image: ${ABS_IMAGE:?pinned ABS_IMAGE required}
+    ports:
+      - "127.0.0.1::13378"
+    environment:
+      CONFIG_PATH: /config
+      METADATA_PATH: /metadata
+    volumes:
+      - abs-config:/config
+      - abs-metadata:/metadata
+      - ${ABS_FIXTURE_DIR:?fixture directory required}:/fixtures:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:13378/healthcheck',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+    restart: "no"
+volumes:
+  abs-config:
+  abs-metadata:
