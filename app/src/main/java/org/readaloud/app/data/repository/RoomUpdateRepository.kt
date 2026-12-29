@@ -40,11 +40,7 @@ class RoomUpdateRepository @Inject constructor(
     override suspend fun dismiss(id: String) = dao.dismiss(id)
 
     private fun UpdateEventEntity.toDomain(): UpdateEvent? {
-        val source = try {
-            BookSource.valueOf(bookSource)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return null
+        val source = BookSource.fromStoredOrNull(bookSource) ?: return null
         val reason = FollowEntityType.fromStored(reasonType) ?: return null
         return UpdateEvent(
             id = id,

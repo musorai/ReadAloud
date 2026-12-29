@@ -58,10 +58,43 @@ enum class BookSource {
     ;
 
     companion object {
-        // Lenient: a value written by a newer version must never crash an older
-        // one's Room Flow paths (sideloaded app can be downgraded).
-        fun fromStored(value: String): BookSource = entries.firstOrNull { it.name == value } ?: LIBRIVOX
+        /** Exact persisted-name decoding; an unknown value is not another provider. */
+        fun fromStoredOrNull(value: String): BookSource? = entries.firstOrNull { it.name == value }
+
+        /**
+         * Legacy compatibility for callers that still require a non-null value.
+         * Persistence boundaries must use [fromStoredOrNull] and skip unknown rows.
+         */
+        @Deprecated("Use fromStoredOrNull and handle an unknown stored source explicitly")
+        fun fromStored(value: String): BookSource = fromStoredOrNull(value) ?: LIBRIVOX
     }
+}
+
+/**
+ * Phase 0 privacy boundary for the existing nine providers. ABS contains the
+ * user's private library; all other current providers are public catalogues.
+ * Phase 1A replaces this bounded helper with its instance-aware policy.
+ */
+fun BookSource.isPrivateSource(): Boolean = this == BookSource.ABS_SERVER
+
+/** Private metadata may leave its source only after explicit per-book consent. */
+fun BookSource.allowsExternalLookup(explicitConsent: Boolean): Boolean =
+    !isPrivateSource() || explicitConsent
+
+/**
+ * A stable, length-delimited account partition for the existing providers.
+ * Public catalogues share `public`; ABS requires a URL and username and returns
+ * null when either is absent. This key contains no secrets; callers may digest
+ * it before persistence. Trailing URL slashes and surrounding whitespace do
+ * not create another account, while case remains significant.
+ */
+fun BookSource.normalizedAccountKey(serverUrl: String, username: String, libraryId: String): String? {
+    if (!isPrivateSource()) return "public"
+    val normalizedUrl = serverUrl.trim().trimEnd('/')
+    val normalizedUsername = username.trim()
+    if (normalizedUrl.isEmpty() || normalizedUsername.isEmpty()) return null
+    return listOf(normalizedUrl, normalizedUsername, libraryId.trim())
+        .joinToString("") { "${it.length}:$it" }
 }
 
 @Serializable

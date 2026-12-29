@@ -80,20 +80,12 @@ class RoomFollowRepository @Inject constructor(
 
     private fun FollowEntity.toDomain(): Follow? {
         val entityType = FollowEntityType.fromStored(type) ?: return null
-        val bookSource = try {
-            BookSource.valueOf(source)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return null
+        val bookSource = BookSource.fromStoredOrNull(source) ?: return null
         val pSource = partnerSource
         val pExternalId = partnerExternalId
         val pName = partnerName
         val partner = if (pSource != null && pExternalId != null && pName != null) {
-            try {
-                BookSource.valueOf(pSource)
-            } catch (_: IllegalArgumentException) {
-                null
-            }?.let {
+            BookSource.fromStoredOrNull(pSource)?.let {
                 org.readaloud.app.domain.model.SeriesPartner(
                     source = it,
                     externalId = pExternalId,

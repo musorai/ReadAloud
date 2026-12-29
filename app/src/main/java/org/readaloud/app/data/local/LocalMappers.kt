@@ -52,11 +52,20 @@ fun Book.toEntity(): BookEntity = BookEntity(
     workKey = workKey,
 )
 
-fun BookEntity.toDomain(): Book {
+fun BookEntity.toDomainOrNull(): Book? {
+    val storedSource = BookSource.fromStoredOrNull(source) ?: return null
+    return toDomain(storedSource)
+}
+
+/** Legacy non-null path; new persistence reads use [toDomainOrNull]. */
+@Suppress("DEPRECATION")
+fun BookEntity.toDomain(): Book = toDomain(BookSource.fromStored(source))
+
+private fun BookEntity.toDomain(storedSource: BookSource): Book {
     val genreList = decodeGenres(genres)
     return Book(
         id = id,
-        source = BookSource.fromStored(source),
+        source = storedSource,
         title = title,
         author = author,
         // Keep the single primary genre consistent with the full list when only the
@@ -102,10 +111,19 @@ fun Chapter.toEntity(): ChapterEntity = ChapterEntity(
     localPath = localPath,
 )
 
-fun ChapterEntity.toDomain(): Chapter = Chapter(
+fun ChapterEntity.toDomainOrNull(): Chapter? {
+    val storedSource = BookSource.fromStoredOrNull(bookSource) ?: return null
+    return toDomain(storedSource)
+}
+
+/** Legacy non-null path; new persistence reads use [toDomainOrNull]. */
+@Suppress("DEPRECATION")
+fun ChapterEntity.toDomain(): Chapter = toDomain(BookSource.fromStored(bookSource))
+
+private fun ChapterEntity.toDomain(storedSource: BookSource): Chapter = Chapter(
     id = id,
     bookId = bookId,
-    bookSource = BookSource.fromStored(bookSource),
+    bookSource = storedSource,
     position = position,
     title = title,
     audioUrl = audioUrl,

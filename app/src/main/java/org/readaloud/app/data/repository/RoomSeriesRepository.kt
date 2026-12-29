@@ -102,21 +102,13 @@ class RoomSeriesRepository @Inject constructor(
     }
 
     private fun SeriesEntity.toDomain(): TrackedSeries? {
-        val bookSource = try {
-            BookSource.valueOf(source)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return null
+        val bookSource = BookSource.fromStoredOrNull(source) ?: return null
         return TrackedSeries(id = id, source = bookSource, externalId = externalId, name = name, updatedAt = updatedAt)
     }
 
     // A row with an invalid stored source is skipped, never relabelled.
     private fun SeriesBookEntity.toDomainOrNull(): SeriesBookEntry? {
-        val bookSource = try {
-            BookSource.valueOf(bookSource)
-        } catch (_: IllegalArgumentException) {
-            null
-        } ?: return null
+        val bookSource = BookSource.fromStoredOrNull(bookSource) ?: return null
         return SeriesBookEntry(
             seriesId = seriesId,
             bookId = bookId,

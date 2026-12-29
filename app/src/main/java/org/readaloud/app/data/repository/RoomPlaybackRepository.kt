@@ -7,7 +7,7 @@ import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.PlaybackPositionDao
 import org.readaloud.app.data.local.db.dao.ContinueRow
 import org.readaloud.app.data.local.db.entity.PlaybackPositionEntity
-import org.readaloud.app.data.local.toDomain
+import org.readaloud.app.data.local.toDomainOrNull
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.ContinueItem
 import org.readaloud.app.domain.model.PlaybackPosition
@@ -54,11 +54,11 @@ class RoomPlaybackRepository @Inject constructor(
         playbackPositionDao.getMostRecent()?.toDomain()
 
     override fun observeAllPositions(): Flow<List<PlaybackPosition>> =
-        playbackPositionDao.observeAll().map { entities -> entities.map { it.toDomain() } }
+        playbackPositionDao.observeAll().map { entities -> entities.mapNotNull { it.toDomain() } }
 
     override fun observeContinueListening(includeFinished: Boolean): Flow<List<ContinueItem>> =
         continueRows().map { rows ->
-            rows.map { it.toContinueItem() }
+            rows.mapNotNull { it.toContinueItem() }
                 .let { items -> if (includeFinished) items else items.filter { !it.isFinished } }
         }
 
@@ -82,7 +82,7 @@ class RoomPlaybackRepository @Inject constructor(
     }
 
     override fun observeTrashed(): Flow<List<PlaybackPosition>> =
-        playbackPositionDao.observeTrashed().map { entities -> entities.map { it.toDomain() } }
+        playbackPositionDao.observeTrashed().map { entities -> entities.mapNotNull { it.toDomain() } }
 
     override fun observeTrashedContinue(): Flow<List<ContinueItem>> =
         continueRows().map { rows ->
@@ -90,7 +90,7 @@ class RoomPlaybackRepository @Inject constructor(
             // implementation, M18); the trash order is removal time (in-memory
             // over the one shared query).
             rows.filter { it.position.removedAt != null }
-                .map { it.toContinueItem() }
+                .mapNotNull { it.toContinueItem() }
                 .sortedByDescending { it.position.removedAt }
         }
 
@@ -121,7 +121,9 @@ class RoomPlaybackRepository @Inject constructor(
      * chapter's duration is unknown, the book's total duration is used
      * instead; when nothing is known, the book counts as unfinished.
      */
-    private fun ContinueRow.toContinueItem(): ContinueItem {
+    private fun ContinueRow.toContinueItem(): ContinueItem? {
+        val domainBook = book.toDomainOrNull() ?: return null
+        val domainPosition = position.toDomain() ?: return null
         val chapterIndex = ((currentChapterPosition ?: 1) - 1).coerceAtLeast(0)
         // "Last chapter" compares POSITIONS of the VISIBLE rows (the JOIN
         // aggregates are is_stale = 0): stale kept-downloaded rows must not
@@ -145,8 +147,8 @@ class RoomPlaybackRepository @Inject constructor(
         }
 
         return ContinueItem(
-            book = book.toDomain(),
-            position = position.toDomain(),
+            book = domainBook,
+            position = domainPosition,
             chapterIndex = chapterIndex,
             chapterCount = chapterCount,
             progressFraction = progressFraction,
@@ -157,14 +159,17 @@ class RoomPlaybackRepository @Inject constructor(
         )
     }
 
-    private fun PlaybackPositionEntity.toDomain() = PlaybackPosition(
-        bookId = bookId,
-        bookSource = BookSource.fromStored(bookSource),
-        chapterId = chapterId,
-        positionMs = positionMs,
-        updatedAt = updatedAt,
-        removedAt = removedAt,
-    )
+    private fun PlaybackPositionEntity.toDomain(): PlaybackPosition? {
+        val storedSource = BookSource.fromStoredOrNull(bookSource) ?: return null
+        return PlaybackPosition(
+            bookId = bookId,
+            bookSource = storedSource,
+            chapterId = chapterId,
+            positionMs = positionMs,
+            updatedAt = updatedAt,
+            removedAt = removedAt,
+        )
+    }
 
     private companion object {
         const val FINISHED_THRESHOLD_MS = 30_000L
