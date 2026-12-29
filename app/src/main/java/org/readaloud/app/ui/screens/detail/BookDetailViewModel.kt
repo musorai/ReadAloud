@@ -15,16 +15,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import org.readaloud.app.data.local.db.dao.ChapterDao
 import org.readaloud.app.data.local.prefs.DiscoveryProfileStore
 import org.readaloud.app.data.repository.DetailRatingsController
+import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryScope
 import org.readaloud.app.domain.model.ExternalProviderId
+import org.readaloud.app.domain.model.Follow
+import org.readaloud.app.domain.model.FollowEntityType
 import org.readaloud.app.domain.model.RatingsPresentation
 import org.readaloud.app.domain.model.filterPresentationToEnabled
 import org.readaloud.app.domain.model.resolveExternalMarketCode
@@ -113,6 +117,18 @@ internal fun previewMediaIdOrNull(source: BookSource, bookId: String): String? =
     BookSource.YANDEX_BOOKS,
     BookSource.YOUTUBE,
     -> null
+}
+
+/** Stars only the book's own canonical identities, never a same-name follow. */
+internal fun followedKindsFor(book: Book?, follows: List<Follow>): Set<String> {
+    if (book == null) return emptySet()
+    return follows.filter { follow ->
+        follow.source == book.source && when (follow.type) {
+            FollowEntityType.AUTHOR -> book.author.isNotBlank() && follow.externalId == book.author
+            FollowEntityType.NARRATOR -> !book.narrator.isNullOrBlank() && follow.externalId == book.narrator
+            else -> false
+        }
+    }.mapTo(mutableSetOf()) { it.type.name }
 }
 
 @HiltViewModel
@@ -227,25 +243,17 @@ class BookDetailViewModel @Inject constructor(
         }
         // Phase 12: which follow kinds (author/narrator of this book) are active.
         viewModelScope.launch {
-            followRepository.observeFollows().collect { follows ->
-                _uiState.update {
-                    it.copy(
-                        followedKinds = follows
-                            .filter { f -> f.source == source && f.type in FOLLOWABLE_KINDS }
-                            .map { it.type.name }
-                            .toSet(),
-                    )
+            combine(
+                followRepository.observeFollows(),
+                _uiState.map { it.details?.book }.distinctUntilChanged(),
+            ) { follows, book -> followedKindsFor(book, follows) }
+                .collect { followedKinds ->
+                    _uiState.update { it.copy(followedKinds = followedKinds) }
                 }
-            }
         }
     }
 
     private companion object {
-        val FOLLOWABLE_KINDS = setOf(
-            org.readaloud.app.domain.model.FollowEntityType.AUTHOR,
-            org.readaloud.app.domain.model.FollowEntityType.NARRATOR,
-        )
-
         /** The request-volume bound (plan LI2 design 11): 5 pages/session. */
         const val REVIEWS_PAGE_BUDGET = 5
     }

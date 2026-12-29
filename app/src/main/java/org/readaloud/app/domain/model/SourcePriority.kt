@@ -12,8 +12,19 @@ data class SourcePriority(
     val categories: List<ListeningCategory> = ListeningCategory.entries,
     val providers: Map<ListeningCategory, List<BookSource>> = emptyMap(),
 ) {
-    fun providersIn(category: ListeningCategory): List<BookSource> =
-        providers[category] ?: category.sources
+    fun providersIn(category: ListeningCategory): PrioritySources =
+        PrioritySources(providers[category] ?: category.sources)
+
+    /** A missing provider sorts after every explicitly ranked provider, never first via -1. */
+    class PrioritySources internal constructor(
+        private val sources: List<BookSource>,
+    ) : AbstractList<BookSource>() {
+        override val size: Int get() = sources.size
+        override fun get(index: Int): BookSource = sources[index]
+
+        override fun indexOf(source: BookSource): Int =
+            sources.indexOf(source).let { if (it < 0) Int.MAX_VALUE else it }
+    }
 
     fun move(category: ListeningCategory, source: BookSource?, by: Int): SourcePriority =
         if (source == null) {
@@ -24,7 +35,7 @@ data class SourcePriority(
 
     private fun <T> List<T>.move(item: T, by: Int): List<T> {
         val from = indexOf(item)
-        if (from < 0) return this
+        if (from !in indices) return this
         val to = (from + by.coerceIn(-size, size)).coerceIn(indices)
         if (from == to) return this
         return toMutableList().apply { add(to, removeAt(from)) }

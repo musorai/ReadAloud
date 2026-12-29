@@ -30,13 +30,21 @@ import org.readaloud.app.domain.repository.TrackedWorkRepository
 import org.readaloud.app.domain.repository.UpdateRepository
 import org.readaloud.app.util.catching
 
+/** Display text is never an alias for a different provider-scoped identity. */
+internal fun matchesFollowIdentity(
+    follow: Follow,
+    source: BookSource,
+    type: FollowEntityType,
+    externalId: String,
+): Boolean = follow.source == source && follow.type == type && follow.externalId == externalId
+
 /**
  * Scans the enabled sources for new items matching the listener's follows and
  * records consolidated update events (plan Task 15.3, review remediation F8.2
  * - F8.7 and the F8 review round). Rules, stated plainly:
  *
- * - Every reason is a real follow, matched provider-scoped (source + name);
- *   nothing is inferred from title/author across sources.
+ * - Every reason is a real follow, matched provider-scoped (source +
+ *   externalId); nothing is inferred from title/author across sources.
  * - Each source carries its OWN baseline (F8.2/H23): the epoch millis of its
  *   last completed scan. The one-time upgrade seed copies the frozen global
  *   baseline into the sources enabled at the first post-upgrade scan (marked
@@ -87,7 +95,8 @@ class UpdateScanner @Inject constructor(
         if (follows.isEmpty() && tracked.isEmpty()) return emptyList()
 
         val now = System.currentTimeMillis()
-        val enabled = enabledSources()
+        val settings = settingsRepository.settings.first()
+        val enabled = org.readaloud.app.domain.model.DiscoveryScope.enabledSources(settings)
         // F8.2 review round: the one-time upgrade seed. Copies the frozen
         // global baseline into the sources enabled NOW, once, and marks the
         // store seeded. On a fresh install there is no global value - the
@@ -97,9 +106,12 @@ class UpdateScanner @Inject constructor(
         // the scan ran, without ever emitting page-0 history. The second
         // value says whether THIS scan was the seeding one (minor 8: then it
         // captures state and emits nothing, recheck events included).
-        val (prefsSnapshot, firstEverScan) = ensurePerSourceSeeded(enabled, now)
+        val (prefsSnapshot, firstEverScan) = ensurePerSourceSeeded(enabled, settings, now)
         val created = mutableListOf<UpdateEvent>()
         for (source in enabled) {
+            // A private source without a complete account never falls back to
+            // another account's baseline (or the legacy unscoped private key).
+            val sourceBaselineKey = baselineKey(source, settings) ?: continue
             // Review remediation F5.0: a failed source page throws. A thrown
             // page is skipped; a partial or cached page still emits its
             // validated books against the UNCHANGED baseline and window
@@ -113,7 +125,7 @@ class UpdateScanner @Inject constructor(
             // review round, minor 10 remainder): a throw here loses only
             // this source's contribution.
             created += catching {
-                scanSource(source, page, follows, prefsSnapshot, now, complete)
+                scanSource(source, page, follows, prefsSnapshot, sourceBaselineKey, now, complete)
             }.getOrDefault(emptyList())
         }
         // The post-source stages must not discard the events the sources
@@ -144,11 +156,12 @@ class UpdateScanner @Inject constructor(
         page: org.readaloud.app.domain.model.SourcePage,
         follows: List<Follow>,
         prefsSnapshot: Preferences,
+        sourceBaselineKey: Preferences.Key<Long>,
         now: Long,
         complete: Boolean,
     ): List<UpdateEvent> {
         val precision = addedAtPrecision(source)
-        val baseline = prefsSnapshot[baselineKey(source)]
+        val baseline = prefsSnapshot[sourceBaselineKey]
         val events = mutableListOf<UpdateEvent>()
 
         when (precision) {
@@ -213,7 +226,7 @@ class UpdateScanner @Inject constructor(
                     }
                 }
                 if (complete) {
-                    updatePrefs.edit { it[baselineKey(source)] = now }
+                    updatePrefs.edit { it[sourceBaselineKey] = now }
                 }
             }
         }
@@ -315,17 +328,6 @@ class UpdateScanner @Inject constructor(
     }
 
     /**
-     * Scan scope follows the user's source enablement (unified catalogue
-     * design 3): an empty list means all eligible sources, a disabled source
-     * is never scanned. The server is only ever reached through its own
-     * client and only when it is configured and enabled.
-     */
-    private suspend fun enabledSources(): List<BookSource> =
-        org.readaloud.app.domain.model.DiscoveryScope.enabledSources(
-            settingsRepository.settings.first(),
-        )
-
-    /**
      * The one-time upgrade seed (F8.2 review round): on the first scan after
      * the F8 upgrade the frozen global baseline is copied into the sources
      * enabled at that moment (never overwriting an existing per-source key),
@@ -335,6 +337,7 @@ class UpdateScanner @Inject constructor(
      */
     private suspend fun ensurePerSourceSeeded(
         enabled: List<BookSource>,
+        settings: org.readaloud.app.domain.model.AppSettings,
         now: Long,
     ): Pair<Preferences, Boolean> {
         val current = updatePrefs.dataWithIoFallback().first()
@@ -343,8 +346,9 @@ class UpdateScanner @Inject constructor(
         updatePrefs.edit { prefs ->
             if (globalSeed != null) {
                 for (source in enabled) {
-                    val key = baselineKey(source)
-                    if (prefs[key] == null) prefs[key] = globalSeed
+                    baselineKey(source, settings)?.let { key ->
+                        if (prefs[key] == null) prefs[key] = globalSeed
+                    }
                 }
             }
             prefs[KEY_BASELINES_SEEDED] = true
@@ -407,28 +411,26 @@ class UpdateScanner @Inject constructor(
 
     private fun matchReason(book: Book, follows: List<Follow>): Match? {
         follows.firstOrNull {
-            it.type == FollowEntityType.AUTHOR && it.source == book.source &&
-                it.displayName == book.author && book.author.isNotBlank()
+            book.author.isNotBlank() &&
+                matchesFollowIdentity(it, book.source, FollowEntityType.AUTHOR, book.author)
         }?.let { return Match(FollowEntityType.AUTHOR, it.displayName) }
 
         book.narrator?.let { narrator ->
             follows.firstOrNull {
-                it.type == FollowEntityType.NARRATOR && it.source == book.source &&
-                    it.displayName == narrator && narrator.isNotBlank()
+                narrator.isNotBlank() &&
+                    matchesFollowIdentity(it, book.source, FollowEntityType.NARRATOR, narrator)
             }?.let { return Match(FollowEntityType.NARRATOR, it.displayName) }
         }
 
         book.genres.firstOrNull { genre ->
-            follows.any {
-                it.type == FollowEntityType.GENRE && it.source == book.source &&
-                    it.displayName == genre
-            }
+            follows.any { matchesFollowIdentity(it, book.source, FollowEntityType.GENRE, genre) }
         }?.let { return Match(FollowEntityType.GENRE, it) }
 
         book.seriesName?.let { seriesName ->
+            val seriesExternalId = book.seriesId ?: seriesName
             follows.firstOrNull {
-                it.type == FollowEntityType.SERIES && it.source == book.source &&
-                    it.displayName == seriesName && seriesName.isNotBlank()
+                seriesExternalId.isNotBlank() &&
+                    matchesFollowIdentity(it, book.source, FollowEntityType.SERIES, seriesExternalId)
             }?.let { return Match(FollowEntityType.SERIES, it.displayName) }
         }
         return null

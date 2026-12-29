@@ -11,8 +11,8 @@ package org.readaloud.app.domain.model
  * matters for migration: existing installs without the mode key get "all
  * enabled" without any settings write, and the legacy preferred-source value
  * is never converted into the only enabled provider (design 4.3).
- * Audiobookshelf is discovery-eligible only when a server is configured, on
- * top of the list.
+ * Audiobookshelf is discovery-eligible only when its normalized account is
+ * configured (URL and username), on top of the list.
  *
  * Opt-in sources ([OPT_IN_SOURCES], currently Knigavuhe, Яндекс Книги,
  * libro.fm and Litres) NEVER join the empty-list default: they are enabled
@@ -53,7 +53,13 @@ object DiscoveryScope {
             } else {
                 stored.isEmpty() || source.name in stored
             }
-            listed && (source != BookSource.ABS_SERVER || settings.absUrl.isNotBlank())
+            listed && (
+                !source.isPrivateSource() || source.normalizedAccountKey(
+                    settings.absUrl,
+                    settings.absUsername,
+                    settings.absLibraryId,
+                ) != null
+            )
         }
     }
 
