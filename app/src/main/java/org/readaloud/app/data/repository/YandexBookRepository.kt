@@ -5,7 +5,6 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.readaloud.app.data.local.db.dao.BookDao
@@ -118,8 +117,8 @@ class YandexBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
-                return SourcePage(books = envelope.books, fromCache = true)
+                val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+                if (envelope != null) return SourcePage(books = envelope.books, fromCache = true)
             }
         }
         val result = try {

@@ -29,11 +29,21 @@ data class CachedPageEnvelope(
                 CachedPageEnvelope(books, fullPage, nextCursor),
             )
 
-        fun decode(json: Json, resultsJson: String): CachedPageEnvelope = try {
-            json.decodeFromString(CachedPageEnvelope.serializer(), resultsJson)
-        } catch (_: Exception) {
-            // Legacy row: a bare list. No flags were stored, so none are served.
-            CachedPageEnvelope(books = json.decodeFromString(listSerializer, resultsJson))
+        fun decode(json: Json, resultsJson: String): CachedPageEnvelope {
+            val cacheJson = Json(from = json) {
+                ignoreUnknownKeys = true
+                coerceInputValues = true
+            }
+            return runCatching {
+                cacheJson.decodeFromString(CachedPageEnvelope.serializer(), resultsJson)
+            }.recoverCatching {
+                // Legacy row: a bare list. No flags were stored, so none are served.
+                CachedPageEnvelope(books = cacheJson.decodeFromString(listSerializer, resultsJson))
+            }.getOrThrow()
         }
+
+        /** A malformed current or legacy row is a cache miss, never a repository crash. */
+        fun decodeOrNull(json: Json, resultsJson: String): CachedPageEnvelope? =
+            runCatching { decode(json, resultsJson) }.getOrNull()
     }
 }

@@ -6,7 +6,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
@@ -103,8 +102,8 @@ class LibriVoxBookRepository internal constructor(
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope carries the page's continuation
             // flags, so a cache hit keeps load-more working.
-            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
-            return SourcePage(
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+            if (envelope != null) return SourcePage(
                 books = envelope.books.filtered(query.languageOverride),
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
@@ -117,7 +116,7 @@ class LibriVoxBookRepository internal constructor(
             // beats an error screen, but nothing cached means an offline
             // ERROR - never an empty page that reads as "no such books".
             val stale = cached?.let {
-                org.readaloud.app.data.local.CachedPageEnvelope.decode(json, it.resultsJson)
+                org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, it.resultsJson)
             } ?: throw org.readaloud.app.domain.model.OfflineException()
             return SourcePage(
                 books = stale.books.filtered(query.languageOverride),
@@ -256,8 +255,8 @@ class LibriVoxBookRepository internal constructor(
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope keeps the cached page's flags.
-            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
-            return SourcePage(
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+            if (envelope != null) return SourcePage(
                 books = envelope.books.filtered(languageOverride),
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
@@ -271,7 +270,7 @@ class LibriVoxBookRepository internal constructor(
             // Offline short-circuit (review remediation F5.0): cached page or
             // an offline error, never an empty page.
             val stale = cached?.let {
-                org.readaloud.app.data.local.CachedPageEnvelope.decode(json, it.resultsJson)
+                org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, it.resultsJson)
             } ?: throw org.readaloud.app.domain.model.OfflineException()
             return SourcePage(
                 books = stale.books.filtered(languageOverride),
@@ -347,9 +346,6 @@ class LibriVoxBookRepository internal constructor(
             // LibriVox returns 404 + {"error": "..."} when nothing matches
             if (e.code() == 404) emptyList() else throw e
         }
-
-    private fun deserialize(resultsJson: String): List<Book> =
-        org.readaloud.app.data.local.CachedPageEnvelope.decode(json, resultsJson).books
 
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"

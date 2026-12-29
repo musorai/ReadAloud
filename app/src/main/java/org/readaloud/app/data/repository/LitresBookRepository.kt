@@ -92,8 +92,8 @@ class LitresBookRepository @Inject constructor(
         val cacheKey = cacheKey(query)
         (if (query.useQueryCache) searchCacheDao.getAny(cacheKey) else null)?.let { cached ->
             if (cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
-                val envelope = CachedPageEnvelope.decode(json, cached.resultsJson)
-                return SourcePage(
+                val envelope = CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+                if (envelope != null) return SourcePage(
                     books = envelope.books,
                     fullPage = envelope.fullPage,
                     nextCursor = envelope.nextCursor,

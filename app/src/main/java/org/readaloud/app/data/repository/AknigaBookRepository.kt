@@ -2,7 +2,6 @@ package org.readaloud.app.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
@@ -71,8 +70,8 @@ class AknigaBookRepository @Inject constructor(
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope carries the page's continuation
             // flags, so a cache hit keeps load-more working.
-            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
-            return SourcePage(
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+            if (envelope != null) return SourcePage(
                 books = envelope.books,
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
@@ -237,8 +236,8 @@ class AknigaBookRepository @Inject constructor(
         val cached = searchCacheDao.getAny(cacheKey)
         if (cached != null && cached.cachedAt >= System.currentTimeMillis() - CACHE_TTL_MS) {
             // F5 review fix 3: the envelope keeps the cached page's flags.
-            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decode(json, cached.resultsJson)
-            return SourcePage(
+            val envelope = org.readaloud.app.data.local.CachedPageEnvelope.decodeOrNull(json, cached.resultsJson)
+            if (envelope != null) return SourcePage(
                 books = envelope.books,
                 fullPage = envelope.fullPage,
                 nextCursor = envelope.nextCursor,
@@ -287,9 +286,6 @@ class AknigaBookRepository @Inject constructor(
         coverUrl = coverUrl,
         url = url,
     )
-
-    private fun deserialize(resultsJson: String): List<Book> =
-        json.decodeFromString(ListSerializer(Book.serializer()), resultsJson)
 
     private fun cacheKey(query: SearchQuery): String =
         "${query.source.name}:${query.query}:${query.genre ?: "-"}:${query.page}"
