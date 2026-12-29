@@ -1024,4 +1024,27 @@
         <item quantity="other">%1$d loaded titles</item>
     </plurals>
     <string name="discover_v2_top_rated_genres">Genres</string>
+
+    <!-- Phase 0 labels -->
+    <string name="jump_undo_label">Undo</string>
+    <string name="sleep_rewind_snackbar">Rewound %1$s from sleep timer</string>
+    <string name="ui_licenses">Open-source licenses</string>
+    <string name="ui_safe_mode">Database recovery mode</string>
+    <string name="uix_non_affil">ReadAloud is an independent app, not affiliated with BookOrbit, Lirelle, Absorb, Audiobookshelf, Calibre, or Kobo.</string>
+    <string name="uix_safety_copy_ok">Safety copy verified — export enabled</string>
+    <string name="uix7_restore_safety_copy">Restore from safety copy</string>
+    <string name="uix_srv_source_code">Source code</string>
+    <string name="ux_retry_safety_copy">Retry safety copy</string>
+    <string name="ux_licenses_copyright_notices_open_source_software_bundled">Licenses and copyright notices for the open-source software bundled in ReadAloud.</string>
+    <string name="ui_export">Export</string>
+    <string name="ui_close">Close</string>
+    <string name="uix_reset_blocked">Reset blocked until safety copy succeeds</string>
+    <string name="ux_not_enough_free_space_recovery_copy">Not enough free space for a recovery copy</string>
+    <string name="ux_sleep_end_chapter">End of chapter</string>
+    <string name="ux_min_short_fmt">%1$s min</string>
+    <string name="ux_shake_extend_timer">Shake to extend</string>
+    <string name="ux_shake_add_short_fmt">+%1$s</string>
+    <string name="ux_shake_reset_opt">Restart timer</string>
+    <string name="ux_shake_active_note">Shake works only while playing with the timer running</string>
+    <string name="ui_off_btn">Off</string>
 </resources>

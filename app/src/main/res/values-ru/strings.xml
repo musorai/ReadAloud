@@ -1030,4 +1030,27 @@
         <item quantity="other">%1$d загруженной книги</item>
     </plurals>
     <string name="discover_v2_top_rated_genres">Жанры</string>
+
+    <!-- Phase 0 labels -->
+    <string name="jump_undo_label">Отменить</string>
+    <string name="sleep_rewind_snackbar">Отмотано на %1$s после таймера сна</string>
+    <string name="ui_licenses">Лицензии ПО</string>
+    <string name="ui_safe_mode">Режим восстановления базы</string>
+    <string name="uix_non_affil">ReadAloud — независимое приложение, не связанное с BookOrbit, Lirelle, Absorb, Audiobookshelf, Calibre и Kobo.</string>
+    <string name="uix_safety_copy_ok">Резервная копия проверена — экспорт доступен</string>
+    <string name="uix7_restore_safety_copy">Восстановить из защитной копии</string>
+    <string name="uix_srv_source_code">Исходный код</string>
+    <string name="ux_retry_safety_copy">Повторить резервное копирование</string>
+    <string name="ux_licenses_copyright_notices_open_source_software_bundled">Лицензии и уведомления об авторских правах открытого ПО, встроенного в ReadAloud.</string>
+    <string name="ui_export">Экспорт</string>
+    <string name="ui_close">Закрыть</string>
+    <string name="uix_reset_blocked">Сброс заблокирован до успешного создания резервной копии</string>
+    <string name="ux_not_enough_free_space_recovery_copy">Недостаточно свободного места для резервной копии</string>
+    <string name="ux_sleep_end_chapter">До конца главы</string>
+    <string name="ux_min_short_fmt">%1$s мин</string>
+    <string name="ux_shake_extend_timer">Встряхнуть для продления таймера</string>
+    <string name="ux_shake_add_short_fmt">+%1$s</string>
+    <string name="ux_shake_reset_opt">Начать таймер заново</string>
+    <string name="ux_shake_active_note">Встряхивание работает только во время прослушивания с включённым таймером</string>
+    <string name="ui_off_btn">Выкл.</string>
 </resources>
