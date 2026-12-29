@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import java.io.IOException
+import java.math.BigDecimal
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -361,6 +362,64 @@ class AbsClient @Inject constructor(
             response.errorBody()?.close()
         }
     }
+
+    /**
+     * Phase 0 audio-bookmark transport. ABS identifies a bookmark by its
+     * numeric [time] in seconds; renaming keeps that identity, while moving is
+     * DELETE old followed by POST new. There is deliberately no Phase 0 local
+     * bookmark table or text-edition/CFI mapping here. Later reconciliation
+     * must treat times within ±1 second as one logical bookmark.
+     */
+    suspend fun bookmarks(itemId: String): List<AbsBookmark> = withAuthRetry { base ->
+        api.bookmarks(base + "api/me/bookmarks/$itemId")
+    }
+
+    suspend fun createBookmark(itemId: String, time: Double?, title: String): AbsBookmark {
+        val body = bookmarkBody(time, title)
+        return decodeBookmark(withAuthRetry { base ->
+            api.createBookmark(base + "api/me/item/$itemId/bookmark", body)
+        })
+    }
+
+    suspend fun updateBookmark(itemId: String, time: Double?, title: String): AbsBookmark {
+        val body = bookmarkBody(time, title)
+        return decodeBookmark(withAuthRetry { base ->
+            api.updateBookmark(base + "api/me/item/$itemId/bookmark", body)
+        })
+    }
+
+    suspend fun deleteBookmark(itemId: String, time: Double) {
+        val response = withAuthRetry { base ->
+            api.deleteBookmark(base + "api/me/item/$itemId/bookmark/${bookmarkPathTime(time)}")
+        }
+        try {
+            if (!response.isSuccessful) throw AbsUnreachableException()
+        } finally {
+            response.body()?.close()
+            response.errorBody()?.close()
+        }
+    }
+
+    suspend fun moveBookmark(itemId: String, oldTime: Double, newTime: Double?, title: String): AbsBookmark {
+        deleteBookmark(itemId, oldTime)
+        return createBookmark(itemId, newTime, title)
+    }
+
+    private fun bookmarkBody(time: Double?, title: String) = buildJsonObject {
+        put("time", time)
+        put("title", title)
+    }.toString().toRequestBody("application/json".toMediaType())
+
+    private fun decodeBookmark(response: Response<ResponseBody>): AbsBookmark = try {
+        if (!response.isSuccessful) throw AbsUnreachableException()
+        json.decodeFromString(response.body()?.string().orEmpty())
+    } finally {
+        response.body()?.close()
+        response.errorBody()?.close()
+    }
+
+    private fun bookmarkPathTime(time: Double): String =
+        BigDecimal.valueOf(time).stripTrailingZeros().toPlainString()
 
     suspend fun downloadItem(itemId: String): Response<ResponseBody> = withAuthRetry { base ->
         api.downloadItem(base + "api/items/$itemId/download")

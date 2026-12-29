@@ -4,6 +4,7 @@ import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.Part
@@ -74,6 +75,19 @@ interface AbsApi {
 
     @GET
     suspend fun downloadItem(@Url url: String): Response<ResponseBody>
+
+    /** Audio bookmarks are keyed by their numeric time, not by a separate id. */
+    @GET
+    suspend fun bookmarks(@Url url: String): List<AbsBookmark>
+
+    @POST
+    suspend fun createBookmark(@Url url: String, @Body body: RequestBody): Response<ResponseBody>
+
+    @PATCH
+    suspend fun updateBookmark(@Url url: String, @Body body: RequestBody): Response<ResponseBody>
+
+    @DELETE
+    suspend fun deleteBookmark(@Url url: String): Response<ResponseBody>
 
     @Multipart
     @POST

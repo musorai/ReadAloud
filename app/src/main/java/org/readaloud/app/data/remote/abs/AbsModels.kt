@@ -294,6 +294,15 @@ data class AbsProgress(
     val ebookProgress: Double? = null,
 )
 
+/** ABS audio bookmark. The server uses [time] (seconds) as its identity. */
+@Serializable
+data class AbsBookmark(
+    val libraryItemId: String = "",
+    val time: Double = 0.0,
+    val title: String = "",
+    val createdAt: Long? = null,
+)
+
 /**
  * One chapter of the D3 body: `start`/`end` in SECONDS (live fixture shape).
  * `title` must be a NON-EMPTY string — the server rejects the whole batch
