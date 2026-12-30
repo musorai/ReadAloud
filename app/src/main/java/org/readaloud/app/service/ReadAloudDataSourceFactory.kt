@@ -16,9 +16,10 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import okhttp3.OkHttpClient
 
 /**
- * Per-URI data source dispatch: file:// (downloaded chapters) goes to the
- * default file source, http(s) to OkHttp so the Audiobookshelf auth interceptor
- * can attach the Bearer header (host-scoped, so public sources are untouched).
+ * Per-URI data source dispatch: file:// (downloaded chapters) and content://
+ * (SAF books) go to the default resolver-backed source; http(s) goes to OkHttp
+ * so the Audiobookshelf auth interceptor can attach the Bearer header
+ * (host-scoped, so public sources are untouched).
  *
  * The file opts into Media3's `@UnstableApi` surface: `DataSource`,
  * `DataSource.Factory`, `DataSpec` and `TransferListener` are all marked
@@ -65,7 +66,7 @@ class ReadAloudDataSourceFactory(
         override fun getUri(): android.net.Uri? = active.getUri()
 
         override fun open(dataSpec: DataSpec): Long {
-            val isFile = dataSpec.uri.scheme == "file"
+            val isLocal = dataSpec.uri.scheme == "file" || dataSpec.uri.scheme == "content"
             // The Litres chapter `audioUrl` is the chapter-link endpoint:
             // the litres media client resolves it to the signed content URL
             // per open (LI0.4: ~19-min TTL; a stale link answers 401 -> the
@@ -80,9 +81,9 @@ class ReadAloudDataSourceFactory(
                     org.readaloud.app.data.remote.youtube.YouTubeLinks.LINK_PATH_PREFIX,
                 ) == true
             active = when {
-                isFile -> delegate
-                isLitresChapter -> litres!!
-                isYoutubeLink -> youtube!!
+                isLocal -> delegate
+                isLitresChapter -> litres
+                isYoutubeLink -> youtube
                 else -> okHttp
             }
             pendingListener?.let { active.addTransferListener(it) }

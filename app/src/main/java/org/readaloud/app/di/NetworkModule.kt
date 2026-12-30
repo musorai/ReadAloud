@@ -14,6 +14,9 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.logging.HttpLoggingInterceptor
 import org.readaloud.app.data.remote.RetryInterceptor
+import org.readaloud.app.data.remote.abs.AbsHostHolder
+import org.readaloud.app.data.remote.server.CleartextPolicyInterceptor
+import org.readaloud.app.data.remote.server.ServerAuthRegistry
 import org.readaloud.app.data.remote.internetarchive.InternetArchiveApi
 import org.readaloud.app.data.remote.librivox.LibriVoxApi
 import retrofit2.Retrofit
@@ -24,8 +27,9 @@ import javax.inject.Singleton
  * HTTP client topology (review remediation F6.6, rule 0.2):
  *
  * - ONE BARE BASE client (unqualified) owns the connection pool and
- *   dispatcher. It has NO interceptors and NO call timeout - OkHttp's call
- *   timeout covers reading the whole body, so a client-wide one would cut off
+ *   dispatcher. It has only the cookie-free cleartext policy and NO call
+ *   timeout - OkHttp's call timeout covers reading the whole body, so a
+ *   client-wide one would cut off
  *   audio downloads and streams.
  * - Every purpose-built client derives from that base with `newBuilder()`,
  *   never from another derived client, so interceptor sets never stack:
@@ -35,7 +39,7 @@ import javax.inject.Singleton
  *     not live on the client, where it would also bound a leaked body read).
  *   - [DownloadQualified]: ReadAloud User-Agent only - no retry (never resend
  *     a resumed Range download from byte 0) and no call timeout.
- *   - `@AbsQualified` (AbsModule): the auth interceptor only, NO retry (it
+ *   - `@AbsQualified` (AbsModule): adds the auth interceptor, NO retry (it
  *     would resend uploads and pointlessly retry 403/already-exists).
  *   - The scrapers (AknigaHttpClient, KnigavuheHttpClient): their OWN cookie
  *     jar and a browser User-Agent per request - NOT the shared
@@ -62,13 +66,25 @@ object NetworkModule {
         isLenient = true
     }
 
-    /** The bare base client: pool, dispatcher, plain timeouts, nothing else. */
+    /** The bare base client: shared pool/dispatcher, cookie-free, LAN policy. */
     @Provides
     @Singleton
-    fun provideBaseOkHttp(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    fun provideBaseOkHttp(hostHolder: AbsHostHolder): OkHttpClient {
+        val registry = ServerAuthRegistry()
+        return buildBaseOkHttp(
+            CleartextPolicyInterceptor { url -> registry.matches(hostHolder.host.value, url) },
+        )
+    }
+
+    /** Test-module entry point: loopback fixtures remain available without ABS config. */
+    internal fun provideBaseOkHttp(): OkHttpClient = buildBaseOkHttp(CleartextPolicyInterceptor())
+
+    private fun buildBaseOkHttp(cleartextPolicy: CleartextPolicyInterceptor): OkHttpClient =
+        OkHttpClient.Builder()
+            .addInterceptor(cleartextPolicy)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
 
     /** The ReadAloud User-Agent, applied per derived client where allowed. */
     internal class UserAgentInterceptor : Interceptor {
