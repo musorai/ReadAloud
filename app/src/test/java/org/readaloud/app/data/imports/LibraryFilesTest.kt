@@ -2,12 +2,15 @@ package org.readaloud.app.data.imports
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.readaloud.app.domain.model.AppSettings
 import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.WorkState
+import org.readaloud.app.ui.screens.home.isHomeFavouriteRating
 
 class LibraryFilesTest {
     @Test
@@ -16,7 +19,7 @@ class LibraryFilesTest {
         val (rows, rejected) = file.read(file.defaultMapping)
         assertEquals(LibraryFileFormat.JSON, file.format)
         assertEquals("The Glass Observatory", rows.single().title)
-        assertEquals(5, rows.single().rating)
+        assertEquals(5f, rows.single().rating)
         assertTrue(rejected.isEmpty())
     }
 
@@ -29,7 +32,7 @@ class LibraryFilesTest {
         val (rows, rejected) = file.read(file.defaultMapping)
         assertEquals(LibraryFileFormat.GOODREADS, file.format)
         assertTrue(rejected.isEmpty())
-        assertEquals(listOf(5, null), rows.map { it.rating })
+        assertEquals(listOf(5f, null), rows.map { it.rating })
         assertEquals("2025-03-01", rows.first().finishedOn)
         assertEquals("2025-01-01", rows.first().addedOn)
         assertEquals("42", rows.first().externalId)
@@ -47,6 +50,33 @@ class LibraryFilesTest {
             }
             assertEquals(ImportIssue.INVALID_JSON, issue)
         }
+    }
+
+    @Test
+    fun fractionalPayloadAndWholeStarOverrideAreLossless() = runTest {
+        val json = LibraryFiles.JSON_TEMPLATE.replace("\"rating\": 5", "\"rating\": 3.25")
+        val file = LibraryFiles.parse(json.byteInputStream())
+        val (rows, rejected) = file.read(file.defaultMapping)
+        assertTrue(rejected.isEmpty())
+        assertEquals(3.25f, rows.single().rating)
+
+        val imported = LibraryHolding(
+            LibraryHoldingKey(LibraryFileFormat.JSON, "Personal", "id:example-1"),
+            rows.single(), null, null, false,
+        )
+        assertEquals(3.25f, imported.rating)
+        assertEquals(5f, imported.copy(ratingOverride = 5, hasRatingOverride = true).rating)
+        assertNull(imported.copy(ratingOverride = null, hasRatingOverride = true).rating)
+    }
+
+    @Test
+    fun numericFiveStarSchedulingAndHomeFavouritesRemainStable() {
+        assertTrue(isFiveStarSchedulingRating(5))
+        assertTrue(isFiveStarSchedulingRating(5f))
+        assertFalse(isFiveStarSchedulingRating(3.75f))
+        assertTrue(isHomeFavouriteRating(5f))
+        assertTrue(isHomeFavouriteRating(4))
+        assertFalse(isHomeFavouriteRating(3.75f))
     }
 
     @Test
@@ -71,7 +101,7 @@ class LibraryFilesTest {
 
     @Test
     fun ebookOnlyVolumesAppearInTheirConfirmedCollectionWithoutJoiningAnotherAccount() {
-        val settings = AppSettings(absUrl = "https://personal.invalid/", absLibraryId = "mine")
+        val settings = AppSettings(absUrl = "https://personal.invalid/", absUsername = "reader", absLibraryId = "mine")
         val recording = Book(id = "a1", source = BookSource.ABS_SERVER, title = "Volume 1", author = "Mira Vale")
         val anchor = LibraryHolding(
             LibraryHoldingKey(LibraryFileFormat.KINDLE, "my-library", "one"),

@@ -25,7 +25,7 @@ data class LibraryHolding(
     val hasRatingOverride: Boolean,
     val linkedRecording: LibraryAudioOption? = null,
 ) {
-    val rating: Int? get() = if (hasRatingOverride) ratingOverride else book.rating
+    val rating: Float? get() = if (hasRatingOverride) ratingOverride?.toFloat() else book.rating
 
     val status: LibraryReadingStatus get() = completionOverride ?: when {
         book.finishedOn.isNotEmpty() -> LibraryReadingStatus.FINISHED

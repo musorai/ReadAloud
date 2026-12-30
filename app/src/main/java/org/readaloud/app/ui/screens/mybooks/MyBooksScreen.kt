@@ -62,7 +62,7 @@ fun MyBooksScreen(
         (source == null || holding.key.source == source) &&
             (format == null || holding.format == format) &&
             (status == null || holding.status == status) &&
-            (stars == null || (holding.rating ?: 0) == stars) &&
+            (stars == null || (holding.rating ?: 0f) == stars?.toFloat()) &&
             (audio == null || (evidence[holding.key.routeId]?.state ?: LibraryAudioState.UNCHECKED) == audio) &&
             (!listenAgain || holding.status == LibraryReadingStatus.FINISHED && evidence[holding.key.routeId]?.state == LibraryAudioState.FOUND) &&
             (holding.matches(search) || holding.book.series.equals(search.trim(), ignoreCase = true))

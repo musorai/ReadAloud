@@ -27,7 +27,7 @@ data class ImportedBook(
     val finishedOn: String = "",
     val addedOn: String = "",
     val updatedOn: String = "",
-    val rating: Int? = null,
+    val rating: Float? = null,
 ) {
     fun identity(): String = if (externalId.isNotEmpty()) {
         "id:$externalId"
@@ -57,8 +57,8 @@ data class ParsedLibraryFile(
     val format: LibraryFileFormat = LibraryFileFormat.CSV,
 ) {
     val defaultMapping: Map<ImportColumn, Int> get() = ImportColumn.entries.mapNotNull { field ->
-        val heading = if (format == LibraryFileFormat.GOODREADS) goodreadsHeadings[field] else field.token
-        headers.indexOfFirst { it.lowercase(Locale.ROOT) == heading }.takeIf { it >= 0 }?.let { field to it }
+        val headings = importHeadings[field].orEmpty()
+        headers.indexOfFirst { it.lowercase(Locale.ROOT) in headings }.takeIf { it >= 0 }?.let { field to it }
     }.toMap()
 
     fun read(mapping: Map<ImportColumn, Int>): Pair<List<ImportedBook>, List<RejectedImportRow>> {
@@ -68,9 +68,14 @@ data class ParsedLibraryFile(
             fun field(column: ImportColumn): String = mapping[column]?.let(row::getOrNull).orEmpty().trim()
             val title = field(ImportColumn.TITLE)
             val author = field(ImportColumn.AUTHOR)
-            val id = field(ImportColumn.ID)
+            val rawIsbn = unwrapSpreadsheetValue(field(ImportColumn.ISBN))
+            val isbn = normalizeIsbn(rawIsbn)
+            val id = unwrapSpreadsheetValue(field(ImportColumn.ID)).ifEmpty {
+                rawIsbn.takeIf { it.isNotEmpty() && isbn.isEmpty() }.orEmpty()
+            }
             val goodreads = format == LibraryFileFormat.GOODREADS
-            val rating = field(ImportColumn.RATING).let { if (goodreads && it == "0") "" else it }
+            val rating = field(ImportColumn.RATING)
+            val ratingValue = rating.toFloatOrNull()
             fun date(column: ImportColumn): String = field(column).let { if (goodreads) it.replace('/', '-') else it }
             val finished = date(ImportColumn.FINISHED_ON)
             val added = date(ImportColumn.ADDED_ON)
@@ -78,7 +83,8 @@ data class ParsedLibraryFile(
             val issue = when {
                 row.size != headers.size -> ImportIssue.INVALID_FIELDS
                 title.isEmpty() || (author.isEmpty() && id.isEmpty()) -> ImportIssue.MISSING_IDENTITY
-                rating.isNotEmpty() && rating.toIntOrNull() !in 1..5 -> ImportIssue.INVALID_FIELDS
+                rating.isNotEmpty() && (ratingValue == null || ratingValue < 0f || ratingValue > 5f ||
+                    ratingValue % 0.25f != 0f) -> ImportIssue.INVALID_FIELDS
                 !validDate(finished) || !validDate(added) || !validDate(updated) -> ImportIssue.INVALID_FIELDS
                 else -> null
             }
@@ -90,11 +96,10 @@ data class ParsedLibraryFile(
                     externalId = id, library = field(ImportColumn.LIBRARY),
                     format = field(ImportColumn.FORMAT), language = field(ImportColumn.LANGUAGE),
                     series = field(ImportColumn.SERIES), seriesPosition = field(ImportColumn.SERIES_POSITION),
-                    isbn = field(ImportColumn.ISBN).let {
-                        if (goodreads && it.length >= 3 && it.startsWith("=\"") && it.endsWith('"')) it.substring(2, it.length - 1) else it
-                    },
+                    isbn = isbn,
                     status = field(ImportColumn.STATUS),
-                    finishedOn = finished, addedOn = added, updatedOn = updated, rating = rating.toIntOrNull(),
+                    finishedOn = finished, addedOn = added, updatedOn = updated,
+                    rating = ratingValue?.takeIf { it > 0f },
                 )
             }
         }
@@ -109,11 +114,51 @@ data class ParsedLibraryFile(
     }
 }
 
-private val goodreadsHeadings = mapOf(
-    ImportColumn.TITLE to "title", ImportColumn.AUTHOR to "author", ImportColumn.ID to "book id",
-    ImportColumn.FORMAT to "binding", ImportColumn.ISBN to "isbn13", ImportColumn.STATUS to "exclusive shelf",
-    ImportColumn.RATING to "my rating", ImportColumn.FINISHED_ON to "date read", ImportColumn.ADDED_ON to "date added",
+private val importHeadings = mapOf(
+    ImportColumn.TITLE to setOf("title"),
+    ImportColumn.AUTHOR to setOf("author", "authors"),
+    ImportColumn.ID to setOf("id", "book id"),
+    ImportColumn.FORMAT to setOf("format", "binding"),
+    ImportColumn.ISBN to setOf("isbn", "isbn10", "isbn13", "isbn/uid"),
+    ImportColumn.STATUS to setOf("status", "read status", "exclusive shelf"),
+    ImportColumn.RATING to setOf("rating", "my rating", "star rating"),
+    ImportColumn.FINISHED_ON to setOf("finished_on", "date read", "last date read"),
+    ImportColumn.ADDED_ON to setOf("added_on", "date added"),
+    ImportColumn.UPDATED_ON to setOf("updated_on", "date updated", "last updated"),
+    ImportColumn.LIBRARY to setOf("library"),
+    ImportColumn.LANGUAGE to setOf("language"),
+    ImportColumn.SERIES to setOf("series"),
+    ImportColumn.SERIES_POSITION to setOf("series_position"),
+    ImportColumn.NARRATOR to setOf("narrator"),
 )
+
+private fun unwrapSpreadsheetValue(value: String): String =
+    if (value.length >= 3 && value.startsWith("=\"")) {
+        value.substring(2).removeSuffix("\"")
+    } else value
+
+private fun normalizeIsbn(value: String): String {
+    val candidate = value.filterNot { it == '-' || it == ' ' }.uppercase(Locale.ROOT)
+    if (candidate.length == 10 && candidate.take(9).all(Char::isDigit) &&
+        (candidate.last().isDigit() || candidate.last() == 'X')
+    ) {
+        val checksum = candidate.mapIndexed { index, char ->
+            (10 - index) * if (char == 'X') 10 else char.digitToInt()
+        }.sum()
+        if (checksum % 11 == 0) {
+            val root = "978${candidate.dropLast(1)}"
+            val sum = root.mapIndexed { index, char -> char.digitToInt() * if (index % 2 == 0) 1 else 3 }.sum()
+            return root + ((10 - sum % 10) % 10).toString()
+        }
+    }
+    if (candidate.length == 13 && candidate.all(Char::isDigit)) {
+        val checksum = candidate.mapIndexed { index, char ->
+            char.digitToInt() * if (index % 2 == 0) 1 else 3
+        }.sum()
+        if (checksum % 10 == 0) return candidate
+    }
+    return ""
+}
 
 
 object LibraryCsv {
@@ -180,6 +225,10 @@ object LibraryCsv {
                         field.append('"')
                         state = FieldState.QUOTED
                     }
+                    FieldState.TEXT -> if (field.length == 1 && field[0] == '=') {
+                        field.append('"')
+                        state = FieldState.QUOTED
+                    } else throw ImportReadException(ImportIssue.INVALID_CSV)
                     else -> throw ImportReadException(ImportIssue.INVALID_CSV)
                 }
                 else -> {

@@ -46,7 +46,10 @@ class LibraryImportRepositoryTest {
 
             val corrected = repository.holdings.first().single { it.key == original.key }
             assertEquals(LibraryReadingStatus.FINISHED, corrected.status)
-            assertEquals(5, corrected.rating)
+            assertEquals(5f, corrected.rating)
+            assertEquals(5, database.libraryImportDao().getEdit(
+                original.key.source.name, original.key.library, original.key.identity,
+            )!!.rating)
             repository.setRating(original.key, null)
             repository.undo(updated)
             val restored = repository.holdings.first().single { it.key == original.key }
@@ -62,6 +65,19 @@ class LibraryImportRepositoryTest {
             val imported = repository.holdings.first().single { it.key == original.key }
             assertEquals(LibraryReadingStatus.UNKNOWN, imported.status)
             assertTrue(!imported.hasRatingOverride)
+
+            val quarterFile = LibraryCsv.parse(
+                "title,author,id,library,rating\nQuarter,Author,quarter,Home,3.25".byteInputStream(),
+            )
+            save(quarterFile)
+            val quarter = repository.holdings.first().single { it.book.title == "Quarter" }
+            assertEquals(3.25f, quarter.rating)
+            assertEquals(null, database.libraryImportDao().getEdit("CSV", "Home", "id:quarter"))
+            repository.setRating(quarter.key, 5)
+            val overridden = repository.holdings.first().single { it.key == quarter.key }
+            assertEquals(5f, overridden.rating)
+            assertEquals(3.25f, overridden.book.rating)
+            assertEquals(5, database.libraryImportDao().getEdit("CSV", "Home", "id:quarter")!!.rating)
         } finally {
             database.close()
         }

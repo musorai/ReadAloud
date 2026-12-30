@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -109,7 +110,7 @@ fun LibraryHoldingScreen(
                 item(stringResource(R.string.my_books_imported_value)) { viewModel.setCompletion(holding.key, null) }
             }
         }
-        CollectionMenu(starsLabel(holding.rating ?: 0), "myBooks.detail.rating") {
+        CollectionMenu(starsLabel(holding.rating ?: 0f), "myBooks.detail.rating") {
             for (stars in 0..5) {
                 item(starsLabel(stars)) { viewModel.setRating(holding.key, stars.takeIf { it > 0 }) }
             }
@@ -157,6 +158,13 @@ internal fun CollectionMenu(label: String, tag: String, content: @Composable Col
 @Composable
 internal fun starsLabel(stars: Int) = if (stars == 0) stringResource(R.string.my_books_unrated)
 else pluralStringResource(R.plurals.my_books_rating, stars, stars)
+
+@Composable
+internal fun starsLabel(stars: Float): String = when {
+    stars == 0f -> stringResource(R.string.my_books_unrated)
+    stars % 1f == 0f -> starsLabel(stars.toInt())
+    else -> java.text.NumberFormat.getNumberInstance(LocalConfiguration.current.locales[0]).format(stars)
+}
 
 internal fun LibraryFileFormat.label() = when (this) {
     LibraryFileFormat.CSV -> R.string.my_books_source_csv
