@@ -334,6 +334,8 @@ is skipped anywhere.
 | Settings | All controls persist | SettingsE2ETest | L1 |
 | Settings / About | Exact-tag release source Custom Tab, offline Licenses route, and non-affiliation replace stale catalogue attribution | Phase0LicensesOfflineSmokeTest.aboutSourceUsesExactReleaseArchiveAndLicensesRoute | L1 |
 | Licenses | Offline SPDX accordions expose complete AGPL/GPL/MIT/BSD/Apache/OFL texts, planned-port inventory, Absorb section 7 permission and third-party attributions; no bottom nav | Phase0LicensesOfflineSmokeTest.offlineAccordionsExposeFullTextsAndAttributions | L1 |
+| Recovery | Failed Room open enters standalone non-exported recovery without eager Hilt/Room consumers; Retry preserves failed files, unsafe reset is blocked, verified snapshot exports through SAF and restores atomically before re-migration | Phase0RecoverySafetySmokeTest.failedOpenShowsRecoveryWithoutOpeningDatabaseAgain / restoreExportRetryPreserveFailedFilesAndBlockUnsafeReset | L2 |
+| Recovery / FileProvider | All three backup blocks exclude secrets, private artifacts and recovery copies with zero includes; only `cacheDir/exports/` and `cacheDir/external_open/` are shareable, with 24-hour staging retained, content URIs, ClipData read grants and per-application-ID authorities | Phase0RecoverySafetySmokeTest.allThreeBlocksExcludeSecretsArtifactsAndNoIncludes | L2 |
 | DAO layer | Books/positions/search cache | BookDaoTest, PlaybackPositionDaoTest, SearchCacheDaoTest | instrumented |
 | Library | Saved filter (`library.filter.saved`) uses `library_saved` (Saved / Сохранённые), filters `is_bookmarked`, and keeps backup kind `bookmark` | LibraryFormatScopeChipsE2ETest.savedChipUsesLibrarySavedEnAndRuWithIsBookmarkedColumnUnchanged | L1 |
 

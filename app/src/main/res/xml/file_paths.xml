@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only explicit, short-lived external-handoff copies are shareable. Never expose
+     filesDir, database, datastore, downloads, or a filesystem root. Both directories
+     retain staged files for at least 24 hours before their owning janitor runs. -->
+<paths>
+    <cache-path name="exports" path="exports/" />
+    <cache-path name="external_open" path="external_open/" />
+</paths>
