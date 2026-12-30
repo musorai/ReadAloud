@@ -1,0 +1,65 @@
+{
+  "auditedCommit": "110933d2324691dd329308486a3d70d126d6b61b",
+  "capabilities": {
+    "absEbookUpdatedAt": false,
+    "absLastUpdateWritebackVerified": true,
+    "absPerLaneTimestamps": false,
+    "automaticLastLaneDerivation": false,
+    "bookmarkCrud": true
+  },
+  "check": "E1",
+  "checks": {
+    "currentTimeWithinOneSecond": true,
+    "deferUnderTenSeconds": true,
+    "duplicateBookmarkTime": true,
+    "ebookLocationCfi": true,
+    "ebookLocationNumeric": true,
+    "ebookLocationReadiumJson": true,
+    "ebookUpdatedAtSupported": false,
+    "flatPatchPlainOk": true,
+    "forbiddenFieldsAbsent": true,
+    "hybridTextPreservesAudioAndFinished": true,
+    "lastUpdateWritebackWithin1000ms": true,
+    "oldWrapper400": true,
+    "omittedDurationPreserved": true,
+    "outsideWindowSuccessful": true,
+    "pdfPageOneBased": true,
+    "pdfProgressFormula": true,
+    "perLaneTimestampIndependence": false,
+    "pointCfiNoRangeCommas": true,
+    "rawArray200": true,
+    "russianLocalePlainDecimal": true
+  },
+  "fixtureSha256": {
+    "errors/batch_update_wrapper_400.json": "8019989408045eff8f6b2c9d9b6525740dbe2790fca792a7d78f7f7d92b0a5cd",
+    "errors/batch_update_wrapper_400.meta.json": "9c69310619ea5b81e1b2849edce655d20b4c00727e1d3daafc48975452dfed39",
+    "live/progress_get.json": "c964c90038446c8438421844e5416f0d1f63f8c7b797ba10ca1754327f40da48",
+    "live/progress_get.meta.json": "e87447a8cf8dc3c626afcfb3bd2c3ddaf443d0933e72b52dffd1e638a24b70c5"
+  },
+  "imageDigest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+  "productionVsProbe": {
+    "probeOnly": [
+      "GET bookmark envelope",
+      "batch wrapper/raw array",
+      "ebookLocation",
+      "finished-state model"
+    ],
+    "productionAbsClient": [
+      "AbsClient.createBookmark",
+      "AbsClient.deleteBookmark",
+      "AbsClient.progress",
+      "AbsClient.reportProgress",
+      "AbsClient.updateBookmark"
+    ]
+  },
+  "recordedAt": "2026-12-30T15:30:56.822264Z",
+  "redaction": {
+    "credentialsRecorded": false,
+    "hostsRecorded": false,
+    "sidecarBodyHashesVerified": true
+  },
+  "schemaVersion": 1,
+  "serverProduct": "Audiobookshelf",
+  "serverVersion": "3.0.1",
+  "status": "measured"
+}

@@ -1,0 +1,11 @@
+{
+  "bodySha256": "c964c90038446c8438421844e5416f0d1f63f8c7b797ba10ca1754327f40da48",
+  "contentType": "application/json; charset=utf-8",
+  "imageDigest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+  "method": "GET",
+  "path": "/api/me/progress/<libraryItemId>",
+  "recordedAt": "2026-12-30T15:30:56.822264Z",
+  "serverProduct": "Audiobookshelf",
+  "serverVersion": "3.0.1",
+  "status": 200
+}

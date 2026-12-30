@@ -1,0 +1,11 @@
+{
+  "bodySha256": "8019989408045eff8f6b2c9d9b6525740dbe2790fca792a7d78f7f7d92b0a5cd",
+  "contentType": "text/html; charset=utf-8",
+  "imageDigest": "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
+  "method": "PATCH",
+  "path": "/api/me/progress/batch/update",
+  "recordedAt": "2026-12-30T15:30:56.822264Z",
+  "serverProduct": "Audiobookshelf",
+  "serverVersion": "3.0.1",
+  "status": 400
+}

@@ -109,7 +109,7 @@ class AbsProgressMergeTest {
         val body = File("src/test/fixtures/abs/live/progress_get.json").readText()
         val progress = json.decodeFromString(AbsProgress.serializer(), body)
         assertEquals(4.2, progress.currentTime, 1e-9)
-        assertEquals(1796715102175L, progress.lastUpdate)
+        assertEquals(1798644656815L, progress.lastUpdate)
     }
 
     /** The recorded live progress LIST parses through the real client stack. */

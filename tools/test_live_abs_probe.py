@@ -67,7 +67,12 @@ import json, os, sys
 with open(os.environ['FAKE_DOCKER_LOG'], 'a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')
 if sys.argv[1:3] == ['image', 'inspect']:
     print(os.environ.get('FAKE_INSPECT', '["' + os.environ['ABS_IMAGE'] + '"]'))
+elif sys.argv[1] == 'compose' and 'down' in sys.argv:
+    if not os.environ.get('ABS_IMAGE') or not os.environ.get('ABS_FIXTURE_DIR'):
+        sys.exit(91)
 elif sys.argv[1] == 'compose' and 'port' in sys.argv:
+    if sys.argv[-1] != '80':
+        sys.exit(92)
     print('127.0.0.1:' + os.environ['FAKE_ABS_PORT'])
 """)
         (fake / "adb").write_text("""#!/usr/bin/env python3
@@ -150,10 +155,18 @@ pathlib.Path(sys.argv[-1]).write_bytes(b'fake-audio')
         context = json.loads((self.work / "context.json").read_text())
         self.assertEqual("http://127.0.0.1:48123", context["ABS_TEST_BASE_URL"])
         fixtures = Path(context["ABS_FIXTURE_HOST_DIR"])
-        self.assertTrue((fixtures / "hybrid/known.epub").is_file())
+        self.assertTrue((fixtures / "hybrid/known/known.epub").is_file())
         self.assertTrue((fixtures / "audiobook/two-chapters.m4b").is_file())
-        self.assertIn("127.0.0.1::13378", (root / "scripts/docker/abs-compose.yml").read_text())
+        compose = (root / "scripts/docker/abs-compose.yml").read_text()
+        self.assertIn("127.0.0.1::80", compose)
+        self.assertIn("http://127.0.0.1:80/healthcheck", compose)
+        self.assertNotIn("::13378", compose)
         self.assertIn("--remove tcp:48123", (self.work / "adb.log").read_text())
+        calls = [json.loads(line) for line in (self.work / "docker.jsonl").read_text().splitlines()]
+        self.assertTrue(any(call[-2:] == ["abs", "80"] for call in calls if "port" in call))
+        injected = probe._inject_live_context(["env", "./gradlew", "connectedDebugAndroidTest"], "http://127.0.0.1:49152")
+        self.assertEqual("-Pandroid.testInstrumentationRunnerArguments.absLiveContext=http://127.0.0.1:49152", injected[2])
+        self.assertNotIn("ABS_TEST_PASSWORD", " ".join(injected))
         self.assertNotIn("ABS_TEST_PASSWORD", (self.work / "docker.jsonl").read_text())
 
     def test_refusesMissingNestedCommandBeforeDocker(self):
