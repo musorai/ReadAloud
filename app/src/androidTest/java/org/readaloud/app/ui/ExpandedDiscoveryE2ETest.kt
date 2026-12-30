@@ -225,6 +225,7 @@ class ExpandedDiscoveryE2ETest {
     fun personalScopeRequiresExplicitConfirmation() {
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = "http://abs.example",
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
             expansionDisclosureAccepted = true,

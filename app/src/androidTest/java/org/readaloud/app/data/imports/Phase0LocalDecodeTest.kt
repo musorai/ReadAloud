@@ -90,7 +90,7 @@ class Phase0LocalDecodeTest {
             val repository = LibraryImportRepository(db)
             val file = LibraryCsv.parse("title,author,id,rating\nFive,Author,one,5".byteInputStream())
             repository.commit(file, file.defaultMapping, repository.preview(file, file.defaultMapping))
-            assertEquals(5, repository.holdings.first().single().rating)
+            assertEquals(5f, repository.holdings.first().single().rating)
         }
         assertTrue(isFiveStarSchedulingRating(5))
         assertTrue(isFiveStarSchedulingRating(5f))

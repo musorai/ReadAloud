@@ -145,7 +145,7 @@ class UpdatesScanWorkerTest {
         runBlocking {
             FakeHolder.settingsRepository.setEnabledSources(listOf("LIBRIVOX"))
             FakeHolder.followRepository.follow(
-                FollowEntityType.AUTHOR, BookSource.LIBRIVOX, "a1", "Author A",
+                FollowEntityType.AUTHOR, BookSource.LIBRIVOX, "Author A", "Author A",
             )
             FakeHolder.bookRepository.books.clear()
             FakeHolder.bookRepository.books.add(

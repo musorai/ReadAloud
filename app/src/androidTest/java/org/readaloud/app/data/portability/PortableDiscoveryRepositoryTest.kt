@@ -60,7 +60,7 @@ class PortableDiscoveryRepositoryTest {
             portabilityB.apply(local, plan.resolved(choices))
             val restored = importB.holdings.first().single()
             assertEquals(libraryKey, restored.key)
-            assertEquals(4, restored.rating)
+            assertEquals(4f, restored.rating)
             assertEquals(listOf(profile.id), profileB.profiles.first().pinnedIds)
             assertNull(second.portableRestoreDao().pending())
 

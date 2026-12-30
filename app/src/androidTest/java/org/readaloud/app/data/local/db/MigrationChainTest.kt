@@ -444,7 +444,7 @@ class MigrationChainTest {
         try {
             val book = org.readaloud.app.data.imports.LibraryImportRepository(room).holdings.first().single()
             assertEquals("A local book", book.book.title)
-            assertEquals(4, book.rating)
+            assertEquals(4f, book.rating)
             assertEquals(org.readaloud.app.data.imports.LibraryReadingStatus.FINISHED, book.status)
             assertTrue(!book.hasRatingOverride)
         } finally {

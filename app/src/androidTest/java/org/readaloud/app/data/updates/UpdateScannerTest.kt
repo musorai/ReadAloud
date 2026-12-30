@@ -103,25 +103,29 @@ class UpdateScannerTest {
         FakeHolder.bookRepository.perSourceBrowse = mapOf(source to books)
     }
 
-    /** Enables exactly the given sources (ABS additionally needs a URL). */
+    /** Enables exactly the given sources (ABS additionally needs its account). */
     private fun enableSources(vararg sources: BookSource) {
         kotlinx.coroutines.runBlocking {
             FakeHolder.settingsRepository.setEnabledSources(sources.map { it.name })
             if (BookSource.ABS_SERVER in sources) {
                 // F3: the ABS URL is owned by the connection, not a plain setter.
-                FakeHolder.settingsRepository.state.update { it.copy(absUrl = "http://server.test") }
+                FakeHolder.settingsRepository.state.update {
+                    it.copy(absUrl = "http://server.test", absUsername = "test-user")
+                }
             }
         }
     }
 
     private fun follow(type: FollowEntityType = FollowEntityType.AUTHOR, source: BookSource, name: String) {
         kotlinx.coroutines.runBlocking {
-            FakeHolder.followRepository.follow(type, source, "f-$source-$name", name)
+            FakeHolder.followRepository.follow(type, source, name, name)
         }
     }
 
-    private suspend fun baselineOf(source: BookSource): Long? =
-        prefs.data.first()[baselineKey(source)]
+    private suspend fun baselineOf(source: BookSource): Long? {
+        val key = baselineKey(source, FakeHolder.settingsRepository.state.value) ?: return null
+        return prefs.data.first()[key]
+    }
 
     private fun absBook(id: String, addedAt: Long, author: String = "Author A") = Book(
         id = id,

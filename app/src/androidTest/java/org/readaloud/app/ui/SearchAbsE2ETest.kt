@@ -165,6 +165,7 @@ class SearchAbsE2ETest {
         FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
@@ -202,6 +203,7 @@ class SearchAbsE2ETest {
         FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
@@ -250,6 +252,7 @@ class SearchAbsE2ETest {
         FakeHolder.bookRepository.absDelegate = configuredRepo()
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             // Unified catalogue: discovery scope, not a default-source choice.
             enabledSources = listOf("ABS_SERVER"),

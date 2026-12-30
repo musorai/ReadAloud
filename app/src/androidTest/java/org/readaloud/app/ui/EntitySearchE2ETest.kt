@@ -207,6 +207,7 @@ class EntitySearchE2ETest {
         seedGroups(searchStatus)
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
@@ -328,6 +329,7 @@ class EntitySearchE2ETest {
         }
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
@@ -381,10 +383,11 @@ class EntitySearchE2ETest {
                 ),
             )
         }
-        // The ABS source is discovery-eligible with just a configured URL;
+        // The ABS source is discovery-eligible with its configured account;
         // every fetch below runs on the fake graph (no server traffic).
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = "http://abs.local/",
+            absUsername = "test-user",
             enabledSources = listOf("ABS_SERVER"),
         )
 

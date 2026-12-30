@@ -262,7 +262,8 @@ class KnigavuheSeriesE2ETest {
     @Test
     fun aConfirmedWorkCanJoinThePersonalListingAndShowAnImportedOnlyVolume() {
         val settings = AppSettings(
-            enabledSources = listOf("KNIGAVUHE", "ABS_SERVER"), absUrl = "http://127.0.0.1:1/", absLibraryId = "mine",
+            enabledSources = listOf("KNIGAVUHE", "ABS_SERVER"), absUrl = "http://127.0.0.1:1/",
+            absUsername = "test-user", absLibraryId = "mine",
         )
         val one = kvBook.copy(seriesPosition = "1", workKey = "cycle-one")
         val three = one.copy(id = "kv-three", title = "Third volume", seriesPosition = "3", workKey = "cycle-three")

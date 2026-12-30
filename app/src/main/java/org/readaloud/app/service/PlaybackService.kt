@@ -1002,6 +1002,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun isPreviewItem(player: Player): Boolean =
+        player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(EXTRA_PREVIEW) == true
+
     private val playerListener = object : Player.Listener {
 
         override fun onPlayerError(error: PlaybackException) {
@@ -1069,7 +1072,7 @@ class PlaybackService : MediaSessionService() {
             val player = mediaSession?.player ?: return
             sleepTimerController.onPlaybackChanged(isPlaying)
             if (!isPlaying) {
-                smartAutoRewind.onPause()
+                if (!isPreviewItem(player)) smartAutoRewind.onPause()
                 pausedSnapshot = positionSnapshot(player, useFrozen = false)
                 pausedDecoderGuard.onPause(player.currentPosition, currentPlaybackBookMs())
                 // (finding 8) same suppression as above.
@@ -1078,14 +1081,16 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             if (!pausedDecoderGuard.canPlay()) return
-            val smartTarget = smartAutoRewind.resumePosition(
-                currentPositionMs = player.currentPosition,
-                playbackSpeed = player.playbackParameters.speed,
-            )
-            if (skipNextSmartRewind) {
-                skipNextSmartRewind = false
-            } else if (smartTarget != null && smartTarget != player.currentPosition) {
-                player.seekTo(smartTarget)
+            if (!isPreviewItem(player)) {
+                val smartTarget = smartAutoRewind.resumePosition(
+                    currentPositionMs = player.currentPosition,
+                    playbackSpeed = player.playbackParameters.speed,
+                )
+                if (skipNextSmartRewind) {
+                    skipNextSmartRewind = false
+                } else if (smartTarget != null && smartTarget != player.currentPosition) {
+                    player.seekTo(smartTarget)
+                }
             }
             pausedSnapshot = null
             // isPlaying == true is NOT a reset point (finding 2): READY fires
@@ -1109,7 +1114,7 @@ class PlaybackService : MediaSessionService() {
         ) {
             val player = mediaSession?.player ?: return
             if (!player.isPlaying) {
-                smartAutoRewind.onSeekWhilePaused()
+                if (!isPreviewItem(player)) smartAutoRewind.onSeekWhilePaused()
                 pausedSnapshot = positionSnapshot(player, useFrozen = false)
                 pausedDecoderGuard.onPausedSeek(player.currentPosition, currentPlaybackBookMs())
             }

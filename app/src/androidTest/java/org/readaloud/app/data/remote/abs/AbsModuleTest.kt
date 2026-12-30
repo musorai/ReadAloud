@@ -17,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.readaloud.app.data.remote.RetryInterceptor
 import org.readaloud.app.data.remote.akniga.AknigaHttpClient
+import org.readaloud.app.data.remote.server.CleartextPolicyInterceptor
 import org.readaloud.app.data.remote.knigavuhe.KnigavuheHttpClient
 import org.readaloud.app.di.ApiQualified
 import org.readaloud.app.di.DownloadQualified
@@ -25,10 +26,10 @@ import org.readaloud.app.testing.CdnRewriteInterceptor
 
 /**
  * The F6.6 HTTP client topology, pinned by the graph itself: ONE bare base
- * client (no interceptors, no call timeout), and every derived client with its
- * explicit interceptor set - API (retry + ReadAloud UA + debug logging + per-
- * call timeout), ABS (auth only, NO retry), scrapers (own cookie jars, no
- * shared retry, no ReadAloud UA), downloads (UA only, no call timeout). A
+ * client (cleartext policy only, no call timeout), and every derived client with its
+ * explicit interceptor set - API (policy + retry + ReadAloud UA + debug logging + per-
+ * call timeout), ABS (policy + auth, NO retry), scrapers (policy, own cookie jars, no
+ * shared retry, no ReadAloud UA), downloads (policy + UA, no call timeout). A
  * wrong interceptor set breaks akniga (UA), Knigavuhe (retry on challenges) or
  * uploads (retry resends uploads), so this is asserted from the live graph via
  * an EntryPoint (test-class member injection proved unreliable in this
@@ -84,9 +85,13 @@ class AbsModuleTest {
         val entryPoint = entryPoint()
         val base = entryPoint.baseClient()
         assertEquals(
-            "the bare base client carries NO interceptors (F6.6)",
-            0,
+            "the bare base client carries exactly one cleartext policy interceptor",
+            1,
             base.interceptors.size,
+        )
+        assertTrue(
+            "the sole base interceptor is the cleartext policy",
+            base.interceptors.single() is CleartextPolicyInterceptor,
         )
         assertEquals("no network interceptors on the base", 0, base.networkInterceptors.size)
         assertEquals(
@@ -173,20 +178,34 @@ class AbsModuleTest {
         // The TEST graph adds exactly one test-only interceptor after the
         // production set: the knigavuhe.org CDN rewrite of FakeNetworkModule
         // (CdnRewriteTarget routes a rotation test's CDN-shaped URL to the
-        // test's MockWebServer). Production adds the User-Agent only.
+        // test's MockWebServer). Production adds the policy and User-Agent.
+        val hasCdnRewrite = downloads.interceptors.any { it is CdnRewriteInterceptor }
         assertEquals(
-            "downloads carry the UA plus (in tests) the CDN rewrite",
-            1 + if (downloads.interceptors.any { it is CdnRewriteInterceptor }) 1 else 0,
+            "downloads carry the policy and UA plus (in tests) the CDN rewrite",
+            2 + if (hasCdnRewrite) 1 else 0,
             downloads.interceptors.size,
         )
-        assertTrue(
-            "the download client carries the production User-Agent interceptor",
-            downloads.interceptors.any { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
+        assertEquals(
+            "the download client carries exactly one cleartext policy",
+            1,
+            downloads.interceptors.count { it is CleartextPolicyInterceptor },
         )
-        downloads.interceptors.filterNot { it is CdnRewriteInterceptor }.forEach { interceptor ->
+        assertEquals(
+            "the download client carries exactly one production User-Agent interceptor",
+            1,
+            downloads.interceptors.count { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
+        )
+        assertEquals(
+            "the test-only CDN rewrite is conditional",
+            if (hasCdnRewrite) 1 else 0,
+            downloads.interceptors.count { it is CdnRewriteInterceptor },
+        )
+        downloads.interceptors.forEach { interceptor ->
             assertTrue(
-                "every non-test interceptor is the User-Agent (found $interceptor)",
-                interceptor is org.readaloud.app.di.NetworkModule.UserAgentInterceptor,
+                "only the policy, User-Agent and test CDN rewrite are allowed (found $interceptor)",
+                interceptor is CleartextPolicyInterceptor ||
+                    interceptor is org.readaloud.app.di.NetworkModule.UserAgentInterceptor ||
+                    interceptor is CdnRewriteInterceptor,
             )
         }
         assertEquals(
@@ -205,14 +224,21 @@ class AbsModuleTest {
     fun absClientHasNoRetryAndNoCallTimeout() {
         val abs = entryPoint().absClient()
         assertEquals(
-            "ABS carries the auth interceptor ONLY",
-            1,
+            "ABS carries exactly the cleartext policy and auth interceptor",
+            2,
             abs.interceptors.size,
         )
-        assertTrue(
-            "the one ABS interceptor is the auth interceptor",
-            abs.interceptors[0] is AbsAuthInterceptor,
+        assertEquals(
+            "ABS carries exactly one cleartext policy",
+            1,
+            abs.interceptors.count { it is CleartextPolicyInterceptor },
         )
+        assertEquals(
+            "ABS carries exactly one auth interceptor",
+            1,
+            abs.interceptors.count { it is AbsAuthInterceptor },
+        )
+        assertEquals("ABS carries no retry interceptor", 0, abs.interceptors.count { it is RetryInterceptor })
         assertEquals("no call timeout on ABS (uploads)", 0, abs.callTimeoutMillis)
     }
 
@@ -230,10 +256,25 @@ class AbsModuleTest {
                 client.cookieJar != base.cookieJar,
             )
             assertEquals(
-                "$name carries NO interceptors (no shared retry, no ReadAloud UA -" +
+                "$name carries exactly the cleartext policy (no shared retry, no ReadAloud UA -" +
                     " the browser UA goes on every request)",
-                0,
+                1,
                 client.interceptors.size,
+            )
+            assertTrue(
+                "$name has exactly one cleartext policy interceptor",
+                client.interceptors.single() is CleartextPolicyInterceptor,
+            )
+            assertEquals("$name has no retry", 0, client.interceptors.count { it is RetryInterceptor })
+            assertEquals(
+                "$name has no ReadAloud User-Agent interceptor",
+                0,
+                client.interceptors.count { it is org.readaloud.app.di.NetworkModule.UserAgentInterceptor },
+            )
+            assertEquals(
+                "$name has no ABS auth interceptor",
+                0,
+                client.interceptors.count { it is AbsAuthInterceptor },
             )
             assertEquals("$name has no client-wide call timeout", 0, client.callTimeoutMillis)
         }

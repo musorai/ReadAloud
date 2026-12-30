@@ -227,6 +227,7 @@ class SeriesAbsE2ETest {
         seedSeriesServer(nextPageAttempts)
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             enabledSources = listOf("ABS_SERVER"),
         )
@@ -248,7 +249,8 @@ class SeriesAbsE2ETest {
     @Test
     fun finishedImportedEbookAndAudiobookOfferNextWithoutAFollow() {
         val settings = AppSettings(
-            absUrl = server.url("/").toString(), absLibraryId = "lib1", enabledSources = listOf("ABS_SERVER"),
+            absUrl = server.url("/").toString(), absUsername = "test-user",
+            absLibraryId = "lib1", enabledSources = listOf("ABS_SERVER"),
         )
         val source = BookSource.ABS_SERVER
         val books = (1..3).map { number ->

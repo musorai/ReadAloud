@@ -520,9 +520,10 @@ class DiscoveryBookViewModel @Inject constructor(
                     scope = if (key.provider == ExternalProviderId.GOODREADS) RatingScope.WORK else RatingScope.RECORDING,
                 ).takeIf(AttributedRating::isPublished)
             },
-            language = null,
+            language = payload.language,
             series = payload.series,
             summary = payload.summary,
+            genres = payload.genres,
         )
     } catch (_: Exception) {
         null
@@ -552,6 +553,8 @@ class DiscoveryBookViewModel @Inject constructor(
         val coverUrl: String? = null,
         val series: List<org.readaloud.app.domain.model.ListingSeries> = emptyList(),
         val summary: String? = null,
+        val genres: List<String> = emptyList(),
+        val language: String? = null,
         val measure: String? = null,
         val ratingScore: Double? = null,
         val ratingScale: Double? = null,

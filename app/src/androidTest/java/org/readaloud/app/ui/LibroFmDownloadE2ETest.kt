@@ -212,6 +212,9 @@ class LibroFmDownloadE2ETest {
         val request = workManager.getWorkInfosByTag(
             "download:${BookSource.LIBRO_FM.name}:$isbn",
         ).get().firstOrNull() ?: error("no work enqueued")
+        val driver = androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(appContext)
+            ?: error("no test driver")
+        driver.setAllConstraintsMet(request.id)
         val finished = workManager.awaitFinishedWork(request.id)
         // Surface the worker's own outcome: a FAILED state carries the
         // KEY_FAILED message (corrupt zip / guard / session / space).

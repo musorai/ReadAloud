@@ -157,6 +157,7 @@ class ExploreGenresE2ETest {
         }
         FakeHolder.settingsRepository.state.value = AppSettings(
             absUrl = server.url("/").toString(),
+            absUsername = "test-user",
             absLibraryId = "lib1",
             // Unified catalogue: only the server is enabled, so its own
             // genre vocabulary is the lane's whole union.
