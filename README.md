@@ -234,10 +234,42 @@ source from hiding the others.
   With the setting off (default) no request is ever made; when on, only the
   bibliographic query (title, author) leaves the device.
 
+## License
+
+ReadAloud original source code is licensed under the GNU Affero General Public License v3.0 only (`AGPL-3.0-only`), unless a file's SPDX header states otherwise. Bundled third-party components remain under their respective licenses listed in `VENDORED_SOURCES.md` and `app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt`.
+
+The complete root grant is in [`LICENSE`](LICENSE). The sole-holder decision and
+copyright `Copyright (c) 2026 Yury Yudin` are recorded in
+[`LICENSING_DECISION.md`](LICENSING_DECISION.md). Upstream GPL, MIT, BSD, OFL,
+and Absorb section 7 texts are preserved under [`LICENSES/`](LICENSES/).
+
+ReadAloud extends the additional permission in
+`LICENSES/ABSORB_ADDITIONAL_PERMISSION.txt` **project-wide to all recipients
+in respect of ReadAloud modifications**, including modifications to
+Absorb-derived files. This permission does not waive any Corresponding Source,
+notice, or other GPL obligation.
+
+BookOrbit integration is clean-room: no BookOrbit server, web-client, plugin,
+or shared-type source is copied. The approved account statements are:
+
+- “Works with BookOrbit servers — independent open-source client, not affiliated with or endorsed by BookOrbit”
+- “Работает с серверами BookOrbit — независимый открытый клиент, не аффилирован с BookOrbit”
+
+The approved general non-affiliation text is:
+
+- “ReadAloud is an independent app, not affiliated with BookOrbit, Lirelle, Absorb, Audiobookshelf, Calibre, or Kobo.”
+- “ReadAloud — независимое приложение, не связанное с BookOrbit, Lirelle, Absorb, Audiobookshelf, Calibre и Kobo.”
+
+Each release's Corresponding Source archive is linked from About using the
+exact-tag convention in `LICENSING_DECISION.md`, never a mutable branch URL.
+
 ## Project docs
 
 | File | Contents |
 |---|---|
 | `AGENTS.md` | Working guide for AI sessions: architecture contracts, per-source rules, build/release flow |
+| `LICENSING_DECISION.md` | Sole-holder grant, upstream exceptions, and exact-source-offer rules |
+| `VENDORED_SOURCES.md` | Component pins and verified license-text hashes |
+| `REUSE.toml` | Machine-readable JS, font, and license-text annotations |
 | `docs/akniga-token-flow.md` | Reverse-engineered akniga audio access flow |
 | `docs/e2e-testing.md` | Test guide, control matrix, release verification procedure |

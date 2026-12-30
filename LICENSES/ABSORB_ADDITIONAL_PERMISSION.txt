@@ -1,0 +1,22 @@
+ADDITIONAL PERMISSION UNDER GNU GPL VERSION 3 SECTION 7
+
+In addition to the rights granted under the GNU General Public License,
+Version 3, the copyright holders of Absorb grant you the following
+additional permission:
+
+You are permitted to distribute Absorb (or any covered work based on
+Absorb) through application distribution platforms, including without
+limitation the Apple App Store, Google Play Store, Microsoft Store,
+Amazon Appstore, and similar services, even where the terms of those
+platforms impose restrictions that would otherwise be incompatible with
+Section 6 of the GNU General Public License.
+
+This additional permission applies solely to such distribution. It does
+not waive or modify any other obligation under the GNU General Public
+License, including the requirement to make the Corresponding Source of
+the distributed work available to recipients under the terms of the GNU
+General Public License, Version 3.
+
+If you redistribute a modified version of Absorb under this additional
+permission, you must extend this same additional permission to your
+recipients in respect of your modifications.

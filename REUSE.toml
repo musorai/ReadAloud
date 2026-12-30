@@ -1,0 +1,72 @@
+version = 1
+
+# Original reader glue is AGPL; ported files keep their own in-file headers.
+[[annotations]]
+path = ["app/src/main/assets/reader/read-aloud.js"]
+SPDX-License-Identifier = "AGPL-3.0-only"
+SPDX-FileCopyrightText = "Copyright (c) 2026 Yury Yudin"
+
+[[annotations]]
+path = [
+  "app/src/main/assets/reader/foliate-js/*.js",
+  "app/src/main/assets/reader/foliate-js/LICENSE",
+]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "Copyright (c) 2022 John Factotum"
+
+[[annotations]]
+path = ["app/src/main/assets/reader/foliate-js/vendor/zip.js"]
+SPDX-License-Identifier = "BSD-3-Clause"
+SPDX-FileCopyrightText = "Copyright (c) 2023, Gildas Lormeau"
+
+[[annotations]]
+path = ["app/src/main/assets/reader/foliate-js/vendor/fflate.js"]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "Copyright (c) 2023 Arjun Barrett"
+
+# E4 must replace NOASSERTION with each font's verified notice and RFN record.
+[[annotations]]
+path = [
+  "app/src/main/assets/fonts/**/*.ttf",
+  "app/src/main/assets/fonts/**/*.otf",
+  "app/src/main/assets/fonts/**/*.woff",
+  "app/src/main/assets/fonts/**/*.woff2",
+]
+SPDX-License-Identifier = "OFL-1.1"
+SPDX-FileCopyrightText = "NOASSERTION"
+
+# These annotations identify the cached documents, not a new grant for them.
+[[annotations]]
+path = ["LICENSE", "LICENSES/AGPL-3.0-only.txt"]
+SPDX-License-Identifier = "AGPL-3.0-only"
+SPDX-FileCopyrightText = "Copyright (C) 2007 Free Software Foundation, Inc."
+
+[[annotations]]
+path = ["LICENSES/GPL-3.0-or-later.txt"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "Copyright (C) 2007 Free Software Foundation, Inc."
+
+[[annotations]]
+path = ["LICENSES/GPL-3.0.txt"]
+SPDX-License-Identifier = "GPL-3.0-only"
+SPDX-FileCopyrightText = "Copyright (C) 2007 Free Software Foundation, Inc."
+
+[[annotations]]
+path = ["LICENSES/MIT.txt"]
+SPDX-License-Identifier = "MIT"
+SPDX-FileCopyrightText = "Copyright (c) 2022 John Factotum"
+
+[[annotations]]
+path = ["LICENSES/BSD-3-Clause.txt"]
+SPDX-License-Identifier = "BSD-3-Clause"
+SPDX-FileCopyrightText = "Copyright (c) 2023, Gildas Lormeau"
+
+[[annotations]]
+path = ["LICENSES/OFL-1.1.txt"]
+SPDX-License-Identifier = "OFL-1.1"
+SPDX-FileCopyrightText = "NOASSERTION"
+
+[[annotations]]
+path = ["LICENSES/ABSORB_ADDITIONAL_PERMISSION.txt"]
+SPDX-License-Identifier = "GPL-3.0-or-later"
+SPDX-FileCopyrightText = "Copyright (C) 2026 Nathan Poulson"

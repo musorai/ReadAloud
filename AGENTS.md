@@ -128,6 +128,32 @@ first group, never the second):
   cross-authority redirects; failures from protection edges degrade to the
   per-source unavailability ladder — never a crash, never bypassed.
 
+## Licensing and source offers
+
+- Original ReadAloud client/S1/S2 files are `AGPL-3.0-only`, copyright
+  `2026 Yury Yudin`. The sole-holder consent and D1 lock are recorded in
+  `LICENSING_DECISION.md`; never substitute an `-or-later` or split-client
+  grant. New original files carry their own SPDX header. The reviewed T23
+  batch applies legacy headers only at C-final, without changing other bytes.
+- Never relicense or strip an upstream header. Lirelle and Absorb ports stay
+  `GPL-3.0-or-later` with their copyright and dated modification notices.
+  Preserve `LICENSES/ABSORB_ADDITIONAL_PERMISSION.txt` verbatim and extend the
+  same section 7 permission project-wide to recipients of ReadAloud
+  modifications. Keep MIT/BSD/OFL/Apache/PDFium notices and font RFNs intact.
+  BookOrbit code and `ADDITIONAL_TERMS.md` are never copied: integrations are
+  clean-room and non-affiliated. Record every actual vendored pin/hash and port
+  in `VENDORED_SOURCES.md`; planned entries are not bundled-component claims.
+- About and every future network-service page (including login/pair) link the
+  exact release archive
+  `https://github.com/musorai/ReadAloud/releases/download/<tag>/readaloud-<tag>-source.tar.gz`,
+  where `<tag>` = `v<versionName>` exactly once per path component. Never use a
+  mutable branch/repository URL. Dirty/non-tag server builds must mark
+  `sourceIsExactRelease = false` and publish their modified source. Release
+  archives contain no secrets or signing keys.
+- Run `python3 tools/license_texts.py --check` after changing the grant,
+  provenance registry, or cached license texts. It is offline and hash-pinned;
+  never “fix” a mismatch by editing an official text.
+
 ## Internal docs are NOT in this repo
 
 Provider designs, investigations and implementation plans live outside the
