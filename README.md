@@ -128,6 +128,37 @@ message naming the missing properties - it never produces an unsigned APK.
 
 Requires Android 10+ (minSdk 29).
 
+### Android developer verification and sideloading
+
+Google's [developer-verification protections](https://developer.android.com/developer-verification)
+are rolling out globally through 2027 and beyond on certified Android 8+
+devices. This is a platform-installation requirement, not a change to how the
+app runs.
+
+On an enforced device, installing an unregistered APK without ADB uses Google's
+one-time **Advanced Flow** setup: enable **Developer Mode**, confirm that you
+are not being coached, restart and re-authenticate, return after the one-time
+**24-hour** protective wait, then confirm with biometrics or your device PIN.
+You can enable unverified installs for **7 days or indefinitely**. The 7-day
+choice expires and must be renewed for later non-ADB installs or updates;
+the indefinite choice does not expire. When Advanced Flow is disabled,
+unregistered installs and updates fail. Existing installations continue to
+run, but updating them still requires Advanced Flow or ADB. See the [official
+Advanced Flow FAQ](https://developer.android.com/developer-verification/guides/faq)
+for the current steps and warnings.
+
+`adb install` is permanently exempt from developer verification and the 24-hour
+wait, so the manual APK can always be installed with:
+
+```bash
+adb install -r app-release.apk
+```
+
+Google also says verification checks do not run on non-certified/AOSP devices,
+on GMS-free devices without the Google Play services verifier, or in
+comprehensively sanctioned countries or regions. These are qualified Google
+platform policies and may change; they are not ReadAloud-specific guarantees.
+
 ## Build from source
 
 Requirements: JDK 17, Android SDK with platform 37.2 (Android Studio installs these).

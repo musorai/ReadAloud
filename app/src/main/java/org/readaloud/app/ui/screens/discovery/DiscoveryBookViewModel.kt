@@ -53,6 +53,7 @@ import org.readaloud.app.domain.model.isPublished
 import org.readaloud.app.domain.model.resolveExternalMarketCode
 import org.readaloud.app.data.repository.chartObservationKey
 import org.readaloud.app.domain.repository.ObservationKind
+import org.readaloud.app.ui.screens.search.sourceLabelRes
 
 /** A listening option keeps its recording identity even when providers repeat. */
 data class RecordingOffer(
@@ -61,6 +62,7 @@ data class RecordingOffer(
     val matchesConstraints: Boolean,
     val category: ListeningCategory,
     val canResume: Boolean = false,
+    val providerLabelRes: Int = sourceLabelRes(recording.source),
 )
 
 /** The resolved content of the shared book view (discovery design section 5). */
@@ -604,7 +606,7 @@ class DiscoveryBookViewModel @Inject constructor(
             else -> OfferAction.OPEN_LISTING
         }
         return Offer(
-            provider = sourceLabel(book.source), providerId = book.source.name, external = false,
+            provider = book.source.name, providerId = book.source.name, external = false,
             action = action, access = access, language = book.language, narrator = book.narrator,
         )
     }
@@ -614,17 +616,5 @@ class DiscoveryBookViewModel @Inject constructor(
         AccessKind.PREVIEW -> 1
         AccessKind.UNKNOWN -> 2
         AccessKind.UNAVAILABLE -> 3
-    }
-
-    private fun sourceLabel(source: BookSource): String = when (source) {
-        BookSource.LIBRIVOX -> "LibriVox"
-        BookSource.INTERNET_ARCHIVE -> "Internet Archive"
-        BookSource.AKNINGA -> "akniga.org"
-        BookSource.KNIGAVUHE -> "Книга в Ухе"
-        BookSource.YANDEX_BOOKS -> "Яндекс Книги"
-        BookSource.LIBRO_FM -> "libro.fm"
-        BookSource.LITRES -> "Литрес"
-        BookSource.ABS_SERVER -> "Audiobookshelf"
-        BookSource.YOUTUBE -> "YouTube"
     }
 }

@@ -794,6 +794,12 @@ locally before a commit:
 | Compile instrumented tests | `./gradlew assembleDebugAndroidTest` | the instrumented sources compile against the current DAOs and APIs |
 | Instrumented tests (touched classes) | `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=...` (comma-separate several classes) | the instrumented classes the commit touches pass on an emulator; run those classes before a commit that changes UI, database or playback code. The FULL `./gradlew connectedDebugAndroidTest` suite runs only before a release |
 
+**Future Phase 2.4 — not implemented:** standard/neural product flavors do not
+exist in this build. When that later work lands, its `connectedDebugAndroidTest`
+wrapper must run `connectedStandardDebugAndroidTest` and then
+`connectedNeuralDebugAndroidTest` sequentially, with real connected-test evidence
+for both; the current commands above remain the ones to use now.
+
 ### UI-test scheduling hazards (learned 2026-12-14, v0.8.2 debug round)
 
 - **The activity launches BEFORE `@Before`.** `createAndroidComposeRule`

@@ -38,6 +38,7 @@ import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.OfferAction
 import org.readaloud.app.ui.components.BookCover
 import org.readaloud.app.ui.components.RatingsSection
+import org.readaloud.app.ui.screens.search.sourceLabelRes
 import org.readaloud.app.ui.screens.settings.RecordingAccountDialog
 
 /** Test tags for the shared book view (screen.control convention). */
@@ -84,7 +85,10 @@ fun DiscoveryBookScreen(
         AlertDialog(
             onDismissRequest = { pendingConnection = null },
             title = { Text(stringResource(R.string.discovery_book_connect)) },
-            text = { Text(stringResource(R.string.discovery_book_connect_explain, book.title, sourceLabel(book.source))) },
+            text = {
+                val label = stringResource(sourceLabelRes(book.source))
+                Text(stringResource(R.string.discovery_book_connect_explain, book.title, label))
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -339,7 +343,7 @@ fun DiscoveryBookScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = sourceLabel(book.source),
+                                text = stringResource(sourceLabelRes(book.source)),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -403,7 +407,7 @@ private fun OfferRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = offer.provider,
+                text = stringResource(option.providerLabelRes),
                 style = MaterialTheme.typography.bodyMedium,
             )
             val meta = buildString {
@@ -458,18 +462,5 @@ private fun OfferRow(
         }
     }
 }
-
-internal fun sourceLabel(source: org.readaloud.app.domain.model.BookSource): String =
-    when (source) {
-        org.readaloud.app.domain.model.BookSource.LIBRIVOX -> "LibriVox"
-        org.readaloud.app.domain.model.BookSource.INTERNET_ARCHIVE -> "Internet Archive"
-        org.readaloud.app.domain.model.BookSource.AKNINGA -> "akniga.org"
-        org.readaloud.app.domain.model.BookSource.KNIGAVUHE -> "Книга в Ухе"
-        org.readaloud.app.domain.model.BookSource.YANDEX_BOOKS -> "Яндекс Книги"
-        org.readaloud.app.domain.model.BookSource.LIBRO_FM -> "libro.fm"
-        org.readaloud.app.domain.model.BookSource.LITRES -> "Литрес"
-        org.readaloud.app.domain.model.BookSource.ABS_SERVER -> "Audiobookshelf"
-        org.readaloud.app.domain.model.BookSource.YOUTUBE -> "YouTube"
-    }
 
 private val accountSources = setOf(BookSource.ABS_SERVER, BookSource.YANDEX_BOOKS, BookSource.LIBRO_FM, BookSource.LITRES)

@@ -12,6 +12,7 @@ working guide.
 ```bash
 ./gradlew assembleDebug              # debug APK (applicationId .debug suffix)
 ./gradlew testDebugUnitTest          # the full JVM suite - run before every commit
+./gradlew lintDebug                  # zero lint errors; there is no lint baseline
 ./gradlew assembleRelease            # signed release (needs the release key, see below)
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
@@ -27,8 +28,9 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   run the full JVM suite and connected suite on one representative emulator,
   plus any platform-specific checks required by the change. Run full suites
   on API 29 and a current API for the release candidate. Resolve failures at
-  the applicable gate. Follow the Discovery implementation plan for evidence
-  tied to data migration, privacy, workers, or playback.
+  the applicable gate. Follow
+  `../readaloud-internal-docs/DISCOVERY_RECOMMENDATIONS_IMPLEMENTATION_PLAN.md`
+  for evidence tied to data migration, privacy, workers, or playback.
 - **Run instrumented suites SEQUENTIALLY per device.** Two AVDs
   (`emulator-5554/5556`) executing the full suite concurrently on one host
   produce one load-dependent UI timeout per full run — a DIFFERENT heavy
@@ -36,7 +38,19 @@ adb install -r app/build/outputs/apk/release/app-release.apk
   Before declaring an instrumented failure: (1) rerun the failing test solo,
   (2) rerun the full suite per device with `ANDROID_SERIAL=<device>`. A test
   that fails under parallel load but passes solo is a contention artifact —
-  note it and keep the per-device green runs as the evidence.
+  note it and keep the per-device green runs as the evidence. Always rerun the
+  failing test solo first, then the full suite per device, sequentially:
+
+  ```bash
+  ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<failing.Class>
+  ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest
+  ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
+  ```
+
+- **Future Phase 2.4 — not implemented:** when standard/neural flavors are
+  added later, their `connectedDebugAndroidTest` wrapper must run
+  `connectedStandardDebugAndroidTest` then `connectedNeuralDebugAndroidTest`
+  sequentially. Those flavors and wrapper do not exist in the current build.
 
 - Signing: the release key + its four properties live in `local.properties`
   (`release.storeFile/storePassword/keyAlias/keyPassword`, never committed;
@@ -75,14 +89,22 @@ first group, never the second):
 
 - `BookSource` enum (appended last — entry order drives fan-out),
   `BookRepositoryRouter` (when + constructor), `SourceCapabilityRegistry`,
-  `DiscoveryScope`, the three label `when`s in
-  SearchDialogs/FollowingScreen/SavedSearchesScreen,
+  `DiscoveryScope`, the five label `when`s in
+  SearchDialogs/FollowingScreen/SavedSearchesScreen/DiscoveryBookViewModel/
+  DiscoveryBookScreen (the discovery sites resolve the shared `sourceLabelRes`),
   `UpdateScanner.addedAtPrecision`, `EntitySearchRepositoryImpl` (+ its
   uncovered `genreSuggestions` fallback), `DetailErrorKind` **and the
   explicit screen mapping** (the screen has an `else` arm — new kinds are
   silently misc labelled without it), Settings toggle row + account
   accordion, strings in BOTH locales, `BookRepositoryRouterTest` (a stub per
   constructor slot), R8 keeps for new DTOs in `app/proguard-rules.pro`.
+- **Future instance/privacy checklist (Phase 1A, not yet implemented):**
+  replace `isPrivateSource`/ABS-only branches with `SourcePrivacy` in offline
+  partitions, enrichment, ratings, My Books, saved searches and portability;
+  key cursors, caches, outcomes and update baselines by `SourceTarget`; gate
+  remote sources on an enabled instance rather than `absUrl`; and scope every
+  API/media/download credential through `ServerAuthRegistry`, stripping it on
+  authority changes. Never infer `SourcePage.fullPage` from a filtered list.
 - Entitlement-bearing sources (Litres/libro.fm/Yandex): the tier is
   recomputed on EVERY detail load and never persisted; a per-source
   playability predicate gates play/download/copy (see `LitresPlayback`,
@@ -97,6 +119,10 @@ first group, never the second):
   verdict (never `books.size >= pageSize`); text-edition contamination and
   over-fetch budgets are per-source contracts (Litres: 4 raw pages/call,
   offset = the numeric continuation verbatim).
+- Saved vs position bookmark: the Library **Saved** filter reads the
+  `books.is_bookmarked` column and keeps backup kind `bookmark`; the reader position
+  ribbon's `reader.bookmark.toggle` writes an `annotations` row of kind
+  `BOOKMARK`. They are separate behaviors and storage contracts.
 - Privacy: the anonymous HTTP client is structurally cookie-free; session
   credentials are scoped to their own host family and stripped on
   cross-authority redirects; failures from protection edges degrade to the
