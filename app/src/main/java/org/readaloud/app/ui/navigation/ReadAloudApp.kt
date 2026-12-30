@@ -13,7 +13,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -152,7 +152,8 @@ fun ReadAloudApp(
         if (isSharedImport) onSharedImportCancelled()
     }
     androidx.activity.compose.BackHandler(enabled = isSharedImport, onBack = ::cancelImport)
-    val isSettings = currentRoute == Screen.Settings.route || currentRoute == Screen.Backup.route
+    val isSettings = currentRoute == Screen.Settings.route || currentRoute == Screen.Backup.route ||
+        currentRoute == Screen.Licenses.route
     val isSourcePriority = currentRoute == Screen.SourcePriority.route
     val isDiscoverySources = currentRoute == Screen.DiscoverySources.route
     val isDetail = currentRoute == Screen.BookDetail.route
@@ -353,6 +354,7 @@ fun ReadAloudApp(
                                     Screen.ImportBooks.route -> stringResource(R.string.library_import_books)
                                     Screen.Settings.route -> stringResource(R.string.nav_settings)
                                     Screen.Backup.route -> stringResource(R.string.backup_title)
+                                    Screen.Licenses.route -> stringResource(R.string.ui_licenses)
                                     Screen.DiscoverySources.route ->
                                         stringResource(R.string.settings_discovery_sources)
                                     Screen.DiscoveryBook.route ->
@@ -429,7 +431,7 @@ fun ReadAloudApp(
                         val tabMeta = mapOf(
                             Screen.Home to (Icons.Filled.Home to R.string.nav_home),
                             Screen.Search to (Icons.Filled.Explore to R.string.nav_discover),
-                            Screen.Library to (Icons.Filled.Star to R.string.nav_library),
+                            Screen.Library to (Icons.Outlined.MenuBook to R.string.nav_library),
                         )
                         Screen.TABS.forEach { screen ->
                             val (icon, labelRes) = tabMeta[screen]
@@ -740,6 +742,7 @@ fun ReadAloudApp(
                     },
                     onOpenProfiles = { navController.navigate(Screen.Profiles.route) },
                     onOpenBackup = { navController.navigate(Screen.Backup.route) },
+                    onOpenLicenses = { navController.navigate(Screen.Licenses.route) },
                     onOpenSourcePriority = {
                         navController.navigate(Screen.SourcePriority.createRoute())
                     },
@@ -747,6 +750,9 @@ fun ReadAloudApp(
             }
             composable(Screen.Backup.route) {
                 org.readaloud.app.ui.screens.portability.BackupScreen()
+            }
+            composable(Screen.Licenses.route) {
+                org.readaloud.app.ui.screens.settings.LicensesScreen()
             }
             // D02: the Discovery sources destination (provider participation
             // controls). The push/pop return path is the shell back arrow and

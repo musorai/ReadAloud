@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +50,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.readaloud.app.R
+import org.readaloud.app.BuildConfig
 import org.readaloud.app.data.notifications.NotificationPermissionAction
 import org.readaloud.app.data.notifications.UpdateNotificationRules
 import org.readaloud.app.domain.model.LanguageTags
@@ -106,6 +108,8 @@ object SettingsTags {
     /** M49: the denied-permission hint and its link to the system settings. */
     const val NOTIFICATION_PERMISSION_HINT = "settings.notificationPermissionHint"
     const val NOTIFICATION_SETTINGS = "settings.notificationSettings"
+    const val ABOUT_SOURCE_CODE = "about.sourceCode"
+    const val ABOUT_LICENSES = "about.licenses"
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -123,6 +127,7 @@ fun SettingsScreen(
     onOpenSourcePriority: () -> Unit,
     onOpenProfiles: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
+    onOpenLicenses: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -447,11 +452,44 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag(SettingsTags.VERSION),
         )
+        TextButton(
+            onClick = {
+                catching {
+                    context.startActivity(releaseSourceCustomTabIntent(BuildConfig.VERSION_NAME))
+                }
+            },
+            modifier = Modifier.testTag(SettingsTags.ABOUT_SOURCE_CODE),
+        ) {
+            Text(stringResource(R.string.uix_srv_source_code))
+        }
+        TextButton(
+            onClick = onOpenLicenses,
+            modifier = Modifier.testTag(SettingsTags.ABOUT_LICENSES),
+        ) {
+            Text(stringResource(R.string.ui_licenses))
+        }
         Text(
-            text = stringResource(R.string.settings_sources),
+            text = stringResource(R.string.uix_non_affil),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Dependency-free Custom Tabs intent: the support-session and URL-bar-hiding
+ * extras are the stable protocol consumed by Custom Tabs providers.
+ */
+internal fun releaseSourceCustomTabIntent(versionName: String): Intent {
+    val tag = "v$versionName"
+    val archiveUrl = "https://github.com/musorai/ReadAloud/releases/download/" +
+        "$tag/readaloud-$tag-source.tar.gz"
+    val customTabsExtras = Bundle().apply {
+        putBinder("android.support.customtabs.extra.SESSION", null)
+    }
+    return Intent(Intent.ACTION_VIEW, Uri.parse(archiveUrl)).apply {
+        putExtras(customTabsExtras)
+        putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true)
     }
 }
 

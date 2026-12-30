@@ -124,6 +124,7 @@ sealed class Screen(val route: String) {
 
     data object Settings : Screen("settings")
     data object Backup : Screen("settings/backup")
+    data object Licenses : Screen("settings/licenses")
 
     data object SourcePriority : Screen("settings/source-priority?category={category}") {
         fun createRoute(category: ListeningCategory? = null): String =
