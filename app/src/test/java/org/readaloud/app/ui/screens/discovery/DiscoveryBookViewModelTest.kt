@@ -252,7 +252,9 @@ class DiscoveryBookViewModelTest {
 
     @Test
     fun settingsChangesReorderExistingEligibleOffers() = runTest {
-        val settings = TestSettingsRepository(AppSettings(absUrl = "https://library.example"))
+        val settings = TestSettingsRepository(
+            AppSettings(absUrl = "https://library.example", absUsername = "reader"),
+        )
         val vm = viewModel(
             "work:ol:OL123W",
             listOf(
@@ -353,7 +355,9 @@ class DiscoveryBookViewModelTest {
                 entity("another-server-copy", BookSource.ABS_SERVER.name, "OL123W"),
                 entity("public-recording", BookSource.LIBRIVOX.name, "OL123W"),
             ),
-            settings = TestSettingsRepository(AppSettings(absUrl = "https://library.example")),
+            settings = TestSettingsRepository(
+                AppSettings(absUrl = "https://library.example", absUsername = "reader"),
+            ),
         )
         testScheduler.advanceUntilIdle()
 

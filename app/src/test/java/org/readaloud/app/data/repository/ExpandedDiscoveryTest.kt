@@ -152,7 +152,9 @@ class ExpandedDiscoveryTest {
 
     @Test
     fun personalOnlyScopeIsNotSentWithoutExplicitConfirmation() = runTest {
-        val (repository, _) = repo(settings = AppSettings(absUrl = "http://abs.example"))
+        val (repository, _) = repo(
+            settings = AppSettings(absUrl = "http://abs.example", absUsername = "reader"),
+        )
         val query = DiscoveryQuery(text = "dune", sources = listOf(BookSource.ABS_SERVER))
         val results = repository.expand(query, DiscoveryResults(outcomes = okOutcomes(BookSource.ABS_SERVER)))
         assertTrue("personal-only scope must not silently go external", results.scopeBlocked)
@@ -163,7 +165,10 @@ class ExpandedDiscoveryTest {
     fun personalOnlyScopeProceedsWithExplicitConfirmation() = runTest {
         val api = FakeOlApi()
         api.response = OlSearchResponse(docs = listOf(OlDoc(key = "/works/OL1W", title = "Dune")))
-        val (repository, _) = repo(api, settings = AppSettings(absUrl = "http://abs.example"))
+        val (repository, _) = repo(
+            api,
+            settings = AppSettings(absUrl = "http://abs.example", absUsername = "reader"),
+        )
         val query = DiscoveryQuery(text = "dune", sources = listOf(BookSource.ABS_SERVER))
         val results = repository.expand(
             query,

@@ -1642,6 +1642,7 @@ class SearchViewModelTest {
             expansionDisclosureAccepted = true,
             enabledSources = listOf("ABS_SERVER"),
             absUrl = "http://server.local",
+            absUsername = "reader",
         )
         testScheduler.advanceUntilIdle()
 

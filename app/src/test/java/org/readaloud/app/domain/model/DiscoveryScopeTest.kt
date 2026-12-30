@@ -22,6 +22,7 @@ class DiscoveryScopeTest {
     ) = AppSettings(
         enabledSources = enabled,
         absUrl = absUrl,
+        absUsername = if (absUrl.isBlank()) "" else "reader",
         preferredSource = preferredSource,
     )
 

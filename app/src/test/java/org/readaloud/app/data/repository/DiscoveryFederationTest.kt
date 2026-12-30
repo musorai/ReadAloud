@@ -186,6 +186,7 @@ class DiscoveryFederationTest {
         // Only the fields the federation consults matter here.
         val prefs = androidx.datastore.preferences.core.mutablePreferencesOf(
             androidx.datastore.preferences.core.stringPreferencesKey("abs_url") to settings.absUrl,
+            androidx.datastore.preferences.core.stringPreferencesKey("abs_user") to settings.absUsername,
             androidx.datastore.preferences.core.stringPreferencesKey("enabled_sources") to
                 settings.enabledSources.joinToString(","),
             androidx.datastore.preferences.core.stringPreferencesKey("preferred_languages") to
@@ -918,7 +919,9 @@ class DiscoveryFederationTest {
         val books = StubBookRepository()
         val unified = UnifiedDiscoveryRepository(
             books, entities,
-            SettingsRepositoryImpl(newDataStore(AppSettings(absUrl = "http://abs.example"))),
+            SettingsRepositoryImpl(
+                newDataStore(AppSettings(absUrl = "http://abs.example", absUsername = "tester")),
+            ),
             onlineMonitor, StubPlaybackRepository(),
         )
         val results = unified.search(DiscoveryQuery(text = "author"))
@@ -1124,6 +1127,7 @@ class DiscoveryFederationTest {
         val settings = AppSettings(
             enabledSources = listOf("AKNINGA", "ABS_SERVER"),
             absUrl = "https://abs.example",
+            absUsername = "tester",
         )
         val (discovery, books) = newRepo(entities = entities, settings = settings)
 

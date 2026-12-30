@@ -27,6 +27,15 @@ class BackupRulesTest {
         "copy-staging/",
         "datastore/secrets.preferences_pb",
         "datastore/secrets.preferences_pb.tmp",
+        "textbooks/",
+        "library_imports/",
+        "reader_cache/",
+        "tts_cache/",
+        "stream_cache/",
+        "cues/",
+        "db_safety/",
+        "asr_index/",
+        "asr_models/",
     )
 
     /** Settings and the updates baseline must stay backed up. */

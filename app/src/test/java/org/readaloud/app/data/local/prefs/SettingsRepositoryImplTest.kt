@@ -260,7 +260,10 @@ class SettingsRepositoryImplTest {
         assertEquals(listOf(BookSource.ABS_SERVER.name), settings.enabledSources)
         val scope = org.readaloud.app.domain.model.DiscoveryScope
         assertTrue(scope.enabledSources(settings).isEmpty())
-        assertEquals(listOf(BookSource.ABS_SERVER), scope.enabledSources(settings.copy(absUrl = "http://example")))
+        assertEquals(
+            listOf(BookSource.ABS_SERVER),
+            scope.enabledSources(settings.copy(absUrl = "http://example", absUsername = "reader")),
+        )
     }
 
     @Test
