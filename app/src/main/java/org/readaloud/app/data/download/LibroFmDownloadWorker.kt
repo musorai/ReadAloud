@@ -3,8 +3,10 @@ package org.readaloud.app.data.download
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker.Result
+import androidx.work.NetworkType
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import dagger.assisted.Assisted
@@ -312,15 +314,31 @@ class LibroFmDownloadWorker @AssistedInject constructor(
     private fun chapterId(bookId: String, number: Int): String = "librofm-$bookId-t$number"
 
     private fun expiredFailure(bookId: String): Result =
-        Result.failure(workDataOf(ChapterDownloadWorker.KEY_UNIT_KEY to bookId, KEY_SESSION_EXPIRED to true))
+        Result.failure(
+            workDataOf(
+                ChapterDownloadWorker.KEY_UNIT_KEY to bookId,
+                ChapterDownloadWorker.KEY_CHAIN to false,
+                ChapterDownloadWorker.KEY_FAILURE_KIND to FAILURE_KIND_SESSION_EXPIRED,
+                KEY_SESSION_EXPIRED to true,
+            ),
+        )
 
     private fun failed(bookId: String, message: String?): Result =
-        Result.failure(workDataOf(ChapterDownloadWorker.KEY_UNIT_KEY to bookId, KEY_FAILED to message))
+        Result.failure(
+            workDataOf(
+                ChapterDownloadWorker.KEY_UNIT_KEY to bookId,
+                ChapterDownloadWorker.KEY_CHAIN to false,
+                ChapterDownloadWorker.KEY_FAILURE_KIND to FAILURE_KIND_DOWNLOAD_FAILED,
+                KEY_FAILED to message,
+            ),
+        )
 
     companion object {
         const val KEY_BOOK_ID = "librofm_book_id"
         const val KEY_FAILED = "librofm_failed"
         const val KEY_SESSION_EXPIRED = "librofm_session_expired"
+        const val FAILURE_KIND_SESSION_EXPIRED = "librofm-session-expired"
+        const val FAILURE_KIND_DOWNLOAD_FAILED = "librofm-download-failed"
         private const val WORK_NAME_PREFIX = "librofm-download:"
         private const val RESERVE_BYTES = 64L * 1024L * 1024L
 
@@ -329,14 +347,26 @@ class LibroFmDownloadWorker @AssistedInject constructor(
          * (`download:<source>:<bookId>`), so the shared observation/cancel/
          * delete surfaces drive this worker unchanged (plan L3.1).
          */
-        fun enqueue(context: Context, bookId: String, replaced: Boolean = false) {
+        fun enqueue(
+            context: Context,
+            bookId: String,
+            replaced: Boolean = false,
+            wifiOnly: Boolean = false,
+        ) {
             val policy = if (replaced) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
             androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
                 WORK_NAME_PREFIX + bookId,
                 policy,
                 androidx.work.OneTimeWorkRequestBuilder<LibroFmDownloadWorker>()
                     .setInputData(workDataOf(KEY_BOOK_ID to bookId))
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                            .build(),
+                    )
+                    .addTag(ChapterDownloadWorker.WORK_TAG_ROOT)
                     .addTag("${ChapterDownloadWorker.WORK_TAG_ROOT}:${BookSource.LIBRO_FM.name}:$bookId")
+                    .addTag(ChapterDownloadWorker.bookTag(bookId, BookSource.LIBRO_FM.name))
                     .build(),
             )
         }

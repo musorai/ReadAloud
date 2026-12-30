@@ -32,6 +32,8 @@ data class DownloadWorkUi(
     val failedUnitKey: String?,
     /** The chain shape the failure carried (minor 2): Retry re-enqueues like for like. */
     val failedChain: Boolean,
+    /** Provider failure boundary carried by the worker's output data, when one exists. */
+    val failureKind: String? = null,
 )
 
 data class CacheStats(

@@ -130,6 +130,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
                 absLibraryId = prefs[KEY_ABS_LIBRARY_ID] ?: "",
                 absFolderId = prefs[KEY_ABS_FOLDER_ID] ?: "",
                 absWifiOnly = prefs[KEY_ABS_WIFI_ONLY] ?: false,
+                downloadWifiOnly = prefs[KEY_DOWNLOAD_WIFI_ONLY] ?: false,
                 downloadDestination = prefs[KEY_DOWNLOAD_DESTINATION]
                     ?.let { catching { DownloadDestination.valueOf(it) }.getOrNull() }
                     ?: DownloadDestination.ASK,
@@ -529,6 +530,7 @@ class SettingsRepositoryImpl(private val dataStore: DataStore<Preferences>) : Se
         val KEY_ABS_LIBRARY_ID = stringPreferencesKey("abs_library_id")
         val KEY_ABS_FOLDER_ID = stringPreferencesKey("abs_folder_id")
         val KEY_ABS_WIFI_ONLY = booleanPreferencesKey("abs_wifi_only")
+        val KEY_DOWNLOAD_WIFI_ONLY = booleanPreferencesKey("download_wifi_only")
         val KEY_DOWNLOAD_DESTINATION = stringPreferencesKey("download_destination")
         val KEY_REMEMBER_DESTINATION = booleanPreferencesKey("remember_destination")
         val KEY_PREFERRED_LANGUAGES = stringPreferencesKey("preferred_languages")

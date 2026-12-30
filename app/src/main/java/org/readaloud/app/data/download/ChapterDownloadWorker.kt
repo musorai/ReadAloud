@@ -695,7 +695,10 @@ class ChapterDownloadWorker @AssistedInject constructor(
             // set even if a later row were somehow unlocked.
             if (nextRows.any { it.locked }) return Result.success()
             if (nextRows.isNotEmpty() && nextRows.all { it.isDownloaded }) continue
-            enqueueUnit(applicationContext, bookId, source, next.key, chain = true, copyAfter = copyAfter).await()
+            enqueueUnit(
+                applicationContext, bookId, source, next.key, chain = true, copyAfter = copyAfter,
+                wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
+            ).await()
             return Result.success()
         }
         // The chain has no more units: a "Both" download (M22) ends here by
@@ -862,6 +865,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
             chain: Boolean,
             copyAfter: Boolean = false,
             replace: Boolean = false,
+            wifiOnly: Boolean = false,
         ): androidx.work.Operation {
             // Minor 2: REPLACE when every PENDING work item under the unique
             // name is the prune request; KEEP in every other case (a pending
@@ -885,7 +889,9 @@ class ChapterDownloadWorker @AssistedInject constructor(
                     )
                 )
                 .setConstraints(
-                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                    Constraints.Builder()
+                        .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                        .build()
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(WORK_TAG_ROOT)

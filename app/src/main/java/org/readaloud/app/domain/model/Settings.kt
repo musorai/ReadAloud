@@ -69,6 +69,8 @@ data class AppSettings(
     val absLibraryId: String = "",
     val absFolderId: String = "",
     val absWifiOnly: Boolean = false,
+    /** Device audio downloads use unmetered networks independently of ABS uploads. */
+    val downloadWifiOnly: Boolean = false,
     val downloadDestination: DownloadDestination = DownloadDestination.ASK,
     val rememberDownloadDestination: Boolean = false,
     /**

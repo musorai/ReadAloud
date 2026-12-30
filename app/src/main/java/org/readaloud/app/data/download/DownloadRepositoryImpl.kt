@@ -40,6 +40,30 @@ internal fun downloadSourceFromStored(value: String?): BookSource? =
     value?.let { BookSource.fromStoredOrNull(it) }
 
 /**
+ * Deletes only files owned by downloaded chapter rows and direct `.part` staging files.
+ * Returns the row-accounted bytes whose deletion actually succeeded; staging bytes are not
+ * included because cache totals never included them. An unreferenced sibling keeps the parent
+ * alive, and a non-empty directory at a referenced path is a failed deletion, never recursion.
+ */
+internal fun deleteAudioDownloadFiles(bookDir: File, paths: Collection<String>): Long {
+    var removedBytes = 0L
+    paths.distinct().forEach { path ->
+        val file = File(path)
+        val size = catching { file.length() }.getOrDefault(0L)
+        val removed = catching { file.delete() }.getOrDefault(false)
+        if (removed) removedBytes += size
+    }
+    catching {
+        bookDir.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".part") }
+            .forEach { file -> catching { file.delete() } }
+    }
+    // File.delete() on a directory succeeds only when it is empty: siblings are never swept.
+    catching { bookDir.delete() }
+    return removedBytes
+}
+
+/**
  * Download management over the per-UNIT WorkManager chain (review remediation
  * plan F4.1-F4.7).
  *
@@ -87,7 +111,9 @@ class DownloadRepositoryImpl @Inject constructor(
         // offered for this source (decision 2.3: copy is explicit,
         // downloaded-only - the detail button gates it separately).
         if (source == BookSource.LIBRO_FM) {
-            LibroFmDownloadWorker.enqueue(context, bookId)
+            LibroFmDownloadWorker.enqueue(
+                context, bookId, wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
+            )
             return
         }
         // LITRES fresh-tier gate (plan LI5.2, the review's blocker fix):
@@ -130,7 +156,10 @@ class DownloadRepositoryImpl @Inject constructor(
         val firstUnit = downloadUnits(chapters.filter { !it.locked }).firstOrNull() ?: return
         // The chain starts at the first unit; the worker walks forward past
         // units that are already complete (F4.1). KEY_CHAIN = true (H13).
-        ChapterDownloadWorker.enqueueUnit(context, bookId, source.name, firstUnit.key, chain = true, copyAfter = effectiveCopyAfter)
+        ChapterDownloadWorker.enqueueUnit(
+            context, bookId, source.name, firstUnit.key, chain = true, copyAfter = effectiveCopyAfter,
+            wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
+        )
     }
 
     override suspend fun downloadChapter(chapter: Chapter) {
@@ -154,6 +183,7 @@ class DownloadRepositoryImpl @Inject constructor(
             val unit = downloadUnits(rows.map { it.toDomain() }).containing(freshChapter.id) ?: return
             ChapterDownloadWorker.enqueueUnit(
                 context, freshChapter.bookId, freshChapter.bookSource.name, unit.key, chain = false,
+                wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
             )
             return
         }
@@ -170,6 +200,7 @@ class DownloadRepositoryImpl @Inject constructor(
             chapter.bookSource.name,
             unit.key,
             chain = false,
+            wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
         )
     }
 
@@ -257,6 +288,14 @@ class DownloadRepositoryImpl @Inject constructor(
                 failed = true,
                 failedUnitKey = failed.outputData.getString(ChapterDownloadWorker.KEY_UNIT_KEY),
                 failedChain = failed.outputData.getBoolean(ChapterDownloadWorker.KEY_CHAIN, false),
+                failureKind = failed.outputData.getString(ChapterDownloadWorker.KEY_FAILURE_KIND)
+                    ?: when {
+                        failed.outputData.getBoolean(LibroFmDownloadWorker.KEY_SESSION_EXPIRED, false) ->
+                            LibroFmDownloadWorker.FAILURE_KIND_SESSION_EXPIRED
+                        failed.outputData.getString(LibroFmDownloadWorker.KEY_FAILED) != null ->
+                            LibroFmDownloadWorker.FAILURE_KIND_DOWNLOAD_FAILED
+                        else -> null
+                    },
             )
             else -> null
         }
@@ -270,7 +309,10 @@ class DownloadRepositoryImpl @Inject constructor(
         // whole-book job re-enqueues with a fresh manifest (the signed URLs
         // are long expired) - REPLACE drops the dead attempt.
         if (source == BookSource.LIBRO_FM) {
-            LibroFmDownloadWorker.enqueue(context, bookId, replaced = true)
+            LibroFmDownloadWorker.enqueue(
+                context, bookId, replaced = true,
+                wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
+            )
             return
         }
         // LITRES fresh-tier gate (plan LI5.2): a Retry re-verifies the live
@@ -291,6 +333,7 @@ class DownloadRepositoryImpl @Inject constructor(
             unit.key,
             chain = chain,
             replace = true,
+            wifiOnly = settingsRepository.settings.first().downloadWifiOnly,
         )
     }
 
@@ -362,7 +405,7 @@ class DownloadRepositoryImpl @Inject constructor(
      * RUNNING worker BEFORE the lock is taken, so the finalize section that
      * acquires the lock afterwards declines to write.
      */
-    override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext(Dispatchers.IO) {
+    override suspend fun deleteDownload(bookId: String, source: BookSource) = withContext<Unit>(Dispatchers.IO) {
         val chapters = chapterDao.getChapters(bookId, source.name)
         // Distinct paths first (rows share unit files, F4.1): the deletion set
         // is what the rows reference, read BEFORE the flags are cleared.
@@ -379,11 +422,10 @@ class DownloadRepositoryImpl @Inject constructor(
                 cancelBook(bookId, source)
                 chapterDao.deleteForBook(bookId, source.name)
                 playbackRepository.clearPosition(bookId, source)
-                catching {
-                    File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
-                        .deleteRecursively()
-                }
-                paths.forEach { path -> catching { File(path).delete() } }
+                deleteAudioDownloadFiles(
+                    File(File(context.filesDir, "downloads"), "${source.name}/$bookId"),
+                    paths,
+                )
             }
             return@withContext
         }
@@ -395,15 +437,13 @@ class DownloadRepositoryImpl @Inject constructor(
             // chapter metadata backs Continue Listening progress and offline
             // detail views. Only the flags and files are gone.
             chapterDao.clearDownloadState(bookId, source.name)
-            // After clearDownloadState no row references any path. The whole
-            // book directory goes: this also clears files orphaned by the C1
-            // bug (rows gone, files left), which the reconciler otherwise
-            // re-verifies.
-            catching {
-                File(File(context.filesDir, "downloads"), "${source.name}/$bookId")
-                    .deleteRecursively()
-            }
-            paths.forEach { path -> catching { File(path).delete() } }
+            // Only chapter-owned files and staging parts are removed. Orphans and
+            // unrelated siblings are left for their owner; the parent goes only
+            // when it is already empty.
+            deleteAudioDownloadFiles(
+                File(File(context.filesDir, "downloads"), "${source.name}/$bookId"),
+                paths,
+            )
         }
         // Book row intentionally kept so bookmarks survive download deletion
     }
@@ -469,7 +509,8 @@ class DownloadRepositoryImpl @Inject constructor(
                     // the lock (Major-1) so an escaping chain enqueue cannot
                     // survive the eviction.
                     val source = downloadSourceFromStored(candidate.source) ?: return@forEach
-                    downloadLocks.forBook(candidate.bookId, source.name).withLock {
+                    val ownedPaths = pathsByBook[candidate.source to candidate.bookId].orEmpty().map { it.localPath }
+                    val removedBytes = downloadLocks.forBook(candidate.bookId, source.name).withLock {
                         cancelBook(candidate.bookId, source)
                         if (source == BookSource.LIBRO_FM) {
                             // LIBROFM row-existence invariant (plan L3.5/P5):
@@ -480,12 +521,12 @@ class DownloadRepositoryImpl @Inject constructor(
                         } else {
                             chapterDao.clearDownloadState(candidate.bookId, source.name)
                         }
-                        catching {
-                            File(File(context.filesDir, "downloads"), "${source.name}/${candidate.bookId}")
-                                .deleteRecursively()
-                        }
+                        deleteAudioDownloadFiles(
+                            File(File(context.filesDir, "downloads"), "${source.name}/${candidate.bookId}"),
+                            ownedPaths,
+                        )
                     }
-                    total -= candidate.sizeBytes
+                    total -= removedBytes
                 }
         }
 

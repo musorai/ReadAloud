@@ -144,6 +144,9 @@ class DownloadReconcilerWorker @AssistedInject constructor(
             // A `.part` file is the resume state of a unit the download worker
             // will finish; it is never reconciled here.
             if (file.name.endsWith(PART_SUFFIX)) continue
+            // This worker owns audio downloads only; never treat an arbitrary
+            // sibling in shared storage as an orphan audio file.
+            if (file.extension.lowercase() !in AUDIO_EXTENSIONS) continue
             if (file.length() == 0L) {
                 file.delete()
                 continue
@@ -160,8 +163,7 @@ class DownloadReconcilerWorker @AssistedInject constructor(
             if (row == null) {
                 // No chapter row references this file by id or path: delete.
                 if (rows.none { it.localPath == file.absolutePath }) {
-                    freed += file.length()
-                    file.delete()
+                    freed += deleteReconciledFile(file)
                 }
                 continue
             }
@@ -173,16 +175,14 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 // again and nothing visible can re-link to it: treat the file
                 // like a no-row file (minor 4) instead of keeping it forever
                 // with retries.
-                freed += file.length()
-                file.delete()
+                freed += deleteReconciledFile(file)
                 continue
             }
             val unitRows = rows.filter { it.audioUrl == row.audioUrl }
             if (unitRows.isNotEmpty() && unitRows.all { it.isDownloaded }) {
                 // Every row of the unit is flagged to another file: this one
                 // is an unreferenced leftover copy.
-                freed += file.length()
-                file.delete()
+                freed += deleteReconciledFile(file)
                 continue
             }
             val details = freshDetails()
@@ -250,11 +250,15 @@ class DownloadReconcilerWorker @AssistedInject constructor(
                 }
             } else {
                 // Definite mismatch: the file is not what the server serves.
-                freed += file.length()
-                file.delete()
+                freed += deleteReconciledFile(file)
             }
         }
         return freed to unverified
+    }
+
+    private fun deleteReconciledFile(file: File): Long {
+        val size = file.length()
+        return if (catching { file.delete() }.getOrDefault(false)) size else 0L
     }
 
     /**
@@ -294,6 +298,7 @@ class DownloadReconcilerWorker @AssistedInject constructor(
         const val UNIQUE_WORK_NAME = "download-reconcile"
         const val KEY_FREED_BYTES = "reconciled_freed_bytes"
         private const val PART_SUFFIX = ".part"
+        private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "m4b", "aac", "ogg", "opus", "flac", "wav", "webm")
         private const val MAX_ATTEMPTS = 3
 
         /**
