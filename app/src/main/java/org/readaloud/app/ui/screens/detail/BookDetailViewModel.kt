@@ -26,6 +26,7 @@ import org.readaloud.app.domain.model.Book
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.DiscoveryScope
+import org.readaloud.app.domain.model.EntitlementPolicy
 import org.readaloud.app.domain.model.ExternalProviderId
 import org.readaloud.app.domain.model.Follow
 import org.readaloud.app.domain.model.FollowEntityType
@@ -299,14 +300,11 @@ class BookDetailViewModel @Inject constructor(
 
     /** True for a Yandex book whose session is signed in and every chapter is fully playable. */
     val yandexEntitled: Boolean
-        get() {
-            if (source != BookSource.YANDEX_BOOKS) return false
-            if (_uiState.value.yandexAuthState != org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn) {
-                return false
-            }
-            val chapters = _uiState.value.details?.chapters ?: return false
-            return chapters.isNotEmpty() && chapters.none { it.locked || it.fullDurationMs != null }
-        }
+        get() = source == BookSource.YANDEX_BOOKS && EntitlementPolicy.yandexEntitled(
+            signedIn = _uiState.value.yandexAuthState ==
+                org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn,
+            chapters = _uiState.value.details?.chapters.orEmpty(),
+        )
 
     private var previewController: MediaController? = null
     private val previewId get() = previewMediaIdOrNull(source, bookId)
@@ -474,29 +472,19 @@ class BookDetailViewModel @Inject constructor(
      * 2.3/7, plan L3.6 - the L1.5 default-deny relaxed). The playability
      * predicate proves the local audio exists for every visible chapter.
      */
-    fun copyAllowed(): Boolean = when (source) {
-        BookSource.YANDEX_BOOKS -> yandexEntitled
-        BookSource.LIBRO_FM -> libroFmCopyAllowed()
-        // LITRES default-deny (plan LI1.6): no entitled surface exists yet -
-        // LI5.4 relaxes this to the currently-entitled gate (decision 2.3).
-        // The deny must exist from the first Litres commit: the generic
-        // `else -> true` would expose copy on the anonymous tier.
-        BookSource.LITRES -> false
-        // Separate opt-in setting (default OFF); never the permissive `else -> true`.
-        BookSource.YOUTUBE -> _uiState.value.youtubeCopyToServerEnabled &&
-            (_uiState.value.details?.chapters?.isNotEmpty() == true)
-        else -> true
-    }
-
-    fun libroFmCopyAllowed(): Boolean {
-        val details = _uiState.value.details ?: return false
-        if (details.requiresDrm == true || details.owned != true) return false
-        if (libroFmAuthManager.state.value != org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn) {
-            return false
-        }
-        val chapters = details.chapters
-        return chapters.isNotEmpty() && chapters.all { org.readaloud.app.data.remote.librofm.LibroFmPlayback.isPlayable(it) }
-    }
+    fun copyAllowed(): Boolean = EntitlementPolicy.copyAllowed(
+        details = _uiState.value.details,
+        signedIn = when (source) {
+            BookSource.YANDEX_BOOKS -> _uiState.value.yandexAuthState ==
+                org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn
+            BookSource.LIBRO_FM -> libroFmAuthManager.state.value == LibroFmAuthManager.State.SignedIn
+            BookSource.LITRES -> litresAuthManager.state.value ==
+                org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+            else -> false
+        },
+        youtubeCopyEnabled = _uiState.value.youtubeCopyToServerEnabled,
+        libroFmPlayable = org.readaloud.app.data.remote.librofm.LibroFmPlayback::isPlayable,
+    )
 
     fun onYandexSignIn() {
         val url = yandexAuthManager.buildAuthorizeUrl()
@@ -548,7 +536,10 @@ class BookDetailViewModel @Inject constructor(
                 // routes the copy to the server - it degrades to device-only.
                 DestinationAction.SERVER ->
                     if (copyAllowed()) enqueueCopy(keepLocal = false) else downloadToDevice(details)
-                DestinationAction.BOTH -> downloadToDevice(details, copyAfter = copyAllowed())
+                DestinationAction.BOTH -> downloadToDevice(
+                    details,
+                    copyAfter = EntitlementPolicy.copyAfter(settings.downloadDestination, copyAllowed()),
+                )
                 DestinationAction.SHEET -> _uiState.update { it.copy(showDestinationSheet = true) }
             }
         }
@@ -565,19 +556,21 @@ class BookDetailViewModel @Inject constructor(
                 settingsRepository.setRememberDownloadDestination(true)
                 settingsRepository.setDownloadDestination(destination)
             }
-            applyDestination(destination, details, remember = false)
+            applyDestination(destination, details)
         }
     }
 
     private suspend fun applyDestination(
         destination: org.readaloud.app.domain.model.DownloadDestination,
         details: BookDetails,
-        remember: Boolean,
     ) {
         when (destination) {
             org.readaloud.app.domain.model.DownloadDestination.DEVICE -> downloadToDevice(details)
             org.readaloud.app.domain.model.DownloadDestination.SERVER -> enqueueCopy(keepLocal = false)
-            org.readaloud.app.domain.model.DownloadDestination.BOTH -> downloadToDevice(details, copyAfter = true)
+            org.readaloud.app.domain.model.DownloadDestination.BOTH -> downloadToDevice(
+                details,
+                copyAfter = EntitlementPolicy.copyAfter(destination, copyAllowed()),
+            )
             org.readaloud.app.domain.model.DownloadDestination.ASK -> Unit
         }
     }
@@ -642,7 +635,14 @@ class BookDetailViewModel @Inject constructor(
         // poll-only, so a repeated "Copy to server" taps cannot upload a
         // duplicate while the first send is still scanning.
         serverCopyRepository.markCopyingUnlessSent(
-            org.readaloud.app.domain.model.ServerCopy(bookKey, status = org.readaloud.app.domain.model.CopyStatus.COPYING),
+            org.readaloud.app.domain.model.ServerCopy(
+                bookKey = bookKey,
+                status = org.readaloud.app.domain.model.CopyStatus.COPYING,
+                bookId = bookId,
+                source = source.name,
+                title = details.book.title,
+                author = details.book.author,
+            ),
         )
         org.readaloud.app.data.download.AbsCopyWorker.enqueue(
             context = context,

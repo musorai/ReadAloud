@@ -6,6 +6,7 @@ import org.readaloud.app.data.remote.librofm.LibroFmPlayback
 import org.readaloud.app.data.remote.litres.LitresPlayback
 import org.readaloud.app.domain.model.BookDetails
 import org.readaloud.app.domain.model.BookSource
+import org.readaloud.app.domain.model.EntitlementPolicy
 
 /** Full-book actions and a store preview are independent capabilities. */
 data class DetailAudio(
@@ -43,6 +44,10 @@ internal fun BookDetails.detailAudio(): DetailAudio {
     val playable = chapters.takeWhile { !it.locked }.filter { remote || LitresPlayback.canPlayLocally(it) }
     return DetailAudio(
         playableIds = playable.mapTo(mutableSetOf()) { it.id },
-        canDownload = remote && playable.isNotEmpty(),
+        // A Yandex capped preview remains streamable, but is never a full-book
+        // download; cached session URLs cannot establish a fresh tier either.
+        canDownload = remote && playable.isNotEmpty() &&
+            playable.all(EntitlementPolicy::isDownloadEligible) &&
+            (source != BookSource.YANDEX_BOOKS || !fromCache),
     )
 }

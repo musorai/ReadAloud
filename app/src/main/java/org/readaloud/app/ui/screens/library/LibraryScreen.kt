@@ -291,6 +291,21 @@ fun LibraryScreen(
                                     )
                                 }
                             }
+                            if (job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED ||
+                                job.copy.status == org.readaloud.app.domain.model.CopyStatus.COPIED_CHAPTERS_MISSING
+                            ) {
+                                IconButton(
+                                    // Dismiss only the local copy-outcome row; the
+                                    // server item and any device download stay untouched.
+                                    onClick = { viewModel.cancelCopy(job.copy) },
+                                    modifier = Modifier.testTag("library.copyJobDismiss.${job.copy.bookKey}"),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = stringResource(R.string.updates_dismiss),
+                                    )
+                                }
+                            }
                             if (isRetryable(job.copy.status)) {
                                 IconButton(
                                     onClick = { viewModel.retryCopy(job.copy) },

@@ -33,6 +33,7 @@ import okhttp3.Request
 import org.readaloud.app.R
 import org.readaloud.app.data.local.db.dao.BookDao
 import org.readaloud.app.data.local.db.dao.ChapterDao
+import org.readaloud.app.data.local.toDomain
 import org.readaloud.app.data.remote.abs.AbsSessionBootstrap
 import org.readaloud.app.data.remote.abs.AbsTitleAuthorLookup
 import org.readaloud.app.data.remote.abs.AbsUrls
@@ -40,10 +41,17 @@ import org.readaloud.app.data.remote.abs.AbsChapterUpload
 import org.readaloud.app.data.remote.abs.AbsClient
 import org.readaloud.app.domain.model.BookSource
 import org.readaloud.app.domain.model.CopyStatus
+import org.readaloud.app.domain.model.EntitlementPolicy
 import org.readaloud.app.domain.model.ServerCopy
 import org.readaloud.app.domain.repository.ServerCopyRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.util.catching
+
+/** Retrofit successful and error bodies are independent; close whichever exists. */
+internal fun <T> closeCopyResponse(response: retrofit2.Response<T>) {
+    (response.body() as? okhttp3.ResponseBody)?.close()
+    response.errorBody()?.close()
+}
 
 /**
  * Immutable ABS destination snapshot taken at ENQUEUE time (report L76/L83):
@@ -126,6 +134,9 @@ class AbsCopyWorker @AssistedInject constructor(
     private val knigavuheBookRepository: org.readaloud.app.data.repository.KnigavuheBookRepository,
     private val libroFmBookRepository: org.readaloud.app.data.repository.LibroFmBookRepository,
     private val libroFmSessionBootstrap: org.readaloud.app.data.remote.librofm.LibroFmSessionBootstrap,
+    private val libroFmAuthManager: org.readaloud.app.data.remote.librofm.LibroFmAuthManager,
+    private val yandexBookRepository: org.readaloud.app.data.repository.YandexBookRepository,
+    private val yandexAuthManager: org.readaloud.app.data.remote.yandex.YandexAuthManager,
     private val litresBookRepository: org.readaloud.app.data.repository.LitresBookRepository,
     private val litresSessionBootstrap: org.readaloud.app.data.remote.litres.LitresSessionBootstrap,
     private val litresAuthManager: org.readaloud.app.data.remote.litres.LitresAuthManager,
@@ -147,6 +158,12 @@ class AbsCopyWorker @AssistedInject constructor(
         val destFolderId = inputData.getString(KEY_DEST_FOLDER_ID).orEmpty()
         val destServerUrl = inputData.getString(KEY_DEST_SERVER_URL).orEmpty()
 
+        // Marker-first for EVERY provider: a previous send only polls, even if
+        // its session or opt-in has since expired. Provider failures can never
+        // replace this marker with a retryable fresh-upload state.
+        val existing = serverCopyRepository.get(bookKey)
+        val uploadAlreadySent = EntitlementPolicy.isPollOnly(existing?.status)
+
         // Layer 4 (LIBROFM provider design 7, plan L3.6 - the L1.5
         // default-deny RELAXED by the owned gate): a background-started
         // process bootstraps the session first (no UI has run), then
@@ -160,80 +177,79 @@ class AbsCopyWorker @AssistedInject constructor(
         // check (the generic flow's `uploadAlreadySent` handling), so
         // poll-only retries work with an expired session and a Litres auth
         // failure can never overwrite a marker row.
-        val isLitres = source == org.readaloud.app.domain.model.BookSource.LITRES.name
-        val isLibroFm = source == org.readaloud.app.domain.model.BookSource.LIBRO_FM.name
-        val isYoutube = source == org.readaloud.app.domain.model.BookSource.YOUTUBE.name
-        if (isLitres) {
-            val litresMarker = serverCopyRepository.get(bookKey)
-            val litresMarkerBearing = litresMarker?.status == CopyStatus.UPLOAD_SENT ||
-                litresMarker?.status == CopyStatus.FAILED_PENDING_SCAN
-            if (!litresMarkerBearing) {
-                // Non-marker rows pay the bootstrap + fresh-entitlement gate
-                // (decision 2.3: currently entitled at copy time; DRM never).
-                litresSessionBootstrap.awaitReady()
-                if (litresAuthManager.state.value !=
-                    org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
-                ) {
-                    return@withContext failure(
-                        bookKey, CopyStatus.FAILED, title, author, bookId, source,
-                        failureKind = FAILURE_KIND_SESSION_EXPIRED,
-                    )
-                }
-                val fresh = catching {
-                    litresBookRepository.getBookDetails(
-                        bookId,
-                        org.readaloud.app.domain.model.BookSource.LITRES,
-                    )
-                }.getOrNull()
-                val entitledOk = fresh != null &&
-                    fresh.litresEntitled == true &&
-                    fresh.litresIsDrm != true
-                if (!entitledOk) {
-                    // Refused - the copy never enters the upload path (never
-                    // a marker write).
-                    return@withContext failure(
-                        bookKey, CopyStatus.FAILED, title, author, bookId, source,
-                        failureKind = FAILURE_KIND_NOT_ENTITLED,
-                    )
-                }
+        val isLitres = source == BookSource.LITRES.name
+        val isLibroFm = source == BookSource.LIBRO_FM.name
+        val isYandex = source == BookSource.YANDEX_BOOKS.name
+        val isYoutube = source == BookSource.YOUTUBE.name
+        if (isLitres && !uploadAlreadySent) {
+            // Non-marker rows pay the bootstrap + fresh-entitlement gate
+            // (currently entitled at copy time; DRM never).
+            litresSessionBootstrap.awaitReady()
+            val signedIn = litresAuthManager.state.value ==
+                org.readaloud.app.data.remote.litres.LitresAuthManager.State.SignedIn
+            if (!signedIn) {
+                return@withContext failure(
+                    bookKey, CopyStatus.FAILED, title, author, bookId, source,
+                    failureKind = FAILURE_KIND_SESSION_EXPIRED,
+                )
+            }
+            val fresh = catching {
+                litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
+            }.getOrNull()
+            val entitledOk = EntitlementPolicy.copyAllowed(
+                details = fresh,
+                signedIn = true,
+                youtubeCopyEnabled = false,
+                libroFmPlayable = { false },
+            )
+            if (!entitledOk) {
+                return@withContext failure(
+                    bookKey, CopyStatus.FAILED, title, author, bookId, source,
+                    failureKind = FAILURE_KIND_NOT_ENTITLED,
+                )
             }
         }
-        if (isLibroFm) {
+        if (isYandex && !uploadAlreadySent) {
+            yandexAuthManager.restore()
+            val signedIn = yandexAuthManager.state.value ==
+                org.readaloud.app.data.remote.yandex.YandexAuthManager.State.SignedIn
+            val fresh = if (signedIn) {
+                catching { yandexBookRepository.getBookDetails(bookId, BookSource.YANDEX_BOOKS) }.getOrNull()
+            } else {
+                null
+            }
+            if (!EntitlementPolicy.copyAllowed(
+                    details = fresh,
+                    signedIn = signedIn,
+                    youtubeCopyEnabled = false,
+                    libroFmPlayable = { false },
+                )
+            ) {
+                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+            }
+        }
+        if (isLibroFm && !uploadAlreadySent) {
             libroFmSessionBootstrap.awaitReady()
             val fresh = catching {
-                libroFmBookRepository.getBookDetails(bookId, org.readaloud.app.domain.model.BookSource.LIBRO_FM)
+                libroFmBookRepository.getBookDetails(bookId, BookSource.LIBRO_FM)
             }.getOrNull()
-            val ownedOk = fresh != null &&
-                fresh.owned == true &&
-                fresh.requiresDrm != true &&
-                fresh.chapters.isNotEmpty() &&
-                fresh.chapters.all { org.readaloud.app.data.remote.librofm.LibroFmPlayback.isPlayable(it) }
+            val ownedOk = EntitlementPolicy.copyAllowed(
+                details = fresh,
+                signedIn = libroFmAuthManager.state.value ==
+                    org.readaloud.app.data.remote.librofm.LibroFmAuthManager.State.SignedIn,
+                youtubeCopyEnabled = false,
+                libroFmPlayable = org.readaloud.app.data.remote.librofm.LibroFmPlayback::isPlayable,
+            )
             if (!ownedOk) {
-                return@withContext failure(bookKey, CopyStatus.FAILED)
-            }
-        }
-
-        // YouTube separate opt-in gate (owner decision 2026-12-22): default OFF.
-        // MARKER-FIRST ordering like Litres: rows already marked UPLOAD_SENT or
-        // FAILED_PENDING_SCAN never re-upload and skip the pre-upload gate to run
-        // poll-only (`uploadAlreadySent` below) — turning the setting back off
-        // must never strand a pending server scan or cause a re-upload.
-        if (isYoutube) {
-            val marker = serverCopyRepository.get(bookKey)
-            val markerBearing = marker?.status == CopyStatus.UPLOAD_SENT ||
-                marker?.status == CopyStatus.FAILED_PENDING_SCAN
-            if (!markerBearing && !settingsRepository.settings.first().youtubeCopyToServerEnabled) {
                 return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
             }
         }
 
-        // The row's status decides the mode (read BEFORE any write and BEFORE
-        // the destination server guard): an earlier upload of this book may
-        // be in flight or pending a scan - neither the COPYING upsert below nor
-        // the server-mismatch refusal may clobber that marker (M1).
-        val existing = serverCopyRepository.get(bookKey)
-        val uploadAlreadySent = existing?.status == CopyStatus.UPLOAD_SENT ||
-            existing?.status == CopyStatus.FAILED_PENDING_SCAN
+        // YouTube separate opt-in gate (default OFF). Markers skip this gate
+        // so changing the setting cannot strand a scan or invite a re-upload.
+        if (isYoutube && !uploadAlreadySent && !settingsRepository.settings.first().youtubeCopyToServerEnabled) {
+            return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+        }
 
         // F3.1 (H10): restore the stored session in this process before the
         // first ABS request; no-op when the app process already did it.
@@ -312,6 +328,12 @@ class AbsCopyWorker @AssistedInject constructor(
                 return@withContext result
             }
 
+            // Non-marker copies may contain only complete, unlocked audio. In
+            // particular a capped Yandex preview is not an uploadable book.
+            if (chapters.any { !EntitlementPolicy.isDownloadEligible(it.toDomain()) }) {
+                terminal = true
+                return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
+            }
             if (chapters.isEmpty()) {
                 terminal = true
                 return@withContext failure(bookKey, CopyStatus.FAILED, title, author, bookId, source)
@@ -445,6 +467,7 @@ class AbsCopyWorker @AssistedInject constructor(
                 folderId = destFolderId,
                 files = files,
             )
+            closeCopyResponse(response)
             when (response.code()) {
                 200 -> {
                     val result = awaitScannedOrPendingScan(
@@ -457,24 +480,20 @@ class AbsCopyWorker @AssistedInject constructor(
                 }
                 400 -> {
                     // A request-level rejection: nothing was created.
-                    response.body()?.close()
                     terminal = true
                     requestRejected(bookKey, CopyStatus.FAILED, title, author, bookId, source)
                 }
                 403 -> {
-                    response.body()?.close()
                     terminal = true
                     requestRejected(bookKey, CopyStatus.FAILED_FORBIDDEN, title, author, bookId, source)
                 }
                 404 -> {
-                    response.body()?.close()
                     terminal = true
                     requestRejected(bookKey, CopyStatus.FAILED_NOT_FOUND, title, author, bookId, source)
                 }
                 401 -> {
                     // F3.6's withAuthRetry already performed the one silent
                     // re-login; a surfaced 401 is a broken session.
-                    response.body()?.close()
                     terminal = true
                     requestRejected(bookKey, CopyStatus.FAILED_AUTH, title, author, bookId, source)
                 }
@@ -482,7 +501,6 @@ class AbsCopyWorker @AssistedInject constructor(
                     // 409 or any 5xx: AMBIGUOUS - the server may have created
                     // the item even though the answer is an error (M1: the
                     // 2.38 "exists" 500 is not an "exists" verdict).
-                    response.body()?.close()
                     val result = awaitScannedOrPendingScan(
                         bookKey, bookId, title, author, source, postChapterMarks, chapters, destLibraryId,
                     )
@@ -614,18 +632,15 @@ class AbsCopyWorker @AssistedInject constructor(
             // retried inside the bounded loop, ending COPIED_CHAPTERS_MISSING
             // after the bound (never a second upload through the outer catch).
             val response = catching { absClient.postChapters(itemId, body) }.getOrNull()
+            response?.let(::closeCopyResponse)
             when {
                 response == null -> {
                     // IOException (or another transport failure): retryable.
                 }
-                response.code() == 200 -> {
-                    response.body()?.close()
-                    return true
-                }
-                response.code() == 500 || response.code() == 404 -> response.body()?.close()
+                response.code() == 200 -> return true
+                response.code() == 500 || response.code() == 404 -> Unit
                 else -> {
                     // Any other code stops the loop (the D3 fallback applies).
-                    response.body()?.close()
                     return false
                 }
             }
@@ -869,13 +884,6 @@ class AbsCopyWorker @AssistedInject constructor(
         source: String = "",
         failureKind: String? = null,
     ): Result {
-        failureKind?.let { kind ->
-            bookKey?.let {
-                // The failure kind rides the work data (LI5.2): the library
-                // queue and the detail screen render the right message -
-                // session-expired offers re-login, not a generic retry.
-            }
-        }
         bookKey?.let {
             serverCopyRepository.upsertFailureUnlessMarked(
                 ServerCopy(
@@ -888,7 +896,13 @@ class AbsCopyWorker @AssistedInject constructor(
                 ),
             )
         }
-        return Result.failure()
+        return if (failureKind == null) {
+            Result.failure()
+        } else {
+            // Preserve the provider's session-expired/not-entitled distinction
+            // in WorkManager output instead of collapsing both to a generic retry.
+            Result.failure(workDataOf(KEY_FAILURE_KIND to failureKind))
+        }
     }
 
     /**
@@ -954,6 +968,7 @@ class AbsCopyWorker @AssistedInject constructor(
         /** LI5.2: the failure kinds (the work-data marker the UI maps). */
         const val FAILURE_KIND_SESSION_EXPIRED = "litres-session-expired"
         const val FAILURE_KIND_NOT_ENTITLED = "litres-not-entitled"
+        const val KEY_FAILURE_KIND = ChapterDownloadWorker.KEY_FAILURE_KIND
         const val CHANNEL_ID = "abs_copy"
         const val NOTIFICATION_ID_BASE = 4210
 

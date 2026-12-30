@@ -30,6 +30,7 @@ import org.readaloud.app.domain.model.CacheStats
 import org.readaloud.app.domain.model.Chapter
 import org.readaloud.app.domain.model.DownloadWorkUi
 import org.readaloud.app.domain.model.DownloadedBook
+import org.readaloud.app.domain.model.EntitlementPolicy
 import org.readaloud.app.domain.repository.DownloadRepository
 import org.readaloud.app.domain.repository.SettingsRepository
 import org.readaloud.app.service.PlaybackSessionHolder
@@ -125,7 +126,7 @@ class DownloadRepositoryImpl @Inject constructor(
         if (source == BookSource.LITRES) {
             litresSessionBootstrap.awaitReady()
             val fresh = litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
-            if (fresh.litresEntitled != true) return
+            if (!EntitlementPolicy.litresFullAudioAllowed(fresh)) return
             effectiveChapters = fresh.chapters
         }
         var effectiveCopyAfter = copyAfter
@@ -140,6 +141,11 @@ class DownloadRepositoryImpl @Inject constructor(
                 effectiveCopyAfter = false
             }
         }
+        // A copy-after request cannot smuggle a locked row or Yandex preview
+        // past the copy gate; the worker independently re-verifies fresh access.
+        if (effectiveCopyAfter && effectiveChapters.any { !EntitlementPolicy.isDownloadEligible(it) }) {
+            effectiveCopyAfter = false
+        }
         if (effectiveChapters.isEmpty()) return
         // Rows only, never rewrites: an existing row keeps its state (the
         // book's chapters come from the persisted details, so they exist).
@@ -153,7 +159,7 @@ class DownloadRepositoryImpl @Inject constructor(
         // Entitlement gate (Yandex plan Y2.6/R2): locked chapters are never
         // enqueueable - units form from the current session's playable set.
         // All rows still persist (locked rows render the boundary in the UI).
-        val firstUnit = downloadUnits(chapters.filter { !it.locked }).firstOrNull() ?: return
+        val firstUnit = downloadUnits(effectiveChapters.filter(EntitlementPolicy::isDownloadEligible)).firstOrNull() ?: return
         // The chain starts at the first unit; the worker walks forward past
         // units that are already complete (F4.1). KEY_CHAIN = true (H13).
         ChapterDownloadWorker.enqueueUnit(
@@ -166,14 +172,14 @@ class DownloadRepositoryImpl @Inject constructor(
         // LIBRO_FM is whole-book only (plan L3.1/P3): per-chapter downloads
         // would persist audio-less rows (the row-existence invariant).
         if (chapter.bookSource == BookSource.LIBRO_FM) return
-        // Entitlement gate (plan R2): a locked chapter is never enqueueable.
-        if (chapter.locked) return
+        // Locked rows and capped Yandex previews are never enqueueable.
+        if (!EntitlementPolicy.isDownloadEligible(chapter)) return
         // LITRES fresh-tier gate (plan LI5.2): the chapter enqueue verifies
         // the live entitlement before the row insert.
         if (chapter.bookSource == BookSource.LITRES) {
             litresSessionBootstrap.awaitReady()
             val fresh = litresBookRepository.getBookDetails(chapter.bookId, BookSource.LITRES)
-            if (fresh.litresEntitled != true) return
+            if (!EntitlementPolicy.litresFullAudioAllowed(fresh)) return
         }
         if (chapter.bookSource == BookSource.YOUTUBE) {
             val fresh = catching { youtubeBookRepository.getBookDetails(chapter.bookId, BookSource.YOUTUBE) }.getOrNull() ?: return
@@ -321,11 +327,12 @@ class DownloadRepositoryImpl @Inject constructor(
         if (source == BookSource.LITRES) {
             litresSessionBootstrap.awaitReady()
             val fresh = litresBookRepository.getBookDetails(bookId, BookSource.LITRES)
-            if (fresh.litresEntitled != true) return
+            if (!EntitlementPolicy.litresFullAudioAllowed(fresh)) return
         }
         val rows = chapterDao.getVisibleChapters(bookId, source.name)
         val unit = downloadUnits(rows.map { it.toDomain() }).firstOrNull { it.key == unitKey }
             ?: return
+        if (unit.chapters.any { !EntitlementPolicy.isDownloadEligible(it) }) return
         ChapterDownloadWorker.enqueueUnit(
             context,
             bookId,

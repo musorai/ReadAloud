@@ -165,7 +165,11 @@ class DownloadRepositoryImplTest {
 
         repository.deleteDownload(bookId, source)
 
-        assertFalse("the book directory (orphan files included) is gone", bookDir().exists())
+        assertFalse("the chapter-row-referenced audio file is deleted", File(bookDir(), "c1.mp3").exists())
+        assertTrue(
+            "only the pre-existing orphan survives; chapter audio and .part files are gone and nothing was recreated: ${bookDir().listFiles()?.map { it.name }}",
+            bookDir().isDirectory && bookDir().listFiles()?.map { it.name }?.toSet() == setOf("orphan.mp3"),
+        )
 
         val rows = database.chapterDao().getChapters(bookId, source.name)
         assertEquals("the chapter rows survive", setOf("c1", "c2"), rows.map { it.id }.toSet())
@@ -226,7 +230,10 @@ class DownloadRepositoryImplTest {
                 infos.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING },
             )
         }
-        assertFalse(bookDir().exists())
+        assertTrue(
+            "only the pre-existing orphan survives; chapter audio and .part files are gone and nothing was recreated: ${bookDir().listFiles()?.map { it.name }}",
+            bookDir().isDirectory && bookDir().listFiles()?.map { it.name }?.toSet() == setOf("orphan.mp3"),
+        )
         val row = database.chapterDao().getChapter("c2", bookId, source.name)!!
         assertTrue(!row.isDownloaded)
         assertTrue("chapter rows are kept", database.chapterDao().getChapters(bookId, source.name).size == 2)
@@ -401,7 +408,10 @@ class DownloadRepositoryImplTest {
             "no row was marked back after the delete: ${rows.filter { it.isDownloaded }}",
             rows.none { it.isDownloaded },
         )
-        assertFalse("no file was recreated after the delete", bookDir().exists())
+        assertTrue(
+            "only the pre-existing orphan survives; chapter audio and .part files are gone and nothing was recreated: ${bookDir().listFiles()?.map { it.name }}",
+            bookDir().isDirectory && bookDir().listFiles()?.map { it.name }?.toSet() == setOf("orphan.mp3"),
+        )
     }
 
     /** Polls until no ENQUEUED or RUNNING work remains under the book's tags. */
@@ -483,7 +493,10 @@ class DownloadRepositoryImplTest {
 
         val rows = database.chapterDao().getChapters(bookId, source.name)
         assertTrue("no row is flagged after the delete: ${rows.filter { it.isDownloaded }}", rows.none { it.isDownloaded })
-        assertFalse("no file was recreated after the delete", bookDir().exists())
+        assertTrue(
+            "only the pre-existing orphan survives; chapter audio and .part files are gone and nothing was recreated: ${bookDir().listFiles()?.map { it.name }}",
+            bookDir().isDirectory && bookDir().listFiles()?.map { it.name }?.toSet() == setOf("orphan.mp3"),
+        )
     }
 
     /** Polls until some work under the book's source tag is ENQUEUED. */
