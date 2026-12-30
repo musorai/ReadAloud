@@ -13,6 +13,8 @@
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.litres.dto.** { *; }
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.audible.dto.** { *; }
 -keep,includedescriptorclasses class org.readaloud.app.data.remote.applebooks.dto.** { *; }
+# Phase 0 ABS bookmark wire body; do not broaden this to future ABS DTO packages.
+-keep,includedescriptorclasses class org.readaloud.app.data.remote.abs.AbsBookmark { *; }
 # Discovery chart-row payloads (Popular lane retention + shared book view decode)
 -keep,includedescriptorclasses class org.readaloud.app.data.repository.DefaultExternalChartsLoader$ChartListingPayload { *; }
 -keep,includedescriptorclasses class org.readaloud.app.data.repository.RatingSnapshotPayload { *; }

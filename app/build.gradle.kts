@@ -1,6 +1,10 @@
 import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
 
 plugins {
     alias(libs.plugins.android.application)
@@ -221,6 +225,43 @@ if (!releaseKeyConfigured) {
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// Resolve releaseRuntimeClasspath with Gradle's built-in Maven POM query, then
+// let the stdlib checker enforce licenses and packaging policy without plugins.
+val checkPhase0Packaging = tasks.register<Exec>("checkPhase0Packaging") {
+    group = "verification"
+    description = "Checks release dependency POM licenses and Phase 0 packaging policy."
+    workingDir = rootDir
+    doFirst {
+        val componentIds = configurations.getByName("releaseRuntimeClasspath")
+            .incoming.resolutionResult.allComponents.map { it.id }
+            .filterIsInstance<ModuleComponentIdentifier>()
+        val resolution = dependencies.createArtifactResolutionQuery()
+            .forComponents(componentIds)
+            .withArtifacts(MavenModule::class.java, MavenPomArtifact::class.java)
+            .execute()
+        val resolved = resolution.resolvedComponents.associateBy { it.id }
+        val records = componentIds.map { id ->
+            val component = resolved[id]
+                ?: throw GradleException("Cannot resolve release POM for $id")
+            val pom = component.getArtifacts(MavenPomArtifact::class.java)
+                .filterIsInstance<ResolvedArtifactResult>().singleOrNull()?.file
+                ?: throw GradleException("Missing release POM for $id")
+            "${id.group}:${id.module}:${id.version}\t${pom.absolutePath}"
+        }.sorted()
+        val listing = layout.buildDirectory.file("phase0Packaging/release-poms.tsv")
+            .get().asFile
+        listing.parentFile.mkdirs()
+        listing.writeText(records.joinToString("\n", postfix = "\n"))
+        commandLine(
+            "python3", rootProject.file("tools/check_phase0_packaging.py").absolutePath,
+            "--source", "--pom-listing", listing.absolutePath,
+        )
+    }
+}
+tasks.matching { it.name == "check" || it.name == "lintDebug" }.configureEach {
+    dependsOn(checkPhase0Packaging)
 }
 
 dependencies {
