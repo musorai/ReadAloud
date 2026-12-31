@@ -506,8 +506,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/PlayerE2ETest.kt",
-      "before_sha256": "6d8b51f2a3e29c75aec8ef52178bc51b4f00fde8ebe11abba0fafa1054d80b7f",
-      "after_sha256": "6d8b51f2a3e29c75aec8ef52178bc51b4f00fde8ebe11abba0fafa1054d80b7f"
+      "before_sha256": "942d46627943ad3d693ff0aab140da312e31086987782a3f6fde1fd2f4590cae",
+      "after_sha256": "942d46627943ad3d693ff0aab140da312e31086987782a3f6fde1fd2f4590cae"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/PopularE2ETest.kt",
