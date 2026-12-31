@@ -33,27 +33,83 @@ release_fixture() {
 #!/usr/bin/env bash
 printf 'Signer #1 certificate SHA-256 digest: %s\n' "${FAKE_CERT:?}"
 MOCK
+  cat > "$1/bin/aapt" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' 'A: android:name="org.readaloud.app.ui.screens.recovery.SafeModeRecoveryActivity"'
+MOCK
   cat > "$1/bin/adb" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${ADB_CALLS:?}"
+state_page() { cat "${ADB_STATE:?}/page"; }
+state_scroll() { cat "${ADB_STATE:?}/scroll"; }
+full_ui() {
+  cat <<'XML'
+<node text="Home" bounds="[0,0][1,1]"/><node text="Library" bounds="[0,0][1,1]"/><node text="Saved" bounds="[0,0][1,1]"/><node content-desc="Settings" bounds="[0,0][1,1]"/><node text="About" bounds="[0,0][1,1]"/><node text="Open-source licenses" bounds="[0,0][1,1]"/><node text="AGPL" bounds="[0,0][1,1]"/><node content-desc="Настройки" bounds="[0,0][1,1]"/><node text="О приложении" bounds="[0,0][1,1]"/><node text="Лицензии ПО" bounds="[0,0][1,1]"/>
+XML
+}
+paged_ui() {
+  local page; page="$(state_page)"
+  case "$page" in
+    home) if [ "$(cat "$ADB_STATE/locale")" = ru ]; then printf '%s\n' '<node content-desc="Настройки" bounds="[0,0][1,1]"/>'; else printf '%s\n' '<node text="Home" bounds="[0,0][1,1]"/><node text="Library" bounds="[0,0][1,1]"/>'; fi;;
+    saved) printf '%s\n' '<node text="Saved" bounds="[0,0][1,1]"/><node content-desc="Settings" bounds="[0,0][1,1]"/>';;
+    settings) if [ "${FAKE_UI_MODE:?}" = below-fold ] && [ "$(state_scroll)" -gt 0 ]; then printf '%s\n' '<node text="About" bounds="[0,0][1,1]"/>'; else printf '%s\n' '<node text="Settings" bounds="[0,0][1,1]"/>'; fi;;
+    about) printf '%s\n' '<node text="Open-source licenses" bounds="[0,0][1,1]"/>';;
+    licenses-en) printf '%s\n' '<node text="Open-source licenses" bounds="[0,0][1,1]"/><node text="AGPL" bounds="[0,0][1,1]"/>';;
+    settings-ru) if [ "${FAKE_UI_MODE:?}" = below-fold ] && [ "$(state_scroll)" -gt 0 ]; then printf '%s\n' '<node text="О приложении" bounds="[0,0][1,1]"/>'; else printf '%s\n' '<node text="Настройки" bounds="[0,0][1,1]"/>'; fi;;
+    about-ru) printf '%s\n' '<node text="Лицензии ПО" bounds="[0,0][1,1]"/>';;
+    licenses-ru) printf '%s\n' '<node text="Лицензии ПО" bounds="[0,0][1,1]"/><node text="AGPL" bounds="[0,0][1,1]"/>';;
+    *) exit 1;;
+  esac
+}
 case "$*" in
   *"getprop ro.kernel.qemu"*) echo 1;;
   *"settings get system system_locales"*) echo en-US;;
   *"settings get system font_scale"*) echo 1.0;;
   *"settings get global wifi_on"*|*"settings get global mobile_data"*) echo 1;;
   *"cmd uimode night") echo 'Night mode: no';;
-  *"shell cat /sdcard/phase0-smoke.xml"*) cat <<'XML'
-<node text="Home" bounds="[0,0][1,1]"/><node text="Library" bounds="[0,0][1,1]"/><node text="Saved" bounds="[0,0][1,1]"/><node content-desc="Settings" bounds="[0,0][1,1]"/><node text="About" bounds="[0,0][1,1]"/><node text="Open-source licenses" bounds="[0,0][1,1]"/><node text="AGPL" bounds="[0,0][1,1]"/><node content-desc="Настройки" bounds="[0,0][1,1]"/><node text="О приложении" bounds="[0,0][1,1]"/><node text="Лицензии ПО" bounds="[0,0][1,1]"/>
-XML
+  *"shell am start"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then
+      case "$*" in *"--activity-clear-task"*) printf home > "$ADB_STATE/page";; esac
+      printf 0 > "$ADB_STATE/scroll"
+    fi;;
+  *"cmd locale set-app-locales"*"ru-RU"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then printf ru > "$ADB_STATE/locale"; fi;;
+  *"shell uiautomator dump /sdcard/phase0-smoke.xml"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then : > "$ADB_STATE/dumped"; fi;;
+  *"shell input swipe 540 1700 540 800 300"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then printf '%s' "$(( $(state_scroll) + 1 ))" > "$ADB_STATE/scroll"; fi;;
+  *"shell input tap"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then
+      local_page="$(state_page)"
+      case "$local_page:$(cat "$ADB_STATE/locale")" in
+        home:en) printf saved > "$ADB_STATE/page";;
+        home:ru) printf settings-ru > "$ADB_STATE/page";;
+        saved:*) printf settings > "$ADB_STATE/page";;
+        settings:*) printf about > "$ADB_STATE/page";;
+        about:*) printf licenses-en > "$ADB_STATE/page";;
+        settings-ru:*) printf about-ru > "$ADB_STATE/page";;
+        about-ru:*) printf licenses-ru > "$ADB_STATE/page";;
+        *) exit 1;;
+      esac
+      printf 0 > "$ADB_STATE/scroll"
+    fi;;
+  *"shell cat /sdcard/phase0-smoke.xml"*)
+    if [ -n "${FAKE_UI_MODE:-}" ]; then
+      [ -f "$ADB_STATE/dumped" ] || exit 1
+      rm -f "$ADB_STATE/dumped"
+      paged_ui
+    else
+      full_ui
+    fi
     ;;
-  *"dumpsys package"*) echo SafeModeRecoveryActivity;;
+  *"dumpsys package"*) :;;
   *"logcat -b crash -d"*) [ -z "${FAKE_CRASH:-}" ] || printf '%s\n' "$FAKE_CRASH";;
   *"logcat -d"*) [ -z "${FAKE_FATAL:-}" ] || printf '%s\n' "$FAKE_FATAL";;
   *"exec-out run-as"*"cat databases/readaloud.db") cat "$FAKE_DB";;
   *"exec-out run-as"*) exit 1;;
 esac
 MOCK
-  chmod +x "$1/bin/adb" "$1/bin/apksigner" "$1/scripts/smoke-test-release.sh"
+  chmod +x "$1/bin/adb" "$1/bin/apksigner" "$1/bin/aapt" "$1/scripts/smoke-test-release.sh"
   git -C "$1" init -q; git -C "$1" config user.email fixture@example.invalid; git -C "$1" config user.name Fixture
   git -C "$1" add tracked; git -C "$1" commit -qm initial
 }
@@ -106,6 +162,18 @@ PY
 import json,sys
 assert json.load(open(sys.argv[1]))["verified"] is True
 PY
+  for mode in below-fold missing; do
+    local sf="$TMP/release-$mode"; release_fixture "$sf"
+    mkdir -p "$sf/ui-state"; printf home > "$sf/ui-state/page"; printf en > "$sf/ui-state/locale"; printf 0 > "$sf/ui-state/scroll"
+    if [ "$mode" = below-fold ]; then
+      (cd "$sf" && ADB="$sf/bin/adb" ADB_CALLS="$sf/adb.calls" ADB_STATE="$sf/ui-state" APKSIGNER="$sf/bin/apksigner" FAKE_CERT="$CERT" FAKE_UI_MODE=below-fold FAKE_CRASH= FAKE_FATAL= ANDROID_SERIAL=emulator-5556 BUILD_DIR="$sf/build" bash scripts/release-smoke.sh --apk app/build/outputs/apk/release/app-release.apk >/dev/null) || fail "below-fold About was falsely refused"
+      grep -q 'input swipe 540 1700 540 800 300' "$sf/adb.calls" || fail "below-fold About was found without scrolling"
+    else
+      if (cd "$sf" && ADB="$sf/bin/adb" ADB_CALLS="$sf/adb.calls" ADB_STATE="$sf/ui-state" APKSIGNER="$sf/bin/apksigner" FAKE_CERT="$CERT" FAKE_UI_MODE=missing FAKE_CRASH= FAKE_FATAL= ANDROID_SERIAL=emulator-5556 BUILD_DIR="$sf/build" bash scripts/release-smoke.sh --apk app/build/outputs/apk/release/app-release.apk >"$sf/missing.log" 2>&1); then fail "permanently missing About was accepted"; fi
+      grep -q 'Missing UI check: About' "$sf/missing.log" || fail "missing About refusal was not explicit"
+      [ "$(grep -c 'input swipe 540 1700 540 800 300' "$sf/adb.calls")" -eq 6 ] || fail "missing About did not exhaust six scroll attempts"
+    fi
+  done
   echo "PASS trapRestoresDeviceState"
 }
 refuseWrongCertOrDirtyRelease() {

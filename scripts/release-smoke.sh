@@ -47,7 +47,26 @@ ln -s "$APK" "$TMP/app/build/outputs/apk/release/app-release.apk"
 ln -s "$ROOT/scripts/smoke-test-release.sh" "$TMP/scripts/smoke-test-release.sh"
 (cd "$TMP" && ANDROID_SERIAL="$ANDROID_SERIAL" bash scripts/smoke-test-release.sh) | tee "$EVIDENCE/base-smoke.log"
 ui_dump() { "${ADB_CMD[@]}" shell uiautomator dump /sdcard/phase0-smoke.xml >/dev/null; "${ADB_CMD[@]}" shell cat /sdcard/phase0-smoke.xml > "$EVIDENCE/$1.xml"; }
-ui_need() { grep -qF "$2" "$EVIDENCE/$1.xml" || { echo "Missing UI check: $2" >&2; return 1; }; }
+ui_need() {
+  local attempt
+  if [ ! -s "$EVIDENCE/$1.xml" ]; then
+    echo "Missing UI dump: $1" >&2
+    exit 1
+  fi
+  if grep -qF "$2" "$EVIDENCE/$1.xml"; then
+    return 0
+  fi
+  for attempt in 1 2 3 4 5 6; do
+    "${ADB_CMD[@]}" shell input swipe 540 1700 540 800 300
+    sleep 1
+    ui_dump "$1"
+    if [ -s "$EVIDENCE/$1.xml" ] && grep -qF "$2" "$EVIDENCE/$1.xml"; then
+      return 0
+    fi
+  done
+  echo "Missing UI check: $2" >&2
+  exit 1
+}
 tap_text() {
   local xy attempt
   for attempt in 0 1 2 3 4 5; do
@@ -78,10 +97,11 @@ tap_text saved Settings; ui_dump settings; ui_need settings 'About'; tap_text se
 tap_text about 'Open-source licenses'; ui_dump licenses-en; ui_need licenses-en 'Open-source licenses'; ui_need licenses-en 'AGPL'
 "${ADB_CMD[@]}" shell cmd locale set-app-locales "$PACKAGE" --locales ru-RU
 "${ADB_CMD[@]}" shell settings put system font_scale 2.0
-"${ADB_CMD[@]}" shell am start -n "$PACKAGE/.MainActivity" >/dev/null
-ui_dump home-ru; tap_text home-ru 'Настройки'; ui_dump settings-ru; tap_text settings-ru 'О приложении'; ui_dump about-ru
+"${ADB_CMD[@]}" shell am start --activity-clear-task -n "$PACKAGE/.MainActivity" >/dev/null
+ui_dump home-ru; tap_text home-ru 'Настройки'; ui_dump settings-ru; ui_need settings-ru 'О приложении'; tap_text settings-ru 'О приложении'; ui_dump about-ru
 tap_text about-ru 'Лицензии ПО'; ui_dump licenses-ru; ui_need licenses-ru 'Лицензии ПО'; ui_need licenses-ru 'AGPL'
 "${ADB_CMD[@]}" shell dumpsys package "$PACKAGE" > "$EVIDENCE/package.txt"
+"$(dirname "$APKSIGNER")/aapt" dump xmltree "$APK" AndroidManifest.xml >> "$EVIDENCE/package.txt"
 grep -q SafeModeRecoveryActivity "$EVIDENCE/package.txt"
 "${ADB_CMD[@]}" logcat -b crash -d > "$EVIDENCE/crash.log"
 "${ADB_CMD[@]}" logcat -d > "$EVIDENCE/full.log"

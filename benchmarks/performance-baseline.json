@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "recorded_at_utc": "20261231T110918.184685Z",
+  "commit": "dc2ea3c5fdea57035cb2f59be02a28998b9cf75f",
+  "apk": {
+    "size_bytes": 10722604,
+    "sha256": "f0a015e9e1a690f757278d426e5462d533352e3229310126dce9d5263eafa083",
+    "version_name": "0.11.1",
+    "version_code": 41,
+    "certificate_sha256": "20f75ba9e023d95ccbe4b211a5b08945f47777b754db1e88604ba9dbcdf21f3a"
+  },
+  "native_libraries": {
+    "per_abi": {
+      "arm64-v8a": [
+        {
+          "path": "lib/arm64-v8a/libandroidx.graphics.path.so",
+          "compress_type": 0,
+          "file_size": 9952,
+          "compress_size": 9952
+        },
+        {
+          "path": "lib/arm64-v8a/libdatastore_shared_counter.so",
+          "compress_type": 0,
+          "file_size": 10376,
+          "compress_size": 10376
+        }
+      ],
+      "armeabi-v7a": [
+        {
+          "path": "lib/armeabi-v7a/libandroidx.graphics.path.so",
+          "compress_type": 0,
+          "file_size": 7224,
+          "compress_size": 7224
+        },
+        {
+          "path": "lib/armeabi-v7a/libdatastore_shared_counter.so",
+          "compress_type": 0,
+          "file_size": 5864,
+          "compress_size": 5864
+        }
+      ],
+      "x86": [
+        {
+          "path": "lib/x86/libandroidx.graphics.path.so",
+          "compress_type": 0,
+          "file_size": 8312,
+          "compress_size": 8312
+        },
+        {
+          "path": "lib/x86/libdatastore_shared_counter.so",
+          "compress_type": 0,
+          "file_size": 6424,
+          "compress_size": 6424
+        }
+      ],
+      "x86_64": [
+        {
+          "path": "lib/x86_64/libandroidx.graphics.path.so",
+          "compress_type": 0,
+          "file_size": 10104,
+          "compress_size": 10104
+        },
+        {
+          "path": "lib/x86_64/libdatastore_shared_counter.so",
+          "compress_type": 0,
+          "file_size": 7424,
+          "compress_size": 7424
+        }
+      ]
+    },
+    "total": {
+      "count": 8,
+      "file_size": 65680,
+      "compress_size": 65680
+    }
+  },
+  "dex_count": 2,
+  "cold_starts_ms": {
+    "samples": [
+      145,
+      157,
+      171,
+      178,
+      169,
+      145,
+      132,
+      207,
+      147,
+      143
+    ],
+    "median_ms": 152.0
+  },
+  "memory": {
+    "idle_rss_kib": 90934,
+    "playback_rss_kib": 134137,
+    "measurement": "dumpsys meminfo TOTAL (PSS; historical RSS field name)"
+  },
+  "hardware": {
+    "serial": "emulator-5556",
+    "model": "sdk_gphone64_arm64",
+    "api": 35,
+    "android_release": "15",
+    "abis": [
+      "arm64-v8a"
+    ],
+    "avd_name": "RA_Lane4",
+    "host_platform": "macOS-26.6-arm64-arm-64bit",
+    "build_variant": "release-minified"
+  },
+  "run_settings": {
+    "cold_start_count": 10,
+    "start_command": "am start -W -n org.readaloud.app/.MainActivity",
+    "playback_fixture": "release-smoke.sh LibriVox Count of Monte Cristo stream",
+    "playback_verification": "dumpsys media_session state=PLAYING(3)",
+    "scope": "Disposable AVD baseline; not a phone SLO claim"
+  }
+}
