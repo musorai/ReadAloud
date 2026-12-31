@@ -147,31 +147,57 @@ class PlayerE2ETest {
     @Test
     fun draggingTheSliderSeeksToTheDraggedPosition() {
         openPlayer()
-        // Pause first: a playing 3-second track would move under the drag and
-        // blur the assertion. The pause mirrors optimistically on the
-        // controller, so no wait for a session echo is needed.
-        composeRule.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
-        composeRule.waitForIdle()
-
-        // Baseline: position 0, set through a controller.
         val controller = connectController()
-        readOnController(controller) { it.seekTo(0) }
-        // Near-zero baseline: on a 3s clip controller position advances past 0ms
-        // in milliseconds if a pause echo is still settling, so never assert == 0L.
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            readOnController(controller) { it.currentPosition } <= 500L
-        }
+        try {
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                readOnController(controller) {
+                    it.mediaItemCount > 0 && it.getMediaItemAt(0).mediaId == "book1-ch1"
+                }
+            }
 
-        // H1: a tap on the track is a drag to that position; the seek happens
-        // in onValueChangeFinished. Tap ~80% of the bar.
-        composeRule.onNodeWithTag(PlayerTags.SEEK_BAR)
-            .performTouchInput { click(center.copy(x = width * 0.8f)) }
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            readOnController(controller) { it.currentPosition } in 2_000L..2_700L
+            // The 3-second clip may have ended while the player and controller
+            // connected. Restart chapter 1 so the UI click below must pause,
+            // rather than resume a clip that has already finished.
+            readOnController(controller) {
+                it.seekTo(0, 0)
+                it.prepare()
+                it.play()
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                readOnController(controller) {
+                    it.currentMediaItem?.mediaId == "book1-ch1" && it.playWhenReady && it.isPlaying
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag(PlayerTags.PLAY_PAUSE).performClick()
+
+            // This controller is independent of the ViewModel's controller:
+            // wait for the SESSION pause, not the sending controller's
+            // optimistic mirror or Compose idleness, before moving position.
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                readOnController(controller) { !it.playWhenReady && !it.isPlaying }
+            }
+
+            // Baseline: position 0, set through a controller.
+            readOnController(controller) { it.seekTo(0) }
+            // Near-zero baseline: on a 3s clip controller position advances past 0ms
+            // in milliseconds if a pause echo is still settling, so never assert == 0L.
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                readOnController(controller) { it.currentPosition } <= 500L
+            }
+
+            // H1: a tap on the track is a drag to that position; the seek happens
+            // in onValueChangeFinished. Tap ~80% of the bar.
+            composeRule.onNodeWithTag(PlayerTags.SEEK_BAR)
+                .performTouchInput { click(center.copy(x = width * 0.8f)) }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                readOnController(controller) { it.currentPosition } in 2_000L..2_700L
+            }
+            val position = readOnController(controller) { it.currentPosition }
+            assertTrue("expected the seek to land near 80% (~2400ms), was $position", position in 2_000L..2_700L)
+        } finally {
+            readOnController(controller) { it.release() }
         }
-        val position = readOnController(controller) { it.currentPosition }
-        assertTrue("expected the seek to land near 80% (~2400ms), was $position", position in 2_000L..2_700L)
-        readOnController(controller) { it.release() }
     }
 
     /** The test's own controller connection (created and touched on main). */
