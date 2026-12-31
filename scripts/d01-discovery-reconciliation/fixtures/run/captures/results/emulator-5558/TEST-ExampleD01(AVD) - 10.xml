@@ -1,4 +1,7 @@
 <?xml version='1.0' encoding='UTF-8' ?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <testsuites tests="8" failures="0" errors="0" skipped="0" time="8.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
   <testsuite name="org.example.app.data.local.db.MigrationChainTest" tests="5" failures="0" errors="0" skipped="0" time="1.000" timestamp="2026-12-16T01:34:41" hostname="localhost">
     <properties>

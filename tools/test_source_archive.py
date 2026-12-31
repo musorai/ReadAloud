@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Temporary-repository tests for the exact-tag source release runner."""
 import hashlib
 import json

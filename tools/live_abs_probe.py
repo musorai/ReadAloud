@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Disposable, digest-pinned Audiobookshelf E1 runner and scrubbed capture tools."""
 from __future__ import annotations
 

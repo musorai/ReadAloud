@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Verify ReadAloud's license grant and pinned license texts without network I/O."""
 
 import argparse

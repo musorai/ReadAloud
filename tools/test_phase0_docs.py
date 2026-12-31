@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Stdlib checks for Phase 0 labels and truthful contributor/install docs."""
 from contextlib import contextmanager
 from pathlib import Path

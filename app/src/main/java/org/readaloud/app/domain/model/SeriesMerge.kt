@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package org.readaloud.app.domain.model
 
 /** Align provider positions only with a shared work and no contradictory positions. */

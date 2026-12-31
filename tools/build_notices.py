@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Generate complete offline notices from hash-pinned upstream texts; --check is offline."""
 
 import argparse

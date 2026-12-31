@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Offline archive, provenance, and size-budget tests for the foliate vendor pin."""
 
 import hashlib

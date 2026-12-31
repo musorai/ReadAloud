@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Loopback-only Audiobookshelf scope fixture for the D01.4 signed upgrade
 driver (D01.1 credentials_scope lane).
 

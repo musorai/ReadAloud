@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """D01 actual test discovery / result reconciliation.
 
 Bounded companion to the committed D01 acceptance inventory and its offline

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package org.readaloud.app.domain.model
 
 /** Last known resume point for a book, per IMPLEMENTATION_PLAN.md Task 1.1. */

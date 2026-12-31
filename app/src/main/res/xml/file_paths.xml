@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <!-- Only explicit, short-lived external-handoff copies are shareable. Never expose
      filesDir, database, datastore, downloads, or a filesystem root. Both directories
      retain staged files for at least 24 hours before their owning janitor runs. -->

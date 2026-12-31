@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """External driver for the D01.4 signed in-place upgrade family (revision 23).
 
 Register (DISCOVERY_SINGLE_RELEASE_E2E.md, D01.4): an external runner installs

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Image;

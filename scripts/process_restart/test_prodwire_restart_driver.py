@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Host test suite for the D01.2/D01.3 process-restart driver.
 
 Everything runs against [fake_adb.FakeAdb], which models adb's remote-shell

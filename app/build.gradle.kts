@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 import java.io.File
 import java.io.FileInputStream
 import java.util.Properties

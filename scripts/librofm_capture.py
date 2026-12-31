@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """libro.fm L0 anonymous fixture capture (LIBROFM_IMPLEMENTATION_PLAN.md L0).
 
 Captures the anonymous API surface into app/src/test/fixtures/librofm/ and

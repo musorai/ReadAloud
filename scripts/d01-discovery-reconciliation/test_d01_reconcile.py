@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Targeted tests for D01 discovery/result reconciliation (v2 run identity).
 
 Every mutation required by the review is exercised as a fixture mutation of

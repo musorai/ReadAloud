@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package org.readaloud.app.ui.screens.home
 
 import androidx.lifecycle.ViewModel

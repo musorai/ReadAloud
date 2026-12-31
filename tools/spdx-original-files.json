@@ -6,8 +6,8 @@
   "files": [
     {
       "path": "app/build.gradle.kts",
-      "before_sha256": "2ca32d995082a3415cb6b5b3469b9e528d84285e1010a92a5260e13525a9c2d1",
-      "after_sha256": "2ca32d995082a3415cb6b5b3469b9e528d84285e1010a92a5260e13525a9c2d1"
+      "before_sha256": "fa565d9403807aae61615ae129b729a8dedba76b8c23f8e6c2c535451dadaf25",
+      "after_sha256": "fa565d9403807aae61615ae129b729a8dedba76b8c23f8e6c2c535451dadaf25"
     },
     {
       "path": "app/src/androidTest/AndroidManifest.xml",
@@ -56,8 +56,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/imports/Phase0LocalDecodeTest.kt",
-      "before_sha256": "cad3dbeb4b5feb10db8fe36c974033ffc1aefc32602ac859fa35b82606dd8f92",
-      "after_sha256": "cad3dbeb4b5feb10db8fe36c974033ffc1aefc32602ac859fa35b82606dd8f92"
+      "before_sha256": "668f87193175c16ddbbe1ae2941068a4ea5065f77caae89d6931b82d5eaae8fd",
+      "after_sha256": "668f87193175c16ddbbe1ae2941068a4ea5065f77caae89d6931b82d5eaae8fd"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/local/db/BookDaoTest.kt",
@@ -76,8 +76,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/local/db/MigrationChainTest.kt",
-      "before_sha256": "cc3d3c5435e0d81c060e8c05e3ea5780d816cef46deaf18b714405fffe33d3c1",
-      "after_sha256": "cc3d3c5435e0d81c060e8c05e3ea5780d816cef46deaf18b714405fffe33d3c1"
+      "before_sha256": "1c67523ad2d9c725a6dc9741649550f05139ce4ff75c51570d489bb17f8420c4",
+      "after_sha256": "1c67523ad2d9c725a6dc9741649550f05139ce4ff75c51570d489bb17f8420c4"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/local/db/Phase0DatabaseSafetyBackupTest.kt",
@@ -111,13 +111,18 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/portability/PortableDiscoveryRepositoryTest.kt",
-      "before_sha256": "cdad14e92f1629970f783b36c8d91c72326118c62cd5716d39498416e65bf726",
-      "after_sha256": "cdad14e92f1629970f783b36c8d91c72326118c62cd5716d39498416e65bf726"
+      "before_sha256": "658de7e4ece8394979fe7f1f034dbf7c357f79f31382f624d9bb7b36952220f6",
+      "after_sha256": "658de7e4ece8394979fe7f1f034dbf7c357f79f31382f624d9bb7b36952220f6"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/remote/abs/AbsModuleTest.kt",
-      "before_sha256": "d692149ba1e2fcdf3444435c234f720f9037b74c9780116ee38c682a169d00a2",
-      "after_sha256": "d692149ba1e2fcdf3444435c234f720f9037b74c9780116ee38c682a169d00a2"
+      "before_sha256": "c81fa391c628b96417ada386f5d09e943cc7af9d6b6837ca6d68eb975e56f1f7",
+      "after_sha256": "c81fa391c628b96417ada386f5d09e943cc7af9d6b6837ca6d68eb975e56f1f7"
+    },
+    {
+      "path": "app/src/androidTest/java/org/readaloud/app/data/remote/abs/Phase0AbsLiveDockerTest.kt",
+      "before_sha256": "11379e43fa6186122675ff52fe2427f77b82b9a09e5592bf7b19db6836e5d178",
+      "after_sha256": "11379e43fa6186122675ff52fe2427f77b82b9a09e5592bf7b19db6836e5d178"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/repository/BookCacheContractTest.kt",
@@ -161,13 +166,13 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/updates/UpdateScannerTest.kt",
-      "before_sha256": "a102efc0b8c8ce15b00869a113c5d4f0d3cfdc7122802586578676ae17c65ac2",
-      "after_sha256": "a102efc0b8c8ce15b00869a113c5d4f0d3cfdc7122802586578676ae17c65ac2"
+      "before_sha256": "12a63788076c3ed58aba6b35012dc84d09782ab60020765c57fa65b39c6abc50",
+      "after_sha256": "12a63788076c3ed58aba6b35012dc84d09782ab60020765c57fa65b39c6abc50"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/data/updates/UpdatesScanWorkerTest.kt",
-      "before_sha256": "69346090c54485c9ad48d5599a60a584907009ceeb26cd79aaa1f7f171cb3111",
-      "after_sha256": "69346090c54485c9ad48d5599a60a584907009ceeb26cd79aaa1f7f171cb3111"
+      "before_sha256": "f808a0371fd6c3473596eb48512c6560aac1538ea720324044dd71fee8ff139a",
+      "after_sha256": "f808a0371fd6c3473596eb48512c6560aac1538ea720324044dd71fee8ff139a"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/domain/model/Phase0EntitlementPolicyTest.kt",
@@ -396,8 +401,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/DiscoveryBookE2ETest.kt",
-      "before_sha256": "59d67d1c69876f5081543485386336cceace0a58bb96c87b8cf5d340e47426fb",
-      "after_sha256": "59d67d1c69876f5081543485386336cceace0a58bb96c87b8cf5d340e47426fb"
+      "before_sha256": "d8662265a4108197867fe5ebba74f24e3d7bb201789f368bdc52cd1b267eaf58",
+      "after_sha256": "d8662265a4108197867fe5ebba74f24e3d7bb201789f368bdc52cd1b267eaf58"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/DiscoveryHomeE2ETest.kt",
@@ -426,18 +431,18 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/EntitySearchE2ETest.kt",
-      "before_sha256": "666f83a41e64c7e3004f88daba70ea193c29fad6c3816f9385413bf9dc57be89",
-      "after_sha256": "666f83a41e64c7e3004f88daba70ea193c29fad6c3816f9385413bf9dc57be89"
+      "before_sha256": "144e3d9d53ed08bd7133d6b317ecbea4aff7d7b19e4b74535b202c8914a03f7a",
+      "after_sha256": "144e3d9d53ed08bd7133d6b317ecbea4aff7d7b19e4b74535b202c8914a03f7a"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/ExpandedDiscoveryE2ETest.kt",
-      "before_sha256": "1b2663573e6a5ab270a60c80bf35cfc9720b9282d5135ead6907d34e9d5519e7",
-      "after_sha256": "1b2663573e6a5ab270a60c80bf35cfc9720b9282d5135ead6907d34e9d5519e7"
+      "before_sha256": "c66a740f8652622095e62072a40029cc104f72e2b03a3c67517c82c2986c5c84",
+      "after_sha256": "c66a740f8652622095e62072a40029cc104f72e2b03a3c67517c82c2986c5c84"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/ExploreGenresE2ETest.kt",
-      "before_sha256": "c0936c6a11aae6c1bf196b48458be94c6cd15f4eb766b9d4ca37a4facf209dc9",
-      "after_sha256": "c0936c6a11aae6c1bf196b48458be94c6cd15f4eb766b9d4ca37a4facf209dc9"
+      "before_sha256": "6455de3064b1c609b1391e8a0d3081fe7b1526b2dd688e518e4428ae8bc4bf62",
+      "after_sha256": "6455de3064b1c609b1391e8a0d3081fe7b1526b2dd688e518e4428ae8bc4bf62"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/FollowingE2ETest.kt",
@@ -466,8 +471,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/KnigavuheSeriesE2ETest.kt",
-      "before_sha256": "3d89b01d714440ec9305893e9b114c54902ec0a9ce0b94da6b8703d7d12c8bb0",
-      "after_sha256": "3d89b01d714440ec9305893e9b114c54902ec0a9ce0b94da6b8703d7d12c8bb0"
+      "before_sha256": "75f0e03381423d9115dc58195e46728dbebe321230de8875148f32411754cd3d",
+      "after_sha256": "75f0e03381423d9115dc58195e46728dbebe321230de8875148f32411754cd3d"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/LibraryAbsE2ETest.kt",
@@ -486,8 +491,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/LibroFmDownloadE2ETest.kt",
-      "before_sha256": "4d57174dc9a5fa629853397e450052ffd1038794ec8d0a3f703acfbaeb8b5681",
-      "after_sha256": "4d57174dc9a5fa629853397e450052ffd1038794ec8d0a3f703acfbaeb8b5681"
+      "before_sha256": "1b9e61d13b27123299fe961e643c9c33f9314d4c671a917a4eaed875dced54ef",
+      "after_sha256": "1b9e61d13b27123299fe961e643c9c33f9314d4c671a917a4eaed875dced54ef"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/MiniPlayerE2ETest.kt",
@@ -526,8 +531,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/SearchAbsE2ETest.kt",
-      "before_sha256": "1ed4b0d35d3110d91431cc00e4ac37947ea62a0e160a5957d916f7c1d0f65a28",
-      "after_sha256": "1ed4b0d35d3110d91431cc00e4ac37947ea62a0e160a5957d916f7c1d0f65a28"
+      "before_sha256": "d96553174181e321f32f1a05dcc25b4c071953e3d09426796621eef8a1276f88",
+      "after_sha256": "d96553174181e321f32f1a05dcc25b4c071953e3d09426796621eef8a1276f88"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/SearchE2ETest.kt",
@@ -536,8 +541,8 @@
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/SeriesAbsE2ETest.kt",
-      "before_sha256": "deb08dd05e08e684478c650e6ad480cc68e50ab90c981a5b5bfb34ae69321752",
-      "after_sha256": "deb08dd05e08e684478c650e6ad480cc68e50ab90c981a5b5bfb34ae69321752"
+      "before_sha256": "88e6b603d7a3a302ff600d56c5b9697b98a11462552cd53f138cc53fb641cb79",
+      "after_sha256": "88e6b603d7a3a302ff600d56c5b9697b98a11462552cd53f138cc53fb641cb79"
     },
     {
       "path": "app/src/androidTest/java/org/readaloud/app/ui/SettingsAbsE2ETest.kt",
@@ -600,14 +605,24 @@
       "after_sha256": "c34d0eeec85216636120da9751438da8f5f49d3f5d817ae3c89bc3c3ba3e2c43"
     },
     {
+      "path": "app/src/androidTest/java/org/readaloud/app/ui/screens/recovery/Phase0RecoverySafetySmokeTest.kt",
+      "before_sha256": "2a806b0834e7f20e1430679da5fa1d982910cfccda97af87c5962eaac9d65822",
+      "after_sha256": "2a806b0834e7f20e1430679da5fa1d982910cfccda97af87c5962eaac9d65822"
+    },
+    {
+      "path": "app/src/androidTest/java/org/readaloud/app/ui/screens/settings/Phase0LicensesOfflineSmokeTest.kt",
+      "before_sha256": "b171bae7949e3bb4b9d5c27b60e7f08b4b2139328905be33d862e38c6f1970c9",
+      "after_sha256": "b171bae7949e3bb4b9d5c27b60e7f08b4b2139328905be33d862e38c6f1970c9"
+    },
+    {
       "path": "app/src/debug/java/org/readaloud/app/di/TransportObservationGraph.kt",
       "before_sha256": "b9c23b3575fdbc9ae672ba9674e3c0a0ed7fb30083dcdba0c73e16a7a57f6be9",
       "after_sha256": "b9c23b3575fdbc9ae672ba9674e3c0a0ed7fb30083dcdba0c73e16a7a57f6be9"
     },
     {
       "path": "app/src/main/AndroidManifest.xml",
-      "before_sha256": "4d10e31cec223e204d70164b904ab900976ed1a9a4a864a5fa1c36e05d33a2eb",
-      "after_sha256": "4d10e31cec223e204d70164b904ab900976ed1a9a4a864a5fa1c36e05d33a2eb"
+      "before_sha256": "0f08939dd3e8815528c379eb20dc793adab39c11b58e39520b23ff6a97184f85",
+      "after_sha256": "0f08939dd3e8815528c379eb20dc793adab39c11b58e39520b23ff6a97184f85"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/MainActivity.kt",
@@ -616,8 +631,8 @@
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ReadAloudApplication.kt",
-      "before_sha256": "209cefcd2a118435da307b9f08fedaa5acf8df374c58b058fb50249350bebddb",
-      "after_sha256": "209cefcd2a118435da307b9f08fedaa5acf8df374c58b058fb50249350bebddb"
+      "before_sha256": "4047f46b8c82598f7a0b45bcbe9b5be62c7c19ac2eab4b95224f054b1b90d0ba",
+      "after_sha256": "4047f46b8c82598f7a0b45bcbe9b5be62c7c19ac2eab4b95224f054b1b90d0ba"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/data/download/AbsCopyWorker.kt",
@@ -1976,8 +1991,8 @@
     },
     {
       "path": "app/src/main/java/org/readaloud/app/service/PlaybackService.kt",
-      "before_sha256": "9c81672a22e9812f557c4106c9b13f1f656bf8f088f9f0c2eefdae4a96f4da23",
-      "after_sha256": "9c81672a22e9812f557c4106c9b13f1f656bf8f088f9f0c2eefdae4a96f4da23"
+      "before_sha256": "ed7f0b665aad5b99f6bec55e46387795a5ab93aec78a6fdd27ac5112d858a8d8",
+      "after_sha256": "ed7f0b665aad5b99f6bec55e46387795a5ab93aec78a6fdd27ac5112d858a8d8"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/service/PlaybackSessionHolder.kt",
@@ -2061,13 +2076,13 @@
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/navigation/ReadAloudApp.kt",
-      "before_sha256": "40b070e222ffcf1fa0132be292152dae36aa6237afed4d1c3a00560f23e436f2",
-      "after_sha256": "40b070e222ffcf1fa0132be292152dae36aa6237afed4d1c3a00560f23e436f2"
+      "before_sha256": "70c68b967606f26e9b2ef7e5f6a8199b9613bbc8545ce70cd95add67d41df24a",
+      "after_sha256": "70c68b967606f26e9b2ef7e5f6a8199b9613bbc8545ce70cd95add67d41df24a"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/navigation/Screen.kt",
-      "before_sha256": "73515fc7bd90df9ef1f81a967eee59ef31d702d2ff6086e528499de9c1861ac9",
-      "after_sha256": "73515fc7bd90df9ef1f81a967eee59ef31d702d2ff6086e528499de9c1861ac9"
+      "before_sha256": "c7ab2ccf397a791fa952d2ef15d071cc97213a054a39bb3dc2e38e7d42c1853d",
+      "after_sha256": "c7ab2ccf397a791fa952d2ef15d071cc97213a054a39bb3dc2e38e7d42c1853d"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/PlaceholderScreen.kt",
@@ -2141,8 +2156,8 @@
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/discovery/DiscoveryBookViewModel.kt",
-      "before_sha256": "515c99bc22d6e78b23239d3ce6e8af3f4378c6861cf75dd7ce490d5797523c02",
-      "after_sha256": "515c99bc22d6e78b23239d3ce6e8af3f4378c6861cf75dd7ce490d5797523c02"
+      "before_sha256": "1b96eb55f8965f402d303f6098d1da96907c0f206a037d447cd088e609f34761",
+      "after_sha256": "1b96eb55f8965f402d303f6098d1da96907c0f206a037d447cd088e609f34761"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/discovery/DiscoveryChartsScreen.kt",
@@ -2335,6 +2350,11 @@
       "after_sha256": "4da84cbb55d7c7513b573a6a8e228133f9647cedaf781f1af0cbcf54740c0d48"
     },
     {
+      "path": "app/src/main/java/org/readaloud/app/ui/screens/recovery/SafeModeRecoveryActivity.kt",
+      "before_sha256": "36e4f2c9f27b8a4c433c427a162b2c7e9d82408baf8268c71bb0bca54a20a879",
+      "after_sha256": "36e4f2c9f27b8a4c433c427a162b2c7e9d82408baf8268c71bb0bca54a20a879"
+    },
+    {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/savedsearches/SavedSearchesScreen.kt",
       "before_sha256": "d7b44af573d8f12b795718f331ee6f4091a5a02ad8f0edcada2e31a5e3801ce3",
       "after_sha256": "d7b44af573d8f12b795718f331ee6f4091a5a02ad8f0edcada2e31a5e3801ce3"
@@ -2435,9 +2455,14 @@
       "after_sha256": "d1f7fbad0e17901e32fc6e77062527c9593a2ab072ec2fa2c16135ea9b4c8cde"
     },
     {
+      "path": "app/src/main/java/org/readaloud/app/ui/screens/settings/LicensesScreen.kt",
+      "before_sha256": "8d99be052ad974f120ef88b55f427b3ea97cafbe2e8bcdc5f7ef1c2dbd72bf25",
+      "after_sha256": "8d99be052ad974f120ef88b55f427b3ea97cafbe2e8bcdc5f7ef1c2dbd72bf25"
+    },
+    {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/settings/SettingsScreen.kt",
-      "before_sha256": "841de10552f035d065a05276d9dfbb5e4dce12c911402e0ce6d72801c77aa3e9",
-      "after_sha256": "841de10552f035d065a05276d9dfbb5e4dce12c911402e0ce6d72801c77aa3e9"
+      "before_sha256": "4890aee4a7019c5e8444cb53367f35aab2def15312fde80b1fe4e3a20077a226",
+      "after_sha256": "4890aee4a7019c5e8444cb53367f35aab2def15312fde80b1fe4e3a20077a226"
     },
     {
       "path": "app/src/main/java/org/readaloud/app/ui/screens/settings/SettingsViewModel.kt",
@@ -2551,13 +2576,18 @@
     },
     {
       "path": "app/src/main/res/xml/data_extraction_rules.xml",
-      "before_sha256": "3ea1a84e98adb8eebf82a644d4a5b6fc2215ace769cd92a74644052d61670c89",
-      "after_sha256": "3ea1a84e98adb8eebf82a644d4a5b6fc2215ace769cd92a74644052d61670c89"
+      "before_sha256": "1fcc5b9a651560ee444a3c211384752ee68ddbb233aceb21c901c6fab04a9446",
+      "after_sha256": "1fcc5b9a651560ee444a3c211384752ee68ddbb233aceb21c901c6fab04a9446"
+    },
+    {
+      "path": "app/src/main/res/xml/file_paths.xml",
+      "before_sha256": "71d9803565a6d9cbe90f4d14d55edd40e5c1c260113f0d2e428234eb31500a1c",
+      "after_sha256": "71d9803565a6d9cbe90f4d14d55edd40e5c1c260113f0d2e428234eb31500a1c"
     },
     {
       "path": "app/src/main/res/xml/full_backup_content.xml",
-      "before_sha256": "06dcbda38e7c5b3b47dbb82ac6bcdaafa3a05df7820327530ce8cf4c68e39069",
-      "after_sha256": "06dcbda38e7c5b3b47dbb82ac6bcdaafa3a05df7820327530ce8cf4c68e39069"
+      "before_sha256": "fccc50716293828be2c83260c7af9c247a9a4e9fe37681ab892456b41e61d465",
+      "after_sha256": "fccc50716293828be2c83260c7af9c247a9a4e9fe37681ab892456b41e61d465"
     },
     {
       "path": "app/src/main/res/xml/network_security_config.xml",
@@ -2576,8 +2606,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/BackupRulesTest.kt",
-      "before_sha256": "07c2055a9c1d98d00d21d1c70fc9605b3346b4494bb1ed2e3707037d53e1f7b3",
-      "after_sha256": "07c2055a9c1d98d00d21d1c70fc9605b3346b4494bb1ed2e3707037d53e1f7b3"
+      "before_sha256": "85ca44f094ced9be7892044956102e34a78beaf036f2d99d2499d1f015b0a0b6",
+      "after_sha256": "85ca44f094ced9be7892044956102e34a78beaf036f2d99d2499d1f015b0a0b6"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/download/DownloadTagAndCopyScopeTest.kt",
@@ -2631,8 +2661,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/local/prefs/SettingsRepositoryImplTest.kt",
-      "before_sha256": "004b06056a4d008c5793f53578f383ffcbddba64745ccc15aa45b01c6169da2a",
-      "after_sha256": "004b06056a4d008c5793f53578f383ffcbddba64745ccc15aa45b01c6169da2a"
+      "before_sha256": "bdce9f45217eb08526e4fded5972582809a186375d8b4ff37ca98cc519ea635d",
+      "after_sha256": "bdce9f45217eb08526e4fded5972582809a186375d8b4ff37ca98cc519ea635d"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/local/prefs/TopRatedProfileStoreTest.kt",
@@ -2721,8 +2751,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/remote/abs/AbsProgressMergeTest.kt",
-      "before_sha256": "ec1299904f3422431e1a389492558d68fa3f45cb326e5c7423ce8820cb74c26b",
-      "after_sha256": "ec1299904f3422431e1a389492558d68fa3f45cb326e5c7423ce8820cb74c26b"
+      "before_sha256": "296f743d3e426bd35e35e9c2b11a773260a2e436548b5909f99e8bca78b5f381",
+      "after_sha256": "296f743d3e426bd35e35e9c2b11a773260a2e436548b5909f99e8bca78b5f381"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/remote/abs/AbsReuseSurfaceTest.kt",
@@ -2931,8 +2961,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/repository/DiscoveryFederationTest.kt",
-      "before_sha256": "b41a5ed2044fc6cce8a7a9a1a9774c0075653c836b4166ac39e26790e64e3182",
-      "after_sha256": "b41a5ed2044fc6cce8a7a9a1a9774c0075653c836b4166ac39e26790e64e3182"
+      "before_sha256": "3e9704fe065eb43803d4b13c1f9fab851ce88cee1e5d5ba0f3702470ab391b49",
+      "after_sha256": "3e9704fe065eb43803d4b13c1f9fab851ce88cee1e5d5ba0f3702470ab391b49"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/repository/DiscoveryStoresTest.kt",
@@ -2946,8 +2976,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/repository/ExpandedDiscoveryTest.kt",
-      "before_sha256": "1e3623359549aa59f6d8474715954a40849308c525bdc80659e0ba4ab4058848",
-      "after_sha256": "1e3623359549aa59f6d8474715954a40849308c525bdc80659e0ba4ab4058848"
+      "before_sha256": "a22370345efc878c7e8a3e64af1a1599b02ce752022599d8f444ff2a0cfbaa25",
+      "after_sha256": "a22370345efc878c7e8a3e64af1a1599b02ce752022599d8f444ff2a0cfbaa25"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/data/repository/ExternalChartsLoaderTest.kt",
@@ -3091,8 +3121,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/domain/model/DiscoveryScopeTest.kt",
-      "before_sha256": "c03d3b062e3c5788179655dd977c7208246df566ef6f864869c5e126d7ec644f",
-      "after_sha256": "c03d3b062e3c5788179655dd977c7208246df566ef6f864869c5e126d7ec644f"
+      "before_sha256": "244f4056ae7d91b7950f6ccf0705c4c6cb03c714e35551dbef237fa93ac9e72f",
+      "after_sha256": "244f4056ae7d91b7950f6ccf0705c4c6cb03c714e35551dbef237fa93ac9e72f"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/domain/model/EligibilityManifestTest.kt",
@@ -3336,8 +3366,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/ui/screens/discovery/DiscoveryBookViewModelTest.kt",
-      "before_sha256": "1a571652f7d994f595d3e63cd51f36c70bdfa15092b76e4bf89affb1c50adaf6",
-      "after_sha256": "1a571652f7d994f595d3e63cd51f36c70bdfa15092b76e4bf89affb1c50adaf6"
+      "before_sha256": "fabf73fc6c91b94e1e1c1e7194d5303310770530f2a10f144fbc87e475c05ab8",
+      "after_sha256": "fabf73fc6c91b94e1e1c1e7194d5303310770530f2a10f144fbc87e475c05ab8"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/ui/screens/discovery/FollowUpdatesLogicTest.kt",
@@ -3401,8 +3431,8 @@
     },
     {
       "path": "app/src/test/java/org/readaloud/app/ui/screens/search/SearchViewModelTest.kt",
-      "before_sha256": "3700eeaa21ba8342d6665abbb3bd3c3167c8acd4f0c3a06444e180cd15bad95e",
-      "after_sha256": "3700eeaa21ba8342d6665abbb3bd3c3167c8acd4f0c3a06444e180cd15bad95e"
+      "before_sha256": "76f280d6ce60838fd0ada7382c9e05e473d23bdfac84458489c4bf2588cd9ed4",
+      "after_sha256": "76f280d6ce60838fd0ada7382c9e05e473d23bdfac84458489c4bf2588cd9ed4"
     },
     {
       "path": "app/src/test/java/org/readaloud/app/ui/screens/search/SortedBrowseTest.kt",
@@ -3520,6 +3550,11 @@
       "after_sha256": "a5718fbfbf503dda859391741788c9d86ad744b327634dcf0f072e524ae18fd9"
     },
     {
+      "path": "tools/check_phase0_packaging.py",
+      "before_sha256": "efcaabe3b6dbfe2658a6ede7b300c806f9891fb841fff41797d5a7656ac0d55b",
+      "after_sha256": "efcaabe3b6dbfe2658a6ede7b300c806f9891fb841fff41797d5a7656ac0d55b"
+    },
+    {
       "path": "tools/fetch_foliate.py",
       "before_sha256": "50a74798a1b3df855c1657fffdd3474927280edfa4b774688056724c450195d2",
       "after_sha256": "50a74798a1b3df855c1657fffdd3474927280edfa4b774688056724c450195d2"
@@ -3531,8 +3566,13 @@
     },
     {
       "path": "tools/live_abs_probe.py",
-      "before_sha256": "020a828035a16e51591ff02b2998e3c72d51606ebbfe8164ea684cd6335acc55",
-      "after_sha256": "020a828035a16e51591ff02b2998e3c72d51606ebbfe8164ea684cd6335acc55"
+      "before_sha256": "e919466c066200c494a01162e68420eae1f731d0ccacdc6e8cc38354024b9340",
+      "after_sha256": "e919466c066200c494a01162e68420eae1f731d0ccacdc6e8cc38354024b9340"
+    },
+    {
+      "path": "tools/measure_performance_baseline.py",
+      "before_sha256": "b7cb0dc09d8592167d9473e4b836a900798c1c91f58c5f5987653cd5f1b93c31",
+      "after_sha256": "b7cb0dc09d8592167d9473e4b836a900798c1c91f58c5f5987653cd5f1b93c31"
     },
     {
       "path": "tools/spdx_headers.py",
@@ -3556,13 +3596,28 @@
     },
     {
       "path": "tools/test_live_abs_probe.py",
-      "before_sha256": "0cd9bdcecee014b8a5d168477fd4e180f5c110b1ec3b56039476145ae124739a",
-      "after_sha256": "0cd9bdcecee014b8a5d168477fd4e180f5c110b1ec3b56039476145ae124739a"
+      "before_sha256": "846869dafb867c41b0eb985a5ad71ce06ae3a1c4cb54525e377d86379d88f658",
+      "after_sha256": "846869dafb867c41b0eb985a5ad71ce06ae3a1c4cb54525e377d86379d88f658"
+    },
+    {
+      "path": "tools/test_performance_baseline.py",
+      "before_sha256": "d9294095f337c738265282fc1398cca8d3e8f4faf22ed6627005f1c0a1b7ebdd",
+      "after_sha256": "d9294095f337c738265282fc1398cca8d3e8f4faf22ed6627005f1c0a1b7ebdd"
     },
     {
       "path": "tools/test_phase0_docs.py",
       "before_sha256": "4124025f7ff95d8ad22c980c0919619e6e1bbf88d31bdcabe00f56036866ad0e",
       "after_sha256": "4124025f7ff95d8ad22c980c0919619e6e1bbf88d31bdcabe00f56036866ad0e"
+    },
+    {
+      "path": "tools/test_phase0_packaging.py",
+      "before_sha256": "e13858428497b8cb5d4e3bbd482bd19120bebe3d5e187135fd3402b65154487e",
+      "after_sha256": "e13858428497b8cb5d4e3bbd482bd19120bebe3d5e187135fd3402b65154487e"
+    },
+    {
+      "path": "tools/test_source_archive.py",
+      "before_sha256": "d14ab8258e1502442f2f6d8bd45020f8d8af2f0e880f5b5134a39af718dfa5f9",
+      "after_sha256": "d14ab8258e1502442f2f6d8bd45020f8d8af2f0e880f5b5134a39af718dfa5f9"
     },
     {
       "path": "tools/test_spdx_headers.py",

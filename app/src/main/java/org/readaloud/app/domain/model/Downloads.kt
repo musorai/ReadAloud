@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+// SPDX-License-Identifier: AGPL-3.0-only
+
 package org.readaloud.app.domain.model
 
 /** Per-chapter download progress, reported by the WorkManager worker chain (Task 4.1). */

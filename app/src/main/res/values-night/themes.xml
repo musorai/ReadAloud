@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <resources>
     <!-- Dark variant of the window theme; Compose colors follow isSystemInDarkTheme
          in ReadAloudTheme, this only fixes the window/system-bar side. -->

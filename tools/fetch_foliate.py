@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Fetch or offline-verify the exact pinned foliate-js reader subset (never npm)."""
 
 import argparse

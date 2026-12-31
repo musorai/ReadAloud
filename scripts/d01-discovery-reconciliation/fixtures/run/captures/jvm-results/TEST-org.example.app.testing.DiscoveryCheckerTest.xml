@@ -1,4 +1,7 @@
 <?xml version='1.0' encoding='UTF-8' ?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <testsuite name="org.example.app.testing.DiscoveryCheckerTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-16T00:30:00" hostname="localhost">
     <testcase name="mutationSkipsFailTheChecker" classname="org.example.app.testing.DiscoveryCheckerTest" time="0.400" />
 </testsuite>

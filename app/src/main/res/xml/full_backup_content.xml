@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <!-- Keep portable Room/user state, never device-bound secrets, private downloads,
      recovery snapshots, temporary imports, caches, cues or on-device models. -->
 <full-backup-content>

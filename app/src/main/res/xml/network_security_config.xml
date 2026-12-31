@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <!-- Runtime user-server hosts cannot be enumerated here. Keep the base policy
      permissive for confirmed RFC1918, link-local, CGNAT, loopback and .local
      HTTP servers; CleartextPolicyInterceptor blocks accidental public HTTP.

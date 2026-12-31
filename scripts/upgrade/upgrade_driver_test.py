@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin
+# SPDX-License-Identifier: AGPL-3.0-only
+
 """Host tests for the D01.4 signed in-place upgrade driver (revision 22).
 
 Everything runs on the host with fixture stand-ins: a stateful fake `adb`

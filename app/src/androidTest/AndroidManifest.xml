@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-FileCopyrightText: Copyright (c) 2026 Yury Yudin -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+
 <!--
   Structural suite selection between the two instrumented routes of the same
   androidTest sources (D01.3 - see docs/e2e-testing.md, "Production-wired
